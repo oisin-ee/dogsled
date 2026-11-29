@@ -731,6 +731,7 @@ fn survey_continues_past_missing_repositories_and_scopes_follow_ownership() {
                 name: "unused".into(),
                 ahead: 0,
                 landed: true,
+                gone: None,
             }),
             ..Default::default()
         },

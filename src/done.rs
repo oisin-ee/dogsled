@@ -77,8 +77,11 @@ pub struct Branch {
     pub repo: String,
     pub name: String,
     pub ahead: u64,
-    /// Settled: integrated into the default branch, or no local/origin branch remains.
+    /// Integrated into the default branch.
     pub landed: bool,
+    /// Execution-host time of a positive local and origin absence check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gone: Option<u64>,
 }
 
 /// A live working turn. Missing evidence remains missing across restore.
@@ -675,51 +678,50 @@ fn preflight(shell: &dyn crate::shell::Shell, agent: &Agent) -> Result<Preflight
         name: tree.branch,
         ahead: 0,
         landed: false,
+        gone: None,
     };
     refresh_branch(shell, &mut branch)?;
     Ok(Preflight::Branch(branch))
 }
 
-pub fn refresh_branch(shell: &dyn crate::shell::Shell, branch: &mut Branch) -> Result<()> {
-    let mut tip = None;
+pub fn refresh_branch(shell: &dyn crate::shell::Shell, branch: &mut Branch) -> Result<bool> {
     for reference in [
         format!("refs/heads/{}", branch.name),
         format!("refs/remotes/origin/{}", branch.name),
     ] {
-        let exists = shell.run(
-            "git",
-            &[
-                "-C".into(),
-                branch.repo.clone(),
-                "show-ref".into(),
-                "--verify".into(),
-                "--quiet".into(),
-                reference.clone(),
-            ],
-        )?;
-        match exists.status {
-            0 => {
-                tip = Some(reference);
-                break;
-            }
-            1 => (),
-            _ => {
-                return Err(Error::Invalid(format!(
-                    "{}: cannot inspect branch {}: {}",
-                    branch.repo,
-                    branch.name,
-                    exists.stderr.trim()
-                )));
-            }
+        if branch_ref_exists(shell, branch, &reference)? {
+            refresh_tip(shell, branch, &reference)?;
+            return Ok(true);
         }
     }
-    let Some(tip) = tip else {
-        branch.landed = true;
-        branch.ahead = 0;
-        return Ok(());
-    };
+    Ok(false)
+}
+
+fn branch_ref_exists(
+    shell: &dyn crate::shell::Shell,
+    branch: &Branch,
+    reference: &str,
+) -> Result<bool> {
+    let out = crate::drop::git(
+        shell,
+        &branch.repo,
+        &["show-ref", "--verify", "--quiet", reference],
+    )?;
+    match out.status {
+        0 => Ok(true),
+        1 => Ok(false),
+        _ => Err(Error::Invalid(format!(
+            "{}: cannot inspect branch {}: {}",
+            branch.repo,
+            branch.name,
+            out.stderr.trim()
+        ))),
+    }
+}
+
+fn refresh_tip(shell: &dyn crate::shell::Shell, branch: &mut Branch, tip: &str) -> Result<()> {
     let landed = crate::loss::Evidence::default_only(&branch.repo)
-        .assess(shell, &tip, None)?
+        .assess(shell, tip, None)?
         .landed();
     let ahead = if landed {
         0
@@ -744,6 +746,241 @@ pub fn refresh_branch(shell: &dyn crate::shell::Shell, branch: &mut Branch) -> R
     branch.landed = landed;
     branch.ahead = ahead;
     Ok(())
+}
+
+const BRANCH_PROBE_INTERVAL_MS: u64 = 60 * 60 * 1000;
+
+fn branch_common_dir(
+    shell: &dyn crate::shell::Shell,
+    branch: &Branch,
+) -> Result<std::path::PathBuf> {
+    Ok(crate::worktree::common_dir(shell, std::path::Path::new(&branch.repo))?.canonicalize()?)
+}
+
+/// Probe an absent local head at most once per hour, and apply the result only
+/// while the repository, local head and origin URL still match the measurement.
+fn with_origin_probe<T>(
+    ledger: &Ledger,
+    shell: &dyn crate::shell::Shell,
+    branch: &Branch,
+    common: &std::path::Path,
+    now: u64,
+    apply: impl FnOnce(Result<crate::drop::OriginHead>) -> Result<T>,
+) -> Result<Option<T>> {
+    let reference = format!("refs/heads/{}", branch.name);
+    let origin = || crate::drop::git(shell, &branch.repo, &["remote", "get-url", "origin"]);
+    let invalid = |detail| Error::Invalid(format!("{}: {detail}", branch.repo));
+    let prepare = || {
+        if !crate::drop::git(shell, &branch.repo, &["check-ref-format", &reference])?.ok() {
+            return Err(invalid("invalid branch ref"));
+        }
+        let out = origin()?;
+        if out.status == 2 {
+            // Git reports a missing named remote with status 2. There is no probe to run.
+            return Ok(None);
+        }
+        if !out.ok() || out.stdout.trim().is_empty() {
+            return Err(invalid("cannot read origin URL"));
+        }
+        common
+            .to_str()
+            .map(|dir| Some((dir, out.stdout)))
+            .ok_or_else(|| invalid("invalid Git common directory"))
+    };
+    let (git_dir, url) = match prepare() {
+        Ok(Some(value)) => value,
+        Ok(None) => return Ok(None),
+        Err(error) => return apply(Err(error)).map(Some),
+    };
+    if !crate::host_store::reserve_branch_probe(
+        ledger,
+        git_dir,
+        &branch.name,
+        now,
+        BRANCH_PROBE_INTERVAL_MS,
+    )? {
+        return Ok(None);
+    }
+    let head = match crate::drop::origin_head(shell, &branch.repo, &reference) {
+        Ok(crate::drop::OriginHead::Unknown(detail)) => {
+            return apply(Err(Error::Invalid(format!(
+                "{}: cannot read origin head: {detail}",
+                branch.repo
+            ))))
+            .map(Some);
+        }
+        Err(error) => return apply(Err(error)).map(Some),
+        Ok(head) => head,
+    };
+    let repo = std::path::Path::new(&branch.repo);
+    crate::worktree::with_lifecycle(shell, ledger, repo, |guard| {
+        let result = if guard.check_repository(shell, repo).is_ok()
+            && branch_common_dir(shell, branch).is_ok_and(|path| path == common)
+            && branch_ref_exists(shell, branch, &reference).is_ok_and(|present| !present)
+            && origin().is_ok_and(|out| out.ok() && out.stdout == url)
+        {
+            Ok(head)
+        } else {
+            Err(invalid("branch probe identity changed"))
+        };
+        apply(result).map(Some)
+    })
+}
+
+/// Cached refs support merge checks. Only a direct probe can prove origin absence.
+pub(crate) fn observe_branch(
+    ledger: &Ledger,
+    shell: &dyn crate::shell::Shell,
+    mut branch: Branch,
+    now: u64,
+) -> Result<Option<Branch>> {
+    branch.gone = None;
+    if refresh_branch(shell, &mut branch)? {
+        return Ok(Some(branch));
+    }
+    let common = branch_common_dir(shell, &branch)?;
+    with_origin_probe(ledger, shell, &branch, &common, now, |head| {
+        let mut observed = branch.clone();
+        observed.landed = false;
+        observed.gone = matches!(head?, crate::drop::OriginHead::Absent).then_some(now);
+        Ok(observed)
+    })
+}
+
+/// Group marks by repository so each retention pass samples a Git ref only once.
+#[derive(Default)]
+pub(crate) struct BranchProbes(BTreeMap<(std::path::PathBuf, String), u64>);
+
+impl BranchProbes {
+    pub(crate) fn run(
+        &mut self,
+        ledger: &Ledger,
+        shell: &dyn crate::shell::Shell,
+        now: u64,
+    ) -> Result<()> {
+        self.0
+            .retain(|_, at| now.saturating_sub(*at) < BRANCH_PROBE_INTERVAL_MS);
+        for ((common, name), marks) in branch_candidates(ledger, shell)? {
+            let key = (common.clone(), name.clone());
+            let Some(branch) = marks.first().and_then(|mark| mark.branch.as_ref()) else {
+                continue;
+            };
+            let reference = format!("refs/heads/{name}");
+            match branch_ref_exists(shell, branch, &reference) {
+                Ok(true) => {
+                    if marks
+                        .iter()
+                        .any(|mark| mark.branch.as_ref().is_some_and(|b| b.gone.is_some()))
+                    {
+                        let repo = std::path::Path::new(&branch.repo);
+                        crate::worktree::with_lifecycle(shell, ledger, repo, |_| {
+                            if branch_common_dir(shell, branch).is_ok_and(|path| path == common)
+                                && branch_ref_exists(shell, branch, &reference)
+                                    .is_ok_and(|present| present)
+                            {
+                                record_branch_probe(ledger, &marks, branch, None)?;
+                            }
+                            Ok(())
+                        })?;
+                    }
+                }
+                Ok(false) => {
+                    if let std::collections::btree_map::Entry::Vacant(entry) = self.0.entry(key) {
+                        entry.insert(now);
+                        let probed =
+                            with_origin_probe(ledger, shell, branch, &common, now, |head| {
+                                let Ok(head) = head else { return Ok(()) };
+                                let proof =
+                                    matches!(head, crate::drop::OriginHead::Absent).then_some(now);
+                                record_branch_probe(ledger, &marks, branch, proof)?;
+                                if proof.is_some() {
+                                    crate::items::retire_gone_branches(ledger, now, Some(branch))?;
+                                }
+                                Ok(())
+                            })?;
+                        if probed.is_some() {
+                            continue;
+                        }
+                    }
+                    // The observation lane may have spent the shared reservation and
+                    // saved fresh proof on a mark. Retire local marked items under the Git lock.
+                    if marks.iter().any(|mark| {
+                        mark.branch
+                            .as_ref()
+                            .and_then(|b| b.gone)
+                            .and_then(|gone| now.checked_sub(gone))
+                            .is_some_and(|age| age <= crate::node::STALE_MS)
+                    }) {
+                        let repo = std::path::Path::new(&branch.repo);
+                        crate::worktree::with_lifecycle(shell, ledger, repo, |_| {
+                            if branch_common_dir(shell, branch).is_ok_and(|path| path == common)
+                                && branch_ref_exists(shell, branch, &reference)
+                                    .is_ok_and(|present| !present)
+                            {
+                                crate::items::retire_gone_branches(ledger, now, Some(branch))?;
+                            }
+                            Ok(())
+                        })?;
+                    }
+                }
+                Err(_) => (),
+            }
+        }
+        Ok(())
+    }
+}
+
+fn branch_candidates(
+    ledger: &Ledger,
+    shell: &dyn crate::shell::Shell,
+) -> Result<BTreeMap<(std::path::PathBuf, String), Vec<Mark>>> {
+    let mut candidates: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for mark in list(ledger)?.into_iter().filter(|mark| {
+        mark.item.as_ref().is_some_and(|id| !id.is_empty())
+            && mark
+                .session
+                .as_ref()
+                .is_some_and(|session| !session.is_empty())
+            && mark.closed_ms.is_some()
+            && mark.dropped_ms.is_none()
+    }) {
+        let Some(branch) = &mark.branch else { continue };
+        let Ok(common) = branch_common_dir(shell, branch) else {
+            continue;
+        };
+        candidates
+            .entry((common, branch.name.clone()))
+            .or_default()
+            .push(mark);
+    }
+    Ok(candidates)
+}
+
+fn record_branch_probe(
+    ledger: &Ledger,
+    marks: &[Mark],
+    branch: &Branch,
+    proof: Option<u64>,
+) -> Result<()> {
+    marks_transaction(ledger, |tx| {
+        let mut stored = crate::host_store::marks_rows(tx)?;
+        let mut changed = false;
+        for saved in marks {
+            if let Some(mark) = stored.get_mut(&self::key(saved))
+                && mark == saved
+                && let Some(retained) = &mut mark.branch
+                && retained.repo == branch.repo
+                && retained.gone != proof
+            {
+                retained.gone = proof;
+                changed = true;
+            }
+        }
+        if changed {
+            crate::host_store::replace_marks(tx, &stored)?;
+        }
+        Ok(())
+    })
 }
 
 /// Only a closed native handoff with released references is expendable.
@@ -821,21 +1058,28 @@ pub fn dropped(ledger: &Ledger, item: &crate::items::Item, now: u64) -> Result<(
     })
 }
 
-/// Import display observation only for the same retained branch. Destructive handoff
-/// still measures and validates its current checkout independently.
-pub(crate) fn observed_branch(ledger: &Ledger, checked: &crate::drop::Checked) -> Result<()> {
+/// Save an observation only for the matching closed mark and branch. Destructive
+/// handoff still measures and validates its current checkout independently.
+pub(crate) fn observed_branch(
+    ledger: &Ledger,
+    checked: &crate::drop::Checked,
+    measured_ms: u64,
+) -> Result<()> {
     marks_transaction(ledger, |tx| {
         let mut marks = crate::host_store::marks_rows(tx)?;
         for mark in marks.values_mut() {
             if mark.item.as_deref() == Some(&checked.item)
-                && mark.closed_ms.is_some()
+                && mark.closed_ms.is_some_and(|closed| closed <= measured_ms)
                 && mark.dropped_ms.is_none()
                 && let Some(branch) = &mut mark.branch
                 && branch.repo == checked.branch.repo
                 && branch.name == checked.branch.name
                 && !branch.landed
+                && branch.gone.is_none_or(|gone| gone <= measured_ms)
             {
-                branch.clone_from(&checked.branch);
+                branch.ahead = checked.branch.ahead;
+                branch.landed = checked.branch.landed;
+                branch.gone = checked.branch.gone;
             }
         }
         crate::host_store::replace_marks(tx, &marks)

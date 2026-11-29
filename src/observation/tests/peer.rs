@@ -179,6 +179,7 @@ fn check() -> Checked {
             name: "retained".into(),
             ahead: 3,
             landed: false,
+            gone: None,
         },
     }
 }
@@ -253,10 +254,77 @@ fn bounded_peer_long_poll_ignores_fleet_only_publications() {
     worker.join().unwrap();
 }
 
+/// Run real Git against a checkout; script only the `ls-remote` response.
+#[derive(Debug)]
+struct BranchGit {
+    repo: super::super::details::fixture::Repository,
+    calls: std::sync::Mutex<Vec<String>>,
+    ls_remote: Fake,
+}
+
+impl BranchGit {
+    fn new() -> Self {
+        let git = Self {
+            repo: super::super::details::fixture::Repository::new(),
+            calls: std::sync::Mutex::new(Vec::new()),
+            ls_remote: Fake::new(),
+        };
+        git.run_ok(
+            "git",
+            &[
+                "-C".into(),
+                git.repo.0.to_str().unwrap().into(),
+                "remote".into(),
+                "add".into(),
+                "origin".into(),
+                "./origin.git".into(),
+            ],
+        )
+        .unwrap();
+        git
+    }
+
+    fn checked(&self) -> Checked {
+        let mut checked = check();
+        checked.branch.repo = self.repo.0.to_str().unwrap().into();
+        checked
+    }
+
+    fn answer(&self, status: i32) {
+        self.ls_remote.on_output(
+            &format!(
+                "git -C {} ls-remote --exit-code origin refs/heads/retained",
+                self.repo.0.display()
+            ),
+            Output {
+                status,
+                stdout: String::new(),
+                stderr: "scripted origin result".into(),
+            },
+        );
+    }
+}
+
+impl Shell for BranchGit {
+    fn run(&self, program: &str, args: &[String]) -> crate::error::Result<Output> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("{program} {}", args.join(" ")));
+        if args.get(2).is_some_and(|arg| arg == "ls-remote") {
+            self.ls_remote.run(program, args)
+        } else {
+            crate::shell::System::default().run(program, args)
+        }
+    }
+}
+
 #[test]
 fn missing_mark_branch_observation_is_host_owned_and_guarded_on_import() {
     let fixture = Fixture::new();
-    let checked = check();
+    let git = BranchGit::new();
+    let checked = git.checked();
+    git.answer(2);
     crate::items::record(
         &fixture.ledger,
         crate::items::Item {
@@ -271,34 +339,25 @@ fn missing_mark_branch_observation_is_host_owned_and_guarded_on_import() {
         },
     )
     .unwrap();
-    for reference in ["refs/heads/retained", "refs/remotes/origin/retained"] {
-        fixture.shell.on_output(
-            &format!("git -C /execution-only/repo show-ref --verify --quiet {reference}"),
-            Output {
-                status: 1,
-                stdout: String::new(),
-                stderr: String::new(),
-            },
-        );
-    }
-    let node = Node::new(&fixture.shell, &fixture.ledger, &fixture.policy, "/home");
+    let node = Node::new(&git, &fixture.ledger, &fixture.policy, "/home");
     let mut branches = peers::Branches::default();
     fixture.sample(100);
     assert_eq!(branches.observe(&node, &[], 100).unwrap(), []);
     let item = crate::items::list(&fixture.ledger).unwrap().remove(0);
-    assert!(item.branch.as_ref().unwrap().landed);
+    assert_eq!(item.branch.as_ref().unwrap().gone, Some(100));
+    assert!(!item.branch.as_ref().unwrap().landed);
     assert_eq!(item.branch_checked_ms, Some(100));
     assert!(
         crate::done::list(&fixture.ledger).unwrap().is_empty(),
         "no mark was invented"
     );
     assert_eq!(branches.results()[0].measured_ms, 100);
-    let calls = fixture.shell.calls.lock().unwrap().len();
+    let calls = git.calls.lock().unwrap().len();
     branches
         .observe(&node, std::slice::from_ref(&checked), 200)
         .unwrap();
     assert_eq!(
-        fixture.shell.calls.lock().unwrap().len(),
+        git.calls.lock().unwrap().len(),
         calls,
         "interests share the hourly bound"
     );
@@ -321,41 +380,41 @@ fn missing_mark_branch_observation_is_host_owned_and_guarded_on_import() {
 #[test]
 fn failed_branch_observation_retains_success_and_measurement_time() {
     let fixture = Fixture::new();
-    let checked = check();
-    let missing = "git -C /execution-only/repo show-ref --verify --quiet refs/heads/retained";
-    fixture.shell.on_output(
-        missing,
-        Output {
-            status: 1,
-            stdout: String::new(),
-            stderr: String::new(),
-        },
-    );
-    fixture.shell.on_output(
-        "git -C /execution-only/repo show-ref --verify --quiet refs/remotes/origin/retained",
-        Output {
-            status: 1,
-            stdout: String::new(),
-            stderr: String::new(),
-        },
-    );
-    let node = Node::new(&fixture.shell, &fixture.ledger, &fixture.policy, "/home");
+    let git = BranchGit::new();
+    let checked = git.checked();
+    git.answer(2);
+    let node = Node::new(&git, &fixture.ledger, &fixture.policy, "/home");
     let mut branches = peers::Branches::default();
     fixture.sample(100);
     branches
         .observe(&node, std::slice::from_ref(&checked), 100)
         .unwrap();
     let successful = branches.results();
-    fixture.shell.on_output(
-        missing,
-        Output {
-            status: 2,
-            stdout: String::new(),
-            stderr: "cannot observe branch".into(),
-        },
+    assert_eq!(successful[0].checked.branch.gone, Some(100));
+    // Another observer spends the reservation just as this one becomes due.
+    assert!(
+        crate::host_store::reserve_branch_probe(
+            &fixture.ledger,
+            git.repo.0.join(".git").to_str().unwrap(),
+            &checked.branch.name,
+            3_600_100,
+            3_600_000,
+        )
+        .unwrap()
     );
     fixture.sample(3_600_100);
-    let gaps = branches.observe(&node, &[checked], 3_600_100).unwrap();
+    assert_eq!(
+        branches
+            .observe(&node, std::slice::from_ref(&checked), 3_600_100)
+            .unwrap(),
+        []
+    );
+    assert_eq!(branches.results(), successful);
+    assert_eq!(git.ls_remote.calls.lock().unwrap().len(), 1);
+
+    git.answer(128);
+    fixture.sample(7_200_100);
+    let gaps = branches.observe(&node, &[checked], 7_200_100).unwrap();
     assert_eq!(gaps.len(), 1);
     assert_eq!(gaps[0].availability, Availability::Failed);
     assert_eq!(branches.results(), successful);
@@ -374,6 +433,70 @@ fn failed_branch_observation_retains_success_and_measurement_time() {
         1,
         "cold branch failures must be exported without a successful branches domain"
     );
+}
+
+#[test]
+fn missing_mark_peer_proof_is_saved_until_references_are_released() {
+    let execution = Fixture::new();
+    let origin = Fixture::new();
+    let git = BranchGit::new();
+    let checked = git.checked();
+    record_missing_peer(&origin, &checked);
+    let ticket = serde_json::from_value(json!({
+        "id": "active-ticket", "request": {"id": checked.item,
+            "action": {"type":"place"}, "cwd": git.repo.0, "owner": "owner"},
+        "created_ms": 1, "state": "pending", "waiting": false, "notified": false,
+    }))
+    .unwrap();
+    crate::store::write(&origin.ledger, |tx| {
+        crate::tables::sync_tickets(tx, &[ticket])
+    })
+    .unwrap();
+    let fleet = origin.fleet();
+    let node = Node::new(&git, &execution.ledger, &execution.policy, "/home");
+    let mut publisher = Publisher::new().unwrap();
+    let mut branches = peers::Branches::default();
+    let mut ingestion = peers::Ingestion::default();
+    for (now, status, gone) in [
+        (100, 2, Some(100)),
+        (3_600_100, 0, None),
+        (7_200_100, 2, Some(7_200_100)),
+    ] {
+        git.answer(status);
+        execution.sample(now);
+        assert_eq!(
+            branches
+                .observe(&node, std::slice::from_ref(&checked), now)
+                .unwrap(),
+            []
+        );
+        let observation = branches.results().remove(0);
+        let export = peers::Export::of(
+            &publisher
+                .replace(branch_input(
+                    now,
+                    observation.checked,
+                    observation.measured_ms,
+                ))
+                .unwrap(),
+        );
+        ingestion.pushed(&fleet, &origin.host, now, export).unwrap();
+        crate::items::retire_gone_branches(&origin.ledger, now, None).unwrap();
+        let item = crate::items::list(&origin.ledger).unwrap().remove(0);
+        let branch = item.branch.unwrap();
+        assert_eq!(branch.gone, gone);
+        assert!(!branch.landed);
+        assert_eq!(item.branch_checked_ms, Some(now));
+    }
+    crate::store::write(&origin.ledger, |tx| crate::tables::sync_tickets(tx, &[])).unwrap();
+    // Neither a new peer publication nor a fresh probe is needed after release.
+    crate::items::retire_gone_branches(&origin.ledger, 7_200_100 + crate::node::STALE_MS + 1, None)
+        .unwrap();
+    let item = crate::items::list(&origin.ledger).unwrap().remove(0);
+    assert!(item.branch.is_none());
+    assert_eq!(item.branch_retired, Some(checked.branch.name));
+    assert_eq!(item.branch_checked_ms, Some(7_200_100));
+    assert_eq!(crate::done::list(&origin.ledger).unwrap(), []);
 }
 
 #[test]
@@ -1215,7 +1338,13 @@ fn marked_item(fixture: &Fixture, host: &str) -> crate::done::Mark {
 #[test]
 fn marked_items_are_not_missing_mark_interests_or_check_timestamp_updates() {
     let fixture = Fixture::new();
-    let mark = marked_item(&fixture, "local");
+    let git = BranchGit::new();
+    git.answer(2);
+    let mut mark = marked_item(&fixture, "local");
+    let mut item = crate::items::list(&fixture.ledger).unwrap().remove(0);
+    item.branch = Some(git.checked().branch);
+    mark.branch.clone_from(&item.branch);
+    crate::store::write(&fixture.ledger, |tx| crate::tables::sync_items(tx, &[item])).unwrap();
     crate::host_store::put_marks(
         &fixture.ledger,
         &BTreeMap::from([(crate::done::key(&mark), mark)]),
@@ -1223,32 +1352,19 @@ fn marked_items_are_not_missing_mark_interests_or_check_timestamp_updates() {
     .unwrap();
     fixture.sample(100);
     assert_eq!(peers::interests(&fixture.ledger, "local", 100).unwrap(), []);
-    for reference in ["refs/heads/retained", "refs/remotes/origin/retained"] {
-        fixture.shell.on_output(
-            &format!("git -C /execution-only/repo show-ref --verify --quiet {reference}"),
-            Output {
-                status: 1,
-                stdout: String::new(),
-                stderr: String::new(),
-            },
-        );
-    }
-    let node = Node::new(&fixture.shell, &fixture.ledger, &fixture.policy, "/home");
+    let node = Node::new(&git, &fixture.ledger, &fixture.policy, "/home");
     let mut branches = peers::Branches::default();
     assert_eq!(branches.observe(&node, &[], 100).unwrap(), []);
     assert!(
-        !fixture.shell.calls.lock().unwrap().is_empty(),
+        !git.ls_remote.calls.lock().unwrap().is_empty(),
         "the marked branch really was observed"
     );
     let item = crate::items::list(&fixture.ledger).unwrap().remove(0);
     assert_eq!(item.branch_checked_ms, None);
-    assert!(
-        crate::done::list(&fixture.ledger).unwrap()[0]
-            .branch
-            .as_ref()
-            .unwrap()
-            .landed
-    );
+    let marks = crate::done::list(&fixture.ledger).unwrap();
+    let branch = marks[0].branch.as_ref().unwrap();
+    assert_eq!(branch.gone, Some(100));
+    assert!(!branch.landed);
 }
 
 #[test]

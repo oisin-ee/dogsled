@@ -4,6 +4,12 @@
 mod command;
 mod peer_rows;
 pub(crate) const PEER_SCHEMA: &str = peer_rows::SCHEMA;
+pub(crate) const BRANCH_PROBE_SCHEMA: &str = "CREATE TABLE retained_branch_probes (
+ git_dir TEXT NOT NULL,
+ branch TEXT NOT NULL,
+ attempted_ms INTEGER NOT NULL CHECK (attempted_ms >= 0),
+ PRIMARY KEY (git_dir,branch)
+) STRICT;";
 #[cfg(test)]
 mod tests;
 pub(crate) use command::{Command, fault, run};
@@ -12,7 +18,7 @@ use crate::error::{Error, Result};
 use crate::ledger::Ledger;
 use crate::rows::{self, Columns};
 use rusqlite::types::Value as Sql;
-use rusqlite::{Row, Transaction};
+use rusqlite::{Row, Transaction, params};
 use std::collections::{BTreeMap, BTreeSet};
 
 fn invalid(text: &str) -> Error {
@@ -469,6 +475,7 @@ r#"CREATE TABLE host_marks_entries (
  branch_name TEXT,
  branch_ahead INTEGER CHECK (branch_ahead >= 0),
  branch_landed INTEGER CHECK (branch_landed IN (0,1)),
+ branch_gone INTEGER CHECK (branch_gone >= 0),
  detached INTEGER NOT NULL CHECK (detached IN (0,1)),
  reply_present INTEGER NOT NULL CHECK(reply_present IN (0,1)),
  reply_seq INTEGER CHECK (reply_seq >= 0),
@@ -2671,6 +2678,7 @@ fn put_marks_entries(
         columns.text("branch_name", Some(&value.name));
         columns.number("branch_ahead", Some(value.ahead))?;
         columns.flag("branch_landed", value.landed);
+        columns.number("branch_gone", value.gone)?;
     }
     columns.flag("detached", value.detached);
     columns.flag("reply_present", value.reply.is_some());
@@ -2765,6 +2773,7 @@ fn load_marks_entries(
                         name: rows::required(row, "branch_name")?,
                         ahead: number::<u64>(row, "branch_ahead")?,
                         landed: row.get("branch_landed")?,
+                        gone: optional_number::<u64>(row, "branch_gone")?,
                     })
                 } else {
                     None
@@ -3550,6 +3559,28 @@ pub(crate) fn replace_snapshot(tx: &Transaction<'_>, value: &crate::node::Snapsh
     tx.execute("DELETE FROM host_snapshot WHERE row_key='local'", [])?;
     put_snapshot_row(tx, "local", value)
 }
+/// Reserve an attempt before the network call, even if the service restarts or Git fails.
+pub(crate) fn reserve_branch_probe(
+    ledger: &Ledger,
+    git_dir: &str,
+    branch: &str,
+    now: u64,
+    interval: u64,
+) -> Result<bool> {
+    crate::store::write(ledger, |tx| {
+        if let Some(cutoff) = now.checked_sub(interval) {
+            tx.execute(
+                "DELETE FROM retained_branch_probes WHERE attempted_ms <= ?1",
+                [rows::integer(cutoff)?],
+            )?;
+        }
+        Ok(tx.execute(
+            "INSERT INTO retained_branch_probes(git_dir,branch,attempted_ms) VALUES(?1,?2,?3) ON CONFLICT (git_dir,branch) DO NOTHING",
+            params![git_dir, branch, rows::integer(now)?],
+        )? != 0)
+    })
+}
+
 pub(crate) fn watchdog(ledger: &Ledger) -> Result<Option<crate::watchdog::State>> {
     crate::store::read(ledger, watchdog_rows)
 }

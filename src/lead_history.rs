@@ -630,8 +630,9 @@ mod tests {
         )?;
         store::release();
         let old = rusqlite::Connection::open(ledger.dir.join("state.db"))?;
+        store::remove_revision_12(&old)?;
         old.execute_batch(
-            "DROP TABLE lead_receipts; DROP TABLE lead_members;
+            "DROP TABLE lead_members;
              DROP TABLE store_revision; PRAGMA user_version=10;",
         )?;
         drop(old);

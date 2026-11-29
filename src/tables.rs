@@ -87,6 +87,8 @@ CREATE TABLE items (
     branch_name TEXT,
     branch_ahead INTEGER,
     branch_landed INTEGER,
+    branch_gone INTEGER CHECK (branch_gone >= 0),
+    branch_retired TEXT,
     recovery_host TEXT,
     recovery_repository TEXT,
     recovery_id TEXT,
@@ -440,7 +442,9 @@ fn save_item(tx: &Transaction<'_>, item: &Item) -> Result<()> {
         columns.text("branch_name", Some(&branch.name));
         columns.number("branch_ahead", Some(branch.ahead))?;
         columns.flag("branch_landed", branch.landed);
+        columns.number("branch_gone", branch.gone)?;
     }
+    columns.text("branch_retired", item.branch_retired.as_deref());
     let mut predecessors = Vec::new();
     if let Some(recovery) = &item.recovery {
         columns.text("recovery_host", Some(&recovery.host));
@@ -483,6 +487,7 @@ fn item_row(tx: &Transaction<'_>, row: &Row<'_>) -> Result<Item> {
             landed: row
                 .get::<_, Option<bool>>("branch_landed")?
                 .unwrap_or_default(),
+            gone: number(row, "branch_gone")?,
         }),
         None => None,
     };
@@ -516,6 +521,7 @@ fn item_row(tx: &Transaction<'_>, row: &Row<'_>) -> Result<Item> {
         job_ended_ms: number(row, "job_ended_ms")?,
         dropped_ms: number(row, "dropped_ms")?,
         branch_checked_ms: number(row, "branch_checked_ms")?,
+        branch_retired: text(row, "branch_retired")?,
         harness: text(row, "harness")?,
         profile: text(row, "profile")?,
         model: text(row, "model")?,

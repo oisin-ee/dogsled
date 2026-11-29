@@ -115,16 +115,38 @@ pub(crate) fn validate_todo(todo: &TodoSections) -> Result<()> {
 }
 
 /// Cache only publications belonging to currently observed agent panes.
+///
+/// Every serve pass calls this. An unchanged cache is confirmed in a read transaction, so a
+/// pass takes the store's write lock only when the cached todos change.
 pub fn collect_todos(ledger: &Ledger) -> Result<()> {
     let snapshot: Option<crate::node::Snapshot> = crate::host_store::snapshot(ledger)?;
-    crate::store::write(ledger, |tx| {
+    let panes: Vec<String> = snapshot
+        .map(|snapshot| {
+            snapshot
+                .probe
+                .agent_panes
+                .into_iter()
+                .map(|agent| agent.pane)
+                .collect()
+        })
+        .unwrap_or_default();
+    let live = |tx: &rusqlite::Transaction<'_>| -> Result<Vec<TodoSections>> {
         let mut todos = Vec::new();
-        if let Some(snapshot) = snapshot {
-            for agent in snapshot.probe.agent_panes {
-                if let Some(todo) = state::todo(tx, "published", &agent.pane)? {
-                    todos.push(todo);
-                }
+        for pane in &panes {
+            if let Some(todo) = state::todo(tx, "published", pane)? {
+                todos.push(todo);
             }
+        }
+        Ok(todos)
+    };
+    if crate::store::read(ledger, |tx| Ok(live(tx)? == state::todos(tx, "cached")?))? {
+        return Ok(());
+    }
+    // Decide again under the write lock: a publication can change after the read.
+    crate::store::write(ledger, |tx| {
+        let todos = live(tx)?;
+        if todos == state::todos(tx, "cached")? {
+            return Ok(());
         }
         state::cache_todos(tx, &todos)
     })
@@ -1436,6 +1458,35 @@ mod tests {
         assert_eq!(cached_todos(&ledger).unwrap(), Vec::<TodoSections>::new());
         collect_todos(&ledger).unwrap();
         assert_eq!(cached_todos(&ledger).unwrap(), vec![todo.clone()]);
+        // An unchanged pass rewrites nothing. Count every rewrite of the cache in this test
+        // store: `cache_todos` deletes the cached snapshots before it inserts them again.
+        crate::store::write(&ledger, |tx| {
+            tx.execute_batch(
+                "CREATE TABLE test_cache_rewrites (at INTEGER);
+                 CREATE TRIGGER test_cache_rewrite AFTER DELETE ON todo_snapshots
+                 WHEN old.lane = 'cached' BEGIN INSERT INTO test_cache_rewrites VALUES (1); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        let rewrites = || {
+            crate::store::read(&ledger, |tx| {
+                Ok(
+                    tx.query_row("SELECT COUNT(*) FROM test_cache_rewrites", [], |row| {
+                        row.get::<_, i64>(0)
+                    })?,
+                )
+            })
+            .unwrap()
+        };
+        collect_todos(&ledger).unwrap();
+        assert_eq!(rewrites(), 0);
+        let mut changed = todo.clone();
+        changed.revision += 1;
+        crate::store::write(&ledger, |tx| state::put_todo(tx, "published", &changed)).unwrap();
+        collect_todos(&ledger).unwrap();
+        assert_eq!(cached_todos(&ledger).unwrap(), vec![changed]);
+        assert_eq!(rewrites(), 1);
         let mut invalid = todo;
         invalid.pane = "another".into();
         invalid.revision = 0;
@@ -2146,6 +2197,7 @@ mod tests {
             name: "feat/x".into(),
             ahead: u64::from(!landed),
             landed,
+            gone: None,
         };
         let closed = |id: &str, landed, dropped_ms| Item {
             closed_ms: Some(NOW - 1),
@@ -2194,6 +2246,7 @@ mod tests {
                 name: "feature".into(),
                 ahead: 1,
                 landed: false,
+                gone: None,
             }),
             ..item("retained", "8103", "also-gone")
         };
