@@ -2,7 +2,9 @@
 //! fleet projections and their revisions never become peer inputs.
 
 use super::project::inbox::{DOMAIN as OWNER_INBOX, OwnerInbox, PeerInboxes};
+use super::project::lead_teams::{DOMAIN as LEAD_TEAMS, HostLeadTeams};
 use super::project::pull_requests::{HostPullRequests, PeerPullRequests};
+use super::project::repository_decisions::{DOMAIN as REPOSITORY_DECISIONS, HostDecisions};
 use super::pull_requests::DOMAIN as PULL_REQUESTS;
 use super::{Availability, Domains, Gap, PeerSource, Published, VERSION};
 use crate::drop::Checked;
@@ -113,7 +115,7 @@ pub(crate) fn exportable(local: &Domains) -> Domains {
         .get_mut("host")
         .and_then(serde_json::Value::as_object_mut)
     {
-        for domain in [OWNER_INBOX, PULL_REQUESTS] {
+        for domain in [OWNER_INBOX, PULL_REQUESTS, LEAD_TEAMS, REPOSITORY_DECISIONS] {
             if let Some(extension) = local.get(domain) {
                 host.insert(domain.into(), extension.clone());
             }
@@ -188,6 +190,22 @@ impl Export {
             if serde_json::to_vec(&value)?.len() < limit {
                 return Ok(value);
             }
+        }
+        if let Some(teams) = value.pointer_mut("/local/host/lead_teams")
+            && teams.get("data").is_some()
+        {
+            *teams = serde_json::to_value(HostLeadTeams::TooLarge)?;
+            if serde_json::to_vec(&value)?.len() < limit {
+                return Ok(value);
+            }
+        }
+        if let Some(host) = value
+            .pointer_mut("/local/host")
+            .and_then(serde_json::Value::as_object_mut)
+            && host.remove(REPOSITORY_DECISIONS).is_some()
+            && serde_json::to_vec(&value)?.len() < limit
+        {
+            return Ok(value);
         }
         if let Some(inbox) = value.pointer_mut("/local/host/owner_inbox")
             && inbox.get("items").is_some()
@@ -525,6 +543,8 @@ type Previous = (Vec<String>, Option<Cached>);
 pub(super) struct PeerExtensions {
     pub(super) inboxes: PeerInboxes,
     pub(super) pull_requests: PeerPullRequests,
+    pub(super) lead_teams: BTreeMap<String, Arc<HostLeadTeams>>,
+    pub(super) repository_decisions: BTreeMap<String, Arc<HostDecisions>>,
 }
 
 #[derive(Default)]
@@ -532,6 +552,8 @@ pub(crate) struct Ingestion {
     pub(super) ownership: Ownership,
     pub(super) inbox: Option<Arc<OwnerInbox>>,
     pub(super) pull_requests: Option<Arc<HostPullRequests>>,
+    pub(super) lead_teams: Option<Arc<HostLeadTeams>>,
+    pub(super) repository_decisions: Option<Arc<HostDecisions>>,
     export: Option<Export>,
     pub source: Option<PeerSource>,
     pub cached: Option<Cached>,
@@ -553,6 +575,8 @@ impl Ingestion {
         self.export = None;
         self.inbox = None;
         self.pull_requests = None;
+        self.lead_teams = None;
+        self.repository_decisions = None;
         self.forced = true;
     }
 
@@ -619,6 +643,13 @@ impl Ingestion {
         self.pull_requests = wire_host
             .get(PULL_REQUESTS)
             .map(|value| Arc::new(serde_json::from_value(value.clone()).unwrap_or_default()));
+        self.lead_teams = wire_host
+            .get(LEAD_TEAMS)
+            .map(|value| Arc::new(serde_json::from_value(value.clone()).unwrap_or_default()));
+        self.repository_decisions = wire_host
+            .get(REPOSITORY_DECISIONS)
+            .and_then(|value| serde_json::from_value(value.clone()).ok())
+            .map(Arc::new);
         let changed = self.export.as_ref().is_none_or(|old| {
             old.epoch != export.epoch || old.local_revision != export.local_revision
         });
@@ -664,6 +695,8 @@ impl Ingestion {
         let snapshot = report.as_ref().and_then(|report| report.snapshot.as_ref());
         self.inbox = None;
         self.pull_requests = None;
+        self.lead_teams = None;
+        self.repository_decisions = None;
         self.ownership.current = false;
         if snapshot.is_some_and(|snapshot| snapshot.fresh(now)) {
             self.ownership

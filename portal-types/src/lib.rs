@@ -60,6 +60,10 @@ pub struct PortalSnapshot {
     pub repos: Option<agents::RepoList>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull_requests: Option<lead_work::PullRequestIndex>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead_teams: Option<Vec<lead_work::LeadTeam>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository_decisions: Option<Vec<lead_work::RepositoryDecision>>,
     /// The fleet switch. Absent when autonomy could not be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub autonomy: Option<autonomy::AutonomyView>,

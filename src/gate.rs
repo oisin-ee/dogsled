@@ -318,6 +318,7 @@ mod tests {
             group,
             kind: "agent".into(),
             id: id.into(),
+            lead_id: None,
             name: id.into(),
             what: "pi".into(),
             host: "local".into(),

@@ -1,6 +1,6 @@
-//! Cached GitHub evidence for the leads' pull requests.
+//! Service evidence for lead teams, landings and repository decisions.
 
-use crate::ObservationAvailability;
+use crate::{ObservationAvailability, agents::AgentAddress};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,7 +25,8 @@ pub struct RepositoryPulls {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullRequestRow {
-    pub lead_id: String,
+    /// Absent for a pull request indexed for an unled branch.
+    pub lead_id: Option<String>,
     pub member_id: Option<String>,
     pub number: u64,
     pub title: String,
@@ -59,4 +60,67 @@ pub enum PullRequestChecks {
     Error,
     Failure,
     Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeadTeam {
+    pub lead_id: String,
+    pub members: Vec<TeamMember>,
+    pub receipts: Vec<LeadReceipt>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamMember {
+    pub item_id: String,
+    pub kind: TeamMemberKind,
+    pub address: Option<AgentAddress>,
+    pub name: String,
+    pub state: TeamMemberState,
+    pub branch: Option<String>,
+    pub closed_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TeamMemberKind {
+    Agent,
+    Job,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TeamMemberState {
+    Working,
+    Blocked,
+    Done,
+    Closed,
+    Dropped,
+    Ended,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeadReceipt {
+    pub repository: String,
+    pub number: u64,
+    pub head_ref: String,
+    pub merge_oid: Option<String>,
+    pub merged_ms: Option<u64>,
+    pub branch_removed: Option<bool>,
+    pub workers_closed: u64,
+    pub jobs_closed: u64,
+    pub recorded_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositoryDecision {
+    pub repository: String,
+    pub branches: Vec<UnledBranch>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnledBranch {
+    pub host: String,
+    pub name: String,
+    pub ahead: u64,
+    pub pull_request: Option<(u64, PullRequestState)>,
 }

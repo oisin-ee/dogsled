@@ -18,7 +18,7 @@ const VERSION: i64 = 10;
 /// same version keeps using an upgraded store and ignores what it does not know. A store
 /// with no revision record is at revision `VERSION`. A higher revision, from a newer
 /// release, is used as it is and never lowered.
-const REVISION: i64 = 12;
+const REVISION: i64 = 13;
 
 /// The store's additive revision. It is not in `user_version`, which older releases check.
 pub(crate) const REVISION_SCHEMA: &str = "
@@ -37,6 +37,7 @@ pub(crate) fn schema() -> String {
         crate::launch_store::SCHEMA,
         crate::lead_store::SCHEMA,
         crate::lead_history::SCHEMA,
+        crate::lead_receipts::SCHEMA,
         crate::leads::requests::SCHEMA,
         crate::autonomy::SCHEMA,
         crate::web_store::SCHEMA,
@@ -112,6 +113,9 @@ fn revise(connection: &mut Connection, from: i64) -> Result<()> {
     if from < 11 {
         // Backfill uses the current item reader, including the revision 12 column.
         crate::lead_history::backfill(&tx, crate::ledger::now_ms())?;
+    }
+    if from < 13 {
+        tx.execute_batch(crate::lead_receipts::SCHEMA)?;
     }
     tx.execute_batch(REVISION_SCHEMA)?;
     tx.execute(
@@ -430,8 +434,13 @@ pub(crate) fn items(ledger: &Ledger) -> Result<serde_json::Value> {
     })
 }
 
-/// The tables and columns that store revision 12 adds, removed again, so that a test can
-/// emulate a store written before it.
+/// The table that store revision 13 adds, removed again, so that a test can emulate a store
+/// written before it.
+#[cfg(test)]
+pub(crate) const REVISION_13_LAYOUT_REMOVAL: &str = "DROP TABLE lead_receipts;";
+
+/// The tables and columns that store revision 12 adds, removed again. A store before revision
+/// 12 also lacks every later revision: remove those first.
 #[cfg(test)]
 pub(crate) const REVISION_12_LAYOUT_REMOVAL: &str = "ALTER TABLE items DROP COLUMN branch_retired;
      ALTER TABLE items DROP COLUMN branch_gone;
@@ -441,6 +450,7 @@ pub(crate) const REVISION_12_LAYOUT_REMOVAL: &str = "ALTER TABLE items DROP COLU
 
 #[cfg(test)]
 pub(crate) fn remove_revision_12(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(REVISION_13_LAYOUT_REMOVAL)?;
     conn.execute_batch(REVISION_12_LAYOUT_REMOVAL)?;
     conn.execute_batch("UPDATE store_revision SET revision = 11;")
 }
@@ -751,12 +761,34 @@ mod tests {
         );
         read(&ledger, |tx| {
             assert_eq!(version(tx)?, 10);
-            assert_eq!(revision(tx)?, 12);
+            assert_eq!(revision(tx)?, REVISION);
             assert!(crate::tables::items(tx)?[0].branch_retired.is_none());
             Ok(())
         })
         .unwrap();
         std::fs::remove_dir_all(ledger.dir).unwrap();
+    }
+
+    #[test]
+    fn receipt_revision_upgrades_in_place() -> Result<()> {
+        let ledger = Ledger::temporary();
+        write(&ledger, |tx| sync_items(tx, &[item("keep")]))?;
+        release();
+        let connection = Connection::open(ledger.dir.join("state.db"))?;
+        connection.execute_batch(REVISION_13_LAYOUT_REMOVAL)?;
+        connection.execute_batch("UPDATE store_revision SET revision = 12;")?;
+        drop(connection);
+        assert_eq!(items(&ledger)?, json!([item("keep")]));
+        read(&ledger, |tx| {
+            assert_eq!(version(tx)?, 10);
+            assert_eq!(revision(tx)?, 13);
+            assert_eq!(
+                tx.query_row("SELECT count(*) FROM lead_receipts", [], |row| row
+                    .get::<_, i64>(0))?,
+                0
+            );
+            Ok(())
+        })
     }
 
     #[test]

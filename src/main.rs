@@ -35,6 +35,7 @@ mod jobs;
 mod launch;
 mod launch_store;
 mod lead_history;
+mod lead_receipts;
 mod lead_store;
 #[cfg_attr(not(test), expect(dead_code, reason = "wired by lead lifetime in L2"))]
 mod leads;
