@@ -1,7 +1,8 @@
 //! Service-lifetime peer workers. Each discovered peer owns one held observation session.
 
 use super::peer_channel::{Connection, Registry, Session, Start};
-use super::peers::{self, Ingestion};
+use super::peers::{self, Ingestion, PeerExtensions};
+use super::project::pull_requests::HostPullRequests;
 use super::{Availability, Gap, PeerSource, Publication};
 use crate::error::{Error, Result};
 use crate::hosts::{Fleet, Host, HostReport};
@@ -21,6 +22,7 @@ pub(super) struct State {
     cached: Option<crate::hosts::Cached>,
     ownership: peers::Ownership,
     inbox: Option<Arc<super::project::inbox::OwnerInbox>>,
+    pull_requests: Option<Arc<HostPullRequests>>,
 }
 
 pub(super) fn receipt(
@@ -174,7 +176,7 @@ impl Observers {
     ) -> Result<()> {
         let local = self.projector.inputs(fleet, input);
         let mut ownership = BTreeMap::new();
-        let mut inboxes = BTreeMap::new();
+        let mut extensions = PeerExtensions::default();
         for host in self.hosts.iter().filter(|host| !host.is_local()) {
             let state = self
                 .workers
@@ -199,7 +201,10 @@ impl Observers {
             owned.current &= source.availability == Availability::Available && report.fresh(now);
             ownership.insert(host.id.clone(), owned);
             if let Some(inbox) = state.inbox {
-                inboxes.insert(host.id.clone(), inbox);
+                extensions.inboxes.insert(host.id.clone(), inbox);
+            }
+            if let Some(pulls) = state.pull_requests {
+                extensions.pull_requests.insert(host.id.clone(), pulls);
             }
             peer_gaps(host, &report, source, &state.gaps, input, now);
             reports.push(report);
@@ -210,7 +215,7 @@ impl Observers {
             &fleet.policy.into(),
             input,
             ownership,
-            &inboxes,
+            &extensions,
         )
     }
 }
@@ -443,6 +448,8 @@ impl Driver<'_> {
         state.ownership.clone_from(&ingestion.ownership);
         let inbox_changed = state.inbox != ingestion.inbox;
         state.inbox.clone_from(&ingestion.inbox);
+        let pulls_changed = state.pull_requests != ingestion.pull_requests;
+        state.pull_requests.clone_from(&ingestion.pull_requests);
         let gaps = ingestion.gaps();
         let gaps_changed = state.gaps != gaps;
         state.gaps = gaps;
@@ -454,6 +461,7 @@ impl Driver<'_> {
             || gaps_changed
             || ownership_changed
             || inbox_changed
+            || pulls_changed
             || local_changes != 0
         {
             self.dirty.mark(PEERS | local_changes);
