@@ -1057,6 +1057,154 @@ pub fn settlements(fleet: &Fleet) -> Result<Value> {
     Ok(json!(pending))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProviderRelease {
+    version: u32,
+    execution: ExecutionRef,
+    binding: crate::unit_transport::Binding,
+    // This is the provider's disposition, not proof of a worker's terminal state.
+    #[serde(rename = "disposition")]
+    _disposition: ReleaseDisposition,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ReleaseDisposition {
+    Returned,
+    Stopped,
+    Done,
+    Dropped,
+}
+
+fn release(fleet: &Fleet, marker: &ProviderRelease) -> Result<Value> {
+    use crate::launch::{ReferenceRelease, ReleasedReference};
+
+    if marker.version != 1 {
+        return Err(conflict("unsupported provider release version"));
+    }
+    let ledger = fleet.ledger;
+    let id = &marker.execution.request_id;
+    crate::jobs::validate_id(id)?;
+    let pending = admissions::lock(ledger, id, || {
+        let mut attempt = load(ledger, &marker.execution)?;
+        let origin_host = crate::inbox::hostname();
+        let saved_origin = match &attempt.launch {
+            Some(launch) => launch.owner_host.as_deref(),
+            None => attempt.request["owner_host"].as_str(),
+        };
+        if saved_origin != Some(origin_host.as_str()) {
+            return Err(conflict(
+                "reference release does not belong to this origin host",
+            ));
+        }
+        crate::custody::locked(ledger, id, |custody| {
+            let unit = attempt
+                .unit
+                .as_mut()
+                .ok_or_else(|| conflict("not a unit request"))?;
+            let committed = unit
+                .committed
+                .as_ref()
+                .filter(|input| input.binding == marker.binding)
+                .ok_or_else(|| conflict("release binding does not match committed binding"))?;
+            if let Some(saved) = &unit.reference_release {
+                if saved.certificate.binding != committed.binding {
+                    return Err(conflict("origin reference release binding changed"));
+                }
+                return Ok(None);
+            }
+            let Some(launch) = attempt.launch.as_ref() else {
+                // A pre-dispatch abandonment has no launch to certify.
+                let reason = if unit.abandoned.is_some() {
+                    "no saved launch"
+                } else {
+                    "no terminal evidence yet"
+                };
+                return Ok(Some(reason));
+            };
+            let Some(evidence) = release_evidence(unit, launch)? else {
+                return Ok(Some("no terminal evidence yet"));
+            };
+            if attempt.host.is_none() {
+                return Ok(Some("no saved execution host"));
+            }
+            let certificate = ReferenceRelease {
+                version: 1,
+                origin_host,
+                execution: unit.execution.clone(),
+                binding: committed.binding.clone(),
+                launch: launch.clone(),
+                terminal_evidence: evidence,
+                custody_revision: custody.map_or(0, |record| record.revision),
+                released_references: [
+                    ReleasedReference::Execution,
+                    ReleasedReference::Recovery,
+                    ReleasedReference::TaskBinding,
+                    ReleasedReference::Custody,
+                ]
+                .into_iter()
+                .collect(),
+            };
+            certificate.validate()?;
+            unit.reference_release = Some(ReferenceReleaseIntent {
+                certificate,
+                acknowledgement: None,
+                reason: Some("awaiting origin reference release".into()),
+            });
+            admissions::put(ledger, id, &attempt)?;
+            Ok(None)
+        })
+    })?;
+    if let Some(reason) = pending {
+        return Ok(json!({"state":"pending","reason":reason}));
+    }
+    let intent = synchronize_release(fleet, &marker.execution)?;
+    if intent.acknowledgement.is_some() {
+        Ok(json!({"state":"acknowledged"}))
+    } else {
+        Ok(json!({"state":"pending","reason":"awaiting host release acknowledgement"}))
+    }
+}
+
+fn release_evidence(
+    unit: &Prepared,
+    launch: &crate::work::Launch,
+) -> Result<Option<crate::unit_reply::HostEvidence>> {
+    use crate::unit_reply::{HostEvidence, Refusal, RefusalKind, Stopped, StoppedKind};
+    use crate::unit_transport::ReturnedResult;
+
+    let evidence = match (&unit.returned, &unit.stopped, &unit.abandoned) {
+        (Some(_), None, None) => unit
+            .terminal_receipt
+            .as_ref()
+            .map(|receipt| HostEvidence::Returned(Box::new(receipt.clone()))),
+        (None, Some(event), None) => match &event.result {
+            ReturnedResult::Stopped { reason, .. } => {
+                Some(HostEvidence::Stopped(Box::new(Stopped {
+                    kind: StoppedKind::Stopped,
+                    launch: launch.clone(),
+                    reason: reason.clone(),
+                })))
+            }
+            ReturnedResult::Returned { .. } => {
+                return Err(conflict("invalid saved stop evidence"));
+            }
+        },
+        (None, None, Some(event)) => {
+            let NotStartedResult::NotStarted { reason } = &event.result;
+            Some(HostEvidence::Refused(Box::new(Refusal {
+                kind: RefusalKind::Refused,
+                launch: launch.clone(),
+                failed: reason.clone(),
+            })))
+        }
+        (None, None, None) => None,
+        _ => return Err(conflict("contradictory origin terminal evidence")),
+    };
+    Ok(evidence)
+}
+
 /// Only an explicit release envelope can release the task binding. Settlement delivery
 /// does not enter this path. Capture the immutable expectation before contacting the host.
 fn release_references(
@@ -1119,12 +1267,12 @@ fn release_references(
             admissions::put(fleet.ledger, &execution.request_id, &attempt)
         })
     })?;
-    synchronize_release(fleet, execution)
+    Ok(json!(synchronize_release(fleet, execution)?))
 }
 
 /// The RPC holds no admission, custody, or items lock. A lost reply leaves the exact
 /// intent durable, and a retry sends it unchanged without reopening any reference.
-fn synchronize_release(fleet: &Fleet, execution: &ExecutionRef) -> Result<Value> {
+fn synchronize_release(fleet: &Fleet, execution: &ExecutionRef) -> Result<ReferenceReleaseIntent> {
     let (host, intent) = admissions::lock(fleet.ledger, &execution.request_id, || {
         let attempt = correlate(fleet.ledger, execution)?;
         let intent = attempt
@@ -1139,7 +1287,7 @@ fn synchronize_release(fleet: &Fleet, execution: &ExecutionRef) -> Result<Value>
         Ok((host, intent))
     })?;
     if intent.acknowledgement.is_some() {
-        return Ok(json!(intent));
+        return Ok(intent);
     }
     let response = fleet.release_references(&host, &intent.certificate);
     admissions::lock(fleet.ledger, &execution.request_id, || {
@@ -1174,7 +1322,7 @@ fn synchronize_release(fleet: &Fleet, execution: &ExecutionRef) -> Result<Value>
             }
             Err(_) => (),
         }
-        let result = json!(saved);
+        let result = saved.clone();
         admissions::put(fleet.ledger, &execution.request_id, &attempt)?;
         Ok(result)
     })
@@ -1391,6 +1539,7 @@ fn dispatch(fleet: &Fleet, command: crate::cli::UnitCommand) -> Result<Value> {
             crate::launch::terminal_ack(fleet.ledger, fleet.shell, &decode(&input)?)?,
         )?),
         UnitCommand::ReleaseReferences { input } => release_references(fleet, &decode(&input)?),
+        UnitCommand::Release { input } => release(fleet, &decode(&input)?),
         UnitCommand::RetryReferenceReleases => {
             retry_reference_releases(fleet, Scope::Owner(&owner()?))
         }
@@ -1408,6 +1557,28 @@ mod stopped_tests {
     use super::*;
 
     const ID: &str = "r-1792657889925-39225-0";
+
+    #[test]
+    fn provider_release_decodes_camel_case_execution_and_binding() {
+        let marker: ProviderRelease = decode(
+            r#"{
+                "version": 1,
+                "execution": {"executor":"dogsled","ownerId":"w1:p1","requestId":"r-1792657889925-39225-0"},
+                "binding": {
+                    "contract": {"sessionId":"owner","unitId":"unit","revision":1,"contractEntryId":"entry"},
+                    "execution": {"executor":"dogsled","ownerId":"w1:p1","requestId":"r-1792657889925-39225-0"},
+                    "exportDigest": "digest"
+                },
+                "disposition": "dropped"
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(marker.version, 1);
+        assert_eq!(marker.execution.request_id, ID);
+        assert_eq!(marker.binding.execution, marker.execution);
+        assert_eq!(marker.binding.contract.contract_entry_id, "entry");
+        assert_eq!(marker.binding.export_digest, "digest");
+    }
 
     fn export() -> Value {
         let fixtures: Value = serde_json::from_str(include_str!(
