@@ -894,6 +894,14 @@ pub enum HostCommand {
         #[arg(long)]
         item: String,
     },
+    /// Drop a branch using this host's recorded item and orphan rule.
+    #[command(hide = true)]
+    DropRecorded {
+        #[arg(long)]
+        item: String,
+        #[arg(long)]
+        branch: String,
+    },
     /// Register retained branch interests and return the last published observations.
     RefreshBranches {
         #[arg(long)]

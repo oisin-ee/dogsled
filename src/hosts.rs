@@ -197,6 +197,20 @@ fn autonomy_refusal(args: &[String], out: &crate::shell::Output) -> Option<crate
     .then_some(crate::error::Refusal::AutonomyUnsupported)
 }
 
+/// Classify only the old peer's clap rejection of the recorded drop command.
+fn drop_recorded_refusal(
+    args: &[String],
+    out: &crate::shell::Output,
+) -> Option<crate::error::Refusal> {
+    (args.first().map(String::as_str) == Some("drop-recorded")
+        && out.status == i32::from(crate::error::EXIT_ERROR)
+        && out
+            .stderr
+            .lines()
+            .any(|line| line == "error: unrecognized subcommand 'drop-recorded'"))
+    .then_some(crate::error::Refusal::DropUnsupported)
+}
+
 fn record_ssh_detail(target: &str, detail: &str) {
     let Some(path) = std::env::var_os(SSH_DEBUG_FILE) else {
         return;
@@ -676,8 +690,9 @@ impl<'a> Fleet<'a> {
             });
         }
         if out.status != 0
-            && let Some(refusal) =
-                agent_files_refusal(args, out).or_else(|| autonomy_refusal(args, out))
+            && let Some(refusal) = agent_files_refusal(args, out)
+                .or_else(|| autonomy_refusal(args, out))
+                .or_else(|| drop_recorded_refusal(args, out))
         {
             return Err(Error::Ssh {
                 target: host.label.clone(),
@@ -1689,6 +1704,23 @@ mod tests {
         different.stdout = String::new();
         different.stderr = format!("JSON: {rejection}");
         assert!(agent_files_refusal(&args, &different).is_none());
+    }
+
+    #[test]
+    fn legacy_drop_recorded_rejection_is_scoped_to_the_command_and_exit_code() {
+        let mut output = crate::shell::Output {
+            status: 2,
+            stdout: String::new(),
+            stderr: "error: unrecognized subcommand 'drop-recorded'\n\nUsage: dogsled host [OPTIONS] <COMMAND>\n".into(),
+        };
+        let args = ["drop-recorded".into()];
+        assert_eq!(
+            drop_recorded_refusal(&args, &output),
+            Some(Refusal::DropUnsupported)
+        );
+        assert_eq!(drop_recorded_refusal(&["snapshot".into()], &output), None);
+        output.status = SSH_FAILED;
+        assert_eq!(drop_recorded_refusal(&args, &output), None);
     }
 
     #[test]
