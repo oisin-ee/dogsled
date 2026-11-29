@@ -29,8 +29,15 @@ impl Server {
                     break;
                 }
                 let mut stream = stream.unwrap();
-                stream.set_read_timeout(Some(PROCESS_DEADLINE)).unwrap();
-                stream.set_write_timeout(Some(PROCESS_DEADLINE)).unwrap();
+                // Darwin refuses socket options once the peer has closed (EINVAL). That
+                // client is gone, so nothing is left to answer.
+                match stream
+                    .set_read_timeout(Some(PROCESS_DEADLINE))
+                    .and_then(|()| stream.set_write_timeout(Some(PROCESS_DEADLINE)))
+                {
+                    Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => continue,
+                    result => result.unwrap(),
+                }
                 let mut line = String::new();
                 if !matches!(BufReader::new(&stream).read_line(&mut line), Ok(n) if n > 0) {
                     continue;

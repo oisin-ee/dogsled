@@ -613,7 +613,9 @@ pub fn parse_proc_stat(text: &str) -> Option<CpuTicks> {
 }
 
 /// The service keeps one sampler across passes. Darwin needs two observations
-/// for interval utilization; the first pass publishes no busy fraction.
+/// for interval utilization, so the sampler's first use waits the minimum interval
+/// once: a pass without a busy fraction admits nothing, and `serve --once` has only
+/// one pass. Later passes never wait.
 /// Linux still derives its deltas from the persisted /proc/stat baseline.
 #[cfg_attr(not(target_os = "macos"), derive(Default))]
 pub(crate) enum CpuSampler {
@@ -650,8 +652,12 @@ impl CpuSampler {
                     let mut system = sysinfo::System::new()
                         .map_err(|error| Error::Invalid(format!("CPU sampler: {error}")))?;
                     system.refresh_cpu_usage();
-                    *state = Some((system, std::time::Instant::now(), None));
-                    return Ok(None);
+                    std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
+                    system.refresh_cpu_usage();
+                    let busy = (!system.cpus().is_empty())
+                        .then(|| f64::from(system.global_cpu_usage()) / 100.0);
+                    *state = Some((system, std::time::Instant::now(), busy));
+                    return Ok(busy);
                 };
                 if sampled.elapsed() >= sysinfo::MINIMUM_CPU_UPDATE_INTERVAL {
                     system.refresh_cpu_usage();
@@ -873,15 +879,16 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn the_darwin_sampler_reports_a_fraction_from_its_second_sample() {
+    fn the_darwin_sampler_reports_a_fraction_from_its_first_sample() {
         let mut sampler = CpuSampler::default();
-        assert_eq!(sampler.busy().unwrap(), None);
-        std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
         let busy = sampler
             .busy()
             .unwrap()
-            .expect("the second sample has a value");
+            .expect("the first sample has a value");
         assert!((0.0..=1.0).contains(&busy), "{busy}");
+        let started = std::time::Instant::now();
+        assert!(sampler.busy().unwrap().is_some());
+        assert!(started.elapsed() < sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
     }
 
     #[test]
