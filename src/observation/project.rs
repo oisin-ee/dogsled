@@ -739,11 +739,12 @@ fn fleet_agents(local: &LocalInputs, reports: &[HostReport], now: u64) -> Option
         .and_then(|report| report.probe.as_ref())
         .map(|probe| probe.agent_panes.as_slice())
         .unwrap_or_default();
+    let local_fresh = local_report.is_some_and(|r| r.fresh(now));
     for agent in &mut agents {
         let source = launches.iter().find(|launched| launched.pane == agent.pane);
-        agent.model = source
-            .filter(|_| local_report.is_some_and(|r| r.fresh(now)))
-            .and_then(|a| a.session.label());
+        let fresh_source = source.filter(|_| local_fresh);
+        agent.model = fresh_source.and_then(|a| a.session.label());
+        agent.said = fresh_source.and_then(|a| a.session.said.clone());
         agent.launch = source.and_then(|launched| launched.launch_progress.clone());
         agent.reply = source
             .filter(|source| source.state == agent.state)
@@ -751,14 +752,16 @@ fn fleet_agents(local: &LocalInputs, reports: &[HostReport], now: u64) -> Option
     }
     for report in reports.iter().filter(|report| !report.host.is_local()) {
         if let Some(probe) = &report.probe {
+            let fresh = report.fresh(now);
             agents.extend(probe.agent_panes.iter().map(|agent| AgentView {
                 host: report.host.label.clone(),
                 pane: agent.pane.clone(),
                 name: agent.name.clone(),
                 title: None,
-                model: report.fresh(now).then(|| agent.session.label()).flatten(),
+                model: fresh.then(|| agent.session.label()).flatten(),
+                said: fresh.then(|| agent.session.said.clone()).flatten(),
                 agent: agent.agent.clone(),
-                state: if report.fresh(now) {
+                state: if fresh {
                     agent.state.clone()
                 } else {
                     "unknown".into()
@@ -766,7 +769,7 @@ fn fleet_agents(local: &LocalInputs, reports: &[HostReport], now: u64) -> Option
                 cwd: agent.cwd.clone(),
                 repository: agent.repository.clone(),
                 blocked: None,
-                reply: report.fresh(now).then(|| reply_stamp(agent)).flatten(),
+                reply: fresh.then(|| reply_stamp(agent)).flatten(),
                 launch: agent.launch_progress.clone(),
                 autonomous: None,
                 decisions: None,

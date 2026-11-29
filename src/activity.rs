@@ -142,19 +142,6 @@ impl Pin {
     }
 }
 
-/// The newest end-of-turn message since the newest owner message, in `values` (newest
-/// first).
-fn pinned(agent: &str, values: &[Value]) -> Option<Turn> {
-    let mut pin = Pin::default();
-    for value in values {
-        if pin.finished() {
-            break;
-        }
-        pin.feed(records(agent, value, 0, &mut false));
-    }
-    pin.pinned()
-}
-
 /// One step of an agent's work: a tool call or a message.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
@@ -228,9 +215,19 @@ pub fn latest(agent: &str, values: &[Value]) -> Option<Step> {
 /// successful `end_turn` since the newest owner message. Without one, the text of its newest
 /// assistant message. Other tool calls and thinking are not part of it.
 pub fn reply(agent: &str, values: &[Value]) -> Option<String> {
-    if let Some(turn) = pinned(agent, values) {
+    let mut pin = Pin::default();
+    let mut current_turn = values;
+    for (index, value) in values.iter().enumerate() {
+        pin.feed(records(agent, value, 0, &mut false));
+        if pin.finished() {
+            current_turn = &values[..index];
+            break;
+        }
+    }
+    if let Some(turn) = pin.pinned() {
         return Some(turn.text);
     }
+    let values = current_turn;
     let texts = |content: &Value| -> Vec<String> {
         if let Some(text) = content.as_str() {
             return vec![text.to_owned()];
@@ -1611,6 +1608,33 @@ mod tests {
     }
 
     #[test]
+    fn pi_reply_stops_at_the_newest_owner_message() {
+        let lines = [
+            json!({"type":"message","message":{"role":"user","content":"Next task"}}),
+            json!({"type":"message","message":{"role":"assistant","content":"Old reply"}}),
+        ];
+        assert_eq!(reply("pi", &lines), None);
+    }
+
+    #[test]
+    fn codex_reply_stops_at_the_newest_owner_message() {
+        let lines = [
+            json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Next task"}]}}),
+            json!({"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Old reply"}]}}),
+        ];
+        assert_eq!(reply("codex", &lines), None);
+    }
+
+    #[test]
+    fn claude_reply_stops_at_the_newest_owner_message() {
+        let lines = [
+            json!({"type":"user","message":{"role":"user","content":"Next task"}}),
+            json!({"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Old reply"}]}}),
+        ];
+        assert_eq!(reply("claude", &lines), None);
+    }
+
+    #[test]
     fn strips_ansi_and_control_strings() {
         assert_eq!(
             plain("\x1b[31mred\x1b[0m\x1b]0;title\x07\x1bPdata\x1b\\\u{9b}2J\x00\nnext"),
@@ -1660,12 +1684,9 @@ mod tests {
         assert_eq!(session_tail("pi", &path).unwrap().1, Some(edge.id.clone()));
         std::fs::remove_file(path).unwrap();
         // A new owner message starts a turn that the old message does not end.
-        let mut asked = newest.clone();
+        let mut asked = newest;
         asked.insert(0, lines[0].clone());
-        assert_eq!(
-            reply("pi", &asked).as_deref(),
-            Some("Both are my cargo jobs.")
-        );
+        assert_eq!(reply("pi", &asked), None);
     }
 
     #[test]
