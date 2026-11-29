@@ -118,7 +118,7 @@ pub fn list(ledger: &Ledger) -> Result<Vec<Orphan>> {
 pub const SOCKET: &str = "sweep.sock";
 const KEEP_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Report {
     #[serde(default)]
     pub ts_ms: u64,

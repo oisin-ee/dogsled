@@ -37,7 +37,7 @@ pub(crate) struct LocalInputs {
     captured_ms: u64,
     hostname: String,
     ownership: super::peers::Ownership,
-    inventory: Option<Value>,
+    inventory: Option<Status>,
     todos: Option<Vec<TodoSections>>,
     sidebar_preferences: Option<BTreeMap<String, crate::sidebar::model::Saved>>,
     enrichment: Option<board::Enrichment>,
@@ -205,13 +205,7 @@ impl LocalInputs {
             captured_ms: input.published_ms,
             hostname: crate::inbox::hostname(),
             ownership: super::peers::Ownership::default(),
-            inventory: status.as_ref().and_then(|status| {
-                capture(
-                    "status",
-                    serde_json::to_value(status).map_err(Into::into),
-                    &mut gaps,
-                )
-            }),
+            inventory: status,
             todos,
             sidebar_preferences,
             enrichment,
@@ -228,7 +222,7 @@ impl LocalInputs {
             models,
             gaps,
         };
-        if let Some(status) = status.as_ref()
+        if let Some(status) = local.inventory.as_ref()
             && !input
                 .gaps
                 .iter()
@@ -334,28 +328,24 @@ impl Projector {
 }
 
 fn insert<T: Serialize>(views: &mut Views, key: &str, data: Option<T>, gaps: &[Gap]) -> Result<()> {
+    insert_value(views, key, serde_json::to_value(data)?, gaps)
+}
+
+fn insert_value(views: &mut Views, key: &str, data: Value, gaps: &[Gap]) -> Result<()> {
     views.insert(
         key.into(),
-        serde_json::to_value(View {
-            data,
-            gaps: gaps.to_vec(),
-        })?,
+        Value::from_iter([("data", data), ("gaps", serde_json::to_value(gaps)?)]),
     );
     Ok(())
 }
 
-fn owners<'a>(status: &'a Status, todos: &'a [TodoSections]) -> BTreeSet<&'a str> {
-    status
-        .items
+fn other_owners<'a>(
+    status: &'a Status,
+    todos: &'a [TodoSections],
+) -> impl Iterator<Item = &'a str> {
+    todos
         .iter()
-        .map(|item| item.owner_pane.as_str())
-        .chain(
-            status
-                .queue
-                .iter()
-                .map(|ticket| ticket.request.owner.as_str()),
-        )
-        .chain(todos.iter().map(|todo| todo.pane.as_str()))
+        .map(|todo| todo.pane.as_str())
         .chain(
             status
                 .hosts
@@ -370,7 +360,25 @@ fn owners<'a>(status: &'a Status, todos: &'a [TodoSections]) -> BTreeSet<&'a str
                 .iter()
                 .filter_map(|hold| hold.owner_pane.as_deref()),
         )
+}
+
+fn owners<'a>(status: &'a Status, todos: &'a [TodoSections]) -> BTreeSet<&'a str> {
+    status
+        .items
+        .iter()
+        .map(|item| item.owner_pane.as_str())
+        .chain(
+            status
+                .queue
+                .iter()
+                .map(|ticket| ticket.request.owner.as_str()),
+        )
+        .chain(other_owners(status, todos))
         .collect()
+}
+
+fn inventory_data(items: Value, queue: Value) -> Value {
+    Value::from_iter([("items", items), ("queue", queue)])
 }
 
 fn enriched(status: &Status, owner: Option<&str>, local: &LocalInputs) -> Option<Board> {
@@ -437,21 +445,15 @@ pub(super) fn compose(
     let status = local
         .inventory
         .as_ref()
-        .map(|value| -> Result<_> {
-            let mut status: Status = serde_json::from_value(value.clone())?;
+        .zip(local.watchdog.as_ref())
+        .map(|(inventory, state)| {
+            let mut status = inventory.clone();
             status.hosts.clone_from(&reports);
-            Ok(status)
-        })
-        .transpose()?;
-    let status = match (status, local.watchdog.as_ref()) {
-        (Some(status), Some(state)) => {
             let mut status = super::collect::assemble(status);
             status.stopped_activity =
                 crate::watchdog::stopped_activity_from(state, &status, local.now);
-            Some(status)
-        }
-        _ => None,
-    };
+            status
+        });
     for (domain, available) in [
         ("board", local.enrichment.is_some()),
         ("agents", local.agents.is_some()),
@@ -468,8 +470,19 @@ pub(super) fn compose(
     let views = &mut input.views;
     repos_view(views, local.repos.as_ref(), &gaps)?;
     models_view(views, local.models.as_ref(), &gaps)?;
-    insert(views, "hosts", Some(&reports), &gaps)?;
-    insert(views, "status", status.as_ref(), &gaps)?;
+    let status_data = serde_json::to_value(status.as_ref())?;
+    let hosts = if status.is_some() {
+        status_data["hosts"].clone()
+    } else {
+        serde_json::to_value(&reports)?
+    };
+    insert_value(views, "hosts", hosts, &gaps)?;
+    let inventory = if status.is_some() {
+        inventory_data(status_data["items"].clone(), status_data["queue"].clone())
+    } else {
+        Value::Null
+    };
+    insert_value(views, "status", status_data, &gaps)?;
     insert(
         views,
         "status_display",
@@ -486,14 +499,7 @@ pub(super) fn compose(
         rows: Vec::new(),
     });
     insert(views, "empty_board", empty_board, &gaps)?;
-    insert(
-        views,
-        "inventory",
-        status
-            .as_ref()
-            .map(|status| json!({"items":status.items,"queue":status.queue})),
-        &gaps,
-    )?;
+    insert_value(views, "inventory", inventory, &gaps)?;
     insert(
         views,
         "empty_inventory",
@@ -501,13 +507,7 @@ pub(super) fn compose(
         &gaps,
     )?;
     sidebar_views(views, local, &reports, status.as_ref(), limits, &gaps)?;
-    let jobs: Vec<_> = reports
-        .iter()
-        .flat_map(|report| report.jobs.iter())
-        .collect();
-    insert(views, "jobs", Some(&jobs), &gaps)?;
-    let active_jobs: Vec<_> = jobs.iter().filter(|job| job.ended_ms.is_none()).collect();
-    insert(views, "active_jobs", Some(active_jobs), &gaps)?;
+    let jobs = job_views(views, &reports, &gaps)?;
     scoped_views(views, status.as_ref(), local, &reports, &jobs, &gaps)?;
     insert(views, "findings", local.findings.as_ref(), &gaps)?;
     portal_views(
@@ -795,6 +795,37 @@ fn agents_view(views: &mut Views, agents: Option<&Vec<AgentView>>, gaps: &[Gap])
     insert(views, "agents", agents, &gaps)
 }
 
+fn job_views<'a>(
+    views: &mut Views,
+    reports: &'a [HostReport],
+    gaps: &[Gap],
+) -> Result<Vec<&'a crate::jobs::Job>> {
+    let hosts_data = &views["hosts"]["data"];
+    let mut jobs = Vec::new();
+    let mut jobs_data = Vec::new();
+    let mut active = Vec::new();
+    for (host_index, report) in reports.iter().enumerate() {
+        for (job_index, job) in report.jobs.iter().enumerate() {
+            let data = &hosts_data[host_index]["jobs"][job_index];
+            jobs.push(job);
+            jobs_data.push(data.clone());
+            if job.ended_ms.is_none() {
+                active.push(data.clone());
+            }
+        }
+    }
+    insert_value(views, "jobs", Value::Array(jobs_data), gaps)?;
+    insert_value(views, "active_jobs", Value::Array(active), gaps)?;
+    Ok(jobs)
+}
+
+#[derive(Default)]
+struct OwnerRecords {
+    items: Vec<Value>,
+    queue: Vec<Value>,
+    jobs: Vec<Value>,
+}
+
 fn scoped_views(
     views: &mut Views,
     status: Option<&Status>,
@@ -803,57 +834,76 @@ fn scoped_views(
     jobs: &[&crate::jobs::Job],
     gaps: &[Gap],
 ) -> Result<()> {
-    let hosts: Vec<_> = reports.iter().map(|report| report.host.clone()).collect();
-    let mut boards = BTreeMap::new();
-    let mut histories = BTreeMap::new();
-    let mut inventories = BTreeMap::new();
-    if let Some(status) = &status {
-        for owner in owners(status, local.todos.as_deref().unwrap_or_default()) {
-            boards.insert(owner, enriched(status, Some(owner), local));
-            let owned: BTreeSet<_> = status
-                .items
-                .iter()
-                .filter(|item| item.kind == "job" && item.owner_pane == owner)
-                .map(|item| (item.host.as_str(), item.id.as_str()))
-                .collect();
-            let history: Vec<_> = jobs
-                .iter()
-                .filter(|job| owned.contains(&(job.host.as_str(), job.id.as_str())))
-                .collect();
-            histories.insert(owner, json!({"jobs":history,"hosts":hosts}));
-            let items: Vec<_> = status
-                .items
-                .iter()
-                .filter(|item| item.owner_pane == owner)
-                .collect();
-            let queue: Vec<_> = status
-                .queue
-                .iter()
-                .filter(|ticket| ticket.request.owner == owner)
-                .collect();
-            inventories.insert(owner, Some(json!({"items":items,"queue":queue})));
+    let Some(status) = status else {
+        for key in ["boards", "inventories", "job_history", "empty_job_history"] {
+            insert_value(views, key, Value::Null, gaps)?;
+        }
+        return Ok(());
+    };
+    let status_data = &views["status"]["data"];
+    let jobs_data = &views["jobs"]["data"];
+    let mut owners: BTreeMap<_, OwnerRecords> =
+        other_owners(status, local.todos.as_deref().unwrap_or_default())
+            .map(|owner| (owner, OwnerRecords::default()))
+            .collect();
+    let mut job_owners: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
+    // Group by typed keys and reuse the JSON records at the same positions.
+    for (index, item) in status.items.iter().enumerate() {
+        let owner = item.owner_pane.as_str();
+        owners
+            .entry(owner)
+            .or_default()
+            .items
+            .push(status_data["items"][index].clone());
+        if item.kind == "job" {
+            job_owners
+                .entry((item.host.as_str(), item.id.as_str()))
+                .or_default()
+                .insert(owner);
         }
     }
-    insert(views, "boards", status.as_ref().map(|_| boards), gaps)?;
-    insert(
-        views,
-        "inventories",
-        status.as_ref().map(|_| inventories),
-        gaps,
+    for (index, ticket) in status.queue.iter().enumerate() {
+        owners
+            .entry(ticket.request.owner.as_str())
+            .or_default()
+            .queue
+            .push(status_data["queue"][index].clone());
+    }
+    for (index, job) in jobs.iter().enumerate() {
+        if let Some(owners_of_job) = job_owners.get(&(job.host.as_str(), job.id.as_str())) {
+            for &owner in owners_of_job {
+                owners
+                    .entry(owner)
+                    .or_default()
+                    .jobs
+                    .push(jobs_data[index].clone());
+            }
+        }
+    }
+
+    let hosts = serde_json::to_value(
+        reports
+            .iter()
+            .map(|report| &report.host)
+            .collect::<Vec<_>>(),
     )?;
-    insert(
-        views,
-        "job_history",
-        status.as_ref().map(|_| histories),
-        gaps,
-    )?;
-    insert(
-        views,
-        "empty_job_history",
-        status.as_ref().map(|_| json!({"jobs":[],"hosts":hosts})),
-        gaps,
-    )?;
-    Ok(())
+    let history_data =
+        |jobs| Value::from_iter([("jobs", Value::Array(jobs)), ("hosts", hosts.clone())]);
+    let mut boards = BTreeMap::new();
+    let mut histories = serde_json::Map::new();
+    let mut inventories = serde_json::Map::new();
+    for (owner, records) in owners {
+        boards.insert(owner, enriched(status, Some(owner), local));
+        histories.insert(owner.into(), history_data(records.jobs));
+        inventories.insert(
+            owner.into(),
+            inventory_data(Value::Array(records.items), Value::Array(records.queue)),
+        );
+    }
+    insert(views, "boards", Some(boards), gaps)?;
+    insert_value(views, "inventories", Value::Object(inventories), gaps)?;
+    insert_value(views, "job_history", Value::Object(histories), gaps)?;
+    insert_value(views, "empty_job_history", history_data(Vec::new()), gaps)
 }
 
 fn portal(

@@ -418,6 +418,115 @@ fn assert_owner_scoped_job_history(views: &crate::observation::Views) {
     assert_eq!(empty["hosts"], history["hosts"]);
 }
 
+fn queued_placement(id: &str, owner: &str) -> Value {
+    json!({
+        "id": id, "request": {
+            "id": id, "action": {"type": "place"}, "owner": owner, "cwd": "/work",
+            "host": null, "branch": null, "base": null, "repository": null,
+            "workspace": null, "workspace_name": null
+        },
+        "created_ms": 1, "state": "pending", "waiting": false, "waiting_until_ms": null,
+        "notified": false, "result": null, "error": null,
+        "retry": {"attempts": 0, "next_ms": 0}
+    })
+}
+
+#[test]
+fn scoped_inventory_and_job_history_keep_source_order() {
+    let ledger = Ledger::temporary();
+    let shell = crate::shell::System::default();
+    let policy = Policy::default();
+    let fleet = Fleet::cold(
+        &shell,
+        &ledger,
+        &policy,
+        "/home".into(),
+        vec![Host::local()],
+    );
+    let item_record = |id: &str, host: &str, owner: &str, kind: &str| {
+        json!({
+            "id": id, "kind": kind, "host": host, "pane": "child",
+            "owner_pane": owner, "created_ms": 1, "name": null, "closed_ms": null
+        })
+    };
+    let job = |id: &str, host: &str| {
+        json!({
+            "id": id, "host": host, "cmd": ["true"], "cwd": "/work", "owner": "execution-owner",
+            "pane": "job-pane", "state": "exited", "exit": 0, "signal": null, "reason": null,
+            "started_ms": 1, "ended_ms": 2, "timeout_ms": null, "idle_timeout_ms": null
+        })
+    };
+    let a_first = item_record("z", "local", "a", "job");
+    let b_first = item_record("same", "peer", "b", "job");
+    let c_first = item_record("ignored", "peer", "c", "agent");
+    let a_second = item_record("same", "local", "a", "job");
+    let b_second = item_record("b-child", "peer", "b", "agent");
+    let c_second = item_record("c-child", "local", "c", "agent");
+    let a_late = queued_placement("6", "a");
+    let b_late = queued_placement("5", "b");
+    let c_late = queued_placement("4", "c");
+    let a_early = queued_placement("3", "a");
+    let b_early = queued_placement("2", "b");
+    let c_early = queued_placement("1", "c");
+    let mut input = Publication {
+        published_ms: NOW,
+        sources: Sources::default(),
+        local: Domains::from([
+            (
+                "status".into(),
+                json!({
+                    "hosts": [], "orphans": [], "sweep": null,
+                    "items": [a_first, b_first, c_first, a_second, b_second, c_second],
+                    "queue": [a_late, b_late, c_late, a_early, b_early, c_early]
+                }),
+            ),
+            ("terminals".into(), json!({"agents": [], "panes": []})),
+            ("todos".into(), json!([])),
+            ("sidebar_preferences".into(), json!({})),
+        ]),
+        views: super::super::Views::default(),
+        gaps: vec![],
+    };
+
+    let local_same = job("same", "local");
+    let local_z = job("z", "local");
+    let peer_same = job("same", "peer");
+    let mut local_report = host("local", "idle");
+    local_report.probe.as_mut().unwrap().agent_panes.clear();
+    local_report.jobs = serde_json::from_value(json!([local_same, local_z])).unwrap();
+    let mut peer_report = host("peer", "working");
+    peer_report.jobs = serde_json::from_value(json!([peer_same, job("ignored", "peer")])).unwrap();
+    let local = project::Projector::default().inputs(&fleet, &input);
+    project::derive(
+        &local,
+        vec![local_report, peer_report],
+        &(&policy).into(),
+        &mut input,
+    )
+    .unwrap();
+
+    let hosts = json!([
+        {"id": "local", "label": "local"},
+        {"id": "peer", "label": "peer", "target": "peer-ssh"}
+    ]);
+    assert_eq!(
+        input.views["inventories"],
+        json!({"gaps": [], "data": {
+            "a": {"items": [a_first, a_second], "queue": [a_late, a_early]},
+            "b": {"items": [b_first, b_second], "queue": [b_late, b_early]},
+            "c": {"items": [c_first, c_second], "queue": [c_late, c_early]}
+        }})
+    );
+    assert_eq!(
+        input.views["job_history"],
+        json!({"gaps": [], "data": {
+            "a": {"jobs": [local_same, local_z], "hosts": hosts},
+            "b": {"jobs": [peer_same], "hosts": hosts},
+            "c": {"jobs": [], "hosts": hosts}
+        }})
+    );
+}
+
 #[test]
 fn all_views_share_one_capture_and_published_revision() {
     let fixture = Fixture::new();
