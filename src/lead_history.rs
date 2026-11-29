@@ -276,11 +276,9 @@ pub(crate) fn record(
         dropped_ms: None,
         recorded_ms: now,
     });
-    if row.created_ms != item.created_ms
-        || row.host != item.host
-        || row.pane != item.pane
-        || row.owner_pane != item.owner_pane
-    {
+    // A replayed registration rebuilds the item with a new `created_ms`, so the first
+    // recorded time stays and is not part of the identity.
+    if row.host != item.host || row.pane != item.pane || row.owner_pane != item.owner_pane {
         return Err(crate::error::Error::Invalid(format!(
             "lead history identity changed for {}",
             item.id
@@ -566,6 +564,33 @@ mod tests {
             4,
             "history expiry cannot remove a held item"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_replayed_registration_keeps_the_first_history_row() -> Result<()> {
+        let ledger = Ledger::temporary();
+        lead(&ledger)?;
+        items::record(
+            &ledger,
+            item("worker", "agent", "lead-pane", Some("lead-session"), 16),
+        )?;
+        let first = team(&ledger, "lead-one")?;
+        assert_eq!(first.len(), 1);
+        crate::store::write(&ledger, |tx| crate::tables::sync_items(tx, &[]))?;
+        items::record(
+            &ledger,
+            item("worker", "agent", "lead-pane", Some("lead-session"), 18),
+        )?;
+        assert_eq!(team(&ledger, "lead-one")?, first);
+
+        crate::store::write(&ledger, |tx| crate::tables::sync_items(tx, &[]))?;
+        let moved = Item {
+            pane: "other-pane".into(),
+            ..item("worker", "agent", "lead-pane", Some("lead-session"), 18)
+        };
+        let error = items::record(&ledger, moved).unwrap_err().to_string();
+        assert!(error.contains("lead history identity changed"), "{error}");
         Ok(())
     }
 
