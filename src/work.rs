@@ -3091,11 +3091,8 @@ fn finish(
         .ok_or_else(|| Error::Invalid("launch returned no pane".into()))?;
     // Queued and still-launching requests have no item: only a successful receipt
     // reaches this point. Preserve its host-clock confirmation, not admission's `now`.
-    // Only a child can be orphaned, so only a child records an owner session.
-    let owner_session = match request.action {
-        Action::Agent { .. } => owner_session(fleet, request),
-        _ => None,
-    };
+    // Both agents and jobs record a provable local owner session for lead attribution.
+    let owner_session = owner_session(fleet, request);
     let item = item(request, host.id.clone(), pane, &result, now, owner_session)?;
     record_child(fleet.ledger, &item, result)
 }
@@ -3122,8 +3119,8 @@ pub(crate) fn record_child(ledger: &Ledger, item: &Item, result: Value) -> Resul
 
 /// The owner's harness session identity, when this host can prove it.
 ///
-/// The session-ended rule needs a recorded identity. A host that cannot prove the owner
-/// is on this host records none, so the rule never applies to that item.
+/// Only the owner host can observe this identity. Lead history uses it for attribution;
+/// only agent custody uses it to decide whether the owner session ended.
 fn owner_session(fleet: &Fleet, request: &Request) -> Option<String> {
     let hostname = crate::inbox::hostname();
     if request.owner_host.as_deref() != Some(hostname.as_str()) {
@@ -3814,6 +3811,11 @@ fn decide_settlement(
 #[cfg(test)]
 pub(crate) fn settled(ledger: &Ledger, id: &str, now: u64) -> Result<bool> {
     Ok(matches!(settlement(ledger, id, now)?, Settlement::Settled))
+}
+
+#[test]
+fn a_job_launched_by_a_local_lead_joins_its_team() -> Result<()> {
+    crate::work_tests::assert_a_job_launched_by_a_local_lead_joins_its_team()
 }
 
 #[test]
