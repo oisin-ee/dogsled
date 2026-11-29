@@ -269,30 +269,23 @@ fn captured_findings(
 ) -> Result<BTreeMap<String, crate::gate::Findings>> {
     let terminals = terminals
         .ok_or_else(|| Error::Invalid("owner findings: local panes unavailable".into()))?;
-    owners(status, todos)
+    let mut sessions = BTreeMap::new();
+    for agent in &terminals.agents {
+        sessions
+            .entry(agent.pane.as_str())
+            .or_insert(agent.agent_session.as_deref());
+    }
+    let owners = owners(status, todos)
         .into_iter()
-        .map(|owner| {
-            let finding = if let Some(report) = &status.sweep {
-                let session = terminals
-                    .agents
-                    .iter()
-                    .find(|agent| agent.pane == owner)
-                    .and_then(|agent| agent.agent_session.as_deref());
-                crate::gate::findings_from(
-                    owner,
-                    report,
-                    &status.items,
-                    &terminals.panes,
-                    launches,
-                    custody,
-                    session,
-                )
-            } else {
-                crate::gate::Findings::default()
-            };
-            Ok((owner.to_owned(), finding))
-        })
-        .collect()
+        .map(|owner| (owner, sessions.get(owner).copied().flatten()));
+    Ok(crate::gate::findings_by_owner(
+        owners,
+        status.sweep.as_ref(),
+        &status.items,
+        &terminals.panes,
+        launches,
+        custody,
+    ))
 }
 
 struct Capture {
