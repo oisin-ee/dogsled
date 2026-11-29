@@ -618,7 +618,7 @@ pub mod tests {
 
     #[test]
     fn resource_holds_do_not_become_blocked_agent_cards() {
-        let mut hold = row("job-validity/request", Group::Attention, "held", 0);
+        let mut hold = row("job-validity/request", Group::Held, "held", 0);
         hold.kind = "hold".into();
         hold.what = "resource hold".into();
         let mut place = row("placement", Group::Waiting, "queued", 1);

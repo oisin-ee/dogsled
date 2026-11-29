@@ -99,7 +99,7 @@ pub struct RepoGroup {
     pub todos: Vec<TodoView>,
 }
 
-/// What the owner must do about a row.
+/// The board group a row belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GroupView {
@@ -107,6 +107,7 @@ pub enum GroupView {
     Attention,
     Running,
     Waiting,
+    Held,
 }
 
 /// A worker clock is usable only while its sampled live phase is valid.
