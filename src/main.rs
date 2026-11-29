@@ -830,6 +830,10 @@ fn published_command(client: &observation::ipc::Client, cli: &Cli) -> Result<Opt
             }
             return Ok(Some(ExitCode::SUCCESS));
         }
+        Command::Host(HostCommand::Channel) => {
+            observation::peer_channel::serve(&Ledger::new(ledger::default_dir()))?;
+            return Ok(Some(ExitCode::SUCCESS));
+        }
         Command::Host(HostCommand::Snapshot) => {
             let published = client.current(&observation::ipc::Select::local(["host"]))?;
             observation::read::report(&published, Some("host"));
@@ -1672,7 +1676,7 @@ fn state_jobs(cmd: StateCommand, ledger: &ledger::Ledger) -> Result<()> {
 fn host(cmd: HostCommand, node: &Node<'_>) -> Result<ExitCode> {
     match cmd {
         HostCommand::TransferPut { .. } => host_transfer_put(node)?,
-        HostCommand::Lead { .. } | HostCommand::AgentDetail { .. } => {
+        HostCommand::Lead { .. } | HostCommand::AgentDetail { .. } | HostCommand::Channel => {
             return Err(Error::Invalid(
                 "this host command is dispatched before host routing".into(),
             ));

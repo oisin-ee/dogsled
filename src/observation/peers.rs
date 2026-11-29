@@ -1,6 +1,7 @@
 //! Observer-owned peer exchange. Only host-owned domains cross the host boundary;
 //! fleet projections and their revisions never become peer inputs.
 
+use super::project::inbox::{DOMAIN as OWNER_INBOX, OwnerInbox};
 use super::{Availability, Domains, Gap, PeerSource, Published, VERSION};
 use crate::drop::Checked;
 use crate::error::{Error, Result};
@@ -100,11 +101,20 @@ const CHECK_INTERVAL_MS: u64 = 3_600_000;
 const CACHE_MS: u64 = 10_000;
 
 pub(crate) fn exportable(local: &Domains) -> Domains {
-    local
+    let mut export: Domains = local
         .iter()
         .filter(|(key, _)| matches!(key.as_str(), "host" | "headroom" | "todos" | "branches"))
         .map(|(key, value)| (key.clone(), value.clone()))
-        .collect()
+        .collect();
+    // Older receivers validate the exact domain allowlist but ignore host extensions.
+    if let Some(inbox) = local.get(OWNER_INBOX)
+        && let Some(host) = export
+            .get_mut("host")
+            .and_then(serde_json::Value::as_object_mut)
+    {
+        host.insert(OWNER_INBOX.into(), inbox.clone());
+    }
+    export
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -163,8 +173,18 @@ impl Export {
     /// framing does not lift that transport's stdout limit. Drop only optional metadata.
     pub(super) fn into_wire_value(self, limit: usize) -> Result<serde_json::Value> {
         let mut value = serde_json::to_value(self)?;
+        if serde_json::to_vec(&value)?.len() < limit {
+            return Ok(value);
+        }
+        if let Some(inbox) = value.pointer_mut("/local/host/owner_inbox")
+            && inbox.get("items").is_some()
+        {
+            *inbox = serde_json::to_value(OwnerInbox::TooLarge)?;
+            if serde_json::to_vec(&value)?.len() < limit {
+                return Ok(value);
+            }
+        }
         if value.pointer("/local/host/owned_work").is_some()
-            && serde_json::to_vec(&value)?.len() >= limit
             && let Some(host) = value
                 .pointer_mut("/local/host")
                 .and_then(serde_json::Value::as_object_mut)
@@ -181,6 +201,11 @@ impl Export {
             {
                 host.remove("owned_work");
             }
+        }
+        if serde_json::to_vec(&value)?.len() >= limit {
+            return Err(Error::Invalid(
+                "host observation exceeds export budget".into(),
+            ));
         }
         Ok(value)
     }
@@ -479,9 +504,13 @@ impl Ownership {
     }
 }
 
+type Received = Result<(Option<crate::node::SnapshotReport>, Vec<BranchObservation>)>;
+type Previous = (Vec<String>, Option<Cached>);
+
 #[derive(Default)]
 pub(crate) struct Ingestion {
     pub(super) ownership: Ownership,
+    pub(super) inbox: Option<Arc<OwnerInbox>>,
     export: Option<Export>,
     pub source: Option<PeerSource>,
     pub cached: Option<Cached>,
@@ -501,6 +530,7 @@ impl Ingestion {
 
     pub fn reset(&mut self) {
         self.export = None;
+        self.inbox = None;
         self.forced = true;
     }
 
@@ -561,6 +591,9 @@ impl Ingestion {
         };
         self.ownership
             .replace(Some(wire_host), availability == Availability::Available);
+        self.inbox = wire_host.get(OWNER_INBOX).map(|value| {
+            Arc::new(serde_json::from_value(value.clone()).unwrap_or(OwnerInbox::Unavailable))
+        });
         let changed = self.export.as_ref().is_none_or(|old| {
             old.epoch != export.epoch || old.local_revision != export.local_revision
         });
@@ -604,6 +637,7 @@ impl Ingestion {
         let report =
             fleet.remote::<Option<crate::node::SnapshotReport>>(host, &["snapshot".into()])?;
         let snapshot = report.as_ref().and_then(|report| report.snapshot.as_ref());
+        self.inbox = None;
         self.ownership.current = false;
         if snapshot.is_some_and(|snapshot| snapshot.fresh(now)) {
             self.ownership
@@ -623,13 +657,7 @@ impl Ingestion {
         Ok((report, Vec::new()))
     }
 
-    fn receive(
-        &mut self,
-        fleet: &Fleet<'_>,
-        host: &Host,
-        request: &Request,
-        now: u64,
-    ) -> Result<(Option<crate::node::SnapshotReport>, Vec<BranchObservation>)> {
+    fn receive(&mut self, fleet: &Fleet<'_>, host: &Host, request: &Request, now: u64) -> Received {
         let reply = fleet.remote::<serde_json::Value>(
             host,
             &[
@@ -673,9 +701,18 @@ impl Ingestion {
         checks: Vec<Checked>,
         wait: bool,
     ) -> Result<bool> {
-        let source = fleet.remote_argv(host, &["snapshot".into()]);
-        let previous = crate::host_store::peer(fleet.ledger, &host.id)?
-            .filter(|cached| cached.source == source);
+        self.poll(fleet, host, now, checks, wait)
+    }
+
+    fn poll(
+        &mut self,
+        fleet: &Fleet<'_>,
+        host: &Host,
+        now: u64,
+        checks: Vec<Checked>,
+        wait: bool,
+    ) -> Result<bool> {
+        let (source, previous) = Self::previous(fleet, host)?;
         let forced = std::mem::take(&mut self.forced);
         if !forced
             && let Some(cached) = &previous
@@ -699,6 +736,63 @@ impl Ingestion {
             wait,
         };
         let received = self.receive(fleet, host, &request, now);
+        self.record(fleet.ledger, host, now, (source, previous), received)
+    }
+
+    fn previous(fleet: &Fleet<'_>, host: &Host) -> Result<Previous> {
+        let source = fleet.remote_argv(host, &["snapshot".into()]);
+        let previous = crate::host_store::peer(fleet.ledger, &host.id)?
+            .filter(|cached| cached.source == source);
+        Ok((source, previous))
+    }
+
+    pub fn cursor(&self) -> Option<(String, u64)> {
+        self.export
+            .as_ref()
+            .map(|value| (value.epoch.clone(), value.local_revision))
+    }
+
+    pub fn may_request_interests(&self, now: u64) -> bool {
+        self.cached
+            .as_ref()
+            .is_some_and(|cached| cached_fresh(cached, now))
+    }
+
+    pub fn pushed(
+        &mut self,
+        fleet: &Fleet<'_>,
+        host: &Host,
+        now: u64,
+        export: Export,
+    ) -> Result<bool> {
+        let previous = Self::previous(fleet, host)?;
+        let received = self.accept(export, now);
+        if received.is_err() {
+            return received.map(|_| false);
+        }
+        self.record(fleet.ledger, host, now, previous, received)
+    }
+
+    pub fn disconnected(&mut self, fleet: &Fleet<'_>, host: &Host, now: u64) -> Result<bool> {
+        let previous = Self::previous(fleet, host)?;
+        self.failure(Availability::Unavailable, now);
+        self.record(
+            fleet.ledger,
+            host,
+            now,
+            previous,
+            Err(Error::Invalid("peer channel unavailable".into())),
+        )
+    }
+
+    fn record(
+        &mut self,
+        ledger: &Ledger,
+        host: &Host,
+        now: u64,
+        (source, previous): Previous,
+        received: Received,
+    ) -> Result<bool> {
         if received.is_err()
             && !self
                 .source
@@ -739,21 +833,20 @@ impl Ingestion {
             serde_json::to_value(previous).ok() != serde_json::to_value(&cached).ok()
         });
         if changed {
-            crate::host_store::put_peer(fleet.ledger, &host.id, &cached)?;
+            crate::host_store::put_peer(ledger, &host.id, &cached)?;
         }
         self.cached = Some(cached.clone());
         if cached_fresh(&cached, now)
             && let Ok((report, branches)) = received
         {
             let marks = report.map_or_else(Vec::new, |report| report.handoffs);
-            let items = crate::items::list(fleet.ledger)?;
+            let items = crate::items::list(ledger)?;
             for branch in branches.into_iter().filter(|branch| {
                 !items
                     .iter()
                     .any(|item| item.id == branch.checked.item && has_mark(item, &marks))
             }) {
-                self.local_changed |=
-                    import(fleet.ledger, &host.id, std::slice::from_ref(&branch))?;
+                self.local_changed |= import(ledger, &host.id, std::slice::from_ref(&branch))?;
             }
         }
         Ok(changed)

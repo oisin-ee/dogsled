@@ -1,7 +1,7 @@
 //! Portal settings routes forward to the host's serve authority. Pi's routes are in `producer`.
 use super::{
     AppState,
-    agents::{PeerOperation, peer_response},
+    agents::{PeerOperation, peer_read_response, peer_response},
 };
 use crate::observation::settings::{self, Command, Failure};
 use axum::extract::{Path, State};
@@ -41,7 +41,7 @@ async fn current(
     Path((host, pane)): Path<(String, String)>,
 ) -> Response {
     if host != crate::hosts::LOCAL {
-        return peer_response(state, host, pane, PeerOperation::Settings).await;
+        return peer_read_response(state, host, pane, PeerOperation::Settings).await;
     }
     local(state, pane, Command::Current).await
 }

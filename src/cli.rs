@@ -881,6 +881,9 @@ pub enum HostCommand {
         #[arg(long)]
         follow: bool,
     },
+    /// Hold one observation exchange with another Dogsled service.
+    #[command(hide = true)]
+    Channel,
     /// Export host-owned observer facts, optionally waiting for a new local revision.
     Observation {
         #[arg(long)]

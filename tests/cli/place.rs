@@ -922,6 +922,7 @@ fn placement_host_report_deadline_fails_without_granting_capacity() {
     rig.script("ssh", r#"#!/bin/sh
 printf '%s\n' "$*" >> "$RIG/ssh.log"
 case "$*" in
+ *'host channel'*) echo "error: unrecognized subcommand 'channel'" >&2; exit 2 ;;
  *'host snapshot'*) printf '%s\n' '{"deadline":true,"error":"host report deadline reached"}'; exit 2 ;;
  *) echo 'must not reserve after report deadline' >&2; exit 2 ;;
 esac

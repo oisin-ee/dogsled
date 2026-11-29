@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 mod autonomy;
+pub(crate) mod inbox;
 pub(super) mod lead_starts;
 
 /// Every domain carries its gaps with its data. `None` means no usable input, not empty
@@ -41,6 +42,7 @@ pub(crate) struct LocalInputs {
     agents: Option<Vec<AgentView>>,
     questions: Option<Vec<Pending>>,
     reviews: Option<Vec<Review>>,
+    inbox: inbox::OwnerInbox,
     repos: Option<portal_types::agents::RepoList>,
     models: Option<portal_types::models::ModelCatalogue>,
     gaps: Vec<Gap>,
@@ -103,6 +105,25 @@ fn capture_status(fleet: &Fleet<'_>, input: &Publication, gaps: &mut Vec<Gap>) -
     )
 }
 
+fn capture_enrichment(
+    fleet: &Fleet<'_>,
+    status: &Status,
+    now: u64,
+    gaps: &mut Vec<Gap>,
+) -> Option<board::Enrichment> {
+    let messages = capture(
+        "board",
+        crate::store::read(fleet.ledger, crate::web_store::inbox::all_records),
+        gaps,
+    )?;
+    Some(board::capture_enrichment(
+        &board::build(status, None, now),
+        status,
+        messages,
+        fleet.shell,
+    ))
+}
+
 impl LocalInputs {
     fn capture(
         fleet: &Fleet<'_>,
@@ -124,19 +145,9 @@ impl LocalInputs {
             domain(&input.local, "sidebar_preferences"),
             &mut gaps,
         );
-        let enrichment = status.as_ref().and_then(|status| {
-            let messages = capture(
-                "board",
-                crate::store::read(fleet.ledger, crate::web_store::inbox::all_records),
-                &mut gaps,
-            )?;
-            Some(board::capture_enrichment(
-                &board::build(status, None, now),
-                status,
-                messages,
-                fleet.shell,
-            ))
-        });
+        let enrichment = status
+            .as_ref()
+            .and_then(|status| capture_enrichment(fleet, status, now, &mut gaps));
         let watchdog = capture(
             "stopped_activity",
             crate::host_store::watchdog(fleet.ledger).map(Option::unwrap_or_default),
@@ -182,12 +193,12 @@ impl LocalInputs {
                 &mut gaps,
             )
         });
-        Self {
+        let mut local = Self {
             now,
             captured_ms: input.published_ms,
             hostname: crate::inbox::hostname(),
             ownership: super::peers::Ownership::default(),
-            inventory: status.and_then(|status| {
+            inventory: status.as_ref().and_then(|status| {
                 capture(
                     "status",
                     serde_json::to_value(status).map_err(Into::into),
@@ -202,10 +213,39 @@ impl LocalInputs {
             agents,
             questions,
             reviews,
+            inbox: inbox::OwnerInbox::Unavailable,
             repos,
             models,
             gaps,
+        };
+        if let Some(status) = status.as_ref()
+            && !input
+                .gaps
+                .iter()
+                .any(|gap| matches!(gap.domain.as_str(), "terminals" | "status" | "todos"))
+            && let Some(inbox) = local.capture_inbox(status)
+        {
+            local.inbox = inbox;
         }
+        local
+    }
+
+    fn capture_inbox(&self, status: &Status) -> Option<inbox::OwnerInbox> {
+        let board = enriched(status, None, self)?;
+        let board =
+            crate::web::board::view(&board, &status.items, self.todos.as_deref()?, self.now);
+        let timestamps: BTreeMap<_, _> = status
+            .items
+            .iter()
+            .map(|item| (item.id.as_str(), item.created_ms))
+            .collect();
+        Some(inbox::summaries(
+            &board,
+            self.reviews.as_deref()?,
+            self.questions.as_deref()?,
+            self.agents.as_deref()?,
+            |row| timestamps.get(row.id.as_str()).copied(),
+        ))
     }
 }
 
@@ -342,11 +382,25 @@ pub(crate) fn derive(
 
 pub(crate) fn derive_with_ownership(
     local: &LocalInputs,
+    reports: Vec<HostReport>,
+    limits: &Thresholds,
+    input: &mut Publication,
+    ownership: BTreeMap<String, super::peers::Ownership>,
+) -> Result<()> {
+    compose(local, reports, limits, input, ownership, &BTreeMap::new())
+}
+
+pub(super) fn compose(
+    local: &LocalInputs,
     mut reports: Vec<HostReport>,
     limits: &Thresholds,
     input: &mut Publication,
     mut ownership: BTreeMap<String, super::peers::Ownership>,
+    peer_inboxes: &inbox::PeerInboxes,
 ) -> Result<()> {
+    input
+        .local
+        .insert(inbox::DOMAIN.into(), serde_json::to_value(&local.inbox)?);
     ownership.insert(crate::hosts::LOCAL.into(), local.ownership.clone());
     for report in &mut reports {
         for job in &mut report.jobs {
@@ -436,9 +490,9 @@ pub(crate) fn derive_with_ownership(
         local,
         &reports,
         &ownership,
-        board.as_ref(),
-        status.as_ref(),
+        board.as_ref().zip(status.as_ref()),
         &gaps,
+        peer_inboxes,
     )?;
     input.gaps = gaps;
     Ok(())
@@ -449,10 +503,11 @@ fn portal_views(
     local: &LocalInputs,
     reports: &[HostReport],
     ownership: &BTreeMap<String, super::peers::Ownership>,
-    board: Option<&Board>,
-    status: Option<&Status>,
+    board: Option<(&Board, &Status)>,
     gaps: &[Gap],
+    peer_inboxes: &inbox::PeerInboxes,
 ) -> Result<()> {
+    let (board, status) = board.unzip();
     let views = &mut input.views;
     let mut agents = fleet_agents(local, reports, input.published_ms);
     let autonomy = autonomy::project(
@@ -484,6 +539,13 @@ fn portal_views(
         input.published_ms,
     );
     portal.lead_starts = starts;
+    portal.inbox = inbox::merge(
+        &local.inbox,
+        reports,
+        &input.sources.peers,
+        peer_inboxes,
+        local.now,
+    );
     project_ownership(&mut portal, reports, ownership, status);
     // Ownership gaps describe the portal hierarchy, not failure of the local board.
     insert(views, "portal_board", portal.board.as_ref(), gaps)?;
@@ -751,17 +813,6 @@ fn portal(
             local.now,
         )
     });
-    let inbox = match (
-        &portal_board,
-        &local.agents,
-        &local.reviews,
-        &local.questions,
-    ) {
-        (Some(board), Some(agents), Some(reviews), Some(questions)) => Some(
-            crate::web::inbox::view(board, reviews, questions, agents, local.now),
-        ),
-        _ => None,
-    };
     portal_types::PortalSnapshot {
         version: portal_types::PORTAL_VERSION,
         dogsled: String::new(),
@@ -770,7 +821,7 @@ fn portal(
         published_ms,
         board: portal_board,
         agents,
-        inbox,
+        inbox: None,
         repos: local.repos.clone(),
         autonomy,
         lead_starts: None,

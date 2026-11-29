@@ -5,8 +5,9 @@
 #[cfg(test)]
 mod tests;
 
-use super::{Frame, Published, VERSION};
+use super::{Frame, Published, VERSION, peer_channel};
 use crate::error::{Error, Result};
+use crate::web::agents::{PeerOperation, PeerReply};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fs::File;
@@ -33,6 +34,9 @@ enum Operation {
     Current,
     Subscribe,
     Peer,
+    ExportSubscribe,
+    PeerRead,
+    PeerFollow,
     Retry,
     Detail,
     Activity,
@@ -48,6 +52,9 @@ impl Operation {
             Self::Current => "current",
             Self::Subscribe => "subscribe",
             Self::Peer => "peer",
+            Self::ExportSubscribe => "export_subscribe",
+            Self::PeerRead => "peer_read",
+            Self::PeerFollow => "peer_follow",
             Self::Retry => "retry",
             Self::Detail => "detail",
             Self::Activity => "activity",
@@ -76,6 +83,8 @@ struct Request {
     settings: Option<super::settings::Command>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     interactive: Option<crate::web::producer::Interactive>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    routed: Option<peer_channel::Route>,
     /// Absent: the whole publication.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     select: Option<Chosen>,
@@ -164,6 +173,7 @@ pub(crate) struct Server {
     /// Pi's producer endpoint, answered beside the observation socket.
     producer: Option<(PathBuf, tokio_util::sync::CancellationToken)>,
     questions: crate::web::store::Store,
+    channels: peer_channel::Registry,
 }
 
 impl Server {
@@ -189,6 +199,7 @@ impl Server {
             activity: None,
             dirty: None,
             producer: None,
+            channels: peer_channel::Registry::default(),
             questions: crate::web::store::Store::new(crate::ledger::Ledger::new(state.to_owned())),
         })
     }
@@ -212,6 +223,10 @@ impl Server {
         feed: super::live_activity::ActivityFeed,
     ) {
         self.activity = Some((commands, feed));
+    }
+
+    pub fn peers(&mut self, channels: peer_channel::Registry) {
+        self.channels = channels;
     }
 
     pub fn questions(&self) -> &crate::web::store::Store {
@@ -289,6 +304,7 @@ impl Server {
         let dirty = self.dirty.clone();
         let details = self.details.clone();
         let activity = self.activity.clone();
+        let channels = self.channels.clone();
         let thread = std::thread::spawn(move || {
             runtime.block_on(serve(
                 listener,
@@ -301,6 +317,7 @@ impl Server {
                     activity,
                     settings: super::settings::Authority::default(),
                     interactive,
+                    channels,
                 },
             ));
         });
@@ -338,6 +355,7 @@ struct Services {
     )>,
     settings: super::settings::Authority,
     interactive: crate::web::AppState,
+    channels: peer_channel::Registry,
 }
 
 async fn serve(
@@ -497,6 +515,22 @@ async fn respond(
         )
         .await;
     }
+    if matches!(
+        request.operation,
+        Operation::PeerRead | Operation::PeerFollow
+    ) {
+        let Some(host) = request.host else {
+            return failure(&socket, "invalid", "missing peer host").await;
+        };
+        return routed(
+            &socket,
+            &services.channels,
+            host,
+            request.operation,
+            request.routed,
+        )
+        .await;
+    }
     if matches!(request.operation, Operation::Interactive) {
         let Some(command) = request.interactive else {
             return failure(&socket, "invalid", "missing interactive command").await;
@@ -547,26 +581,41 @@ async fn respond(
         let frame = receiver.borrow().clone();
         return retry_command(&socket, frame, request.host, dirty.as_ref()).await;
     }
-    if matches!(request.operation, Operation::Peer) {
+    if matches!(
+        request.operation,
+        Operation::Peer | Operation::ExportSubscribe
+    ) {
         let Some(peer) = request.peer else {
             return failure(&socket, "invalid", "missing peer request").await;
         };
-        return peer_connection(&socket, &mut receiver, interests, dirty, peer).await;
+        let exchange = (interests, dirty);
+        if matches!(request.operation, Operation::ExportSubscribe) {
+            return export_subscription(&socket, &mut receiver, exchange, peer).await;
+        }
+        return peer_connection(&socket, &mut receiver, exchange, peer).await;
     }
+    respond_publication(&socket, &mut receiver, request).await
+}
+
+async fn respond_publication(
+    socket: &tokio::net::UnixStream,
+    receiver: &mut watch::Receiver<Option<Arc<Frame>>>,
+    request: Request,
+) -> Result<()> {
     loop {
         if receiver.has_changed().is_err() {
-            return failure(&socket, "unavailable", "observation publisher disconnected").await;
+            return failure(socket, "unavailable", "observation publisher disconnected").await;
         }
         // Release the watch borrow before writing: readers cannot delay publication.
         // The reply holds this revision until its last frame: a newer publication cannot
         // mix into it, and a slow reader delays no one else.
         let frame = receiver.borrow_and_update().clone();
         match frame {
-            Some(frame) => write_frames(&socket, &frame.reply(request.select.as_ref())?).await?,
-            None => return failure(&socket, "unavailable", "observation unavailable").await,
+            Some(frame) => write_frames(socket, &frame.reply(request.select.as_ref())?).await?,
+            None => return failure(socket, "unavailable", "observation unavailable").await,
         }
         if matches!(request.operation, Operation::Current | Operation::Retry)
-            || !updated(&socket, &mut receiver).await?
+            || !updated(socket, receiver).await?
         {
             return Ok(());
         }
@@ -818,21 +867,123 @@ async fn activity_connection(
     }
 }
 
+type BranchExchange = (super::peers::Interests, Option<crate::service::wake::Dirty>);
+
+fn register_interests(
+    (interests, dirty): BranchExchange,
+    peer: &super::peers::Request,
+) -> Result<()> {
+    if interests.register(&peer.interests)?
+        && let Some(dirty) = dirty
+    {
+        dirty.mark(crate::service::wake::BRANCHES);
+    }
+    Ok(())
+}
+
+async fn write_export(socket: &tokio::net::UnixStream, frame: &Frame) -> Result<()> {
+    let export =
+        super::peers::Export::of(&frame.published).into_wire_value(crate::shell::OUTPUT_LIMIT)?;
+    write_frames(socket, &super::pages::frames(&export, MAX_FRAME_BYTES)?).await
+}
+
+async fn export_subscription(
+    socket: &tokio::net::UnixStream,
+    receiver: &mut watch::Receiver<Option<Arc<Frame>>>,
+    exchange: BranchExchange,
+    mut cursor: super::peers::Request,
+) -> Result<()> {
+    if register_interests(exchange, &cursor).is_err() {
+        return failure(socket, "invalid", "invalid branch interests").await;
+    }
+    loop {
+        let frame = receiver.borrow_and_update().clone();
+        if let Some(frame) = frame
+            && (cursor.epoch.as_ref() != Some(&frame.published.epoch)
+                || cursor.local_revision != Some(frame.published.local_revision))
+        {
+            write_export(socket, &frame).await?;
+            cursor.epoch = Some(frame.published.epoch.clone());
+            cursor.local_revision = Some(frame.published.local_revision);
+        }
+        if !updated(socket, receiver).await? {
+            return Ok(());
+        }
+    }
+}
+
+async fn routed(
+    socket: &tokio::net::UnixStream,
+    channels: &peer_channel::Registry,
+    host: String,
+    operation: Operation,
+    route: Option<peer_channel::Route>,
+) -> Result<()> {
+    use peer_channel::Route;
+    match (operation, route) {
+        (Operation::PeerRead, Some(Route::Read { pane, operation })) => {
+            let result = tokio::select! {
+                result = channels.read(&host, pane, operation) => result,
+                closed = subscriber_closed(socket) => return closed,
+            };
+            match result {
+                Ok(reply) => write_peer_reply(socket, &reply).await,
+                Err(error) => failure(socket, error.code(), &error.to_string()).await,
+            }
+        }
+        (Operation::PeerFollow, Some(Route::Follow { pane, stream })) => {
+            let mut follow = match channels.follow(&host, pane, stream) {
+                Ok(follow) => follow,
+                Err(error) => return failure(socket, error.code(), &error.to_string()).await,
+            };
+            loop {
+                let result = tokio::select! {
+                    result = follow.next() => result,
+                    closed = subscriber_closed(socket) => return closed,
+                };
+                match result {
+                    Ok(reply) => write_peer_reply(socket, &reply).await?,
+                    Err(error) => return failure(socket, error.code(), &error.to_string()).await,
+                }
+            }
+        }
+        _ => failure(socket, "invalid", "invalid routed peer operation").await,
+    }
+}
+
+async fn write_peer_reply(socket: &tokio::net::UnixStream, reply: &PeerReply) -> Result<()> {
+    write_frames(
+        socket,
+        &super::pages::frames(&serde_json::to_value(reply)?, MAX_FRAME_BYTES)?,
+    )
+    .await
+}
+
+async fn subscriber_closed(socket: &tokio::net::UnixStream) -> Result<()> {
+    let mut byte = [0];
+    loop {
+        socket.readable().await?;
+        match socket.try_read(&mut byte) {
+            Ok(0) => return Ok(()),
+            Ok(_) => {
+                return Err(Error::Invalid(
+                    "unexpected observation subscriber data".into(),
+                ));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => (),
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
 async fn peer_connection(
     socket: &tokio::net::UnixStream,
     receiver: &mut watch::Receiver<Option<Arc<Frame>>>,
-    interests: super::peers::Interests,
-    dirty: Option<crate::service::wake::Dirty>,
+    exchange: BranchExchange,
     peer: super::peers::Request,
 ) -> Result<()> {
-    match interests.register(&peer.interests) {
-        Ok(true) => {
-            if let Some(dirty) = dirty {
-                dirty.mark(crate::service::wake::BRANCHES);
-            }
-        }
-        Ok(false) => (),
-        Err(_) => return failure(socket, "invalid", "invalid branch interests").await,
+    if register_interests(exchange, &peer).is_err() {
+        return failure(socket, "invalid", "invalid branch interests").await;
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
     loop {
@@ -845,9 +996,7 @@ async fn peer_connection(
             || peer.local_revision != Some(frame.published.local_revision)
             || tokio::time::Instant::now() >= deadline
         {
-            let export = super::peers::Export::of(&frame.published)
-                .into_wire_value(crate::shell::OUTPUT_LIMIT)?;
-            return write_frames(socket, &super::pages::frames(&export, MAX_FRAME_BYTES)?).await;
+            return write_export(socket, &frame).await;
         }
         match tokio::time::timeout_at(deadline, updated(socket, receiver)).await {
             Ok(Ok(false)) => return Ok(()),
@@ -977,6 +1126,7 @@ impl Client {
                 activity: None,
                 settings: None,
                 interactive: None,
+                routed: None,
                 select,
             },
         )?;
@@ -1001,6 +1151,7 @@ impl Client {
                 activity: None,
                 settings: None,
                 interactive: None,
+                routed: None,
                 select: None,
             },
         )?;
@@ -1019,32 +1170,105 @@ impl Client {
     }
 
     pub fn peer(&self, request: super::peers::Request) -> Result<super::peers::Export> {
+        let socket = self.export_socket(Operation::Peer, request)?;
+        read_paged(&mut BufReader::new(socket))
+    }
+
+    pub(super) fn export_stream(&self, request: super::peers::Request) -> Result<UnixStream> {
+        self.export_socket(Operation::ExportSubscribe, request)
+    }
+
+    fn export_socket(
+        &self,
+        operation: Operation,
+        request: super::peers::Request,
+    ) -> Result<UnixStream> {
+        self.send(&Request {
+            version: VERSION,
+            operation,
+            peer: Some(request),
+            host: None,
+            pane: None,
+            activity: None,
+            settings: None,
+            interactive: None,
+            routed: None,
+            select: None,
+        })
+    }
+
+    fn send(&self, request: &Request) -> Result<UnixStream> {
         let mut socket = self.connect()?;
         socket.set_read_timeout(Some(TIMEOUT))?;
         socket.set_write_timeout(Some(TIMEOUT))?;
-        serde_json::to_writer(
-            &mut socket,
-            &Request {
-                version: VERSION,
-                operation: Operation::Peer,
-                peer: Some(request),
-                host: None,
-                pane: None,
-                activity: None,
-                settings: None,
-                interactive: None,
-                select: None,
+        serde_json::to_writer(&mut socket, request)?;
+        socket.write_all(b"\n")?;
+        Ok(socket)
+    }
+
+    pub fn peer_read(&self, host: &str, pane: &str, operation: PeerOperation) -> Result<PeerReply> {
+        let socket = self.route(
+            host,
+            Operation::PeerRead,
+            peer_channel::Route::Read {
+                pane: pane.into(),
+                operation,
             },
         )?;
-        socket.write_all(b"\n")?;
-        let value = super::pages::read(&mut BufReader::new(socket), MAX_FRAME_BYTES)?;
-        if let Ok(failure) = Failure::deserialize(&value) {
-            return Err(Error::Invalid(format!(
-                "observation {}: {}",
-                failure.error.code, failure.error.message
-            )));
-        }
-        serde_json::from_value(value).map_err(Into::into)
+        socket.set_read_timeout(Some(peer_channel::READ_TIMEOUT + TIMEOUT))?;
+        read_paged(&mut BufReader::new(socket))
+    }
+
+    pub fn peer_follow(
+        &self,
+        host: &str,
+        pane: &str,
+        stream: peer_channel::Stream,
+    ) -> Result<PeerFollow> {
+        let socket = self.route(
+            host,
+            Operation::PeerFollow,
+            peer_channel::Route::Follow {
+                pane: pane.into(),
+                stream,
+            },
+        )?;
+        socket.set_read_timeout(None)?;
+        Ok(PeerFollow {
+            reader: BufReader::new(socket),
+        })
+    }
+
+    fn route(
+        &self,
+        host: &str,
+        operation: Operation,
+        routed: peer_channel::Route,
+    ) -> Result<UnixStream> {
+        self.send(&Request {
+            version: VERSION,
+            operation,
+            peer: None,
+            host: Some(host.into()),
+            pane: None,
+            activity: None,
+            settings: None,
+            interactive: None,
+            routed: Some(routed),
+            select: None,
+        })
+    }
+
+    pub(super) fn follow_socket(
+        &self,
+        pane: &str,
+        stream: peer_channel::Stream,
+    ) -> Result<UnixStream> {
+        let operation = match stream {
+            peer_channel::Stream::Detail => Operation::Detail,
+            peer_channel::Stream::Activity => Operation::ActivitySubscribe,
+        };
+        self.open(operation, Some(pane), None)
     }
 
     fn settings_socket(&self, pane: &str, command: super::settings::Command) -> Result<UnixStream> {
@@ -1062,6 +1286,7 @@ impl Client {
                 activity: None,
                 settings: Some(command),
                 interactive: None,
+                routed: None,
                 select: None,
             },
         )?;
@@ -1088,6 +1313,7 @@ impl Client {
                 activity: None,
                 settings: None,
                 interactive: Some(command),
+                routed: None,
                 select: None,
             },
         )?;
@@ -1179,6 +1405,7 @@ impl Client {
                     activity: Some(command),
                     settings: None,
                     interactive: None,
+                    routed: None,
                     select: None,
                 },
             )?;
@@ -1345,7 +1572,7 @@ fn activity_transport_error(error: &impl std::fmt::Display) -> portal_types::age
 }
 
 /// Keep protocol refusal codes typed across the socket boundary, separate from I/O loss.
-fn read_activity(
+pub(super) fn read_activity(
     reader: &mut BufReader<UnixStream>,
 ) -> std::result::Result<portal_types::agents::ActivityView, portal_types::agents::ActivityError> {
     use portal_types::agents::ActivityCode;
@@ -1388,6 +1615,53 @@ fn read_activity(
 
 fn unavailable(error: &std::io::Error) -> Error {
     Error::Invalid(format!("observation unavailable: {error}"))
+}
+
+/// Ordered replies. Dropping the reader releases this client's interest.
+#[derive(Debug)]
+pub(crate) struct PeerFollow {
+    reader: BufReader<UnixStream>,
+}
+
+impl PeerFollow {
+    #[cfg(test)]
+    pub(super) fn read_timeout(&self, timeout: Duration) {
+        self.reader
+            .get_ref()
+            .set_read_timeout(Some(timeout))
+            .unwrap();
+    }
+
+    /// Interrupt a blocked receive and release this client's follow on drop.
+    pub fn cancel_on_drop(&self) -> Result<PeerFollowCancel> {
+        Ok(PeerFollowCancel(self.reader.get_ref().try_clone()?))
+    }
+
+    pub fn recv(&mut self) -> Result<PeerReply> {
+        read_paged(&mut self.reader)
+    }
+}
+
+pub(crate) struct PeerFollowCancel(UnixStream);
+
+impl Drop for PeerFollowCancel {
+    fn drop(&mut self) {
+        let _ = self.0.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+pub(super) fn read_paged<T: serde::de::DeserializeOwned>(
+    reader: &mut impl std::io::BufRead,
+) -> Result<T> {
+    let mut bounded = reader.take(peer_channel::MESSAGE_LIMIT as u64);
+    let value = super::pages::read(&mut bounded, MAX_FRAME_BYTES)?;
+    if let Ok(failure) = Failure::deserialize(&value) {
+        return Err(Error::Invalid(format!(
+            "observation {}: {}",
+            failure.error.code, failure.error.message
+        )));
+    }
+    Ok(serde_json::from_value(value)?)
 }
 
 fn read(reader: &mut BufReader<UnixStream>) -> Result<Published> {
@@ -1461,7 +1735,7 @@ impl Wire for super::details::DetailFrame {
     }
 }
 
-fn read_value<T: Wire>(reader: &mut BufReader<UnixStream>) -> Result<T> {
+pub(super) fn read_value<T: Wire>(reader: &mut BufReader<UnixStream>) -> Result<T> {
     if T::FRAMED {
         let value = super::pages::read(reader, T::MAX_BYTES)?;
         return accept(serde_json::from_value(value)?);

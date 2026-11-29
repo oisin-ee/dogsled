@@ -18,6 +18,8 @@ export function rig() {
 	let prepareFault: "reject" | "malformed" | undefined;
 	let missing = false, claimFailure = false, observeFailure = false, onPrepare: (() => void) | undefined;
 	const provider: TaskProvider = {
+		acknowledgeRelease: () => ({ ok: true, value: false }),
+		releasable: () => ({ ok: true, value: [] }),
 		active: () => ({ ok: true, value: null }),
 		inspect() { return { ok: true, value: data.contract }; },
 		claim() { claims++; return claimFailure ? { ok: false, error: { code: "STALE_ORIGIN", message: "changed" } } : { ok: true, value: { binding: data.prepared.binding, exported: data.prepared.exported } }; },

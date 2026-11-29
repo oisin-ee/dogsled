@@ -1,26 +1,26 @@
-//! Service-lifetime peer workers. A peer has at most one bounded request outstanding.
+//! Service-lifetime peer workers. Each discovered peer owns one held observation session.
 
+use super::peer_channel::{Connection, Registry, Session, Start};
 use super::peers::{self, Ingestion};
 use super::{Availability, Gap, PeerSource, Publication};
-use crate::config::Policy;
 use crate::error::{Error, Result};
 use crate::hosts::{Fleet, Host, HostReport};
-use crate::ledger::{Ledger, now_ms};
+use crate::ledger::now_ms;
 use crate::service::wake::{Dirty, PEERS};
 use crate::shell::System;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Condvar, Mutex};
-use std::thread::JoinHandle;
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 #[derive(Clone, Default)]
-struct State {
-    stopped: bool,
-    retry: bool,
+pub(super) struct State {
+    pub(super) stopped: bool,
     sources: BTreeMap<String, PeerSource>,
     gaps: Vec<Gap>,
     cached: Option<crate::hosts::Cached>,
     ownership: peers::Ownership,
+    inbox: Option<Arc<super::project::inbox::OwnerInbox>>,
 }
 
 pub(super) fn receipt(
@@ -36,7 +36,7 @@ pub(super) fn receipt(
     }
 }
 
-type Shared = Arc<(Mutex<State>, Condvar)>;
+type Shared = Arc<Mutex<State>>;
 
 struct Worker {
     host: Host,
@@ -46,13 +46,12 @@ struct Worker {
 
 impl Drop for Worker {
     fn drop(&mut self) {
-        let (mutex, wake) = &*self.state;
-        mutex
+        self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .stopped = true;
-        wake.notify_all();
         if let Some(thread) = self.thread.take() {
+            thread.thread().unpark();
             let _ = thread.join();
         }
     }
@@ -61,12 +60,20 @@ impl Drop for Worker {
 #[derive(Default)]
 pub(crate) struct Observers {
     hosts: Vec<Host>,
+    channels: Registry,
     workers: BTreeMap<String, Worker>,
     discovered_ms: Option<u64>,
     projector: super::project::Projector,
 }
 
 impl Observers {
+    pub fn new(channels: Registry) -> Self {
+        Self {
+            channels,
+            ..Self::default()
+        }
+    }
+
     /// Discovery belongs to the peer cadence, never to local evidence invalidation.
     pub fn discover(&mut self, fleet: &Fleet<'_>, dirty: &Dirty, once: bool) -> Result<()> {
         let now = now_ms();
@@ -85,9 +92,14 @@ impl Observers {
         )?;
         self.hosts = discovered.0.hosts;
         self.workers.retain(|id, worker| {
-            self.hosts
+            let keep = self
+                .hosts
                 .iter()
-                .any(|host| &host.id == id && host == &worker.host)
+                .any(|host| &host.id == id && host == &worker.host);
+            if !keep {
+                self.channels.remove(&worker.host);
+            }
+            keep
         });
         for host in self.hosts.iter().filter(|host| !host.is_local()) {
             if self.workers.contains_key(&host.id) {
@@ -98,11 +110,27 @@ impl Observers {
             let policy = fleet.policy.clone();
             let home = fleet.home.clone();
             let dirty = dirty.clone();
-            let state = Arc::new((Mutex::new(State::default()), Condvar::new()));
+            let state = Arc::new(Mutex::new(State::default()));
             let shared = Arc::clone(&state);
             let target = host.clone();
-            let thread = std::thread::spawn(move || {
-                poll(&target, ledger, &policy, home, &shared, &dirty, once);
+            let channels = self.channels.clone();
+            let thread = thread::spawn(move || {
+                let mut ledger = ledger;
+                ledger.budget = crate::budget::Budget::default();
+                let shell = System::default();
+                let fleet = Fleet::producer(&shell, &ledger, &policy, home, vec![target.clone()]);
+                let worker = Driver {
+                    host: &target,
+                    fleet: &fleet,
+                    shared: &shared,
+                    dirty: &dirty,
+                    channels: &channels,
+                };
+                if once {
+                    worker.once();
+                } else {
+                    worker.run(|| Session::start(&target, fleet.channel_command(&target)));
+                }
             });
             self.workers.insert(
                 host.id.clone(),
@@ -127,14 +155,12 @@ impl Observers {
 
     pub fn retry(&self, hosts: std::collections::BTreeSet<String>) {
         for host in hosts {
-            if let Some(worker) = self.workers.get(&host) {
-                worker
-                    .state
-                    .0
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .retry = true;
-                worker.state.1.notify_all();
+            if let Some(thread) = self
+                .workers
+                .get(&host)
+                .and_then(|worker| worker.thread.as_ref())
+            {
+                thread.thread().unpark();
             }
         }
     }
@@ -148,6 +174,7 @@ impl Observers {
     ) -> Result<()> {
         let local = self.projector.inputs(fleet, input);
         let mut ownership = BTreeMap::new();
+        let mut inboxes = BTreeMap::new();
         for host in self.hosts.iter().filter(|host| !host.is_local()) {
             let state = self
                 .workers
@@ -155,7 +182,6 @@ impl Observers {
                 .map(|worker| {
                     worker
                         .state
-                        .0
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .clone()
@@ -172,15 +198,19 @@ impl Observers {
             let mut owned = state.ownership;
             owned.current &= source.availability == Availability::Available && report.fresh(now);
             ownership.insert(host.id.clone(), owned);
+            if let Some(inbox) = state.inbox {
+                inboxes.insert(host.id.clone(), inbox);
+            }
             peer_gaps(host, &report, source, &state.gaps, input, now);
             reports.push(report);
         }
-        super::project::derive_with_ownership(
+        super::project::compose(
             &local,
             reports,
             &fleet.policy.into(),
             input,
             ownership,
+            &inboxes,
         )
     }
 }
@@ -231,91 +261,205 @@ pub(super) fn peer_gaps(
     input.sources.peers.insert(host.id.clone(), source);
 }
 
-fn poll(
-    host: &Host,
-    mut ledger: Ledger,
-    policy: &Policy,
-    home: String,
-    shared: &Shared,
-    dirty: &Dirty,
-    once: bool,
-) {
-    ledger.budget = crate::budget::Budget::default();
-    let shell = System::default();
-    let fleet = Fleet::producer(&shell, &ledger, policy, home, vec![host.clone()]);
-    let mut ingestion = Ingestion::default();
-    loop {
-        if shared
-            .0
+pub(super) struct Driver<'a> {
+    pub(super) host: &'a Host,
+    pub(super) fleet: &'a Fleet<'a>,
+    pub(super) shared: &'a Shared,
+    pub(super) dirty: &'a Dirty,
+    pub(super) channels: &'a Registry,
+}
+
+const CADENCE: Duration = Duration::from_secs(10);
+const COMPAT_PROBE: Duration = Duration::from_secs(60);
+
+impl Driver<'_> {
+    fn stopped(&self) -> bool {
+        self.shared
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .stopped
-        {
-            break;
-        }
-        {
-            let mut state = shared
-                .0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            state.retry = false;
-        }
-        let retry = dirty.take_peer(&host.id);
-        if retry.is_some() {
-            ingestion.reset();
-        }
+    }
+
+    fn interests(&self, now: u64) -> Result<Vec<crate::drop::Checked>> {
+        peers::interests(self.fleet.ledger, &self.host.id, now)
+    }
+
+    fn once(&self) {
+        let mut ingestion = Ingestion::default();
+        let now = now_ms();
         let result = crate::store::observing(|| {
-            let now = now_ms();
-            let interests = peers::interests(&ledger, &host.id, now)?;
-            ingestion.refresh(&fleet, host, now, interests, !once && retry.is_none())
+            ingestion.refresh(self.fleet, self.host, now, self.interests(now)?, false)
         });
+        self.publish(&mut ingestion, result, self.dirty.take_peer(&self.host.id));
+    }
+
+    pub(super) fn run(&self, mut start: impl FnMut() -> Result<Start>) {
+        let mut ingestion = Ingestion::default();
+        let mut backoff = crate::backoff::Backoff::default();
+        let mut retry = None;
+        while !self.stopped() {
+            retry = self.dirty.take_peer(&self.host.id).or(retry);
+            let now = now_ms();
+            if retry.is_none() && !backoff.ready(now) {
+                thread::park_timeout(Duration::from_millis(backoff.next_ms.saturating_sub(now)));
+                continue;
+            }
+            self.channels.set(self.host, Connection::Unavailable);
+            let failed = match start() {
+                Ok(Start::Ready(mut session)) => {
+                    self.channels
+                        .set(self.host, Connection::Ready(session.link.clone()));
+                    self.held(&mut session, &mut ingestion, &mut retry, &mut backoff)
+                }
+                Ok(Start::Older) => {
+                    self.compatibility(&mut ingestion, &mut retry);
+                    backoff.reset();
+                    false
+                }
+                Err(_) => true,
+            };
+            if failed && !self.stopped() {
+                self.channels.set(self.host, Connection::Unavailable);
+                let now = now_ms();
+                backoff.fail(now, &self.host.id);
+                let result =
+                    crate::store::observing(|| ingestion.disconnected(self.fleet, self.host, now));
+                self.publish(&mut ingestion, result, retry.take());
+            }
+        }
+        self.channels.remove(self.host);
+    }
+
+    fn held(
+        &self,
+        session: &mut Session,
+        ingestion: &mut Ingestion,
+        retry: &mut Option<String>,
+        backoff: &mut crate::backoff::Backoff,
+    ) -> bool {
+        use std::time::Instant;
+        let mut due = Instant::now();
+        let mut first = true;
+        let mut requested = false;
+        while !self.stopped() && !session.is_closed() {
+            if let Some(token) = self.dirty.take_peer(&self.host.id) {
+                *retry = Some(token);
+                requested = false;
+            }
+            if let Some(export) = session.take_export() {
+                let now = now_ms();
+                let result = crate::store::observing(|| {
+                    ingestion.pushed(self.fleet, self.host, now, export)
+                });
+                if result.is_err() {
+                    self.publish(ingestion, result, None);
+                    return true;
+                }
+                backoff.reset();
+                self.publish(
+                    ingestion,
+                    result,
+                    if requested { retry.take() } else { None },
+                );
+                if first {
+                    due = Instant::now();
+                }
+                first = false;
+            }
+            if Instant::now() >= due || (retry.is_some() && !requested) {
+                if (first || retry.is_some()) && requested {
+                    return true;
+                }
+                let now = now_ms();
+                let interests = if ingestion.may_request_interests(now) {
+                    match crate::store::observing(|| self.interests(now)) {
+                        Ok(interests) => interests,
+                        Err(error) => {
+                            self.publish(ingestion, Err(error), None);
+                            return true;
+                        }
+                    }
+                } else {
+                    Vec::new()
+                };
+                if !session.export(interests, ingestion.cursor(), !requested) {
+                    return true;
+                }
+                requested = true;
+                due = Instant::now() + CADENCE;
+            }
+            thread::park_timeout(due.saturating_duration_since(Instant::now()));
+        }
+        !self.stopped()
+    }
+
+    fn compatibility(&self, ingestion: &mut Ingestion, retry: &mut Option<String>) {
+        let deadline = std::time::Instant::now() + COMPAT_PROBE;
+        let mut due = std::time::Instant::now();
+        while !self.stopped() && std::time::Instant::now() < deadline {
+            *retry = self.dirty.take_peer(&self.host.id).or(retry.take());
+            if retry.is_some() || std::time::Instant::now() >= due {
+                if retry.is_some() {
+                    ingestion.reset();
+                }
+                let now = now_ms();
+                // A release with no channel serves base exports, never routed reads or follows.
+                let result = crate::store::observing(|| {
+                    ingestion.refresh(self.fleet, self.host, now, self.interests(now)?, false)
+                });
+                let connection = if ingestion
+                    .cached
+                    .as_ref()
+                    .is_some_and(|cache| cache.reachable)
+                {
+                    Connection::Older
+                } else {
+                    Connection::Unavailable
+                };
+                self.channels.set(self.host, connection);
+                self.publish(ingestion, result, retry.take());
+                due = std::time::Instant::now() + CADENCE;
+            }
+            thread::park_timeout(
+                deadline
+                    .min(due)
+                    .saturating_duration_since(std::time::Instant::now()),
+            );
+        }
+    }
+
+    fn publish(&self, ingestion: &mut Ingestion, result: Result<bool>, retry: Option<String>) {
         let local_changes = ingestion.take_local_changes();
-        let mut state = shared
-            .0
+        let mut state = self
+            .shared
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let previous = state.sources.get(&host.id).cloned();
+        let previous = state.sources.get(&self.host.id).cloned();
         if let Some(source) = &mut ingestion.source {
             receipt(source, previous.as_ref(), retry);
         }
         state.cached.clone_from(&ingestion.cached);
         let ownership_changed = state.ownership != ingestion.ownership;
         state.ownership.clone_from(&ingestion.ownership);
+        let inbox_changed = state.inbox != ingestion.inbox;
+        state.inbox.clone_from(&ingestion.inbox);
         let gaps = ingestion.gaps();
         let gaps_changed = state.gaps != gaps;
         state.gaps = gaps;
         if let Some(source) = &ingestion.source {
-            state.sources.insert(host.id.clone(), source.clone());
+            state.sources.insert(self.host.id.clone(), source.clone());
         }
         if result.as_ref().is_ok_and(|changed| *changed)
             || previous.as_ref() != ingestion.source.as_ref()
             || gaps_changed
             || ownership_changed
+            || inbox_changed
             || local_changes != 0
         {
-            dirty.mark(PEERS | local_changes);
+            self.dirty.mark(PEERS | local_changes);
         }
         if let Err(error) = result {
-            eprintln!("dogsled peer {}: {error}", host.label);
-        }
-        if once || state.stopped {
-            break;
-        }
-        // A successful native long-poll already waited. Legacy or failed peers follow
-        // the cache/backoff cadence without busy-spinning or accumulating work.
-        let delay = if ingestion.source.as_ref().is_some_and(|source| {
-            source.availability == Availability::Available && source.epoch != "legacy"
-        }) {
-            Duration::from_millis(50)
-        } else {
-            Duration::from_secs(10)
-        };
-        let (state, _) = shared
-            .1
-            .wait_timeout_while(state, delay, |state| !state.stopped && !state.retry)
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if state.stopped {
-            break;
+            eprintln!("dogsled peer {}: {error}", self.host.label);
         }
     }
 }

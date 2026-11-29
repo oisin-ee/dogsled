@@ -1325,3 +1325,424 @@ fn branch_interest_registration_does_not_run_git_and_is_idempotent() {
     assert_eq!(interests.current().unwrap(), vec![checked]);
     assert!(fixture.shell.calls.lock().unwrap().is_empty());
 }
+// The unit-test executable does not enter main. Pass the production command's
+// framed output on fd 3 so libtest's own stdout cannot enter the protocol.
+const CHANNEL_CHILD: &str = "observation::tests::peer::channel_child";
+
+#[test]
+#[ignore = "child process for the held-channel tests"]
+fn channel_child() {
+    use clap::Parser as _;
+    if std::env::var_os("DOGSLED_TEST_OLD_PEER").is_some() {
+        #[derive(clap::Parser)]
+        #[command(name = "dogsled")]
+        struct Legacy {
+            #[command(subcommand)]
+            command: HostGroup,
+        }
+        #[derive(clap::Subcommand)]
+        enum HostGroup {
+            Host {
+                #[command(subcommand)]
+                command: LegacyHost,
+            },
+        }
+        #[derive(clap::Subcommand)]
+        enum LegacyHost {
+            Observation,
+        }
+        let _ = Legacy::parse_from(["dogsled", "host", "channel"]);
+        unreachable!("old peer accepted the channel command");
+    }
+    let ledger = Ledger::new(crate::ledger::default_dir());
+    let output = std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/fd/3")
+        .unwrap();
+    super::super::peer_channel::serve_to(&ledger, output).unwrap();
+}
+
+fn channel_child_command(ledger: &Ledger) -> std::process::Command {
+    let mut child = std::process::Command::new("sh");
+    child
+        .args([
+            "-c",
+            r#"exec "$1" --ignored --exact "$2" --nocapture 3>&1 1>&2"#,
+            "channel-test",
+        ])
+        .arg(std::env::current_exe().unwrap())
+        .arg(CHANNEL_CHILD)
+        .env("DOGSLED_STATE", &ledger.dir);
+    child
+}
+
+fn wait_for<T>(mut check: impl FnMut() -> Option<T>) -> T {
+    let deadline = std::time::Instant::now() + crate::test_support::WAIT_DEADLINE;
+    loop {
+        if let Some(value) = check() {
+            return value;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "held channel did not make progress"
+        );
+        std::thread::park_timeout(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn held_channel_routes_reads_and_shared_follows_without_delaying_exports() {
+    use super::super::peer_channel::{Connection, Registry, Session, Start, Stream};
+    use crate::web::{agents::PeerOperation, producer::Interactive};
+    let fixture = Fixture::new();
+    let remote = Ledger::temporary();
+    let native = crate::herdr_socket::fake::Server::start(move |method, _| match method {
+        "agent.list" => json!({"result":{"agents":[{
+            "pane_id":"w1:p1", "agent":"pi", "agent_status":"working", "terminal_id":"terminal-1"
+        }]}}),
+        "pane.read" => json!({"result":{"read":{"text":"screen", "revision":1}}}),
+        other => panic!("unexpected Herdr method {other}"),
+    });
+    // The real observation server and detail collector publish over a real Unix socket.
+    let details = super::super::details::fixture::Fixture::new(native.client());
+    let initial = details.client.current(&ipc::Select::All).unwrap();
+    let mut publication = input(crate::ledger::now_ms());
+    publication.local.extend(initial.local.clone());
+    publication.views = initial.views.clone();
+    let mut remote_publisher = Publisher::new().unwrap();
+    remote_publisher.details(details.collector.lock().unwrap().payloads.clone());
+    let mut remote_server = ipc::Server::new(&remote.dir).unwrap();
+    remote_server.details(details.interests.clone());
+    remote_server.bind(remote_publisher.subscribe()).unwrap();
+    let initial = remote_publisher.replace(publication.clone()).unwrap();
+    let registry = Registry::default();
+    let mut origin = ipc::Server::new(&fixture.ledger.dir).unwrap();
+    origin.peers(registry.clone());
+    let origin_publisher = Publisher::new().unwrap();
+    origin.bind(origin_publisher.subscribe()).unwrap();
+    let client = ipc::Client::at(&fixture.ledger.dir);
+    let Start::Ready(mut session) =
+        Session::start(&fixture.host, channel_child_command(&remote)).unwrap()
+    else {
+        panic!("the current peer must offer a channel");
+    };
+    registry.set(&fixture.host, Connection::Ready(session.link.clone()));
+    assert!(session.export(Vec::new(), None, true));
+    let received = wait_for(|| session.take_export());
+    assert_eq!(received.epoch, initial.epoch);
+    assert_eq!(received.local_revision, initial.local_revision);
+
+    std::thread::scope(|scope| {
+        let inbox = scope.spawn(|| {
+            client
+                .peer_read(&fixture.host.id, "", PeerOperation::Inbox)
+                .unwrap()
+        });
+        let reviews = scope.spawn(|| {
+            client
+                .peer_read(
+                    &fixture.host.id,
+                    "",
+                    PeerOperation::Interactive(Interactive::Reviews),
+                )
+                .unwrap()
+        });
+        assert!(inbox.join().unwrap().body.is_object());
+        let reviews = reviews.join().unwrap();
+        assert_eq!(reviews.status, 200);
+        assert!(reviews.body.is_object() || reviews.body.is_array());
+    });
+    let refusal = client
+        .peer_read(&fixture.host.id, "w1:p1", PeerOperation::Event)
+        .unwrap_err();
+    assert!(refusal.to_string().contains("not a read"));
+
+    let mut fast = client
+        .peer_follow(&fixture.host.id, "w1:p1", Stream::Detail)
+        .unwrap();
+    fast.read_timeout(Duration::from_secs(10));
+    wait_for(|| (!details.no_viewers()).then_some(()));
+    details.wake();
+    let first = fast.recv().unwrap();
+    let mut slow = registry
+        .follow(&fixture.host.id, "w1:p1".into(), Stream::Detail)
+        .unwrap();
+    assert_eq!(first.body["pane"], "w1:p1");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    assert_eq!(
+        runtime.block_on(slow.next()).unwrap().body["pane"],
+        first.body["pane"]
+    );
+    for change in 0..8 {
+        let state = if change % 2 == 0 { "idle" } else { "working" };
+        publication.views.get_mut("portal").unwrap()["data"]["agents"][0]["state"] = json!(state);
+        remote_publisher.replace(publication.clone()).unwrap();
+        while fast.recv().unwrap().body["state"] != state {}
+    }
+    publication.local.get_mut("host").unwrap()["running"] = false.into();
+    let revised = remote_publisher.replace(publication).unwrap();
+    let received = wait_for(|| session.take_export());
+    assert_eq!(received.epoch, initial.epoch);
+    assert_eq!(received.local_revision, revised.local_revision);
+    assert_eq!(received.local["host"]["running"], false);
+    let error = runtime.block_on(slow.next()).unwrap_err();
+    assert_eq!(error.code(), "slow_consumer");
+    drop(fast);
+    drop(slow);
+    wait_for(|| details.no_viewers().then_some(()));
+}
+
+fn inbox_publication(fleet: &Fleet<'_>, now: u64, agents: &[crate::probe::Agent]) -> Publication {
+    let mut frame = input(now);
+    frame.local.insert(
+        "status".into(),
+        json!(super::super::collect::status(fleet.ledger, Vec::new(), now).unwrap()),
+    );
+    frame.local.insert("todos".into(), json!([]));
+    frame
+        .local
+        .insert("terminals".into(), json!({"agents": agents, "panes": []}));
+    frame.sources.local.insert("status".into(), now);
+    frame
+}
+
+fn receive_inbox(
+    fixture: &Fixture,
+    ingestion: &mut peers::Ingestion,
+    export: peers::Export,
+    now: u64,
+) -> serde_json::Value {
+    use super::super::{peers_runtime, project};
+    let fleet = fixture.fleet();
+    ingestion
+        .pushed(&fleet, &fixture.host, now, export)
+        .unwrap();
+    let report = fleet.cached_report(&fixture.host, ingestion.cached.clone().unwrap(), now);
+    let mut frame = inbox_publication(&fleet, now, &[]);
+    let local = project::Projector::default().inputs(&fleet, &frame);
+    peers_runtime::peer_gaps(
+        &fixture.host,
+        &report,
+        ingestion.source.clone().unwrap(),
+        &ingestion.gaps(),
+        &mut frame,
+        now,
+    );
+    let inboxes = ingestion
+        .inbox
+        .iter()
+        .map(|value| (fixture.host.id.clone(), std::sync::Arc::clone(value)))
+        .collect();
+    project::compose(
+        &local,
+        vec![report],
+        &fleet.thresholds(),
+        &mut frame,
+        BTreeMap::new(),
+        &inboxes,
+    )
+    .unwrap();
+    assert_eq!(
+        frame.local["owner_inbox"],
+        json!({"status": "ready", "items": []})
+    );
+    frame.views["portal"]["data"]["inbox"].clone()
+}
+
+#[test]
+fn held_export_pushes_question_without_restarting_the_peer() {
+    use super::super::{
+        peer_channel::{Session, Start},
+        project,
+    };
+    let origin = Fixture::new();
+    let peer = Fixture::new();
+    let fleet = peer.fleet();
+    let now = crate::ledger::now_ms();
+    let mut frame = inbox_publication(
+        &fleet,
+        now,
+        &[crate::probe::Agent {
+            pane: "worker-pane".into(),
+            state: "idle".into(),
+            ..Default::default()
+        }],
+    );
+    let mut projector = project::Projector::default();
+    let collect = |projector: &mut project::Projector, frame: &mut Publication, at| {
+        frame.published_ms = at;
+        frame.sources.local.insert("status".into(), at);
+        frame.local.remove("owner_inbox");
+        let local = projector.inputs(&fleet, frame);
+        project::derive(&local, Vec::new(), &fleet.thresholds(), frame).unwrap();
+    };
+    let mut publisher = Publisher::new().unwrap();
+    let mut server = ipc::Server::new(&peer.ledger.dir).unwrap();
+    server.bind(publisher.subscribe()).unwrap();
+    collect(&mut projector, &mut frame, now);
+    let before = publisher.replace(frame.clone()).unwrap();
+    let Start::Ready(mut session) =
+        Session::start(&origin.host, channel_child_command(&peer.ledger)).unwrap()
+    else {
+        panic!("the current peer must offer a channel");
+    };
+    assert!(session.export(Vec::new(), None, true));
+    let mut ingestion = peers::Ingestion::default();
+    let initial = receive_inbox(
+        &origin,
+        &mut ingestion,
+        wait_for(|| session.take_export()),
+        now,
+    );
+    assert_eq!(initial, json!({"count": 0, "items": []}));
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let id = runtime
+        .block_on(
+            crate::web::store::Store::new(peer.ledger.clone()).create(
+                serde_json::from_value(json!({
+                    "pane": "worker-pane", "session": "session", "cwd": "/repo",
+                    "questions": {"questions": [{"id":"q", "type":"text", "question":"Which?"}]}
+                }))
+                .unwrap(),
+            ),
+        )
+        .unwrap();
+    collect(&mut projector, &mut frame, now + 1);
+    let changed = publisher.replace(frame.clone()).unwrap();
+    let pushed = wait_for(|| session.take_export());
+    assert!(changed.local_revision > before.local_revision);
+    assert_eq!(pushed.epoch, before.epoch);
+    assert_eq!(pushed.local_revision, changed.local_revision);
+    let inbox = receive_inbox(&origin, &mut ingestion, pushed, now + 1);
+    assert_eq!(inbox["count"], 1);
+    assert_eq!(inbox["items"][0]["id"], id);
+    assert_eq!(inbox["items"][0]["host"], origin.host.label);
+    assert_eq!(inbox["items"][0]["kind"], "question");
+    assert!(origin.shell.calls.lock().unwrap().is_empty());
+
+    collect(&mut projector, &mut frame, now + 5_000);
+    let later = publisher.replace(frame).unwrap();
+    assert_eq!(later.local_revision, changed.local_revision);
+    assert!(later.revision > changed.revision);
+}
+
+#[test]
+fn absent_and_oversized_owner_inboxes_are_distinct_gaps() {
+    let fixture = Fixture::new();
+    let now = crate::ledger::now_ms();
+    let mut frame = input(now);
+    let mut publisher = Publisher::new().unwrap();
+    let mut ingestion = peers::Ingestion::default();
+    let old = peers::Export::of(&publisher.replace(frame.clone()).unwrap());
+    let older = receive_inbox(&fixture, &mut ingestion, old.clone(), now);
+    assert_eq!(older["items"], json!([]));
+    assert_eq!(
+        older["gaps"],
+        json!([{ "host": fixture.host.label,
+            "error": "peer-label runs an older dogsled; upgrade it to show its inbox"
+        }])
+    );
+
+    frame.local.insert(
+        "owner_inbox".into(),
+        json!({"status":"ready", "items":[{
+            "id": "one", "kind": "question", "pane": "worker", "title": "x".repeat(4096),
+            "revision": 0, "created_ms": now
+        }]}),
+    );
+    let limit = serde_json::to_vec(&old).unwrap().len() + 128;
+    let wire = peers::Export::of(&publisher.replace(frame).unwrap())
+        .into_wire_value(limit)
+        .unwrap();
+    assert!(serde_json::to_vec(&wire).unwrap().len() < limit);
+    assert_eq!(
+        wire["local"]["host"]["owner_inbox"],
+        json!({"status": "too_large"})
+    );
+    let local = wire["local"].as_object().unwrap();
+    assert!(
+        local
+            .keys()
+            .all(|key| matches!(key.as_str(), "host" | "headroom" | "todos" | "branches"))
+    );
+    serde_json::from_value::<crate::node::SnapshotReport>(local["host"].clone()).unwrap();
+    let oversized = receive_inbox(
+        &fixture,
+        &mut ingestion,
+        serde_json::from_value(wire).unwrap(),
+        now,
+    );
+    assert_eq!(oversized["items"], json!([]));
+    assert_eq!(
+        oversized["gaps"],
+        json!([{ "host": fixture.host.label, "error": "inbox too large to export" }])
+    );
+}
+
+#[test]
+fn older_peer_polls_base_export_and_refuses_routed_reads() {
+    use super::super::peer_channel::{Registry, Session};
+    use super::super::peers_runtime::{Driver, State};
+    use crate::web::agents::PeerOperation;
+    let fixture = Fixture::new();
+    let mut publisher = Publisher::new().unwrap();
+    let now = crate::ledger::now_ms();
+    fixture.answer(&peers::Export::of(&publisher.replace(input(now)).unwrap()));
+    let registry = Registry::default();
+    let mut origin = ipc::Server::new(&fixture.ledger.dir).unwrap();
+    origin.peers(registry.clone());
+    origin.bind(publisher.subscribe()).unwrap();
+    let (events, _receiver) = std::sync::mpsc::channel();
+    let dirty = crate::service::wake::Dirty::new(events);
+    let state = std::sync::Arc::new(std::sync::Mutex::new(State::default()));
+    let fleet = fixture.fleet();
+    let attempts = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            let driver = Driver {
+                host: &fixture.host,
+                fleet: &fleet,
+                shared: &state,
+                dirty: &dirty,
+                channels: &registry,
+            };
+            driver.run(|| {
+                attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let mut cmd = channel_child_command(&fixture.ledger);
+                cmd.env("DOGSLED_TEST_OLD_PEER", "1");
+                Session::start(&fixture.host, cmd)
+            });
+        });
+        let client = ipc::Client::at(&fixture.ledger.dir);
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let reason = loop {
+            let result = client.peer_read(&fixture.host.id, "", PeerOperation::Inbox);
+            let reason = result.err().map(|err| err.to_string()).unwrap_or_default();
+            if reason.contains("upgrade") || std::time::Instant::now() >= deadline {
+                break reason;
+            }
+            std::thread::park_timeout(Duration::from_millis(20));
+        };
+        state.lock().unwrap().stopped = true;
+        worker.thread().unpark();
+        worker.join().unwrap();
+        assert!(
+            reason.contains("peer-label runs an older dogsled; upgrade it to read inbox"),
+            "{reason}"
+        );
+    });
+    assert_eq!(attempts.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert!(
+        crate::host_store::peer(&fixture.ledger, &fixture.host.id)
+            .unwrap()
+            .unwrap()
+            .reachable
+    );
+}

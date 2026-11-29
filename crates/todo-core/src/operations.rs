@@ -402,7 +402,7 @@ fn close_leaf(
             "UNIT_ALREADY_BOUND: close a held worker unit by its explicit ID",
         ));
     }
-    if matches!(request.op, Operation::Done) {
+    let disposition = if matches!(request.op, Operation::Done) {
         let evidence = request
             .evidence
             .as_ref()
@@ -412,13 +412,16 @@ fn close_leaf(
             unit.acceptance_evidence = Some(evidence.clone());
         }
         *status = Status::Completed;
+        crate::ReleaseDisposition::Done
     } else {
         *status = Status::Abandoned;
-    }
+        crate::ReleaseDisposition::Dropped
+    };
     if let Some(unit) = unit {
         unit.local_session_id = None;
         if let Some(binding) = unit.binding.take() {
-            unit.released.push(binding.execution);
+            unit.released.push(binding.execution.clone());
+            crate::release::record(unit, binding, disposition);
         }
         if let Some(imported) = &mut unit.imported {
             imported.seal = Some(crate::Seal {

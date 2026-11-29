@@ -1,4 +1,5 @@
-import type { TaskProviderV1 } from "./todo/src/provider.ts";
+import type { ReleaseMarker } from "./todo/src/wasm.ts";
+import type { TaskProviderV1 } from "./todo/src/provider-contract.ts";
 
 export interface UnitRef { sessionId: string; unitId: string; revision: number; contractEntryId: string }
 export interface Execution { executor: string; ownerId: string; requestId: string }
@@ -39,6 +40,18 @@ export function decodeDelivery(value: unknown): Delivery {
 	if (!record(value.settlement)) throw new Error("LAUNCH_UNRESOLVED: malformed delivery settlement");
 	return { custody: value.custody, settlement: value.settlement };
 }
+/** Send only the provider's assertion; Dogsled owns the release evidence. */
+export function releaseInput({ execution, binding, disposition }: ReleaseMarker): string {
+	return JSON.stringify({ version: 1, execution, binding, disposition });
+}
+export function releaseAcknowledged(value: unknown): boolean {
+	if (record(value)) {
+		if (value.state === "acknowledged") return true;
+		if (value.state === "pending" && text(value.reason)) return false;
+	}
+	throw new Error("invalid unit release response");
+}
+
 /** The settlement acknowledgement: the original execution, the event, and the custody it was delivered under. */
 export interface Acknowledgement { execution: Execution; eventId: string; custody?: Custody }
 export function acknowledgement(owner: Execution, eventId: string, custody?: Custody): Acknowledgement {
