@@ -138,6 +138,9 @@ pub struct Unit {
     /// Executions whose binding the owning lead released by closing the unit.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub released: Vec<ExecutionRef>,
+    /// Exact released bindings, retained across contract revisions and acknowledgements.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub release_markers: Vec<crate::ReleaseMarker>,
 }
 
 /// Trusted runtime identity, separate from agent-authored tool parameters.
@@ -196,6 +199,7 @@ impl Unit {
             attempted_revision: None,
             imported: None,
             released: vec![],
+            release_markers: vec![],
         }
     }
 

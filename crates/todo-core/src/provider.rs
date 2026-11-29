@@ -430,6 +430,17 @@ pub fn settle(
     let Selected { unit, status, .. } = select(&mut list, &identity.origin.unit_id)?;
     let unit = unit.as_mut().ok_or_else(|| error("STALE_ORIGIN"))?;
     let applied = release(unit, status, input, identity)?;
+    if applied
+        && let Settlement::Bound {
+            binding, result, ..
+        } = input
+    {
+        let disposition = match result {
+            BoundResult::Returned { .. } => crate::ReleaseDisposition::Returned,
+            BoundResult::Stopped { .. } => crate::ReleaseDisposition::Stopped,
+        };
+        crate::release::record(unit, binding.clone(), disposition);
+    }
     validate(&list)?;
     Ok(SettlementChange {
         list,

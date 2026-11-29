@@ -146,6 +146,34 @@ pub fn settle(
     Ok(todo_core::settle(list.to_rust()?, &input, session_id)?.into_ts()?)
 }
 
+/// Lists unacknowledged provider release markers in snapshot order.
+///
+/// # Errors
+/// Rejects malformed snapshots.
+#[wasm_bindgen]
+pub fn releasable(list: &Ts<TodoList>) -> Result<Vec<Ts<todo_core::ReleaseMarker>>, JsError> {
+    todo_core::releasable(&list.to_rust()?)
+        .into_iter()
+        .map(|marker| marker.into_ts().map_err(JsError::from))
+        .collect()
+}
+
+/// Acknowledges an exact release marker and returns the snapshot to persist.
+///
+/// # Errors
+/// Rejects malformed inputs or a changed binding.
+#[wasm_bindgen]
+pub fn acknowledge_release(
+    list: &Ts<TodoList>,
+    execution: &Ts<todo_core::ExecutionRef>,
+    binding: &Ts<todo_core::TaskBinding>,
+) -> Result<Ts<Change>, JsError> {
+    let mut list = list.to_rust()?;
+    let persist =
+        todo_core::acknowledge_release(&mut list, &execution.to_rust()?, &binding.to_rust()?)?;
+    Ok(Change { list, persist }.into_ts()?)
+}
+
 /// Prevents mutations of revisions with an in-flight tool call.
 ///
 /// # Errors
