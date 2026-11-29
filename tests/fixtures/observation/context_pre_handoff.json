@@ -142,6 +142,10 @@
         }
       ]
     },
+    "owner_inbox": {
+      "items": [],
+      "status": "ready"
+    },
     "repos": {
       "error": "gh api user/repos?per_page=100&affiliation=owner,collaborator,organization_member --paginate: exit fake: no scripted response for `gh api user/repos?per_page=100&affiliation=owner,collaborator,organization_member --paginate`",
       "repos": []
