@@ -1542,7 +1542,10 @@ fn receive_inbox(
         &fleet.thresholds(),
         &mut frame,
         BTreeMap::new(),
-        &inboxes,
+        &peers::PeerExtensions {
+            inboxes,
+            ..Default::default()
+        },
     )
     .unwrap();
     assert_eq!(

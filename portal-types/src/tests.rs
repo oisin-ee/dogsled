@@ -15,6 +15,7 @@ fn snapshot() -> PortalSnapshot {
         agents: Some(vec![]),
         inbox: Some(inbox::InboxView::default()),
         repos: Some(agents::RepoList::default()),
+        pull_requests: Some(lead_work::PullRequestIndex::default()),
         autonomy: Some(autonomy::AutonomyView {
             fleet: vec!["netcup".to_owned()],
             unsupported: vec![],
@@ -76,6 +77,18 @@ fn portal_snapshot_round_trips_only_as_snapshot() -> Result<(), serde_json::Erro
     );
     assert!(serde_json::from_slice::<PortalStatus>(&bytes).is_err());
     Ok(())
+}
+
+#[test]
+fn pull_request_index_distinguishes_unavailable_from_empty_on_the_wire() {
+    let mut value = serde_json::to_value(snapshot()).unwrap();
+    assert_eq!(
+        value["pull_requests"],
+        serde_json::json!({"repositories": []})
+    );
+    value.as_object_mut().unwrap().remove("pull_requests");
+    let older = serde_json::from_value::<PortalSnapshot>(value).unwrap();
+    assert!(older.pull_requests.is_none());
 }
 
 #[test]
