@@ -668,10 +668,9 @@ pub fn App() -> Element {
             recorded_review.set(None);
         }
     });
-    let lead_work = use_context_provider(|| {
-        crate::lead_work::LeadWorkPortal(use_memo(move || publication.read().lead_work.clone()))
-    })
-    .0;
+    // A hook runs at the top level of the component, never inside another hook's initializer.
+    let lead_work = use_memo(move || publication.read().lead_work.clone());
+    use_context_provider(|| crate::lead_work::LeadWorkPortal(lead_work));
     let starts = use_memo(move || publication.read().lead_starts.clone());
     use_effect(move || {
         if selected.peek().is_none()
