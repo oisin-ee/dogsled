@@ -350,8 +350,7 @@ fn run(cli: Cli, budget: budget::Budget) -> Result<ExitCode> {
             std::time::Duration::from_secs(interval),
             once,
         )?,
-        Command::Host(HostCommand::Lead { .. }) => host_lead(&node, &config_path)?,
-        Command::Host(cmd) => return host(cmd, &node),
+        Command::Host(cmd) => return route_host(cmd, &fleet, &config_path),
         Command::Exec {
             id,
             cmd,
@@ -1674,10 +1673,31 @@ fn state_jobs(cmd: StateCommand, ledger: &ledger::Ledger) -> Result<()> {
     Ok(())
 }
 
+fn route_host(
+    cmd: HostCommand,
+    fleet: &hosts::Fleet<'_>,
+    config_path: &std::path::Path,
+) -> Result<ExitCode> {
+    let node = fleet.node();
+    match cmd {
+        HostCommand::Lead { .. } => host_lead(&node, config_path)?,
+        HostCommand::DropRecorded { item, branch } => print(
+            true,
+            &drop::drop_recorded(fleet, &item, &branch)?,
+            String::new,
+        )?,
+        cmd => return host(cmd, &node),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn host(cmd: HostCommand, node: &Node<'_>) -> Result<ExitCode> {
     match cmd {
         HostCommand::TransferPut { .. } => host_transfer_put(node)?,
-        HostCommand::Lead { .. } | HostCommand::AgentDetail { .. } | HostCommand::Channel => {
+        HostCommand::Lead { .. }
+        | HostCommand::DropRecorded { .. }
+        | HostCommand::AgentDetail { .. }
+        | HostCommand::Channel => {
             return Err(Error::Invalid(
                 "this host command is dispatched before host routing".into(),
             ));

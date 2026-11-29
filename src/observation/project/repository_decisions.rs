@@ -208,20 +208,17 @@ pub(in crate::observation) fn merge<'a>(
     let mut repos = None;
     let origins = local
         .into_iter()
-        .map(|decisions| (LOCAL, decisions, true))
-        .chain(peers.map(|(host, decisions)| (host, decisions, false)));
-    for (host, decisions, local_ledger) in origins {
+        .map(|decisions| (LOCAL, decisions))
+        .chain(peers);
+    for (host, decisions) in origins {
         let repos: &mut BTreeMap<_, BTreeMap<_, _>> = repos.get_or_insert_default();
         for row in &decisions.branches {
             if row.item_id.as_deref().is_some_and(|id| led.contains(id)) {
                 continue;
             }
             let mut branch = row.branch.clone();
+            // The portal forwards the item ID to the recording host, which applies its own rule.
             branch.host = host.into();
-            // A peer's item ID cannot authorize a command on this origin.
-            if !local_ledger {
-                branch.item = None;
-            }
             if row.identity_unavailable {
                 gaps.push(Gap {
                     domain: format!("{DOMAIN}:{host}/{}/{}", row.repository, branch.name),

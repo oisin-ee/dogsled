@@ -135,6 +135,14 @@ pub enum Refusal {
     CloseHeld,
     /// Close refused for another reason that only the closing host can show.
     CloseRefused,
+    /// The item is unknown or no longer has the requested branch.
+    DropStale,
+    /// A live custodian still holds the child.
+    DropHeld,
+    /// The recording host refused the drop for another reason.
+    DropRefused,
+    /// The recording host runs a version without recorded branch drop.
+    DropUnsupported,
 }
 
 impl Refusal {
@@ -160,6 +168,10 @@ impl Refusal {
             Self::CloseUnsaved => "CLOSE_UNSAVED",
             Self::CloseHeld => "CLOSE_HELD",
             Self::CloseRefused => "CLOSE_REFUSED",
+            Self::DropStale => "DROP_STALE",
+            Self::DropHeld => "DROP_HELD",
+            Self::DropRefused => "DROP_REFUSED",
+            Self::DropUnsupported => "DROP_UNSUPPORTED",
         }
     }
 
@@ -185,6 +197,10 @@ impl Refusal {
             Self::CloseUnsaved,
             Self::CloseHeld,
             Self::CloseRefused,
+            Self::DropStale,
+            Self::DropHeld,
+            Self::DropRefused,
+            Self::DropUnsupported,
         ]
         .into_iter()
         .find(|r| r.code() == code)
@@ -231,6 +247,10 @@ impl Refusal {
             Self::CloseRefused => {
                 "the host refused the close; nothing was closed; run `dogsled close` on that host for the reason"
             }
+            Self::DropStale => "the item is unknown or no longer has that branch",
+            Self::DropHeld => "a live custodian still holds the child",
+            Self::DropRefused => "the recording host refused the branch drop",
+            Self::DropUnsupported => "upgrade Dogsled on the recording host to drop branches there",
         }
     }
 }

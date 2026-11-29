@@ -681,7 +681,13 @@ fn assert_unled_decisions(decisions: &repository_decisions::HostDecisions, unkno
                 Some((1, State::Open))
             ),
             ("local", "beta", None, 4, Some((2, State::Open))),
-            ("peer", "alpha", None, 2, Some((1, State::Open))),
+            (
+                "peer",
+                "alpha",
+                Some("unled-worker"),
+                2,
+                Some((1, State::Open))
+            ),
             ("peer", "beta", None, 4, Some((2, State::Open))),
         ]
     );
