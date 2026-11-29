@@ -129,6 +129,21 @@ pub struct RepositoryDecision {
 pub struct UnledBranch {
     pub host: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
     pub ahead: u64,
     pub pull_request: Option<(u64, PullRequestState)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DropBranchBody {
+    pub host: String,
+    pub item: String,
+    pub branch: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DropBranchReply {
+    pub branch: String,
+    pub discarded: u64,
 }

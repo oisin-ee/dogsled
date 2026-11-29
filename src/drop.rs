@@ -2,7 +2,7 @@
 
 use crate::done::Branch;
 use crate::error::{Error, Result};
-use crate::hosts::Fleet;
+use crate::hosts::{Fleet, Host};
 use crate::items::{self, Item};
 use crate::ledger::{Ledger, now_ms};
 use crate::shell::Shell;
@@ -47,15 +47,36 @@ pub fn drop(fleet: &Fleet<'_>, id: &str, host: Option<&str>) -> Result<Dropped> 
         .into_iter()
         .find(|i| i.id == id)
         .ok_or_else(|| Error::Invalid(format!("unknown item {id}")))?;
-    validate(&item)?;
-    let caller = crate::inbox::own_pane(None)?;
-    if caller != item.owner_pane && !orphaned(fleet, &item)? {
+    drop_item(fleet, &item, Caller::Pane(host))
+}
+
+/// The portal never acts as a pane, even when the server inherited a pane ID.
+pub(crate) fn drop_orphan(fleet: &Fleet<'_>, item: &Item, target: Host) -> Result<Dropped> {
+    drop_item(fleet, item, Caller::Portal(target))
+}
+
+enum Caller<'a> {
+    Pane(Option<&'a str>),
+    Portal(Host),
+}
+
+fn drop_item(fleet: &Fleet<'_>, item: &Item, caller: Caller<'_>) -> Result<Dropped> {
+    validate(item)?;
+    let owner = match caller {
+        Caller::Pane(_) => crate::inbox::own_pane(None)? == item.owner_pane,
+        Caller::Portal(_) => false,
+    };
+    let id = &item.id;
+    if !owner && !orphaned(fleet, item)? {
         return Err(Error::Invalid(format!(
             "only owner {} can drop {id} while it holds the child",
             item.owner_pane
         )));
     }
-    let target = crate::hosts::command_host(fleet, host.unwrap_or(&item.host))?;
+    let target = match caller {
+        Caller::Pane(host) => crate::hosts::command_host(fleet, host.unwrap_or(&item.host))?,
+        Caller::Portal(target) => target,
+    };
     if target.id != item.host {
         return Err(Error::Invalid(format!(
             "{id} belongs to host {}",
@@ -63,15 +84,11 @@ pub fn drop(fleet: &Fleet<'_>, id: &str, host: Option<&str>) -> Result<Dropped> 
         )));
     }
     let dropped = if target.is_local() {
-        local(fleet.shell, fleet.ledger, &item)?
+        local(fleet.shell, fleet.ledger, item)?
     } else {
         fleet.remote_setup(
             &target,
-            &[
-                "drop".into(),
-                "--item".into(),
-                serde_json::to_string(&item)?,
-            ],
+            &["drop".into(), "--item".into(), serde_json::to_string(item)?],
         )?
     };
     items::dropped(fleet.ledger, id, now_ms())?;

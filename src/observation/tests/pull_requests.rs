@@ -576,8 +576,27 @@ fn publishes_unled_branches_from_real_checkout_origins() -> Result<()> {
         "led",
         Some("led-head"),
     );
+    crate::items::record(
+        &ledger,
+        crate::items::Item {
+            id: "unled-worker".into(),
+            kind: "agent".into(),
+            host: "local".into(),
+            pane: "unled-pane".into(),
+            owner_pane: "unled-owner".into(),
+            created_ms: NOW,
+            closed_ms: Some(NOW),
+            branch: Some(crate::done::Branch {
+                repo: checkout.clone(),
+                name: "alpha".into(),
+                ahead: 2,
+                landed: false,
+                gone: None,
+            }),
+            ..Default::default()
+        },
+    )?;
     let marks = [
-        (&checkout, "alpha", 2, None),
         (&checkout, "beta", 4, None),
         (&checkout, "led", 8, Some("worker")),
         (&unknown, "other", 1, None),
@@ -619,31 +638,7 @@ fn publishes_unled_branches_from_real_checkout_origins() -> Result<()> {
             .collect::<Vec<_>>(),
         [(1, None), (2, None), (3, Some("lead-one"))]
     );
-    let mut gaps = Vec::new();
-    let decisions =
-        repository_decisions::merge(std::iter::once(("local", &decisions)), None, &mut gaps)
-            .unwrap();
-    let repo = decisions
-        .iter()
-        .find(|decision| decision.repository == "github.com/owner/repo")
-        .unwrap();
-    assert_eq!(
-        repo.branches
-            .iter()
-            .map(|branch| (branch.name.as_str(), branch.ahead, branch.pull_request))
-            .collect::<Vec<_>>(),
-        [
-            ("alpha", 2, Some((1, State::Open))),
-            ("beta", 4, Some((2, State::Open)))
-        ]
-    );
-    let no_origin = decisions
-        .iter()
-        .find(|decision| decision.repository == unknown)
-        .unwrap();
-    assert_eq!(no_origin.branches[0].pull_request, None);
-    assert_eq!(gaps.len(), 1);
-    assert_eq!(gaps[0].detail, "repository identity unavailable");
+    assert_unled_decisions(&decisions, &unknown);
     cache.refresh(&ledger, NOW + ACTIVE_MS - 1)?;
     let calls = shell.0.calls.lock().unwrap();
     assert_eq!(
@@ -651,6 +646,55 @@ fn publishes_unled_branches_from_real_checkout_origins() -> Result<()> {
         2
     );
     Ok(())
+}
+
+fn assert_unled_decisions(decisions: &repository_decisions::HostDecisions, unknown: &str) {
+    let mut gaps = Vec::new();
+    let decisions = repository_decisions::merge(
+        Some(decisions),
+        std::iter::once(("peer", decisions)),
+        None,
+        &mut gaps,
+    )
+    .unwrap();
+    let repo = decisions
+        .iter()
+        .find(|decision| decision.repository == "github.com/owner/repo")
+        .unwrap();
+    assert_eq!(
+        repo.branches
+            .iter()
+            .map(|branch| (
+                branch.host.as_str(),
+                branch.name.as_str(),
+                branch.item.as_deref(),
+                branch.ahead,
+                branch.pull_request,
+            ))
+            .collect::<Vec<_>>(),
+        [
+            (
+                "local",
+                "alpha",
+                Some("unled-worker"),
+                2,
+                Some((1, State::Open))
+            ),
+            ("local", "beta", None, 4, Some((2, State::Open))),
+            ("peer", "alpha", None, 2, Some((1, State::Open))),
+            ("peer", "beta", None, 4, Some((2, State::Open))),
+        ]
+    );
+    let no_origin = decisions
+        .iter()
+        .find(|decision| decision.repository == unknown)
+        .unwrap();
+    assert_eq!(no_origin.branches[0].pull_request, None);
+    assert_eq!(gaps.len(), 2);
+    assert!(
+        gaps.iter()
+            .all(|gap| gap.detail == "repository identity unavailable")
+    );
 }
 
 #[test]

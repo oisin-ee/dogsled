@@ -183,6 +183,39 @@ impl Owned {
         Arc::clone(&self.state)
     }
 
+    /// Stop this guard's group, so its leader starts no more commands, and return the
+    /// commands the leader started in process groups of their own. A kill of the group
+    /// misses those: a serve runs each Git, Herdr, SSH or GitHub command in a group of its
+    /// own, so the command outlives the serve and can run a fixture the test has since
+    /// replaced. Nothing is stopped once the child has ended or the guard has finished.
+    fn stop_and_find_own_group_commands(&mut self) -> Vec<u32> {
+        let shared = self.shared_state();
+        let state = shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.terminated || state.finished {
+            return Vec::new();
+        }
+        let Some(child) = self.child.as_mut() else {
+            return Vec::new();
+        };
+        let Some(group) = self.group.and_then(|group| i32::try_from(group).ok()) else {
+            return Vec::new();
+        };
+        if !matches!(child.try_wait(), Ok(None)) {
+            return Vec::new();
+        }
+        // A child forked but not yet in a group of its own is still in this group, so it
+        // stops too and the later kill of the group ends it.
+        let _ =
+            nix::sys::signal::killpg(nix::unistd::Pid::from_raw(group), nix::sys::signal::SIGSTOP);
+        drop(state);
+        child_processes(self.pid)
+            .into_iter()
+            .filter(|pid| process_group(*pid) != self.group)
+            .collect()
+    }
+
     /// Start `command` in its own process group, so the guard kills its descendants too.
     /// The caller's own stdio settings are kept. The child is this test's own, so the
     /// test reaps it and reads its exit status.
@@ -411,8 +444,14 @@ impl Drop for Background {
         // the command's streams close, so joining the reader before the kill waits on a
         // command that never ends.
         let held = self.quiesce();
+        let commands = self.owned.stop_and_find_own_group_commands();
         self.owned.terminate();
         drop(held);
+        // Each command leads its own group; the guard kills that group and waits for the
+        // command to end, so no command of this one outlives it.
+        for pid in commands {
+            drop(Owned::adopt(pid));
+        }
         if let Some(reader) = self.reader.take() {
             let _ = reader.join();
         }
@@ -598,6 +637,23 @@ pub(crate) fn process_group(pid: u32) -> Option<u32> {
         .trim()
         .parse::<u32>()
         .ok()
+}
+
+/// The live direct children of `pid`.
+pub(crate) fn child_processes(pid: u32) -> Vec<u32> {
+    let out = Command::new("ps")
+        .args(["-A", "-o", "pid=,ppid="])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let child = fields.next()?.parse::<u32>().ok()?;
+            let parent = fields.next()?.parse::<u32>().ok()?;
+            (parent == pid).then_some(child)
+        })
+        .collect()
 }
 
 /// The process group of this test. A guard never kills this group: it holds the test.
@@ -2743,6 +2799,41 @@ fn draining_background_stderr_does_not_wait_for_stdout_eof() {
         std::thread::yield_now();
     }
     assert!(background.owned.child_mut().try_wait().unwrap().is_none());
+}
+
+/// A command that starts a child in a process group of its own, as a serve does for each
+/// Git, Herdr, SSH or GitHub command, and records the child's process id. The child has
+/// streams of its own, as a serve's commands do, so it does not hold the guard's reader.
+const OWN_GROUP_CHILD: &str = r#"perl -e 'setpgrp(0, 0); exec "sleep", "600"' </dev/null >/dev/null 2>&1 &
+printf '%s' "$!" > "$1.next"
+mv "$1.next" "$1"
+wait
+"#;
+
+#[test]
+fn dropping_a_background_command_ends_the_commands_it_started_in_their_own_groups() {
+    let rig = Rig::new("background-own-group");
+    let recorded = rig.dir.join("own-group-child");
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", OWN_GROUP_CHILD, "fixture"])
+        .arg(&recorded);
+    let background = Rig::background(command);
+    let child = read_pid(&recorded, "own-group child");
+    let deadline = Instant::now() + PROCESS_DEADLINE;
+    while process_group(child) != Some(child) {
+        assert!(
+            Instant::now() < deadline,
+            "the child never led its own group"
+        );
+        std::thread::yield_now();
+    }
+    assert_ne!(process_group(child), process_group(background.owned.pid));
+    drop(background);
+    assert!(
+        process_gone(child),
+        "the own-group command outlived its parent's guard"
+    );
 }
 
 #[test]
