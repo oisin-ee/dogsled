@@ -2,8 +2,9 @@
 
 use super::peer_channel::{Connection, Registry, Session, Start};
 use super::peers::{self, Ingestion, PeerExtensions};
-use super::project::pull_requests::HostPullRequests;
-use super::{Availability, Gap, PeerSource, Publication};
+use super::project::{self, LocalInputs, pull_requests::HostPullRequests};
+use super::{Availability, Gap, PeerSource, Publication, Views};
+use crate::config::Thresholds;
 use crate::error::{Error, Result};
 use crate::hosts::{Fleet, Host, HostReport};
 use crate::ledger::now_ms;
@@ -61,13 +62,142 @@ impl Drop for Worker {
     }
 }
 
+/// Inputs read by compose and its status, sidebar, scoped and portal projections:
+/// - The local capture (including ownership, gaps, and frozen `local.now` used by
+///   watchdog, boards, sidebar ages and inbox ages). Its identity covers `input.local`
+///   (lead starts) and the incoming `sources.local`. Compose overwrites `owner_inbox`.
+/// - Ordered host reports and thresholds. Peer reports include the reservations left
+///   after expiry and the exact stale-age text calculated by `cached_report`.
+/// - Incoming `input.gaps` plus the `peer_gaps` output, raw and effective peer sources
+///   (epoch, revision, receipt time, availability, retry tokens), freshness-adjusted
+///   ownership, and peer inboxes, pull requests, lead teams and repository decisions.
+/// - Report freshness at `now` (ownership and peer gaps) and at `input.published_ms`
+///   (agent state, reply and model). Only `portal.data.published_ms` copies the raw
+///   publication time; `Composed::restore` updates it without recomposing.
+struct ComposeInputs {
+    local: Arc<LocalInputs>,
+    reports: Vec<HostReport>,
+    freshness: Vec<(bool, bool)>,
+    limits: Thresholds,
+    gaps: Vec<Gap>,
+    sources: BTreeMap<String, PeerSource>,
+    peer_sources: BTreeMap<String, PeerSource>,
+    ownership: BTreeMap<String, peers::Ownership>,
+    extensions: PeerExtensions,
+}
+
+impl ComposeInputs {
+    fn same_as(&self, other: &Self) -> bool {
+        let PeerExtensions {
+            inboxes,
+            pull_requests,
+            lead_teams,
+            repository_decisions,
+        } = &self.extensions;
+        Arc::ptr_eq(&self.local, &other.local)
+            && same_thresholds(&self.limits, &other.limits)
+            && self.gaps == other.gaps
+            && self.sources == other.sources
+            && self.peer_sources == other.peer_sources
+            && self.ownership == other.ownership
+            && *inboxes == other.extensions.inboxes
+            && *pull_requests == other.extensions.pull_requests
+            && *lead_teams == other.extensions.lead_teams
+            && *repository_decisions == other.extensions.repository_decisions
+            && self.freshness == other.freshness
+            && self.reports.len() == other.reports.len()
+            && self
+                .reports
+                .iter()
+                .zip(&other.reports)
+                .all(|(a, b)| same_report(a, b))
+    }
+}
+
+fn same_thresholds(a: &Thresholds, b: &Thresholds) -> bool {
+    a == b
+        && a.free_core_fraction_min.to_bits() == b.free_core_fraction_min.to_bits()
+        && a.disk_free_min_percent.to_bits() == b.disk_free_min_percent.to_bits()
+        && a.reservation_load.to_bits() == b.reservation_load.to_bits()
+}
+
+fn same_report(a: &HostReport, b: &HostReport) -> bool {
+    let HostReport {
+        service_lanes,
+        host,
+        service,
+        reachable,
+        sampled_ms,
+        probe,
+        headroom,
+        error,
+        failure,
+        jobs,
+        handoffs,
+        holds,
+        retry_ms,
+        job_validity,
+    } = a;
+    *host == b.host
+        && *reachable == b.reachable
+        && *service == b.service
+        && *sampled_ms == b.sampled_ms
+        && *service_lanes == b.service_lanes
+        && *error == b.error
+        && *failure == b.failure
+        && *retry_ms == b.retry_ms
+        && *job_validity == b.job_validity
+        && *probe == b.probe
+        && *headroom == b.headroom
+        // Signed zero compares equal as f64 but has different serialized bytes.
+        && probe.as_ref().zip(b.probe.as_ref()).is_none_or(|(a, b)| {
+            a.load1.to_bits() == b.load1.to_bits()
+                && a.disk_free_percent.to_bits() == b.disk_free_percent.to_bits()
+                && a.busy.map(f64::to_bits) == b.busy.map(f64::to_bits)
+        })
+        && headroom.as_ref().zip(b.headroom.as_ref()).is_none_or(|(a, b)| {
+            a.headroom.to_bits() == b.headroom.to_bits()
+        })
+        && *jobs == b.jobs
+        && *handoffs == b.handoffs
+        && *holds == b.holds
+}
+
+struct Composed {
+    inputs: ComposeInputs,
+    views: Views,
+    gaps: Vec<Gap>,
+    local_sources: BTreeMap<String, u64>,
+    inbox: serde_json::Value,
+}
+
+impl Composed {
+    fn restore(&self, input: &mut Publication) {
+        input.views.clone_from(&self.views);
+        input.gaps.clone_from(&self.gaps);
+        input.sources.local.clone_from(&self.local_sources);
+        input
+            .local
+            .insert(project::inbox::DOMAIN.into(), self.inbox.clone());
+        // The only view field that just copies the current publication timestamp is
+        // portal.data.published_ms. Other ages use captured time or affect the key above.
+        let now = serde_json::Value::from(input.published_ms);
+        if input.views["portal"]["data"]["published_ms"] != now
+            && let Some(portal) = input.views.get_mut("portal")
+        {
+            portal["data"]["published_ms"] = now;
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Observers {
     hosts: Vec<Host>,
     channels: Registry,
     workers: BTreeMap<String, Worker>,
     discovered_ms: Option<u64>,
-    projector: super::project::Projector,
+    projector: project::Projector,
+    composed: Option<Composed>,
 }
 
 impl Observers {
@@ -178,6 +308,7 @@ impl Observers {
     ) -> Result<()> {
         let local = self.projector.inputs(fleet, input);
         let mut ownership = BTreeMap::new();
+        let mut peer_sources = BTreeMap::new();
         let mut extensions = PeerExtensions::default();
         for host in self.hosts.iter().filter(|host| !host.is_local()) {
             let state = self
@@ -216,17 +347,82 @@ impl Observers {
                     .repository_decisions
                     .insert(host.id.clone(), decisions);
             }
+            peer_sources.insert(host.id.clone(), source.clone());
             peer_gaps(host, &report, source, &state.gaps, input, now);
             reports.push(report);
         }
-        super::project::compose(
-            &local,
+        let key = ComposeInputs {
+            local,
+            freshness: reports
+                .iter()
+                .map(|report| (report.fresh(now), report.fresh(input.published_ms)))
+                .collect(),
             reports,
-            &fleet.policy.into(),
-            input,
+            limits: fleet.thresholds(),
+            gaps: input.gaps.clone(),
+            sources: input.sources.peers.clone(),
+            peer_sources,
             ownership,
-            &extensions,
-        )
+            extensions,
+        };
+        if let Some(previous) = &self.composed
+            && previous.inputs.same_as(&key)
+        {
+            previous.restore(input);
+            return Ok(());
+        }
+        project::compose(
+            &key.local,
+            key.reports.clone(),
+            &key.limits,
+            input,
+            key.ownership.clone(),
+            &key.extensions,
+        )?;
+        self.composed = Some(Composed {
+            inputs: key,
+            views: input.views.clone(),
+            gaps: input.gaps.clone(),
+            local_sources: input.sources.local.clone(),
+            inbox: input.local[project::inbox::DOMAIN].clone(),
+        });
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+impl Observers {
+    pub(super) fn set_peer(
+        &mut self,
+        host: &Host,
+        cached: crate::hosts::Cached,
+        source: PeerSource,
+        inbox: Option<super::project::inbox::OwnerInbox>,
+    ) {
+        if self.hosts.is_empty() {
+            self.hosts.push(host.clone());
+        }
+        self.workers.insert(
+            host.id.clone(),
+            Worker {
+                host: host.clone(),
+                state: Arc::new(Mutex::new(State {
+                    cached: Some(cached),
+                    sources: BTreeMap::from([(host.id.clone(), source)]),
+                    ownership: peers::Ownership {
+                        current: true,
+                        ..Default::default()
+                    },
+                    inbox: inbox.map(Arc::new),
+                    ..Default::default()
+                })),
+                thread: None,
+            },
+        );
+    }
+
+    pub(super) fn clear_composed(&mut self) {
+        self.composed = None;
     }
 }
 

@@ -449,14 +449,14 @@ fn placement_fixture(
             published_ms: crate::ledger::now_ms(),
             sources: Sources::default(),
             local: std::collections::BTreeMap::new(),
-            views: [(
+            views: crate::observation::Domains::from([(
                 "hosts".into(),
                 json!({"data":[{
             "id": host.id, "label": host.label, "target": host.target,
             "service":"running", "reachable":true, "jobs":[],
             "headroom":{"host":host.id,"headroom":5.0,"eligible":true,"live_agents":0}
         }],"gaps":[]}),
-            )]
+            )])
             .into(),
             gaps: vec![],
         })

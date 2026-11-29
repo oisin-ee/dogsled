@@ -56,7 +56,7 @@ impl Fixture {
             views: Domains::from([("hosts".into(), json!({"data":[{
                 "id":host.id, "label":host.label, "target":host.target, "service":"up", "reachable":true,
                 "sampled_ms":1, "probe":null, "headroom":null, "error":null, "jobs":[]
-            }], "gaps":[]}))]),
+            }], "gaps":[]}))]).into(),
             gaps: Vec::new(),
         }).unwrap();
         let mut server = ipc::Server::new(&origin.dir).unwrap();

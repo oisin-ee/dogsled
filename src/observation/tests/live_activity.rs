@@ -523,7 +523,7 @@ async fn timed_out_queued_registration_commits_and_exact_replay_does_not_renew()
         published_ms: 1000,
         sources: super::super::Sources::default(),
         local: BTreeMap::new(),
-        views: BTreeMap::new(),
+        views: super::super::Views::default(),
         gaps: vec![],
     };
     authority
@@ -726,7 +726,7 @@ fn native_freshness_uses_source_time_not_publication_time() {
             "terminals".into(),
             json!({"agents":[native.agent],"panes":[]}),
         )]),
-        views: BTreeMap::new(),
+        views: super::super::Views::default(),
         gaps: vec![],
     };
     authority
@@ -1035,7 +1035,7 @@ fn older_general_samples_cannot_undo_a_newer_producer_binding_sample() {
             "terminals".into(),
             json!({"agents":[native.agent],"panes":[]}),
         )]),
-        views: BTreeMap::new(),
+        views: super::super::Views::default(),
         gaps: vec![],
     };
     authority
@@ -1049,7 +1049,7 @@ fn empty_publication() -> super::super::Publication {
         published_ms: 1000,
         sources: super::super::Sources::default(),
         local: BTreeMap::new(),
-        views: BTreeMap::new(),
+        views: super::super::Views::default(),
         gaps: vec![],
     }
 }
