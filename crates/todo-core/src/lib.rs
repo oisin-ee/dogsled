@@ -17,6 +17,9 @@ mod operations;
 mod provider;
 #[cfg(test)]
 mod provider_tests;
+mod release;
+#[cfg(test)]
+mod release_tests;
 mod reminder;
 mod selection;
 mod validation;
@@ -39,6 +42,7 @@ pub use provider::{
     ActiveUnit, ClaimChange, ClaimInput, ClaimResult, SettlementChange, SettlementResult, active,
     claim, inspect, parse_claim, parse_settlement, protect, settle,
 };
+pub use release::{ReleaseDisposition, ReleaseMarker, acknowledge_release, releasable};
 pub use reminder::{ReminderFact, ReminderHistory, completion_reminder};
 pub use widget::{SectionChild, SectionItem, TodoSection, WidgetKind, WidgetRow, sections, widget};
 

@@ -170,6 +170,7 @@ pub fn import_unit(
             seal: None,
         }),
         released: vec![],
+        release_markers: vec![],
     };
     let list = TodoList {
         tasks: vec![Task {
