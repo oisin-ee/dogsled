@@ -242,15 +242,23 @@ fn expire_request_sidecars(
 /// Positive release proof is independent of settlement delivery. Callers that mutate
 /// custody-dependent records hold custody while using this predicate.
 pub(crate) fn references_released(ledger: &Ledger, id: &str) -> Result<bool> {
-    if crate::prepare::held(ledger, id)? {
+    if shared_reference_hold(ledger, id)?.is_some() {
         return Ok(false);
+    }
+    let attempt = crate::admissions::get(ledger, id)?;
+    Ok(owner_reference_hold(ledger, id, attempt.as_ref())?.is_none())
+}
+
+fn shared_reference_hold(ledger: &Ledger, id: &str) -> Result<Option<&'static str>> {
+    if crate::prepare::held(ledger, id)? {
+        return Ok(Some("preparation claim is still held"));
     }
     if crate::store::read(ledger, |tx| crate::tables::ticket_by_request(tx, id))?.is_some_and(
         |ticket| {
             ticket.request.id == id && matches!(ticket.state.as_str(), "pending" | "admitting")
         },
     ) {
-        return Ok(false);
+        return Ok(Some("admission ticket is still active"));
     }
     if crate::preservation::operations(ledger)?
         .iter()
@@ -271,10 +279,19 @@ pub(crate) fn references_released(ledger: &Ledger, id: &str) -> Result<bool> {
                     .any(|owner| owner.item == id))
         })
     {
-        return Ok(false);
+        return Ok(Some("preservation operation is still active"));
     }
-    let Some(attempt) = crate::admissions::get_as::<Attempt>(ledger, id)? else {
-        return host_references_released(ledger, id);
+    Ok(None)
+}
+
+fn owner_reference_hold(
+    ledger: &Ledger,
+    id: &str,
+    attempt: Option<&Attempt>,
+) -> Result<Option<&'static str>> {
+    let Some(attempt) = attempt else {
+        return Ok((!host_references_released(ledger, id)?)
+            .then_some("missing release proof for current host custody"));
     };
     let request: Request = serde_json::from_value(attempt.request.clone())?;
     if request.id != id {
@@ -288,35 +305,45 @@ pub(crate) fn references_released(ledger: &Ledger, id: &str) -> Result<bool> {
                 && saved.outcome == crate::prepare::disposition::Outcome::NotStarted
                 && crate::job_store::unstarted_finished(ledger, id)?.is_none()))
     {
-        return Ok(false);
+        return Ok(Some("missing cancellation release proof"));
     }
     if let Some(unit) = &attempt.unit {
-        return unit_references_released(ledger, id, &attempt, unit);
+        return Ok(
+            (!unit_references_released(ledger, id, attempt, unit)?).then_some(
+                "missing release proof for the current unit binding, terminal evidence or custody",
+            ),
+        );
     }
     if let Some(placement) = &attempt.placement {
         if placement.completion_ack != Some(true) {
-            return Ok(false);
+            return Ok(Some("missing placement completion acknowledgement"));
         }
         let Some(grant) = placement.terminal_grant() else {
-            return Ok(false);
+            return Ok(Some("missing terminal placement grant"));
         };
         validate_placement_completion(&crate::node::GrantCompletion {
             version: 1,
             grant: grant.clone(),
-            admission: serde_json::to_value(&attempt)?,
+            admission: serde_json::to_value(attempt)?,
         })?;
-        return Ok(true);
+        return Ok(None);
     }
     if let Some(intent) = &attempt.ordinary_release {
         intent.certificate.validate()?;
-        return Ok(intent
+        let acknowledged = intent
             .acknowledgement
             .as_ref()
-            .is_some_and(|ack| ack.certificate == intent.certificate)
-            && crate::custody::get(ledger, id)?.map_or(0, |custody| custody.revision)
-                == intent.certificate.custody_revision);
+            .is_some_and(|ack| ack.certificate == intent.certificate);
+        let custody = crate::custody::get(ledger, id)?.map_or(0, |custody| custody.revision);
+        return Ok(
+            (!acknowledged || custody != intent.certificate.custody_revision)
+                .then_some("missing ordinary release acknowledgement for current custody"),
+        );
     }
-    Ok(attempt.launch.is_none() && admission_completion(ledger, id)?.is_some())
+    Ok(
+        (attempt.launch.is_some() || completion_from_admission(ledger, id, attempt)?.is_none())
+            .then_some("missing ordinary release certificate"),
+    )
 }
 
 fn unit_references_released(
@@ -2495,9 +2522,13 @@ pub fn perform(fleet: &ActionFleet, request: &Request, now: u64) -> Result<Optio
 /// never reacquired while `runtime::start` enters admission.
 pub(crate) fn admission_completion(ledger: &Ledger, id: &str) -> Result<Option<u64>> {
     jobs::validate_id(id)?;
-    let Some(attempt) = crate::admissions::get_as::<Attempt>(ledger, id)? else {
+    let Some(attempt) = crate::admissions::get(ledger, id)? else {
         return Ok(None);
     };
+    completion_from_admission(ledger, id, &attempt)
+}
+
+fn completion_from_admission(ledger: &Ledger, id: &str, attempt: &Attempt) -> Result<Option<u64>> {
     if attempt.finished_ms.is_none() {
         return Ok(None);
     }
@@ -3380,31 +3411,79 @@ pub(crate) fn release_unstarted_jobs(fleet: &Fleet) -> Result<()> {
     Ok(())
 }
 
+pub(crate) const PROVIDER_RELEASE_MISSING: &str =
+    "awaiting origin reference release: missing provider release certificate";
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Settlement {
+    Settled,
+    Pending(&'static str),
+}
+
 /// A retained row is not ownership once its owner has validated completion and
 /// released every dependent reference. Observation does not create proof.
+pub(crate) fn settlement(ledger: &Ledger, id: &str, now: u64) -> Result<Settlement> {
+    use Settlement::{Pending, Settled};
+
+    let attempt = crate::admissions::get(ledger, id)?;
+    if let Some(attempt) = &attempt {
+        if let Some(unit) = &attempt.unit
+            && attempt.launch.is_some()
+        {
+            match &unit.reference_release {
+                None => return Ok(Pending(PROVIDER_RELEASE_MISSING)),
+                Some(intent) if intent.acknowledgement.is_none() => {
+                    return Ok(Pending("awaiting execution host release acknowledgement"));
+                }
+                Some(_) => (),
+            }
+        }
+        if completion_from_admission(ledger, id, attempt)?.is_none() {
+            return Ok(Pending("missing origin completion proof"));
+        }
+    } else if let Some(proof) = crate::launch::seeded_release_completion(ledger, id, now)? {
+        if let Pending(_) = proof {
+            return Ok(proof);
+        }
+    } else if !crate::launch::ordinary_released(ledger, id, now)? {
+        if let Some(finished) = crate::job_store::unstarted_finished(ledger, id)? {
+            jobs::completion_time(
+                ledger,
+                Some(finished),
+                jobs::request_validity(ledger, id)?.map(|v| v.created_ms),
+                true,
+            )?;
+            return Ok(Settled);
+        }
+        if let Some(saved) = crate::job_store::cancellation(ledger, id)? {
+            return Ok(
+                if saved.completion_version == Some(1)
+                    && saved.finished_ms.is_some()
+                    && saved.outcome == crate::prepare::disposition::Outcome::NotStarted
+                    && saved.release == "not_needed"
+                {
+                    Settled
+                } else {
+                    Pending("missing no-launch completion or preparation release proof")
+                },
+            );
+        }
+        return Ok(Pending("missing completion or ordinary release proof"));
+    }
+    if let Some(reason) = shared_reference_hold(ledger, id)? {
+        return Ok(Pending(reason));
+    }
+    Ok(owner_reference_hold(ledger, id, attempt.as_ref())?.map_or(Settled, Pending))
+}
+
+#[cfg(test)]
 pub(crate) fn settled(ledger: &Ledger, id: &str, now: u64) -> Result<bool> {
-    if crate::admissions::exists(ledger, id)? {
-        return Ok(admission_completion(ledger, id)?.is_some() && references_released(ledger, id)?);
-    }
-    if crate::launch::ordinary_released(ledger, id, now)? {
-        return references_released(ledger, id);
-    }
-    if let Some(finished) = crate::job_store::unstarted_finished(ledger, id)? {
-        return Ok(jobs::completion_time(
-            ledger,
-            Some(finished),
-            jobs::request_validity(ledger, id)?.map(|v| v.created_ms),
-            true,
-        )?
-        .is_some());
-    }
-    if let Some(saved) = crate::job_store::cancellation(ledger, id)? {
-        return Ok(saved.completion_version == Some(1)
-            && saved.finished_ms.is_some()
-            && saved.outcome == crate::prepare::disposition::Outcome::NotStarted
-            && saved.release == "not_needed");
-    }
-    Ok(false)
+    Ok(matches!(settlement(ledger, id, now)?, Settlement::Settled))
+}
+
+#[test]
+fn seeded_release_requires_matching_terminal_proof_and_an_ack_on_each_host() {
+    crate::work_tests::assert_seeded_release_requires_matching_terminal_proof_and_an_ack_on_each_host();
 }
 
 pub fn tick(

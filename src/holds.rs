@@ -678,6 +678,44 @@ fn lead_validity_owners(
         .collect())
 }
 
+#[derive(Default)]
+struct SettlementReports<'a> {
+    settled: BTreeSet<String>,
+    pending: BTreeMap<&'a str, &'static str>,
+    invalid: Vec<(&'a str, String)>,
+}
+
+impl<'a> SettlementReports<'a> {
+    fn read(ledger: &Ledger, owners: &'a Owners, now: u64) -> Self {
+        let mut reports = Self::default();
+        for id in owners.keys() {
+            match crate::work::settlement(ledger, id, now) {
+                Ok(crate::work::Settlement::Settled) => {
+                    reports.settled.insert(id.clone());
+                }
+                Ok(crate::work::Settlement::Pending(reason)) => {
+                    reports.pending.insert(id.as_str(), reason);
+                }
+                Err(error) => reports.invalid.push((id, error.to_string())),
+            }
+        }
+        reports
+    }
+
+    fn explain(&self, mut hold: Hold, id: &str) -> Hold {
+        if let Some(reason) = self.pending.get(id)
+            && (matches!(
+                hold.code.as_str(),
+                "launch_reference" | "reference_release" | "release_certificate"
+            ) || (hold.code == "validity" && *reason == crate::work::PROVIDER_RELEASE_MISSING))
+        {
+            hold.reason.push_str("; ");
+            hold.reason.push_str(reason);
+        }
+        hold
+    }
+}
+
 /// The host reports existing claims; it never decides whether to release them.
 pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<Hold>> {
     let mut holds = Vec::new();
@@ -697,29 +735,20 @@ pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<H
         &jobs,
     )?;
     let job_requests = job_requests(&jobs, &tickets, admissions.iter().chain(&launches));
-    let mut settled = BTreeSet::new();
-    let mut invalid = Vec::new();
-    for id in owners.keys() {
-        match crate::work::settled(ledger, id, now) {
-            Ok(true) => {
-                settled.insert(id.clone());
-            }
-            Ok(false) => (),
-            Err(error) => invalid.push((id.clone(), error.to_string())),
-        }
-    }
+    let decisions = SettlementReports::read(ledger, &owners, now);
+    let settled = &decisions.settled;
     let leads = lead_validity_owners(ledger, &validities)?;
     let owned = |code: &str, resource: String, id: &str| {
-        Ok(owner_hold(&owners, &leads, host, code, resource, id))
+        Ok(decisions.explain(owner_hold(&owners, &leads, host, code, resource, id), id))
     };
-    for (id, reason) in invalid {
+    for (id, reason) in &decisions.invalid {
         holds.push(
             owned(
                 "completion_invalid",
                 format!("completion evidence {id}"),
-                &id,
+                id,
             )?
-            .with_reason(&reason),
+            .with_reason(reason),
         );
     }
     holds.extend(preparations(ledger, &owned)?);
@@ -769,12 +798,12 @@ pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<H
             );
         }
     }
-    holds.extend(completion_holds(ledger, now, &settled, &owned)?);
+    holds.extend(completion_holds(ledger, now, settled, &owned)?);
     holds.extend(preservation_holds(ledger, host)?);
     holds.extend(notification_holds(ledger, &owned)?);
-    holds.extend(self::admissions(admissions, &tickets, &settled, &owned)?);
-    holds.extend(releases(ledger, &launches, &settled, &owned)?);
-    holds.extend(checkouts(ledger, host, &launches, &settled)?);
+    holds.extend(self::admissions(admissions, &tickets, settled, &owned)?);
+    holds.extend(releases(ledger, &launches, settled, &owned)?);
+    holds.extend(checkouts(ledger, host, &launches, settled)?);
     holds.extend(branches(ledger, host, &owned)?);
     holds.extend(jobs_and_closures(ledger, host, &jobs, &owned)?);
     job_commands(&mut holds, &owners, &jobs, &job_requests);
