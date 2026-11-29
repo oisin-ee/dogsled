@@ -1,4 +1,4 @@
-use super::super::{Availability, Domains, Publication, Publisher, Sources, ipc, peers};
+use super::super::{Availability, Publication, Publisher, Sources, ipc, peers};
 use crate::config::Policy;
 use crate::drop::Checked;
 use crate::hosts::{Fleet, Host};
@@ -86,7 +86,7 @@ fn input(value: u64) -> Publication {
             peers: BTreeMap::new(),
         },
         local: BTreeMap::from([("host".into(), host)]),
-        views: Domains::new(),
+        views: super::super::Views::default(),
         gaps: Vec::new(),
     }
 }
@@ -1623,6 +1623,175 @@ fn inbox_publication(fleet: &Fleet<'_>, now: u64, agents: &[crate::probe::Agent]
         .insert("terminals".into(), json!({"agents": agents, "panes": []}));
     frame.sources.local.insert("status".into(), now);
     frame
+}
+
+#[test]
+fn unchanged_composition_reuses_views_and_invalidates_on_input_changes() {
+    use super::super::{PeerSource, peers_runtime::Observers, project};
+    use crate::node::STALE_MS;
+    use project::inbox::OwnerInbox;
+
+    let mut fixture = Fixture::new();
+    fixture.policy.reservation_ttl_ms = 5_000;
+    let fleet = fixture.fleet();
+    let sampled = 100;
+    let mut base = inbox_publication(&fleet, sampled, &[]);
+    let cached = composition_peer(&base, sampled);
+    let mut source = PeerSource {
+        epoch: "peer".into(),
+        local_revision: 1,
+        received_ms: sampled,
+        retry_tokens: Vec::new(),
+        availability: Availability::Available,
+    };
+    let mut observers = Observers::default();
+    let mut full = Observers::default();
+    let calls = || project::COMPOSE_CALLS.with(std::cell::Cell::get);
+    let mut run =
+        |input: &Publication, now, source: &PeerSource, inbox: Option<OwnerInbox>, compose| {
+            let mut actual = input.clone();
+            let mut expected = input.clone();
+            for runtime in [&mut observers, &mut full] {
+                runtime.set_peer(&fixture.host, cached.clone(), source.clone(), inbox.clone());
+            }
+            let before = calls();
+            observers.compose(&fleet, &mut actual, now, vec![]).unwrap();
+            assert_eq!(calls() - before, compose);
+            full.clear_composed();
+            full.compose(&fleet, &mut expected, now, vec![]).unwrap();
+            assert_eq!(
+                serde_json::to_vec(&actual.views).unwrap(),
+                serde_json::to_vec(&expected.views).unwrap()
+            );
+            assert_eq!(actual.local, expected.local);
+            assert_eq!(actual.sources, expected.sources);
+            assert_eq!(actual.gaps, expected.gaps);
+            actual
+        };
+
+    let first = run(&base, sampled, &source, None, 1);
+    let reused = run(&base, sampled, &source, None, 0);
+    let published = assert_wire_reused(first, reused);
+
+    base.published_ms += 1;
+    let later = run(&base, sampled, &source, None, 0);
+    assert_eq!(later.views["portal"]["data"]["published_ms"], sampled + 1);
+    assert!(std::ptr::eq(
+        later.views.get("status").unwrap(),
+        published.views.get("status").unwrap()
+    ));
+
+    base.local
+        .insert("repos".into(), json!({"repos":[],"error":null}));
+    let local = run(&base, sampled + 1, &source, None, 1);
+    assert_eq!(
+        local.views["repos"]["data"],
+        json!({"repos":[],"error":null})
+    );
+    source.local_revision += 1;
+    let missing = run(&base, sampled + 1, &source, None, 1);
+    assert_eq!(
+        missing.views["portal"]["data"]["inbox"]["gaps"][0]["host"],
+        fixture.host.label
+    );
+    let inbox = Some(OwnerInbox::Ready(Vec::new()));
+    let available = run(&base, sampled + 1, &source, inbox.clone(), 1);
+    assert!(
+        available.views["portal"]["data"]["inbox"]
+            .get("gaps")
+            .is_none()
+    );
+
+    base.published_ms = sampled + STALE_MS + 1;
+    let agents = run(&base, sampled + 1, &source, inbox.clone(), 1);
+    assert_eq!(agents.views["agents"]["data"][0]["state"], "unknown");
+    assert_eq!(
+        agents.sources.peers[&fixture.host.id].availability,
+        Availability::Available
+    );
+
+    let expired = sampled + fleet.thresholds().reservation_ttl_ms;
+    let report = run(&base, expired, &source, inbox.clone(), 1);
+    assert_eq!(
+        report.views["hosts"]["data"][0]["probe"]["reservations"],
+        json!([])
+    );
+    let stale = run(&base, sampled + STALE_MS + 1, &source, inbox.clone(), 1);
+    assert_eq!(
+        stale.sources.peers[&fixture.host.id].availability,
+        Availability::Stale
+    );
+    run(&base, sampled + STALE_MS + 2, &source, inbox.clone(), 0);
+    let later_stale = run(&base, sampled + STALE_MS + 1_001, &source, inbox, 1);
+    assert_ne!(
+        stale.views["hosts"]["data"][0]["headroom"]["reason"],
+        later_stale.views["hosts"]["data"][0]["headroom"]["reason"]
+    );
+}
+
+fn composition_peer(base: &Publication, sampled: u64) -> crate::hosts::Cached {
+    use crate::hosts::Cached;
+    use crate::node::SnapshotReport;
+    let mut snapshot = serde_json::from_value::<SnapshotReport>(base.local["host"].clone())
+        .unwrap()
+        .snapshot
+        .unwrap();
+    snapshot.probe.agent_panes.push(crate::probe::Agent {
+        pane: "peer:p1".into(),
+        state: "working".into(),
+        ..Default::default()
+    });
+    snapshot
+        .probe
+        .reservations
+        .push(crate::ledger::Reservation {
+            id: "reservation".into(),
+            created_ms: sampled,
+        });
+    Cached {
+        snapshot: Some(snapshot),
+        available: true,
+        reachable: true,
+        running: Some(true),
+        ..Default::default()
+    }
+}
+
+fn assert_wire_reused(
+    first: Publication,
+    reused: Publication,
+) -> std::sync::Arc<super::super::Published> {
+    assert!(std::ptr::eq(
+        first.views.get("status").unwrap(),
+        reused.views.get("status").unwrap()
+    ));
+    let mut publisher = Publisher::new().unwrap();
+    let receiver = publisher.subscribe();
+    let first = publisher.replace(first).unwrap();
+    let first_wire = serde_json::to_vec(&first).unwrap();
+    let frames = || receiver.borrow().as_ref().unwrap().reply(None).unwrap();
+    let first_frames = frames();
+    // Publish into an empty publisher too: deduplication must not mask a wire difference.
+    let mut independent = Publisher {
+        epoch: publisher.epoch().into(),
+        ..Publisher::new().unwrap()
+    };
+    let independent_receiver = independent.subscribe();
+    let reused_wire = serde_json::to_vec(&independent.replace(reused.clone()).unwrap()).unwrap();
+    assert_eq!(reused_wire, first_wire);
+    let reused_frames = independent_receiver
+        .borrow()
+        .as_ref()
+        .unwrap()
+        .reply(None)
+        .unwrap();
+    assert_eq!(reused_frames, first_frames);
+    assert!(std::sync::Arc::ptr_eq(
+        &publisher.replace(reused).unwrap(),
+        &first
+    ));
+    assert_eq!(frames(), first_frames);
+    first
 }
 
 fn receive_inbox(

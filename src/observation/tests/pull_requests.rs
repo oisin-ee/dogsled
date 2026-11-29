@@ -353,7 +353,7 @@ fn publication(now: u64) -> Publication {
             "agent_panes":[],"reservations":[],"panes":[]
         }, "handoffs":[], "holds":[], "jobs":[]}),
         )]),
-        views: Domains::new(),
+        views: super::super::Views::default(),
         gaps: Vec::new(),
     }
 }

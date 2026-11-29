@@ -301,7 +301,8 @@ mod tests {
                     "id":"peer","label":"peer-label","target":"peer-ssh",
                     "service":"up","reachable":true,"jobs":[]
                 }],"gaps":[]}),
-                )]),
+                )])
+                .into(),
                 gaps: Vec::new(),
             })
             .unwrap();

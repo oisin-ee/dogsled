@@ -47,7 +47,7 @@ impl Fixture {
                 ..Sources::default()
             },
             local: Domains::from([("terminals".into(), json!({"agents":agents,"panes":[]}))]),
-            views: Domains::new(),
+            views: crate::observation::Views::default(),
             gaps: vec![],
         };
         publisher.replace(input.clone()).unwrap();
@@ -85,7 +85,7 @@ impl Fixture {
                     ..Sources::default()
                 },
                 local: Domains::from([("terminals".into(), json!({"agents":[],"panes":[]}))]),
-                views: Domains::new(),
+                views: crate::observation::Views::default(),
                 gaps: vec![],
             })
             .unwrap();
@@ -140,7 +140,7 @@ fn settings_observe_skips_publication_reads_until_a_session_publishes() {
             ..Sources::default()
         },
         local: Domains::from([("terminals".into(), json!({"agents":[],"panes":[]}))]),
-        views: Domains::new(),
+        views: crate::observation::Views::default(),
         gaps: vec![],
     };
     let stale = measured(crate::ledger::now_ms() - super::super::live_activity::NATIVE_TTL_MS - 1);

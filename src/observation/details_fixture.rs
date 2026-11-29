@@ -358,7 +358,8 @@ fn input(socket: &Client, ledger: &Ledger) -> Publication {
                 gaps: vec![],
             })
             .unwrap(),
-        )]),
+        )])
+        .into(),
         gaps: vec![],
     }
 }

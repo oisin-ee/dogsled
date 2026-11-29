@@ -150,7 +150,7 @@ impl Fixture {
                         .unwrap(),
                 ),
             ]),
-            views: Domains::new(),
+            views: super::super::Views::default(),
             gaps: vec![],
         }
     }
@@ -401,7 +401,7 @@ fn closed_branch_has_no_cli_pane_but_keeps_portal_identity() {
 }
 
 /// Job history is keyed by owner and host-qualified job identity, never by host or id alone.
-fn assert_owner_scoped_job_history(views: &crate::observation::Domains) {
+fn assert_owner_scoped_job_history(views: &crate::observation::Views) {
     let history = &views["job_history"]["data"]["owner"];
     assert_eq!(
         history["jobs"].as_array().unwrap().len(),
@@ -879,7 +879,7 @@ fn peer_only_compose_reuses_local_inputs_without_ledger_or_shell_reads() {
             "{key}"
         );
     }
-    for (key, view) in &before.views {
+    for (key, view) in before.views.iter() {
         assert_eq!(
             serde_json::to_vec(&local_parts(view)).unwrap(),
             serde_json::to_vec(&local_parts(&after.views[key])).unwrap(),
@@ -918,7 +918,7 @@ fn collection_gaps_reach_every_view_and_missing_inputs_are_not_empty_success() {
         &mut input,
     )
     .unwrap();
-    for (key, view) in &input.views {
+    for (key, view) in input.views.iter() {
         // Agents and catalogues do not derive from the failed capture;
         // catalogues report their own read failure in `data.error`.
         if matches!(key.as_str(), "agents" | "repos" | "models" | "lead_starts") {

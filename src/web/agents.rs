@@ -1357,10 +1357,10 @@ mod tests {
             published_ms: crate::ledger::now_ms(),
             sources: crate::observation::Sources::default(),
             local: crate::observation::Domains::new(),
-            views: [("hosts".into(), json!({"data":[{
+            views: crate::observation::Domains::from([("hosts".into(), json!({"data":[{
                 "id":"local", "label":"local", "service":"running", "reachable":true,
                 "jobs":[], "headroom":{"host":"local","headroom":5.0,"eligible":true,"live_agents":0}
-            }],"gaps":[]}))].into(),
+            }],"gaps":[]}))]).into(),
             gaps: vec![],
         }).unwrap();
         let mut server = ipc::Server::new(&state.web.dir).unwrap();
@@ -1416,7 +1416,8 @@ mod tests {
                 views: crate::observation::Domains::from([(
                     "models".into(),
                     json!({"data":catalogue,"gaps":[]}),
-                )]),
+                )])
+                .into(),
                 gaps: vec![],
             })
             .unwrap();

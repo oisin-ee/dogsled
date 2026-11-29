@@ -47,7 +47,8 @@ pub(super) fn publish(
                 data: Some(snapshot),
                 gaps: vec![],
             })?,
-        )]),
+        )])
+        .into(),
         gaps: vec![],
     })?;
     Ok(PortalState {

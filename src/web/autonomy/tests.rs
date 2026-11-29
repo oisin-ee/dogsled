@@ -59,7 +59,7 @@ async fn autonomy_routes_read_decisions_and_refuse_a_worker_switch() {
                 "gaps":[{"domain":"autonomy:old-host","availability":"unsupported","detail":"autonomous unsupported"},
                     {"domain":"autonomy:lost-host","availability":"unavailable","detail":"host unreachable"}]
             })),
-        ]),
+        ]).into(),
         gaps: vec![],
     }).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

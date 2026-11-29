@@ -481,7 +481,8 @@ pub(crate) fn test_publication(
                     },
                     "gaps": [],
                 }),
-            )]),
+            )])
+            .into(),
             gaps: Vec::new(),
         })
         .unwrap();

@@ -40,6 +40,71 @@ pub(crate) const FAILED_PASS: &str = "observation";
 /// foreign paths nor assembles projections. Collectors supply these complete maps together.
 pub(crate) type Domains = BTreeMap<String, Value>;
 
+/// Views share their JSON values in process and remain an ordinary map on the wire.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(from = "Domains")]
+pub(crate) struct Views(BTreeMap<String, Arc<Value>>);
+
+impl From<Domains> for Views {
+    fn from(domains: Domains) -> Self {
+        Self(
+            domains
+                .into_iter()
+                .map(|(name, value)| (name, Arc::new(value)))
+                .collect(),
+        )
+    }
+}
+
+impl Serialize for Views {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_map(self.iter())
+    }
+}
+
+impl Views {
+    pub(crate) fn get(&self, key: &str) -> Option<&Value> {
+        self.0.get(key).map(Arc::as_ref)
+    }
+
+    pub(crate) fn get_mut(&mut self, key: &str) -> Option<&mut Value> {
+        self.0.get_mut(key).map(Arc::make_mut)
+    }
+
+    pub(crate) fn contains_key(&self, key: &str) -> bool {
+        self.0.contains_key(key)
+    }
+
+    pub(crate) fn insert(&mut self, key: String, value: Value) {
+        self.0.insert(key, Arc::new(value));
+    }
+
+    fn iter(&self) -> impl Iterator<Item = (&String, &Value)> {
+        self.0.iter().map(|(name, value)| (name, value.as_ref()))
+    }
+
+    #[cfg(test)]
+    fn keys(&self) -> impl Iterator<Item = &String> {
+        self.0.keys()
+    }
+
+    #[cfg(test)]
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl std::ops::Index<&str> for Views {
+    type Output = Value;
+
+    fn index(&self, key: &str) -> &Value {
+        self.0[key].as_ref()
+    }
+}
+
 pub(crate) use portal_types::{ObservationAvailability as Availability, ObservationGap as Gap};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,7 +133,7 @@ pub(crate) struct Published {
     pub local_revision: u64,
     pub sources: Sources,
     pub local: Domains,
-    pub views: Domains,
+    pub views: Views,
     pub gaps: Vec<Gap>,
 }
 
@@ -78,7 +143,7 @@ pub(crate) struct Publication {
     pub published_ms: u64,
     pub sources: Sources,
     pub local: Domains,
-    pub views: Domains,
+    pub views: Views,
     pub gaps: Vec<Gap>,
 }
 
@@ -112,31 +177,30 @@ impl Frame {
                 limit,
             )?,
             gaps: pages::Member::new("", "gaps", &serde_json::to_value(&published.gaps)?, limit)?,
-            local: Self::members(
-                "/local",
-                &published.local,
-                previous.map(|frame| (&frame.published.local, &frame.local)),
-            )?,
-            views: Self::members(
-                "/views",
-                &published.views,
-                previous.map(|frame| (&frame.published.views, &frame.views)),
-            )?,
+            local: Self::members("/local", published.local.iter(), |name| {
+                let frame = previous?;
+                frame.published.local.get(name).zip(frame.local.get(name))
+            })?,
+            views: Self::members("/views", published.views.iter(), |name| {
+                let frame = previous?;
+                frame.published.views.get(name).zip(frame.views.get(name))
+            })?,
             published,
             details,
         })
     }
 
     /// An unchanged domain keeps its bytes across revisions.
-    fn members(at: &str, current: &Domains, old: Option<(&Domains, &Members)>) -> Result<Members> {
+    fn members<'a, 'b>(
+        at: &str,
+        current: impl Iterator<Item = (&'a String, &'a Value)>,
+        old: impl Fn(&str) -> Option<(&'b Value, &'b Arc<pages::Member>)>,
+    ) -> Result<Members> {
         current
-            .iter()
             .map(|(name, value)| {
-                let kept = old
-                    .filter(|(values, _)| values.get(name) == Some(value))
-                    .and_then(|(_, members)| members.get(name).cloned());
+                let kept = old(name).filter(|(previous, _)| same_value(previous, value));
                 let member = match kept {
-                    Some(member) => member,
+                    Some((_, member)) => Arc::clone(member),
                     None => Arc::new(pages::Member::new(at, name, value, ipc::MAX_FRAME_BYTES)?),
                 };
                 Ok((name.clone(), member))
@@ -245,7 +309,7 @@ impl Publisher {
                 published_ms,
                 sources: Sources::default(),
                 local: Domains::new(),
-                views: Domains::new(),
+                views: Views::default(),
                 gaps: Vec::new(),
             },
             |frame| Publication {
@@ -333,27 +397,52 @@ impl Publisher {
     }
 }
 
-fn same_views(previous: &Domains, current: &Domains) -> bool {
-    previous.len() == current.len()
+fn same_value(previous: &Value, current: &Value) -> bool {
+    std::ptr::eq(previous, current) || previous == current
+}
+
+fn same_views(previous: &Views, current: &Views) -> bool {
+    previous.0.len() == current.0.len()
         && previous.iter().all(|(name, previous)| {
             current.get(name).is_some_and(|current| {
                 if name == "portal" {
-                    portal_content(previous) == portal_content(current)
+                    same_portal(previous, current)
                 } else {
-                    previous == current
+                    same_value(previous, current)
                 }
             })
         })
 }
 
-fn portal_content(view: &Value) -> Value {
-    let mut view = view.clone();
-    if let Some(snapshot) = view.get_mut("data").and_then(Value::as_object_mut) {
-        for field in ["epoch", "revision", "published_ms"] {
-            snapshot.remove(field);
-        }
+fn same_portal(previous: &Value, current: &Value) -> bool {
+    if std::ptr::eq(previous, current) {
+        return true;
     }
-    view
+    let old_data = previous.get("data").and_then(Value::as_object);
+    let new_data = current.get("data").and_then(Value::as_object);
+    match (old_data, new_data) {
+        (Some(old), Some(new)) => {
+            fn fields(view: &Value) -> impl Iterator<Item = (&String, &Value)> {
+                view.as_object()
+                    .into_iter()
+                    .flatten()
+                    .filter(|(key, _)| *key != "data")
+            }
+            fn content(
+                data: &serde_json::Map<String, Value>,
+            ) -> impl Iterator<Item = (&String, &Value)> {
+                data.iter().filter(|(key, _)| {
+                    !matches!(key.as_str(), "epoch" | "revision" | "published_ms")
+                })
+            }
+            previous.as_object().map(serde_json::Map::len)
+                == current.as_object().map(serde_json::Map::len)
+                && fields(previous).all(|(key, value)| current.get(key) == Some(value))
+                && content(old).count() == content(new).count()
+                && content(old).all(|(key, value)| new.get(key) == Some(value))
+        }
+        _ => previous == current,
+    }
 }
 
 /// This adapter runs before configuration loading or fleet discovery.
@@ -427,7 +516,7 @@ pub(crate) fn captured_actions_with_terminals<'a>(
                 serde_json::to_value(crate::board::cached_todos(fleet.ledger)?)?,
             ),
         ]),
-        views: Domains::new(),
+        views: Views::default(),
         gaps: Vec::new(),
     };
     input.local.insert(
