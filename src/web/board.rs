@@ -138,6 +138,7 @@ impl From<&board::Row> for RowView {
             ownership_stale: false,
             kind: row.kind.clone(),
             id: row.id.clone(),
+            lead_id: row.lead_id.clone(),
             name: row.name.clone(),
             what: row.what.clone(),
             branch: None,
@@ -165,6 +166,7 @@ impl From<&board::HostLine> for HostView {
         Self {
             label: host.label.clone(),
             hostname: None,
+            os: (host.label == crate::hosts::LOCAL).then(|| std::env::consts::OS.into()),
             service: host.service.clone(),
             reachable: host.reachable,
             busy: host.busy,

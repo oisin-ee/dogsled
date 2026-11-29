@@ -83,6 +83,7 @@ fn imported(item: &Owned) -> RowView {
     };
     RowView {
         id: item.request_id.clone(),
+        lead_id: None,
         kind: if item.kind == Kind::Job {
             "job"
         } else {
