@@ -89,7 +89,7 @@ fn orphaned(fleet: &Fleet<'_>, item: &Item) -> Result<bool> {
     Ok(crate::custody::classify(&custody, &panes, &session) == crate::custody::Status::Orphaned)
 }
 
-fn git(shell: &dyn Shell, repo: &str, args: &[&str]) -> Result<crate::shell::Output> {
+pub(crate) fn git(shell: &dyn Shell, repo: &str, args: &[&str]) -> Result<crate::shell::Output> {
     shell.run(
         "git",
         &std::iter::once("-C".to_owned())
@@ -141,8 +141,11 @@ pub fn local(shell: &dyn Shell, ledger: &Ledger, item: &Item) -> Result<Dropped>
     if let Some(warning) = crate::loss::Evidence::fetch(shell, &branch.repo).warning {
         eprintln!("{warning}");
     }
-    crate::done::refresh_branch(shell, &mut branch)?;
-    let discarded = branch.ahead;
+    let discarded = if crate::done::refresh_branch(shell, &mut branch)? {
+        branch.ahead
+    } else {
+        0
+    };
     let exists = git(
         shell,
         &branch.repo,
@@ -186,31 +189,43 @@ pub fn local(shell: &dyn Shell, ledger: &Ledger, item: &Item) -> Result<Dropped>
     })
 }
 
+/// Git distinguishes an absent ref from an unreadable remote.
+pub(crate) enum OriginHead {
+    Present,
+    Absent,
+    Unknown(String),
+}
+
+pub(crate) fn origin_head(shell: &dyn Shell, repo: &str, reference: &str) -> Result<OriginHead> {
+    let out = git(
+        shell,
+        repo,
+        &["ls-remote", "--exit-code", "origin", reference],
+    )?;
+    Ok(match out.status {
+        0 => OriginHead::Present,
+        2 => OriginHead::Absent,
+        _ => OriginHead::Unknown(out.stderr.trim().to_owned()),
+    })
+}
+
 /// Remove the remote branch only after local deletion passed Git's worktree guard.
 fn delete_origin(shell: &dyn Shell, branch: &Branch) -> Result<()> {
     let reference = format!("refs/heads/{}", branch.name);
     let remotes = git_ok(shell, &branch.repo, &["remote"])?;
     if remotes.lines().any(|name| name == "origin") {
-        let remote = git(
-            shell,
-            &branch.repo,
-            &["ls-remote", "--exit-code", "origin", &reference],
-        )?;
-        match remote.status {
-            0 => {
+        match origin_head(shell, &branch.repo, &reference)? {
+            OriginHead::Present => {
                 let deleted = git(
                     shell,
                     &branch.repo,
                     &["push", "origin", "--delete", &branch.name],
                 )?;
                 if !deleted.ok()
-                    && git(
-                        shell,
-                        &branch.repo,
-                        &["ls-remote", "--exit-code", "origin", &reference],
-                    )?
-                    .status
-                        != 2
+                    && !matches!(
+                        origin_head(shell, &branch.repo, &reference)?,
+                        OriginHead::Absent
+                    )
                 {
                     return Err(Error::Invalid(format!(
                         "cannot delete origin branch {}: {}",
@@ -219,12 +234,11 @@ fn delete_origin(shell: &dyn Shell, branch: &Branch) -> Result<()> {
                     )));
                 }
             }
-            2 => (),
-            _ => {
+            OriginHead::Absent => (),
+            OriginHead::Unknown(detail) => {
                 return Err(Error::Invalid(format!(
-                    "cannot inspect origin branch {}: {}",
+                    "cannot inspect origin branch {}: {detail}",
                     branch.name,
-                    remote.stderr.trim()
                 )));
             }
         }

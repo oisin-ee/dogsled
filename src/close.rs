@@ -1268,6 +1268,7 @@ fn retained_branch(
         name: tree.branch.clone(),
         ahead: 0,
         landed: false,
+        gone: None,
     };
     crate::done::refresh_branch(shell, &mut branch)?;
     Ok((!branch.landed).then_some(branch))

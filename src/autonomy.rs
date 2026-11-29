@@ -585,6 +585,8 @@ mod tests {
                 "'pending','answered','rejected'",
             );
         conn.execute_batch(&v8)?;
+        // Version 8 predates every store revision; today's schema text already holds them.
+        conn.execute_batch(store::REVISION_12_LAYOUT_REMOVAL)?;
         conn.pragma_update(None, "user_version", 8)?;
         let pending = Entry {
             pending: Pending {

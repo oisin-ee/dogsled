@@ -143,6 +143,7 @@ fn owned_work_wire_capture_deduplicates_admission_and_filters_origin() {
             name: "topic".into(),
             ahead: 2,
             landed: false,
+            gone: None,
         }),
         ..admitted.clone()
     };

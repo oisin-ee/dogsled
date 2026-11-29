@@ -184,6 +184,7 @@ fn actions(
     lane: Lane,
     published: Arc<crate::observation::Published>,
     release_retries: &crate::launch::ReleaseRetries,
+    branch_probes: &std::sync::Mutex<crate::done::BranchProbes>,
 ) -> Result<()> {
     let shell = System::default();
     if lane == Lane::Retention {
@@ -203,6 +204,11 @@ fn actions(
     if lane == Lane::Retention {
         // Retention owns its synchronization too; no other service lane is required.
         crate::launch::release_owned(&fleet, release_retries, now_ms())?;
+        branch_probes
+            .lock()
+            .map_err(|_| Error::Invalid("retained branch schedule unavailable".into()))?
+            .run(ledger, &shell, now_ms())?;
+        items::retire_gone_branches(ledger, now_ms(), None)?;
         return crate::jobs::expire(ledger, now_ms());
     }
     match lane {
@@ -236,6 +242,7 @@ fn ready(lane: Lane, completed: [bool; LANES.len()]) -> bool {
 
 struct Workers {
     release_retries: Arc<crate::launch::ReleaseRetries>,
+    branch_probes: Arc<std::sync::Mutex<crate::done::BranchProbes>>,
     handles: [Option<std::thread::JoinHandle<()>>; LANES.len()],
     completed: [bool; LANES.len()],
     /// A newer release is installed: start nothing new, and exit once the lanes finish.
@@ -247,6 +254,7 @@ impl Workers {
     fn new(release_retries: Arc<crate::launch::ReleaseRetries>) -> Self {
         Self {
             release_retries,
+            branch_probes: Arc::default(),
             handles: Default::default(),
             completed: [false; LANES.len()],
             draining: false,
@@ -322,6 +330,7 @@ impl Workers {
         let send = send.clone();
         let published = Arc::clone(published);
         let release_retries = Arc::clone(&self.release_retries);
+        let branch_probes = Arc::clone(&self.branch_probes);
         self.handles[lane] = Some(std::thread::spawn(move || {
             let _ = send.send(Event::Finished(
                 lane,
@@ -332,6 +341,7 @@ impl Workers {
                     LANES[lane],
                     published,
                     &release_retries,
+                    &branch_probes,
                 ),
             ));
         }));

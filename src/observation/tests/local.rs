@@ -92,6 +92,7 @@ impl Fixture {
             name: "retained-branch".into(),
             ahead: 3,
             landed: false,
+            gone: None,
         };
         let mark: crate::done::Mark = serde_json::from_value(json!({
             "pane":"closed-worker", "item":"child", "session":"closed-session",

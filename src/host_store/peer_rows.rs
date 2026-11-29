@@ -32,6 +32,7 @@ pub(super) const SCHEMA: &str = r"CREATE TABLE host_peer_handoffs (
  branch_name TEXT,
  branch_ahead INTEGER CHECK (branch_ahead >= 0),
  branch_landed INTEGER CHECK (branch_landed IN (0,1)),
+ branch_gone INTEGER CHECK (branch_gone >= 0),
  detached INTEGER NOT NULL CHECK (detached IN (0,1)),
  reply_present INTEGER NOT NULL CHECK(reply_present IN (0,1)),
  reply_seq INTEGER CHECK (reply_seq >= 0),
@@ -188,6 +189,7 @@ pub(super) fn put_handoff(
         columns.text("branch_name", Some(&value.name));
         columns.number("branch_ahead", Some(value.ahead))?;
         columns.flag("branch_landed", value.landed);
+        columns.number("branch_gone", value.gone)?;
     }
     columns.flag("detached", value.detached);
     columns.flag("reply_present", value.reply.is_some());
@@ -278,6 +280,7 @@ pub(super) fn handoffs(
                         name: rows::required(row, "branch_name")?,
                         ahead: number::<u64>(row, "branch_ahead")?,
                         landed: row.get("branch_landed")?,
+                        gone: optional_number::<u64>(row, "branch_gone")?,
                     })
                 } else {
                     None

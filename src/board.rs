@@ -2145,6 +2145,7 @@ mod tests {
             name: "feat/x".into(),
             ahead: u64::from(!landed),
             landed,
+            gone: None,
         };
         let closed = |id: &str, landed, dropped_ms| Item {
             closed_ms: Some(NOW - 1),
@@ -2193,6 +2194,7 @@ mod tests {
                 name: "feature".into(),
                 ahead: 1,
                 landed: false,
+                gone: None,
             }),
             ..item("retained", "8103", "also-gone")
         };
