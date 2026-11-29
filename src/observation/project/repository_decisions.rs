@@ -11,6 +11,8 @@ pub(in crate::observation) const DOMAIN: &str = "repository_decisions";
 #[derive(Debug)]
 pub(in crate::observation) struct Candidate {
     pub item_id: Option<String>,
+    /// The item is still recorded in this ledger as an agent, so the drop route can find it.
+    pub droppable: bool,
     pub branch: Branch,
     pub repository: Option<String>,
     pub head: Option<String>,
@@ -75,6 +77,11 @@ pub(in crate::observation) fn candidates(ledger: &Ledger, now: u64) -> Result<Ve
             key,
             Candidate {
                 item_id: id.map(str::to_owned),
+                droppable: id.is_some_and(|id| {
+                    items
+                        .iter()
+                        .any(|item| item.id == id && item.kind == "agent")
+                }),
                 branch: branch.clone(),
                 repository,
                 head,
@@ -136,8 +143,8 @@ impl Candidate {
         &self,
         repository: Option<&str>,
         index: &PullRequestIndex,
-    ) -> DecisionBranch {
-        let pull_request = repository
+    ) -> Option<DecisionBranch> {
+        let matched = repository
             .and_then(|repository| repository.strip_prefix("github.com/"))
             .and_then(|slug| {
                 index
@@ -162,20 +169,27 @@ impl Candidate {
                             row.number,
                         )
                     })
-                    .map(|row| (row.number, row.state))
             });
-        DecisionBranch {
+        // A merged pull request of this exact head means the work landed: no decision is left.
+        if matched.is_some_and(|row| {
+            row.state == portal_types::lead_work::PullRequestState::Merged
+                && self.head.as_ref() == Some(&row.head_oid)
+        }) {
+            return None;
+        }
+        let pull_request = matched.map(|row| (row.number, row.state));
+        Some(DecisionBranch {
             repository: repository.unwrap_or(&self.branch.repo).into(),
             item_id: self.item_id.clone(),
             identity_unavailable: repository.is_none(),
             branch: UnledBranch {
                 host: LOCAL.into(),
                 name: self.branch.name.clone(),
-                item: self.item_id.clone(),
+                item: self.item_id.clone().filter(|_| self.droppable),
                 ahead: self.branch.ahead,
                 pull_request,
             },
-        }
+        })
     }
 }
 

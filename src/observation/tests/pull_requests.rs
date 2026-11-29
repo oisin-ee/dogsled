@@ -794,3 +794,75 @@ fn held_export_distinguishes_older_empty_and_oversized_indexes() {
             .all(|call| !call.starts_with("gh "))
     );
 }
+
+#[test]
+fn decisions_offer_drop_only_for_recorded_agents_and_omit_merged_heads() {
+    use portal_types::lead_work::{PullRequestChecks, PullRequestRow, RepositoryPulls};
+    let row = |state| PullRequestRow {
+        lead_id: None,
+        member_id: Some("worker".into()),
+        number: 7,
+        title: "PR 7".into(),
+        url: "https://github.com/owner/repo/pull/7".into(),
+        state,
+        checks: PullRequestChecks::Success,
+        author: None,
+        head_repository: "owner/repo".into(),
+        head_ref: "feature".into(),
+        head_oid: "head".into(),
+        base_ref: "main".into(),
+        merged_ms: None,
+        merge_oid: None,
+    };
+    let index = |state| PullRequestIndex {
+        repositories: vec![RepositoryPulls {
+            repository: "owner/repo".into(),
+            revision: 1,
+            fetched_ms: Some(NOW),
+            availability: crate::observation::Availability::Available,
+            error: None,
+            pulls: vec![row(state)],
+        }],
+    };
+    let candidate = |droppable, head: Option<&str>| repository_decisions::Candidate {
+        item_id: Some("worker".into()),
+        droppable,
+        branch: crate::done::Branch {
+            repo: "/repo".into(),
+            name: "feature".into(),
+            ahead: 1,
+            landed: false,
+            gone: None,
+        },
+        repository: None,
+        head: head.map(str::to_owned),
+        created_ms: None,
+    };
+    let repo = Some("github.com/owner/repo");
+    let open = candidate(true, Some("head"))
+        .decision(repo, &index(State::Open))
+        .expect("an open pull request leaves a decision");
+    assert_eq!(open.branch.item.as_deref(), Some("worker"));
+    assert_eq!(open.branch.pull_request, Some((7, State::Open)));
+    // An item that expired from the ledger cannot be dropped through the portal route.
+    let expired = candidate(false, Some("head"))
+        .decision(repo, &index(State::Open))
+        .unwrap();
+    assert_eq!(expired.branch.item, None);
+    assert_eq!(expired.item_id.as_deref(), Some("worker"));
+    // The exact head merged: the work landed, so nothing is left to decide.
+    assert!(
+        candidate(true, Some("head"))
+            .decision(repo, &index(State::Merged))
+            .is_none()
+    );
+    // An unknown head cannot prove that the merged pull request holds every commit.
+    assert_eq!(
+        candidate(true, None)
+            .decision(repo, &index(State::Merged))
+            .unwrap()
+            .branch
+            .pull_request,
+        Some((7, State::Merged))
+    );
+}
