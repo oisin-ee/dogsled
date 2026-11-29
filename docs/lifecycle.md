@@ -391,7 +391,9 @@ Rollback must retain receipts, fences, and recovery refs.
 
 Service retention expires eligible finished records after 30 days. It keeps records with unresolved references.
 
-A retained branch is **gone** only if its execution host finds no local head and the configured origin confirms that the same head name is absent. A **landed** branch has merge evidence. A missing mark, stale report, or failed remote read does not prove that a branch is gone.
+A retained branch is **gone** only if its execution host finds no local head and the configured origin confirms that the same head is absent. A **landed** branch has merge evidence.
+
+For a closed item without a done mark, the origin host saves the matching branch observation. A later observation of a present head clears the proof. A stale report or failed probe does not create proof. Retention waits until the item has no unresolved references or retained execution.
 
 The retention pass retires only the matching branch record. It does not delete Git refs, worktrees, or recovery snapshots, and does not record a merge.
 

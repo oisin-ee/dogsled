@@ -315,7 +315,7 @@ pub(crate) fn retire_gone_branches(
         item.closed_ms.is_some()
             && item.dropped_ms.is_none()
             && item.branch.as_ref().is_some_and(|branch| match local {
-                None => item.host != crate::hosts::LOCAL,
+                None => true,
                 Some(proven) => {
                     item.host == crate::hosts::LOCAL
                         && proven.repo == branch.repo
@@ -329,50 +329,68 @@ pub(crate) fn retire_gone_branches(
     ledger.with_lock("custody", || {
         update_in(ledger, |tx, items| {
             let mut sources = std::collections::BTreeMap::new();
-            if local.is_some() {
-                sources.insert(
-                    crate::hosts::LOCAL.to_owned(),
-                    crate::host_store::marks_rows(tx)?
-                        .into_values()
-                        .collect::<Vec<_>>(),
-                );
-            }
             let mut changed = false;
             for item in items.iter_mut().filter(|item| candidate(item)) {
                 let Some(branch) = &item.branch else { continue };
                 if let std::collections::btree_map::Entry::Vacant(entry) =
                     sources.entry(item.host.clone())
                 {
-                    let marks = crate::host_store::peer_row(tx, &item.host)?
-                        .filter(|peer| crate::observation::peers::cached_fresh(peer, now))
-                        .map_or_else(Vec::new, |peer| peer.handoffs);
-                    entry.insert(marks);
+                    let (fresh, marks) = if item.host == crate::hosts::LOCAL {
+                        (
+                            true,
+                            crate::host_store::marks_rows(tx)?
+                                .into_values()
+                                .collect::<Vec<_>>(),
+                        )
+                    } else {
+                        crate::host_store::peer_row(tx, &item.host)?.map_or_else(
+                            || (false, Vec::new()),
+                            |peer| {
+                                (
+                                    crate::observation::peers::cached_fresh(&peer, now),
+                                    peer.handoffs,
+                                )
+                            },
+                        )
+                    };
+                    entry.insert((fresh, marks));
                 }
-                let mut matching = sources[&item.host].iter().filter(|mark| {
-                    mark.item.as_deref() == Some(item.id.as_str())
+                let (fresh, marks) = &sources[&item.host];
+                let mut matching = marks
+                    .iter()
+                    .filter(|mark| crate::observation::peers::mark_matches(item, mark));
+                let proven = if let Some(mark) = matching.next() {
+                    *fresh
+                        && (item.host != crate::hosts::LOCAL || local.is_some())
+                        && matching.next().is_none()
+                        && mark.item.as_deref() == Some(item.id.as_str())
                         && mark.pane == item.pane
                         && mark
                             .session
                             .as_ref()
                             .is_some_and(|session| !session.is_empty())
-                });
-                let Some(mark) = matching.next() else {
-                    continue;
+                        && mark.dropped_ms.is_none()
+                        && mark.closed_ms.zip(mark.branch.as_ref()).is_some_and(
+                            |(closed, observed)| {
+                                observed.repo == branch.repo
+                                    && observed.name == branch.name
+                                    && observed.gone.is_some_and(|at| {
+                                        at >= closed
+                                            && now
+                                                .checked_sub(at)
+                                                .is_some_and(|age| age <= crate::node::STALE_MS)
+                                    })
+                            },
+                        )
+                } else {
+                    local.is_none()
+                        && !branch.landed
+                        && item
+                            .closed_ms
+                            .zip(branch.gone)
+                            .is_some_and(|(closed, gone)| gone >= closed && gone <= now)
                 };
-                if matching.next().is_some()
-                    || mark.dropped_ms.is_some()
-                    || !mark.closed_ms.zip(mark.branch.as_ref()).is_some_and(
-                        |(closed, observed)| {
-                            observed.repo == branch.repo
-                                && observed.name == branch.name
-                                && observed.gone.is_some_and(|at| {
-                                    at >= closed
-                                        && now
-                                            .checked_sub(at)
-                                            .is_some_and(|age| age <= crate::node::STALE_MS)
-                                })
-                        },
-                    )
+                if !proven
                     || !crate::work::references_released(ledger, &item.id)?
                     || crate::launch::retained_execution(ledger, &item.id)?
                 {
@@ -601,6 +619,7 @@ pub fn checked(
                 .find(|i| i.id == check.item && i.host == host)
                 && item.closed_ms.is_some()
                 && item.dropped_ms.is_none()
+                && check.branch.gone.is_none_or(|gone| !check.branch.landed && gone == now)
                 && (host != crate::hosts::LOCAL || tx.query_row(
                     "SELECT NOT EXISTS (SELECT 1 FROM host_marks_entries WHERE owner='local' AND (item=?1 OR (item IS NULL AND pane=?2)))",
                     rusqlite::params![item.id, item.pane], |row| row.get::<_, bool>(0),
@@ -614,6 +633,7 @@ pub fn checked(
                 changed |= *branch != check.branch || item.branch_checked_ms != Some(now);
                 branch.ahead = check.branch.ahead;
                 branch.landed = check.branch.landed;
+                branch.gone = check.branch.gone;
                 item.branch_checked_ms = Some(now);
             }
         }

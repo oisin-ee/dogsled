@@ -102,7 +102,8 @@ fn revise(connection: &mut Connection, from: i64) -> Result<()> {
     }
     if from < 12 {
         tx.execute_batch(
-            "ALTER TABLE host_marks_entries ADD COLUMN branch_gone INTEGER CHECK (branch_gone >= 0);
+            "ALTER TABLE items ADD COLUMN branch_gone INTEGER CHECK (branch_gone >= 0);
+             ALTER TABLE host_marks_entries ADD COLUMN branch_gone INTEGER CHECK (branch_gone >= 0);
              ALTER TABLE host_peer_handoffs ADD COLUMN branch_gone INTEGER CHECK (branch_gone >= 0);
              ALTER TABLE items ADD COLUMN branch_retired TEXT;",
         )?;
@@ -430,6 +431,18 @@ pub(crate) fn items(ledger: &Ledger) -> Result<serde_json::Value> {
 }
 
 #[cfg(test)]
+pub(crate) fn remove_revision_12(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "ALTER TABLE items DROP COLUMN branch_retired;
+         ALTER TABLE items DROP COLUMN branch_gone;
+         ALTER TABLE host_marks_entries DROP COLUMN branch_gone;
+         ALTER TABLE host_peer_handoffs DROP COLUMN branch_gone;
+         DROP TABLE retained_branch_probes;
+         UPDATE store_revision SET revision = 11;",
+    )
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::items::Item;
@@ -654,7 +667,7 @@ mod tests {
         write(&ledger, |tx| sync_items(tx, &[item("keep")])).unwrap();
         release();
         let conn = Connection::open(ledger.dir.join("state.db")).unwrap();
-        remove_revision_12(&conn);
+        remove_revision_12(&conn).unwrap();
         conn.execute_batch("ALTER TABLE host_snapshot_probe_agent_panes DROP COLUMN session_reply_id; ALTER TABLE host_marks_entries DROP COLUMN end_turn_message; DROP TABLE autonomy_fleet; DROP TABLE autonomy_agents; DROP TABLE autonomy_decisions; DROP TABLE lead_requests; DROP TABLE lead_members; DROP TABLE store_revision; PRAGMA user_version=6;").unwrap();
         drop(conn);
         assert_eq!(items(&ledger).unwrap(), json!([item("keep")]));
@@ -667,7 +680,7 @@ mod tests {
         write(&ledger, |tx| sync_items(tx, &[item("keep")])).unwrap();
         release();
         let conn = Connection::open(ledger.dir.join("state.db")).unwrap();
-        remove_revision_12(&conn);
+        remove_revision_12(&conn).unwrap();
         conn.execute_batch(
             "DROP TABLE lead_requests; DROP TABLE lead_members; DROP TABLE store_revision; PRAGMA user_version=9;",
         )
@@ -694,7 +707,7 @@ mod tests {
         write(ledger, |tx| sync_items(tx, &[item("keep")])).unwrap();
         release();
         let conn = Connection::open(ledger.dir.join("state.db")).unwrap();
-        remove_revision_12(&conn);
+        remove_revision_12(&conn).unwrap();
         conn.execute_batch("DROP TABLE lead_members; DROP TABLE store_revision;")
             .unwrap();
     }
@@ -718,24 +731,13 @@ mod tests {
         std::fs::remove_dir_all(ledger.dir).unwrap();
     }
 
-    fn remove_revision_12(conn: &Connection) {
-        conn.execute_batch(
-            "ALTER TABLE items DROP COLUMN branch_retired;
-             ALTER TABLE host_marks_entries DROP COLUMN branch_gone;
-             ALTER TABLE host_peer_handoffs DROP COLUMN branch_gone;
-             DROP TABLE retained_branch_probes;
-             UPDATE store_revision SET revision = 11;",
-        )
-        .unwrap();
-    }
-
     #[test]
     fn branch_retention_upgrades_revision_11_in_place() {
         let ledger = ledger();
         write(&ledger, |tx| sync_items(tx, &[item("keep")])).unwrap();
         release();
         let conn = Connection::open(ledger.dir.join("state.db")).unwrap();
-        remove_revision_12(&conn);
+        remove_revision_12(&conn).unwrap();
         assert_eq!(version(&conn).unwrap(), 10);
         drop(conn);
 

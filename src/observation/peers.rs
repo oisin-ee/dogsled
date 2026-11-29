@@ -332,12 +332,14 @@ fn stale_branches() -> Gap {
     }
 }
 
+pub(crate) fn mark_matches(item: &crate::items::Item, mark: &crate::done::Mark) -> bool {
+    mark.item
+        .as_deref()
+        .map_or(mark.pane == item.pane, |id| id == item.id)
+}
+
 fn has_mark(item: &crate::items::Item, marks: &[crate::done::Mark]) -> bool {
-    marks.iter().any(|mark| {
-        mark.item
-            .as_deref()
-            .map_or(mark.pane == item.pane, |id| id == item.id)
-    })
+    marks.iter().any(|mark| mark_matches(item, mark))
 }
 
 fn missing(ledger: &Ledger, host: &str, now: u64) -> Result<Vec<Checked>> {
@@ -415,15 +417,11 @@ impl Branches {
                 .insert(check.item.clone(), (check.branch.clone(), now));
             let key = (check.branch.repo.clone(), check.branch.name.clone());
             let result = sampled.entry(key).or_insert_with(|| {
-                let mut branch = check.branch.clone();
-                crate::done::refresh_branch(node.shell, &mut branch)
-                    .map(|found| found.then_some(branch))
+                crate::done::observe_branch(node.ledger, node.shell, check.branch.clone(), now)
                     .map_err(|error| error.to_string())
             });
             match result {
-                Ok(None) => {
-                    self.failures.remove(&check.item);
-                }
+                Ok(None) => (),
                 Ok(Some(branch)) => {
                     self.failures.remove(&check.item);
                     check.branch.clone_from(branch);
@@ -436,7 +434,7 @@ impl Branches {
                         crate::hosts::LOCAL,
                         std::slice::from_ref(&observation),
                     )?;
-                    crate::done::observed_branch(node.ledger, &observation.checked)?;
+                    crate::done::observed_branch(node.ledger, &observation.checked, now)?;
                     self.results
                         .insert(observation.checked.item.clone(), observation);
                 }
