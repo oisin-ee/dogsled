@@ -8,8 +8,9 @@ use portal_types::lead_work::{DropBranchBody, DropBranchReply};
 use serde_json::json;
 
 use super::AppState;
+use crate::drop::{Dropped, RecordedDropError, drop_recorded};
 use crate::error::Error;
-use crate::hosts::{Fleet, Host};
+use crate::hosts::{ActionFleet, Fleet, Host, LOCAL};
 
 pub(super) fn router() -> Router<AppState> {
     Router::new().route("/api/branches/drop", post(drop_branch))
@@ -24,18 +25,6 @@ async fn drop_branch(State(state): State<AppState>, Json(body): Json<DropBranchB
 }
 
 fn apply(state: &AppState, body: &DropBranchBody) -> Result<DropBranchReply, (StatusCode, String)> {
-    let item = crate::store::read(&state.web, |tx| crate::tables::item(tx, &body.item))
-        .map_err(|error| drop_error(&error))?
-        .ok_or_else(|| (StatusCode::NOT_FOUND, format!("unknown item {}", body.item)))?;
-    if item.branch.as_ref().map(|branch| &branch.name) != Some(&body.branch) {
-        return Err((
-            StatusCode::CONFLICT,
-            format!(
-                "{} no longer has branch {} on host {}",
-                body.item, body.branch, body.host
-            ),
-        ));
-    }
     let launch = state.leads.as_ref().ok_or_else(|| {
         (
             StatusCode::BAD_GATEWAY,
@@ -43,36 +32,48 @@ fn apply(state: &AppState, body: &DropBranchBody) -> Result<DropBranchReply, (St
         )
     })?;
     let policy = crate::config::load(&launch.config_path).map_err(|error| drop_error(&error))?;
-    let fleet = Fleet::cold(
-        launch.shell.as_ref(),
-        &state.web,
-        &policy,
-        launch.home.clone(),
-        vec![Host::local()],
-    );
-    // A decision row names the ledger that recorded it, and only this origin's ledger can
-    // authorize a drop here. The item record names the machine that holds the branch.
-    if body.host != crate::hosts::LOCAL {
-        return Err((
-            StatusCode::CONFLICT,
-            format!(
-                "{} is recorded on {}, not on this machine",
-                body.item, body.host
-            ),
-        ));
-    }
-    let target = crate::hosts::command_host(&fleet, &item.host).map_err(|error| {
-        // The resolver can represent unavailable observation transport as Invalid.
-        let status = if matches!(error, Error::UnknownMachine(_)) {
-            StatusCode::CONFLICT
-        } else {
-            StatusCode::BAD_GATEWAY
-        };
-        (status, error.to_string())
-    })?;
-    // Check and drop the same item record, not a second lookup by ID.
-    let dropped =
-        crate::drop::drop_orphan(&fleet, &item, target).map_err(|error| drop_error(&error))?;
+    let dropped: Dropped = if body.host == LOCAL {
+        let fleet = Fleet::cold(
+            launch.shell.as_ref(),
+            &state.web,
+            &policy,
+            launch.home.clone(),
+            vec![Host::local()],
+        );
+        drop_recorded(&fleet, &body.item, &body.branch).map_err(|error| {
+            let status = match error {
+                RecordedDropError::UnknownItem(_) => StatusCode::NOT_FOUND,
+                RecordedDropError::Resolve(Error::UnknownMachine(_))
+                | RecordedDropError::Drop(Error::Invalid(_)) => StatusCode::CONFLICT,
+                _ => StatusCode::BAD_GATEWAY,
+            };
+            (status, error.to_string())
+        })?
+    } else {
+        let fleet = ActionFleet::current(
+            launch.shell.as_ref(),
+            &state.web,
+            &policy,
+            launch.home.clone(),
+        )
+        .map_err(|error| (StatusCode::BAD_GATEWAY, error.to_string()))?;
+        let target = fleet
+            .find(&body.host)
+            .map_err(|error| (StatusCode::CONFLICT, error.to_string()))?;
+        // SSH does not expose a structured drop refusal or the peer's raw error text.
+        fleet
+            .remote(
+                target,
+                &[
+                    "drop-recorded".into(),
+                    "--item".into(),
+                    body.item.clone(),
+                    "--branch".into(),
+                    body.branch.clone(),
+                ],
+            )
+            .map_err(|error| (StatusCode::BAD_GATEWAY, error.to_string()))?
+    };
     Ok(DropBranchReply {
         branch: dropped.branch,
         discarded: dropped.discarded,

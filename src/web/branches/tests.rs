@@ -151,10 +151,8 @@ fn verify_drop(address: SocketAddr, repo: &Path, body: &DropBranchBody, ledger: 
     let origin = format!("Origin: http://{address}\r\n");
     let mut stale = body.clone();
     stale.host = "peer-label".into();
-    assert_eq!(
-        request(address, &origin, &stale, 409),
-        json!({"error": "child is recorded on peer-label, not on this machine"})
-    );
+    // Without an observer, the portal cannot resolve the peer to forward the drop.
+    request(address, &origin, &stale, 502);
     assert_ne!(git(repo, &["branch", "--list", BRANCH]), "");
     assert_ne!(git(repo, &["ls-remote", "origin", REF]), "");
     assert_eq!(

@@ -197,6 +197,40 @@ fn any_session_drops_an_orphan_whose_owner_pane_is_gone() {
 }
 
 #[test]
+fn drop_recorded_host_command_requires_a_matching_orphan() {
+    let (rig, repo) = rig("drop-recorded");
+    let mut items = rig.items();
+    items[0]["owner_session"] = json!("owner-session");
+    rig.put_items(&items);
+    rig.put(
+        "agents.json",
+        &json!({"result":{"agents":[{
+            "pane_id":"w1:p1", "agent_session":{"kind":"test","value":"owner-session"}
+        }]}}),
+    );
+    let drop = |branch| rig.json(&["host", "drop-recorded", "--item", "i1", "--branch", branch]);
+    for (branch, message) in [
+        ("wrong", "i1 no longer has branch wrong on host local"),
+        (
+            "feat/x",
+            "only owner w1:p1 can drop i1 while it holds the child",
+        ),
+    ] {
+        let (code, refused) = drop(branch);
+        assert_ne!(code, 0, "{refused}");
+        assert_eq!(refused["error"], message);
+        assert_ne!(git(&repo, &["branch", "--list", "feat/x"]), "");
+        assert!(rig.items()[0]["dropped_ms"].is_null());
+    }
+    rig.put("panes.json", &json!({"result":{"panes":[]}}));
+    let (code, dropped) = drop("feat/x");
+    assert_eq!(code, 0, "{dropped}");
+    assert_eq!(dropped, json!({"branch":"feat/x","discarded":1}));
+    assert_eq!(git(&repo, &["branch", "--list", "feat/x"]), "");
+    assert!(rig.items()[0]["dropped_ms"].is_u64());
+}
+
+#[test]
 fn an_unreadable_pane_list_keeps_the_owner_rule() {
     let (rig, repo) = rig("drop-orphan-unreadable");
     let mut items = rig.items();
@@ -339,6 +373,82 @@ fn remote_drop_uses_ssh_and_settles_origin_item() {
         frame["views"]["status"]["data"]["items"][0]["dropped_ms"].is_u64()
     });
     assert_eq!(rows(&rig), [] as [Value; 0]);
+}
+
+#[test]
+fn drop_recorded_portal_routes_to_the_peers_own_ledger() {
+    use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+    use std::net::TcpStream;
+
+    let (origin, repo) = rig("drop-recorded-peer");
+    let (peer, _peer_observer) = remote(&origin);
+    let mut items = origin.items();
+    items[0]["id"] = json!("peer-item");
+    items[0]["host"] = json!("local");
+    items[0]["owner_pane"] = json!("w9:p9");
+    peer.put_items(&items);
+    let _origin_observer = origin.serve();
+    wait_publication(&origin, |frame| {
+        frame["views"]["hosts"]["data"]
+            .as_array()
+            .is_some_and(|hosts| hosts.iter().any(|host| host["id"] == "8103"))
+    });
+    let mut command = origin.cmd(&["web", "--port", "0"]);
+    command.stdout(Stdio::piped());
+    let mut portal = Owned::spawn(&mut command);
+    let stdout = portal.child_mut().stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let mut line = String::new();
+        BufReader::new(stdout).read_line(&mut line).unwrap();
+        let _ = tx.send(line);
+    });
+    let line = rx.recv_timeout(PROCESS_DEADLINE);
+    if line.is_err() {
+        portal.terminate();
+    }
+    reader.join().unwrap();
+    let line = line.unwrap();
+    let port: u16 = line
+        .split("127.0.0.1:")
+        .nth(1)
+        .unwrap_or_else(|| panic!("portal startup: {line}"))
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let request = |host, branch, status| {
+        let body = json!({"host":host,"item":"peer-item","branch":branch}).to_string();
+        let mut socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        socket.set_read_timeout(Some(PROCESS_DEADLINE)).unwrap();
+        write!(socket,
+            "POST /api/branches/drop HTTP/1.1\r\nHost: localhost:{port}\r\nOrigin: http://localhost:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len(),
+        ).unwrap();
+        let mut reply = String::new();
+        socket.read_to_string(&mut reply).unwrap();
+        assert!(reply.starts_with(&format!("HTTP/1.1 {status} ")), "{reply}");
+        serde_json::from_str::<Value>(reply.split_once("\r\n\r\n").unwrap().1).unwrap()
+    };
+    assert_eq!(
+        request("unknown", "feat/x", 409),
+        json!({"error":"unknown host unknown; see `dogsled status`"})
+    );
+    assert_eq!(
+        request("netcup", "wrong", 502),
+        json!({"error":"ssh netcup: remote command failed"})
+    );
+    assert_ne!(git(&repo, &["branch", "--list", "feat/x"]), "");
+    assert!(peer.items()[0]["dropped_ms"].is_null());
+    assert_eq!(
+        request("8103", "feat/x", 200),
+        json!({"branch":"feat/x","discarded":1})
+    );
+    assert_eq!(git(&repo, &["branch", "--list", "feat/x"]), "");
+    assert!(peer.items()[0]["dropped_ms"].is_u64());
+    assert_eq!(origin.items()[0]["id"], "i1");
+    assert!(origin.items()[0]["dropped_ms"].is_null());
 }
 
 #[test]

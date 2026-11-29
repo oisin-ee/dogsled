@@ -50,8 +50,49 @@ pub fn drop(fleet: &Fleet<'_>, id: &str, host: Option<&str>) -> Result<Dropped> 
     drop_item(fleet, &item, Caller::Pane(host))
 }
 
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum RecordedDropError {
+    #[error("unknown item {0}")]
+    UnknownItem(String),
+    #[error(transparent)]
+    Resolve(Error),
+    #[error(transparent)]
+    Drop(#[from] Error),
+}
+
+impl From<RecordedDropError> for Error {
+    fn from(error: RecordedDropError) -> Self {
+        match error {
+            RecordedDropError::UnknownItem(_) => Self::Invalid(error.to_string()),
+            RecordedDropError::Resolve(error) | RecordedDropError::Drop(error) => error,
+        }
+    }
+}
+
+/// Drop using only the recording host's ledger. A closed orphan has no writer, so there
+/// is no exact-tip recheck. Git refuses a checked-out branch, and the reply reports the
+/// number of discarded commits.
+pub(crate) fn drop_recorded(
+    fleet: &Fleet<'_>,
+    id: &str,
+    branch: &str,
+) -> std::result::Result<Dropped, RecordedDropError> {
+    let item = crate::store::read(fleet.ledger, |tx| crate::tables::item(tx, id))?
+        .ok_or_else(|| RecordedDropError::UnknownItem(id.into()))?;
+    if item.branch.as_ref().map(|branch| branch.name.as_str()) != Some(branch) {
+        return Err(Error::Invalid(format!(
+            "{id} no longer has branch {branch} on host {}",
+            crate::hosts::LOCAL
+        ))
+        .into());
+    }
+    let target =
+        crate::hosts::command_host(fleet, &item.host).map_err(RecordedDropError::Resolve)?;
+    drop_orphan(fleet, &item, target).map_err(Into::into)
+}
+
 /// The portal never acts as a pane, even when the server inherited a pane ID.
-pub(crate) fn drop_orphan(fleet: &Fleet<'_>, item: &Item, target: Host) -> Result<Dropped> {
+fn drop_orphan(fleet: &Fleet<'_>, item: &Item, target: Host) -> Result<Dropped> {
     drop_item(fleet, item, Caller::Portal(target))
 }
 
