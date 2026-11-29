@@ -6,7 +6,7 @@ use crate::launch::{OrdinaryReleaseAck, PreflightRefusal, Progress, ReferenceRel
 use crate::ledger::Ledger;
 use crate::rows::{self, Columns};
 use crate::rows::{decoded, number, required, text};
-use crate::store;
+use crate::{store, work};
 use rusqlite::{Row, Transaction};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -277,6 +277,37 @@ release_accessors!(
     ReferenceReleaseAck
 );
 
+pub(crate) struct SettlementRows {
+    pub progress: work::SettlementRows<Progress>,
+    pub receipts: work::SettlementRows<Value>,
+    pub ordinary: work::SettlementRows<OrdinaryReleaseAck>,
+    pub seeded: work::SettlementRows<ReferenceReleaseAck>,
+}
+
+impl SettlementRows {
+    pub(crate) fn read(tx: &Transaction<'_>) -> Self {
+        use work::settlement_rows as read;
+        Self {
+            progress: read(tx, "SELECT * FROM launch_progress", progress_row),
+            receipts: read(tx, "SELECT * FROM launch_receipts", |row| {
+                message(row, "result_message")
+            }),
+            ordinary: read(tx, "SELECT * FROM launch_releases", |row| {
+                Ok(OrdinaryReleaseAck {
+                    certificate: message(row, "release_certificate")?,
+                    accepted_ms: rows::unsigned(row.get("accepted_ms")?)?,
+                })
+            }),
+            seeded: read(tx, "SELECT * FROM launch_reference_releases", |row| {
+                Ok(ReferenceReleaseAck {
+                    certificate: message(row, "release_certificate")?,
+                    accepted_ms: rows::unsigned(row.get("accepted_ms")?)?,
+                })
+            }),
+        }
+    }
+}
+
 pub(crate) fn reference_state(
     ledger: &Ledger,
     id: &str,
@@ -351,6 +382,32 @@ pub(crate) fn remove_family(ledger: &Ledger, id: &str) -> Result<()> {
 pub(crate) fn exists(ledger: &Ledger, id: &str) -> Result<bool> {
     store::read(ledger, |tx| {
         Ok(tx.prepare_cached("SELECT 1 FROM launch_receipts WHERE id = ?1 UNION ALL SELECT 1 FROM launch_progress WHERE id = ?1 UNION ALL SELECT 1 FROM launch_seeds WHERE id = ?1 UNION ALL SELECT 1 FROM launch_releases WHERE id = ?1 UNION ALL SELECT 1 FROM launch_reference_releases WHERE id = ?1 UNION ALL SELECT 1 FROM launch_continuations WHERE id = ?1 LIMIT 1")?.exists([id])?)
+    })
+}
+
+pub(crate) fn owner_launches(ledger: &Ledger) -> Result<Vec<(String, work::Launch)>> {
+    store::read(ledger, |tx| {
+        let mut releases = tx.prepare_cached("SELECT * FROM launch_releases ORDER BY id")?;
+        let mut rows = releases.query([])?;
+        let mut launches = std::collections::BTreeMap::new();
+        while let Some(row) = rows.next()? {
+            let id = required(row, "id")?;
+            let certificate: crate::launch::OrdinaryRelease = message(row, "release_certificate")?;
+            rows::unsigned(row.get("accepted_ms")?)?;
+            launches.insert(id, certificate.launch);
+        }
+        let mut receipts = tx.prepare_cached("SELECT * FROM launch_receipts ORDER BY id")?;
+        let mut rows = receipts.query([])?;
+        while let Some(row) = rows.next()? {
+            let id = required(row, "id")?;
+            if let std::collections::btree_map::Entry::Vacant(entry) = launches.entry(id) {
+                let receipt: Value = message(row, "result_message")?;
+                if let Some(launch) = receipt.get("launch") {
+                    entry.insert(serde_json::from_value(launch.clone())?);
+                }
+            }
+        }
+        Ok(launches.into_iter().collect())
     })
 }
 

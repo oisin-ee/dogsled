@@ -1,5 +1,7 @@
 //! Placement-backed actions, pane creation, and caller-owned admission tickets.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 mod placement;
 
 fn placement(
@@ -250,35 +252,58 @@ pub(crate) fn references_released(ledger: &Ledger, id: &str) -> Result<bool> {
 }
 
 fn shared_reference_hold(ledger: &Ledger, id: &str) -> Result<Option<&'static str>> {
-    if crate::prepare::held(ledger, id)? {
+    shared_hold_from(
+        || crate::prepare::held(ledger, id),
+        || {
+            Ok(
+                crate::store::read(ledger, |tx| crate::tables::ticket_by_request(tx, id))?
+                    .is_some_and(|ticket| active_ticket(&ticket, id)),
+            )
+        },
+        || {
+            Ok(crate::preservation::operations(ledger)?
+                .iter()
+                .filter(|op| active_preservation(op))
+                .any(|operation| {
+                    operation.expectation.launch.as_deref() == Some(id)
+                        || operation
+                            .expectation
+                            .request
+                            .as_ref()
+                            .is_some_and(|request| request.item == id)
+                        || operation
+                            .expectation
+                            .owners
+                            .iter()
+                            .any(|owner| owner.item == id)
+                }))
+        },
+    )
+}
+
+fn active_ticket(ticket: &Ticket, id: &str) -> bool {
+    ticket.request.id == id && matches!(ticket.state.as_str(), "pending" | "admitting")
+}
+
+fn active_preservation(operation: &crate::preservation::Operation) -> bool {
+    !matches!(
+        operation.stage,
+        crate::preservation::Stage::Removed | crate::preservation::Stage::Finished
+    )
+}
+
+fn shared_hold_from(
+    preparation: impl FnOnce() -> Result<bool>,
+    ticket: impl FnOnce() -> Result<bool>,
+    preservation: impl FnOnce() -> Result<bool>,
+) -> Result<Option<&'static str>> {
+    if preparation()? {
         return Ok(Some("preparation claim is still held"));
     }
-    if crate::store::read(ledger, |tx| crate::tables::ticket_by_request(tx, id))?.is_some_and(
-        |ticket| {
-            ticket.request.id == id && matches!(ticket.state.as_str(), "pending" | "admitting")
-        },
-    ) {
+    if ticket()? {
         return Ok(Some("admission ticket is still active"));
     }
-    if crate::preservation::operations(ledger)?
-        .iter()
-        .any(|operation| {
-            !matches!(
-                operation.stage,
-                crate::preservation::Stage::Removed | crate::preservation::Stage::Finished
-            ) && (operation.expectation.launch.as_deref() == Some(id)
-                || operation
-                    .expectation
-                    .request
-                    .as_ref()
-                    .is_some_and(|request| request.item == id)
-                || operation
-                    .expectation
-                    .owners
-                    .iter()
-                    .any(|owner| owner.item == id))
-        })
-    {
+    if preservation()? {
         return Ok(Some("preservation operation is still active"));
     }
     Ok(None)
@@ -289,8 +314,17 @@ fn owner_reference_hold(
     id: &str,
     attempt: Option<&Attempt>,
 ) -> Result<Option<&'static str>> {
+    owner_reference_hold_from(ledger, id, attempt, None)
+}
+
+fn owner_reference_hold_from(
+    ledger: &Ledger,
+    id: &str,
+    attempt: Option<&Attempt>,
+    snapshot: Option<&SettlementSnapshot>,
+) -> Result<Option<&'static str>> {
     let Some(attempt) = attempt else {
-        return Ok((!host_references_released(ledger, id)?)
+        return Ok((!host_references_released(ledger, id, snapshot)?)
             .then_some("missing release proof for current host custody"));
     };
     let request: Request = serde_json::from_value(attempt.request.clone())?;
@@ -299,17 +333,17 @@ fn owner_reference_hold(
             "retention admission identity changed",
         ));
     }
-    if let Some(saved) = cancellation(ledger, &request)?
+    if let Some(saved) = settlement_cancellation(ledger, &request, snapshot)?
         && (saved.release == "pending"
             || (matches!(request.action, Action::Job { .. })
                 && saved.outcome == crate::prepare::disposition::Outcome::NotStarted
-                && crate::job_store::unstarted_finished(ledger, id)?.is_none()))
+                && settlement_unstarted(ledger, id, snapshot)?.is_none()))
     {
         return Ok(Some("missing cancellation release proof"));
     }
     if let Some(unit) = &attempt.unit {
         return Ok(
-            (!unit_references_released(ledger, id, attempt, unit)?).then_some(
+            (!unit_references_released(ledger, id, attempt, unit, snapshot)?).then_some(
                 "missing release proof for the current unit binding, terminal evidence or custody",
             ),
         );
@@ -334,16 +368,16 @@ fn owner_reference_hold(
             .acknowledgement
             .as_ref()
             .is_some_and(|ack| ack.certificate == intent.certificate);
-        let custody = crate::custody::get(ledger, id)?.map_or(0, |custody| custody.revision);
+        let custody =
+            settlement_custody(ledger, id, snapshot)?.map_or(0, |custody| custody.revision);
         return Ok(
             (!acknowledged || custody != intent.certificate.custody_revision)
                 .then_some("missing ordinary release acknowledgement for current custody"),
         );
     }
-    Ok(
-        (attempt.launch.is_some() || completion_from_admission(ledger, id, attempt)?.is_none())
-            .then_some("missing ordinary release certificate"),
-    )
+    Ok((attempt.launch.is_some()
+        || completion_from_admission_with(ledger, id, attempt, snapshot)?.is_none())
+    .then_some("missing ordinary release certificate"))
 }
 
 fn unit_references_released(
@@ -351,6 +385,7 @@ fn unit_references_released(
     id: &str,
     attempt: &Attempt,
     unit: &crate::unit_request::Prepared,
+    snapshot: Option<&SettlementSnapshot>,
 ) -> Result<bool> {
     let Some(intent) = &unit.reference_release else {
         return Ok(attempt.launch.is_none()
@@ -358,7 +393,7 @@ fn unit_references_released(
             && unit.returned.is_none()
             && unit.stopped.is_none()
             && unit.settlement_ack.is_some()
-            && crate::custody::get(ledger, id)?.is_none());
+            && settlement_custody(ledger, id, snapshot)?.is_none());
     };
     let Some(ack) = &intent.acknowledgement else {
         return Ok(false);
@@ -368,7 +403,7 @@ fn unit_references_released(
         || intent.certificate.execution.request_id != id
         || intent.certificate.execution != unit.execution
         || attempt.launch.as_ref() != Some(&intent.certificate.launch)
-        || crate::custody::get(ledger, id)?.map_or(0, |custody| custody.revision)
+        || settlement_custody(ledger, id, snapshot)?.map_or(0, |custody| custody.revision)
             != intent.certificate.custody_revision
     {
         return Ok(false);
@@ -389,8 +424,12 @@ fn unit_references_released(
     })
 }
 
-fn host_references_released(ledger: &Ledger, id: &str) -> Result<bool> {
-    let custody = crate::custody::get(ledger, id)?;
+fn host_references_released(
+    ledger: &Ledger,
+    id: &str,
+    snapshot: Option<&SettlementSnapshot>,
+) -> Result<bool> {
+    let custody = settlement_custody(ledger, id, snapshot)?;
     if custody
         .as_ref()
         .is_none_or(crate::custody::Custody::is_unclaimed)
@@ -398,13 +437,21 @@ fn host_references_released(ledger: &Ledger, id: &str) -> Result<bool> {
         return Ok(true);
     }
     let revision = custody.map_or(0, |custody| custody.revision);
-    if let Some(release) = crate::launch_store::release(ledger, id)? {
+    let source = snapshot
+        .map(|snapshot| crate::launch::RetentionEvidence::captured(ledger, &snapshot.launch));
+    if let Some(release) = source.map_or_else(
+        || crate::launch_store::release(ledger, id),
+        |source| source.ordinary(id),
+    )? {
         release.certificate.validate()?;
         return Ok(
             release.certificate.launch.id == id && release.certificate.custody_revision == revision
         );
     }
-    if let Some(release) = crate::launch_store::reference_release(ledger, id)? {
+    if let Some(release) = source.map_or_else(
+        || crate::launch_store::reference_release(ledger, id),
+        |source| source.seeded(id),
+    )? {
         release.certificate.validate()?;
         return Ok(
             release.certificate.launch.id == id && release.certificate.custody_revision == revision
@@ -771,7 +818,16 @@ const MISSING_IDENTITY: &str =
 pub(crate) const REPAIR_BATCH: usize = 16;
 
 fn cancellation(ledger: &Ledger, request: &Request) -> Result<Option<Cancellation>> {
-    let saved = crate::job_store::cancellation(ledger, &request.id)?;
+    validate_saved_cancellation(
+        crate::job_store::cancellation(ledger, &request.id)?,
+        request,
+    )
+}
+
+fn validate_saved_cancellation(
+    saved: Option<Cancellation>,
+    request: &Request,
+) -> Result<Option<Cancellation>> {
     if let Some(saved) = &saved {
         jobs::validate_id(&saved.operation_id)?;
         if saved.version != 1
@@ -2529,6 +2585,15 @@ pub(crate) fn admission_completion(ledger: &Ledger, id: &str) -> Result<Option<u
 }
 
 fn completion_from_admission(ledger: &Ledger, id: &str, attempt: &Attempt) -> Result<Option<u64>> {
+    completion_from_admission_with(ledger, id, attempt, None)
+}
+
+fn completion_from_admission_with(
+    ledger: &Ledger,
+    id: &str,
+    attempt: &Attempt,
+    snapshot: Option<&SettlementSnapshot>,
+) -> Result<Option<u64>> {
     if attempt.finished_ms.is_none() {
         return Ok(None);
     }
@@ -2545,7 +2610,7 @@ fn completion_from_admission(ledger: &Ledger, id: &str, attempt: &Attempt) -> Re
             + usize::from(unit.returned.is_some())
             + usize::from(unit.stopped.is_some());
         terminal == 1 && (unit.settlement_ack.is_some() || !unit.custody_acks.is_empty())
-    } else if cancellation(ledger, &request)?.is_some() {
+    } else if settlement_cancellation(ledger, &request, snapshot)?.is_some() {
         true
     } else if let Some(progress) = &attempt.placement {
         progress.version == crate::node::PLACEMENT_VERSION
@@ -2555,7 +2620,11 @@ fn completion_from_admission(ledger: &Ledger, id: &str, attempt: &Attempt) -> Re
             )
     } else {
         attempt.launch.as_ref().is_some_and(|launch| {
-            crate::store::read(ledger, |tx| crate::tables::item(tx, id)).is_ok_and(|item| {
+            let item = snapshot.map_or_else(
+                || crate::store::read(ledger, |tx| crate::tables::item(tx, id)),
+                |rows| Ok(index_row(&rows.items, id)?.cloned()),
+            );
+            item.is_ok_and(|item| {
                 item.is_some_and(|item| {
                     item.id == id
                         && item.host == launch.host
@@ -2563,14 +2632,19 @@ fn completion_from_admission(ledger: &Ledger, id: &str, attempt: &Attempt) -> Re
                         && item.resource_closed_ms.is_none()
                 })
             })
-        }) || cancellation(ledger, &request)?.is_some()
+        }) || settlement_cancellation(ledger, &request, snapshot)?.is_some()
     };
-    jobs::completion_time(
-        ledger,
-        attempt.finished_ms,
-        request.validity.map(|v| v.created_ms),
-        terminal,
-    )
+    let created = request.validity.map(|v| v.created_ms);
+    if let Some(snapshot) = snapshot {
+        completion_from_clock(
+            &snapshot.launch.clock,
+            attempt.finished_ms,
+            created,
+            terminal,
+        )
+    } else {
+        jobs::completion_time(ledger, attempt.finished_ms, created, terminal)
+    }
 }
 
 fn retained_admission(fleet: &Fleet, request: &Request, now: u64) -> Result<Option<Value>> {
@@ -3420,13 +3494,268 @@ pub(crate) enum Settlement {
     Pending(&'static str),
 }
 
+pub(crate) type SettlementRows<T> = Result<BTreeMap<String, Result<T>>>;
+pub(crate) type SettlementClock = Result<Option<u64>>;
+
+pub(crate) fn retained_error(error: &Error) -> Error {
+    match error {
+        Error::Deadline(operation) => Error::Deadline(operation.clone()),
+        Error::Refused { code, detail } => Error::Refused {
+            code: *code,
+            detail: detail.clone(),
+        },
+        error => Error::Invalid(error.to_string()),
+    }
+}
+
+pub(crate) fn retained_row<'a, T>(rows: &'a SettlementRows<T>, id: &str) -> Result<Option<&'a T>> {
+    index_row(rows.as_ref().map_err(retained_error)?, id)
+}
+
+fn index_row<'a, T>(rows: &'a BTreeMap<String, Result<T>>, id: &str) -> Result<Option<&'a T>> {
+    rows.get(id)
+        .map(|row| row.as_ref().map_err(retained_error))
+        .transpose()
+}
+
+pub(crate) fn settlement_rows<T>(
+    tx: &rusqlite::Transaction<'_>,
+    sql: &str,
+    decode: impl Fn(&rusqlite::Row<'_>) -> Result<T>,
+) -> SettlementRows<T> {
+    let mut statement = tx.prepare_cached(sql)?;
+    let mut rows = statement.query([])?;
+    let mut records = BTreeMap::new();
+    while let Some(row) = rows.next()? {
+        records.insert(row.get("id")?, decode(row));
+    }
+    Ok(records)
+}
+
+struct SettlementSnapshot {
+    admissions: SettlementRows<Attempt>,
+    items: BTreeMap<String, Result<Item>>,
+    tickets: BTreeMap<String, Result<Ticket>>,
+    pending: Result<BTreeSet<String>>,
+    preserving: Result<BTreeSet<String>>,
+    custodies: Result<BTreeMap<String, crate::custody::Custody>>,
+    validities: Result<BTreeMap<String, crate::job_store::SettlementValidity>>,
+    cancellations: SettlementRows<Cancellation>,
+    launch: crate::launch::RetentionSnapshot,
+}
+
+/// Preserve the normal bulk read, but isolate damaged rows with the owner's keyed reader.
+/// This slow path is only for a failed table decode, never for a healthy store.
+fn settlement_index<T>(
+    rows: Result<Vec<T>>,
+    keys: impl Fn(&T) -> &str,
+    ids: &[&str],
+    one: impl Fn(&str) -> Result<Option<T>>,
+) -> BTreeMap<String, Result<T>> {
+    match rows {
+        Ok(rows) => rows
+            .into_iter()
+            .map(|row| (keys(&row).into(), Ok(row)))
+            .collect(),
+        Err(_) => ids
+            .iter()
+            .filter_map(|id| one(id).transpose().map(|row| ((*id).into(), row)))
+            .collect(),
+    }
+}
+
+impl SettlementSnapshot {
+    fn read(tx: &rusqlite::Transaction<'_>, ids: &[&str]) -> Self {
+        Self {
+            admissions: crate::admissions::settlement_rows(tx),
+            items: settlement_index(
+                crate::tables::items(tx),
+                |item| &item.id,
+                ids,
+                |id| crate::tables::item(tx, id),
+            ),
+            tickets: settlement_index(
+                crate::tables::tickets(tx),
+                |ticket| &ticket.request.id,
+                ids,
+                |id| crate::tables::ticket_by_request(tx, id),
+            ),
+            pending: crate::preparation_store::pending_rows(tx)
+                .map(|claims| claims.into_iter().map(|claim| claim.request_id).collect()),
+            preserving: crate::host_store::operations_rows(tx).map(|operations| {
+                let mut ids = BTreeSet::new();
+                for operation in operations.into_values().filter(active_preservation) {
+                    ids.extend(operation.expectation.launch);
+                    ids.extend(operation.expectation.request.map(|request| request.item));
+                    ids.extend(
+                        operation
+                            .expectation
+                            .owners
+                            .into_iter()
+                            .map(|owner| owner.item),
+                    );
+                }
+                ids
+            }),
+            custodies: crate::host_store::custodies_rows(tx).map(|custodies| {
+                let mut index = BTreeMap::new();
+                for custody in custodies {
+                    index.entry(custody.item.clone()).or_insert(custody);
+                }
+                index
+            }),
+            validities: crate::job_store::settlement_validities(tx),
+            cancellations: crate::job_store::settlement_cancellations(tx),
+            launch: crate::launch::RetentionSnapshot {
+                launch: crate::launch_store::SettlementRows::read(tx),
+                jobs: crate::job_store::settlement_jobs(tx),
+                done: crate::host_store::marks_rows(tx).map(|marks| marks.into_values().collect()),
+                clock: crate::job_store::clock(tx)
+                    .map(|clock| clock.map(|clock| clock.high_water_ms)),
+                backfilled: std::cell::RefCell::default(),
+            },
+        }
+    }
+
+    fn shared_hold(&self, id: &str) -> Result<Option<&'static str>> {
+        shared_hold_from(
+            || Ok(self.pending.as_ref().map_err(retained_error)?.contains(id)),
+            || Ok(index_row(&self.tickets, id)?.is_some_and(|ticket| active_ticket(ticket, id))),
+            || {
+                Ok(self
+                    .preserving
+                    .as_ref()
+                    .map_err(retained_error)?
+                    .contains(id))
+            },
+        )
+    }
+}
+
+fn stored_refusal(code: crate::error::Refusal, error: &Error) -> Error {
+    match error {
+        Error::Deadline(operation) => Error::Deadline(operation.clone()),
+        _ => Error::Refused {
+            code,
+            detail: code.message().to_owned(),
+        },
+    }
+}
+
+pub(crate) fn completion_from_clock(
+    clock: &SettlementClock,
+    finished: Option<u64>,
+    created: Option<u64>,
+    terminal: bool,
+) -> Result<Option<u64>> {
+    if finished.is_none() {
+        return Ok(None);
+    }
+    let clock = *clock
+        .as_ref()
+        .map_err(|error| stored_refusal(crate::error::Refusal::JobClockUnavailable, error))?;
+    jobs::completion_at(clock, finished, created, terminal)
+}
+
+fn settlement_custody(
+    ledger: &Ledger,
+    id: &str,
+    snapshot: Option<&SettlementSnapshot>,
+) -> Result<Option<crate::custody::Custody>> {
+    snapshot.map_or_else(
+        || crate::custody::get(ledger, id),
+        |rows| {
+            Ok(rows
+                .custodies
+                .as_ref()
+                .map_err(retained_error)?
+                .get(id)
+                .cloned())
+        },
+    )
+}
+
+fn settlement_unstarted(
+    ledger: &Ledger,
+    id: &str,
+    snapshot: Option<&SettlementSnapshot>,
+) -> Result<Option<u64>> {
+    snapshot.map_or_else(
+        || crate::job_store::unstarted_finished(ledger, id),
+        |rows| {
+            rows.validities
+                .as_ref()
+                .map_err(retained_error)?
+                .get(id)
+                .map_or(Ok(None), |row| {
+                    row.finished.as_ref().copied().map_err(retained_error)
+                })
+        },
+    )
+}
+
+fn settlement_cancellation(
+    ledger: &Ledger,
+    request: &Request,
+    snapshot: Option<&SettlementSnapshot>,
+) -> Result<Option<Cancellation>> {
+    let saved = snapshot.map_or_else(
+        || crate::job_store::cancellation(ledger, &request.id),
+        |rows| Ok(retained_row(&rows.cancellations, &request.id)?.cloned()),
+    )?;
+    validate_saved_cancellation(saved, request)
+}
+
+#[derive(Default)]
+pub(crate) struct SettlementBatch<'a> {
+    pub decisions: BTreeMap<&'a str, Result<Settlement>>,
+    pub backfilled: BTreeMap<String, Option<u64>>,
+}
+
+/// Capture fresh evidence on every pass; a later request can claim a released reference.
+pub(crate) fn settlements<'a>(
+    ledger: &Ledger,
+    ids: impl IntoIterator<Item = &'a str>,
+    now: u64,
+) -> Result<SettlementBatch<'a>> {
+    let ids: BTreeSet<_> = ids.into_iter().collect();
+    if ids.is_empty() {
+        return Ok(SettlementBatch::default());
+    }
+    let ids: Vec<_> = ids.into_iter().collect();
+    let snapshot = crate::store::read(ledger, |tx| Ok(SettlementSnapshot::read(tx, &ids)))?;
+    let decisions = ids
+        .into_iter()
+        .map(|id| (id, decide_settlement(ledger, &snapshot, id, now)))
+        .collect();
+    Ok(SettlementBatch {
+        decisions,
+        backfilled: snapshot.launch.backfilled.into_inner(),
+    })
+}
+
+// A point read is the same decision on a batch of one.
+#[cfg(test)]
+pub(crate) fn settlement(ledger: &Ledger, id: &str, now: u64) -> Result<Settlement> {
+    settlements(ledger, [id], now)?
+        .decisions
+        .remove(id)
+        .expect("one settlement requested")
+}
+
 /// A retained row is not ownership once its owner has validated completion and
 /// released every dependent reference. Observation does not create proof.
-pub(crate) fn settlement(ledger: &Ledger, id: &str, now: u64) -> Result<Settlement> {
+fn decide_settlement(
+    ledger: &Ledger,
+    snapshot: &SettlementSnapshot,
+    id: &str,
+    now: u64,
+) -> Result<Settlement> {
     use Settlement::{Pending, Settled};
 
-    let attempt = crate::admissions::get(ledger, id)?;
-    if let Some(attempt) = &attempt {
+    let attempt = retained_row(&snapshot.admissions, id)?;
+    let launch = crate::launch::RetentionEvidence::captured(ledger, &snapshot.launch);
+    if let Some(attempt) = attempt {
         if let Some(unit) = &attempt.unit
             && attempt.launch.is_some()
         {
@@ -3438,24 +3767,30 @@ pub(crate) fn settlement(ledger: &Ledger, id: &str, now: u64) -> Result<Settleme
                 Some(_) => (),
             }
         }
-        if completion_from_admission(ledger, id, attempt)?.is_none() {
+        if completion_from_admission_with(ledger, id, attempt, Some(snapshot))?.is_none() {
             return Ok(Pending("missing origin completion proof"));
         }
-    } else if let Some(proof) = crate::launch::seeded_release_completion(ledger, id, now)? {
+    } else if let Some(proof) = crate::launch::seeded_release_completion(launch, id, now)? {
         if let Pending(_) = proof {
             return Ok(proof);
         }
-    } else if !crate::launch::ordinary_released(ledger, id, now)? {
-        if let Some(finished) = crate::job_store::unstarted_finished(ledger, id)? {
-            jobs::completion_time(
-                ledger,
-                Some(finished),
-                jobs::request_validity(ledger, id)?.map(|v| v.created_ms),
-                true,
-            )?;
+    } else if !crate::launch::ordinary_released(launch, id, now)? {
+        if let Some(finished) = settlement_unstarted(ledger, id, Some(snapshot))? {
+            jobs::validate_id(id)?;
+            let validity_error =
+                |error| stored_refusal(crate::error::Refusal::JobValidityUnprovable, error);
+            let validity = snapshot
+                .validities
+                .as_ref()
+                .map_err(validity_error)?
+                .get(id)
+                .map_or(Ok(None), |row| {
+                    row.validity.as_ref().copied().map_err(validity_error)
+                })?;
+            launch.completion(Some(finished), validity.map(|v| v.created_ms), true)?;
             return Ok(Settled);
         }
-        if let Some(saved) = crate::job_store::cancellation(ledger, id)? {
+        if let Some(saved) = retained_row(&snapshot.cancellations, id)? {
             return Ok(
                 if saved.completion_version == Some(1)
                     && saved.finished_ms.is_some()
@@ -3470,15 +3805,30 @@ pub(crate) fn settlement(ledger: &Ledger, id: &str, now: u64) -> Result<Settleme
         }
         return Ok(Pending("missing completion or ordinary release proof"));
     }
-    if let Some(reason) = shared_reference_hold(ledger, id)? {
+    if let Some(reason) = snapshot.shared_hold(id)? {
         return Ok(Pending(reason));
     }
-    Ok(owner_reference_hold(ledger, id, attempt.as_ref())?.map_or(Settled, Pending))
+    Ok(owner_reference_hold_from(ledger, id, attempt, Some(snapshot))?.map_or(Settled, Pending))
 }
 
 #[cfg(test)]
 pub(crate) fn settled(ledger: &Ledger, id: &str, now: u64) -> Result<bool> {
     Ok(matches!(settlement(ledger, id, now)?, Settlement::Settled))
+}
+
+#[test]
+fn settlement_decisions_preserve_reasons_and_recheck_references() {
+    crate::work_tests::assert_settlement_decisions_preserve_reasons_and_recheck_references();
+}
+
+#[test]
+fn settlement_backfills_progress_only_once() {
+    crate::work_tests::assert_settlement_backfills_progress_only_once();
+}
+
+#[test]
+fn local_holds_use_bounded_transactions() {
+    crate::work_tests::assert_local_holds_use_bounded_transactions();
 }
 
 #[test]

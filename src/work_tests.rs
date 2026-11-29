@@ -365,6 +365,258 @@ pub(super) fn assert_seeded_release_requires_matching_terminal_proof_and_an_ack_
     }
 }
 
+fn ordinary_host_settlement(ledger: &Ledger, id: &str, backfill: bool) {
+    let request = settlement_request(id);
+    let launch = json!({
+        "id": id, "action": request.action, "host": "local", "cwd": "/",
+        "owner": request.owner, "owner_host": request.owner_host, "validity": request.validity
+    });
+    crate::launch_store::put_release(ledger, id, &serde_json::from_value(json!({
+        "accepted_ms": 1000,
+        "certificate": {
+            "version": 2, "origin_host": "origin",
+            "execution": {"executor":"dogsled", "ownerId":"owner", "requestId":id},
+            "launch": launch, "binding": {"kind":"none"},
+            "terminal_evidence":{"kind":"agent","pane":id,"terminal":"terminal","closed_ms":1000},
+            "custody_revision": 0, "released_references": ["execution", "recovery", "custody"]
+        }
+    })).unwrap()).unwrap();
+    if backfill {
+        crate::launch_store::put_progress_value(ledger, id, &json!({
+            "request":launch, "pane":id, "terminal":"terminal", "attempted":true, "confirmed":true, "result":{}
+        })).unwrap();
+        crate::host_store::put_marks(ledger, &std::collections::BTreeMap::from([(id.into(), serde_json::from_value(json!({
+            "pane":id, "item":id, "closed_ms":1000, "sealed":1, "native_done":true, "marked_ms":1000,
+            "reply":{"seq":1, "text":"done", "captured_ms":1000, "done":true}
+        })).unwrap())])).unwrap();
+    }
+}
+
+pub(super) fn assert_settlement_decisions_preserve_reasons_and_recheck_references() {
+    use work::Settlement::{Pending, Settled};
+
+    let ledger = Ledger::temporary();
+    let now = 2000;
+    settlement_admission(&ledger, "certified", true, true);
+    settlement_admission(&ledger, "ticket", true, true);
+    settlement_admission(&ledger, "unfinished", false, false);
+    settlement_admission(&ledger, "legacy", false, true);
+    settlement_admission(&ledger, "invalid", false, true);
+    settlement_admission(&ledger, "preparation", true, true);
+    settlement_admission(&ledger, "preservation", true, true);
+    settlement_admission(&ledger, "custody", true, true);
+    shared_and_owner_settlement_evidence(&ledger);
+    ordinary_host_settlement(&ledger, "ordinary", false);
+    unstarted_settlement_evidence(&ledger);
+    crate::store::put_tickets(&ledger, &[settlement_ticket("ticket", "admitting")]).unwrap();
+    crate::store::put_items(
+        &ledger,
+        &vec![Item {
+            id: "legacy".into(),
+            host: "local".into(),
+            closed_ms: Some(1000),
+            ..Item::default()
+        }],
+    )
+    .unwrap();
+    let seeded = seeded_release_fixture(&settlement_request("unacknowledged"), 1000);
+    let mut admission = seeded.admission;
+    crate::admissions::put_value(&ledger, "unacknowledged", &admission).unwrap();
+    assert_eq!(
+        work::settlement(&ledger, "unacknowledged", now).unwrap(),
+        Pending(work::PROVIDER_RELEASE_MISSING)
+    );
+    admission["unit"]["reference_release"] = json!({"certificate": seeded.certificate});
+    crate::admissions::put_value(&ledger, "unacknowledged", &admission).unwrap();
+    seeded_host_settlement_evidence(&ledger);
+    let expected = [
+        ("certified", Settled),
+        ("seeded-missing", Pending(work::PROVIDER_RELEASE_MISSING)),
+        ("seeded-settled", Settled),
+        ("preparation", Pending("preparation claim is still held")),
+        (
+            "preservation",
+            Pending("preservation operation is still active"),
+        ),
+        (
+            "custody",
+            Pending("missing ordinary release acknowledgement for current custody"),
+        ),
+        ("ordinary", Settled),
+        ("unstarted", Settled),
+        ("cancelled", Settled),
+        (
+            "cancel-pending",
+            Pending("missing no-launch completion or preparation release proof"),
+        ),
+        ("ticket", Pending("admission ticket is still active")),
+        ("unfinished", Pending("missing origin completion proof")),
+        ("legacy", Pending("missing ordinary release certificate")),
+        (
+            "missing",
+            Pending("missing completion or ordinary release proof"),
+        ),
+        (
+            "unacknowledged",
+            Pending("awaiting execution host release acknowledgement"),
+        ),
+    ];
+    let mut decisions = work::settlements(
+        &ledger,
+        expected.iter().map(|(id, _)| *id).chain(["invalid"]),
+        now,
+    )
+    .unwrap();
+    for (id, expected) in expected {
+        assert_eq!(
+            decisions.decisions.remove(id).unwrap().unwrap(),
+            expected,
+            "{id}"
+        );
+    }
+    assert_eq!(
+        decisions
+            .decisions
+            .remove("invalid")
+            .unwrap()
+            .unwrap_err()
+            .to_string(),
+        "completion timestamp contradicts terminal provenance; retention refused"
+    );
+    crate::store::put_tickets(&ledger, &[settlement_ticket("certified", "pending")]).unwrap();
+    assert_eq!(
+        work::settlement(&ledger, "certified", now).unwrap(),
+        Pending("admission ticket is still active")
+    );
+    std::fs::remove_dir_all(ledger.dir).unwrap();
+}
+
+fn unstarted_settlement_evidence(ledger: &Ledger) {
+    let request = settlement_request("unstarted");
+    crate::jobs::record_request_validity(ledger, &request.id, request.validity).unwrap();
+    crate::job_store::finish_unstarted(ledger, &request.id, 1000).unwrap();
+    for (id, release) in [("cancelled", "not_needed"), ("cancel-pending", "pending")] {
+        let cancellation = work::Cancellation {
+            version: 1,
+            completion_version: Some(1),
+            finished_ms: Some(1000),
+            operation_id: format!("operation-{id}"),
+            ticket: settlement_ticket(id, "cancelled"),
+            admission: None,
+            preparation: None,
+            placement: None,
+            outcome: crate::prepare::disposition::Outcome::NotStarted,
+            release: release.into(),
+            intent: None,
+            acknowledgement: None,
+            error: None,
+            held: None,
+        };
+        crate::job_store::put_cancellation(ledger, &cancellation).unwrap();
+    }
+}
+
+fn seeded_host_settlement_evidence(ledger: &Ledger) {
+    for (id, acknowledged) in [("seeded-missing", false), ("seeded-settled", true)] {
+        let seeded = seeded_release_fixture(&settlement_request(id), 1000);
+        let mut progress = seeded.progress;
+        if acknowledged {
+            let ack = crate::launch::ReferenceReleaseAck {
+                certificate: seeded.certificate,
+                accepted_ms: 1000,
+            };
+            progress["origin_release"] = serde_json::to_value(&ack).unwrap();
+            crate::launch_store::put_reference_release(ledger, id, &ack).unwrap();
+        }
+        crate::launch_store::put_progress_value(ledger, id, &progress).unwrap();
+    }
+}
+
+fn shared_and_owner_settlement_evidence(ledger: &Ledger) {
+    let tree = json!({"path":"/tmp/checkout", "repo":"/tmp/repo", "branch":"feature"});
+    crate::preparation_store::put_pending(ledger, &[serde_json::from_value(json!({
+        "request_id":"preparation", "path":"/tmp/checkout", "repo":"/tmp/repo", "branch":"feature", "head":"abc"
+    })).unwrap()]).unwrap();
+    crate::host_store::put_operations(
+        ledger,
+        &std::collections::BTreeMap::from([("operation".into(), serde_json::from_value(json!({
+            "id":"operation", "initial_id":"snapshot", "stage":"normalizing",
+            "expectation":{"pane":"w2:p1","launch":"preservation","owners":[],"mode":{"kind":"owner"},"caller":{"pane":"w1:p1"},"tree":tree}
+        })).unwrap())]),
+    ).unwrap();
+    crate::host_store::put_custodies(ledger, &[serde_json::from_value(json!({
+        "item":"custody", "host":"local", "owner_pane":"owner", "custodian_pane":"owner", "revision":1
+    })).unwrap()]).unwrap();
+}
+
+pub(super) fn assert_settlement_backfills_progress_only_once() {
+    let single = Ledger::temporary();
+    let batch = Ledger::temporary();
+    let id = "backfill";
+    ordinary_host_settlement(&single, id, true);
+    ordinary_host_settlement(&batch, id, true);
+    let expected = work::settlement(&single, id, 2000).unwrap();
+    assert_eq!(expected, work::Settlement::Settled);
+    let (_, writes) = crate::store::transaction_counts();
+    let first = work::settlements(&batch, [id, "unrelated"], 2000).unwrap();
+    assert_eq!(*first.decisions[id].as_ref().unwrap(), expected);
+    assert_eq!(first.backfilled[id], Some(1000));
+    assert_eq!(crate::store::transaction_counts().1, writes + 1);
+    let saved = |ledger: &Ledger| {
+        let p = crate::launch_store::progress(ledger, id).unwrap().unwrap();
+        (p.closed_ms, p.finished_ms)
+    };
+    assert_eq!(saved(&batch), (Some(1000), Some(1000)));
+    assert_eq!(saved(&batch), saved(&single));
+    let (_, writes) = crate::store::transaction_counts();
+    let second = work::settlements(&batch, [id, "unrelated"], 2000).unwrap();
+    assert_eq!(*second.decisions[id].as_ref().unwrap(), expected);
+    assert!(second.backfilled.is_empty());
+    assert_eq!(crate::store::transaction_counts().1, writes);
+}
+
+pub(super) fn assert_local_holds_use_bounded_transactions() {
+    let ledger = Ledger::temporary();
+    let measure = || {
+        // Steady state: backfilling ordinary progress is allowed one locked write per ID.
+        let (reads, writes) = crate::store::transaction_counts();
+        let start = std::time::Instant::now();
+        let (holds, phases) = crate::holds::time_local(&ledger, "local", 2000, 90_000);
+        let holds = holds.unwrap();
+        eprintln!("hold phases: {phases:?}");
+        let (after_reads, after_writes) = crate::store::transaction_counts();
+        eprintln!(
+            "holds={}, debug elapsed={:?}, transactions={}",
+            holds.len(),
+            start.elapsed(),
+            after_reads - reads
+        );
+        assert_eq!(after_writes, writes);
+        after_reads - reads
+    };
+    let seed = |start, end| {
+        for n in start..end {
+            let id = format!("retained-{n}");
+            settlement_admission(&ledger, &id, n % 2 == 0, n % 2 == 0);
+            let request = settlement_request(&id);
+            crate::jobs::record_request_validity(&ledger, &id, request.validity).unwrap();
+            crate::job_store::remember_owner(
+                &ledger,
+                &id,
+                &request.owner,
+                request.owner_host.as_deref(),
+            )
+            .unwrap();
+            ordinary_host_settlement(&ledger, &id, false);
+        }
+    };
+    seed(0, 10);
+    let small = measure();
+    seed(10, 1000);
+    assert_eq!(measure(), small);
+    assert!(small <= 30, "steady-state store reads: {small}");
+}
+
 fn seed_close_publication(ledger: &Ledger) -> Vec<String> {
     let ids: Vec<_> = (0..779).map(|n| format!("close-{n:03}")).collect();
     for (n, id) in ids.iter().enumerate() {
