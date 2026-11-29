@@ -287,7 +287,7 @@ fn serve_logs_an_observation_connection_error_once_with_its_operation() {
 
 #[tokio::test]
 async fn serve_logs_when_the_observation_client_limit_refuses_a_connection() {
-    use tokio::io::AsyncReadExt as _;
+    use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _};
 
     let observer = super::service_lanes::Observer::start("observation-limit-log", "3600");
     let path = observer.rig.dir.join("state/observation.sock");
@@ -305,17 +305,25 @@ async fn serve_logs_when_the_observation_client_limit_refuses_a_connection() {
         clients.push(reader);
     }
     let mut refused = tokio::net::UnixStream::connect(path).await.unwrap();
+    refused
+        .write_all(b"{\"version\":2,\"operation\":\"subscribe\"}\n")
+        .await
+        .unwrap();
     // Darwin rejects SO_RCVTIMEO after peer closure. Bound the read without changing
-    // socket options: serve may already have refused this connection before connect returns.
-    let mut byte = [0];
+    // socket options.
+    let mut refused = tokio::io::BufReader::new(refused);
+    let mut line = String::new();
+    tokio::time::timeout(PROCESS_DEADLINE, refused.read_line(&mut line))
+        .await
+        .unwrap()
+        .unwrap();
+    let failure: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(failure["error"]["code"], "busy", "{failure}");
     assert_eq!(
-        tokio::time::timeout(PROCESS_DEADLINE, refused.read(&mut byte))
-            .await
-            .unwrap()
-            .unwrap(),
-        0
+        failure["error"]["message"],
+        "dogsled serve is already serving 64 clients"
     );
-    // EOF follows the refusal diagnostic. No request or publication data is logged.
+    // The client is told why; no request or publication data is logged.
     let journal = observer.rig.log("journal");
     assert_eq!(
         journal

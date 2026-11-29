@@ -26,6 +26,7 @@ const MAX_REQUEST_BYTES: usize = crate::web::producer::INTERACTIVE_LIMIT;
 const NOT_RUNNING: &str = "observation unavailable: dogsled serve is not running";
 const MAX_CLIENTS: usize = 64;
 const TIMEOUT: Duration = Duration::from_secs(5);
+const REFUSAL_TIMEOUT: Duration = Duration::from_secs(1);
 const SOCKET: &str = "observation.sock";
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -371,6 +372,7 @@ async fn serve(
     let mut observing = true;
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     let mut clients = tokio::task::JoinSet::new();
+    let mut refusals = tokio::task::JoinSet::new();
     loop {
         tokio::select! {
             _ = &mut stopped => break,
@@ -384,6 +386,7 @@ async fn serve(
                 services.settings.observe(|| frame.as_ref().filter(|_| observing).map(|frame| frame.published.as_ref()));
             },
             result = clients.join_next(), if !clients.is_empty() => { let _ = result; },
+            result = refusals.join_next(), if !refusals.is_empty() => { let _ = result; },
             accepted = listener.accept() => {
                 let Ok((socket, _)) = accepted else { break; };
                 if clients.len() < MAX_CLIENTS {
@@ -395,12 +398,30 @@ async fn serve(
                     clients.spawn(connection(socket, receiver, interests, dirty, details, services));
                 } else {
                     eprintln!("dogsled observation accept: client refused: MAX_CLIENTS ({MAX_CLIENTS}) reached");
+                    // Refusals are bounded too; past both limits the socket only closes.
+                    if refusals.len() < MAX_CLIENTS {
+                        refusals.spawn(refuse(socket));
+                    }
                 }
             }
         }
     }
     clients.abort_all();
+    refusals.abort_all();
     while clients.join_next().await.is_some() {}
+    while refusals.join_next().await.is_some() {}
+}
+
+/// Say why a connection is refused. The request is read first: closing a socket with
+/// unread data can reset the client's read before it sees the failure.
+async fn refuse(socket: tokio::net::UnixStream) {
+    let _ = tokio::time::timeout(REFUSAL_TIMEOUT, request(&socket)).await;
+    let _ = failure(
+        &socket,
+        "busy",
+        &format!("dogsled serve is already serving {MAX_CLIENTS} clients"),
+    )
+    .await;
 }
 
 async fn request(socket: &tokio::net::UnixStream) -> Result<Request> {
