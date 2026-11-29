@@ -14,6 +14,7 @@ CREATE TABLE lead_receipts (
     lead_id TEXT NOT NULL,
     repository TEXT NOT NULL,
     number INTEGER NOT NULL CHECK (number > 0),
+    member_id TEXT NOT NULL,
     head_ref TEXT NOT NULL,
     merge_oid TEXT,
     merged_ms INTEGER CHECK (merged_ms >= 0),
@@ -49,6 +50,29 @@ fn refresh_counts(tx: &Transaction<'_>) -> Result<usize> {
         .execute([])?)
 }
 
+// A receipt remembers the PR's exact member, not all members who used the same ref.
+// Match marks on the member's execution host and pane; a pane-only mark is not proof.
+const REMOVAL_PROVEN: &str = "receipt.branch_removed IS NULL AND (
+    EXISTS (SELECT 1 FROM items AS item WHERE item.id = receipt.member_id
+        AND (item.branch_retired = receipt.head_ref OR
+             (item.branch_name = receipt.head_ref AND item.branch_gone IS NOT NULL)))
+    OR EXISTS (SELECT 1 FROM lead_members AS member
+        JOIN host_marks_entries AS mark ON mark.item = member.item_id AND mark.pane = member.pane
+        WHERE member.item_id = receipt.member_id AND member.host = 'local' AND mark.owner = 'local'
+          AND mark.branch_name = receipt.head_ref AND mark.branch_gone IS NOT NULL)
+    OR EXISTS (SELECT 1 FROM lead_members AS member
+        JOIN host_peer_handoffs AS mark ON mark.item = member.item_id AND mark.pane = member.pane
+        WHERE member.item_id = receipt.member_id AND member.host = mark.owner
+          AND mark.branch_name = receipt.head_ref AND mark.branch_gone IS NOT NULL))";
+
+fn refresh_removals(tx: &Transaction<'_>) -> Result<()> {
+    tx.prepare_cached(&format!(
+        "UPDATE lead_receipts AS receipt SET branch_removed = 1 WHERE {REMOVAL_PROVEN}"
+    ))?
+    .execute([])?;
+    Ok(())
+}
+
 pub(crate) fn refresh(
     ledger: &Ledger,
     index: Option<&PullRequestIndex>,
@@ -69,35 +93,39 @@ pub(crate) fn refresh(
         });
     // Most samples have nothing to record. First check with a read transaction to avoid
     // acquiring the store's write lock on every sample, even on hosts without a store.
-    let (new, counts_changed) = store::read(ledger, |tx| {
-        let mut missing = tx.prepare_cached(
-            "SELECT EXISTS (SELECT 1 FROM lead_members
+    let (new, counts_changed, removals_changed) =
+        store::read(ledger, |tx| {
+            let mut missing = tx.prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM lead_members
                 WHERE item_id = ?1 AND lead_id = ?2 AND lower(repository) = ?3 AND branch = ?4)
              AND NOT EXISTS (SELECT 1 FROM lead_receipts
                 WHERE lead_id = ?2 AND repository = ?3 AND number = ?5)",
-        )?;
-        let mut new = Vec::new();
-        for (slug, pull, lead, member) in merges {
-            let repo = format!("github.com/{slug}");
-            if missing.query_row(
-                params![member, lead, repo, pull.head_ref, integer(pull.number)?],
-                |row| row.get(0),
-            )? {
-                new.push((repo, pull, lead));
+            )?;
+            let mut new = Vec::new();
+            for (slug, pull, lead, member) in merges {
+                let repo = format!("github.com/{slug}");
+                if missing.query_row(
+                    params![member, lead, repo, pull.head_ref, integer(pull.number)?],
+                    |row| row.get(0),
+                )? {
+                    new.push((repo, pull, lead));
+                }
             }
-        }
-        let changed = tx
-            .prepare_cached(
-                "SELECT EXISTS (SELECT 1 FROM lead_receipts AS receipt WHERE
+            let changed = tx
+                .prepare_cached(
+                    "SELECT EXISTS (SELECT 1 FROM lead_receipts AS receipt WHERE
                 workers_closed < (SELECT count(*) FROM lead_members WHERE lead_id = receipt.lead_id
                     AND kind = 'agent' AND closed_ms IS NOT NULL) OR
                 jobs_closed < (SELECT count(*) FROM lead_members WHERE lead_id = receipt.lead_id
                     AND kind = 'job' AND closed_ms IS NOT NULL))",
-            )?
-            .query_row([], |row| row.get::<_, bool>(0))?;
-        Ok((new, changed))
-    })?;
-    if new.is_empty() && !counts_changed {
+                )?
+                .query_row([], |row| row.get::<_, bool>(0))?;
+            let removals = !new.is_empty() || tx.prepare_cached(&format!(
+            "SELECT EXISTS (SELECT 1 FROM lead_receipts AS receipt WHERE {REMOVAL_PROVEN})"
+        ))?.query_row([], |row| row.get::<_, bool>(0))?;
+            Ok((new, changed, removals))
+        })?;
+    if new.is_empty() && !counts_changed && !removals_changed {
         return Ok(0);
     }
     store::write(ledger, |tx| {
@@ -105,8 +133,8 @@ pub(crate) fn refresh(
         let mut counts = tx.prepare_cached(COUNTS)?;
         let mut insert = tx.prepare_cached(
             "INSERT INTO lead_receipts (lead_id, repository, number, head_ref, merge_oid,
-                 merged_ms, workers_closed, jobs_closed, recorded_ms)
-             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+                 merged_ms, workers_closed, jobs_closed, recorded_ms, member_id)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
              WHERE EXISTS (SELECT 1 FROM lead_members WHERE item_id = ?10 AND lead_id = ?1
                            AND lower(repository) = ?2 AND branch = ?4)
              ON CONFLICT (lead_id, repository, number) DO NOTHING",
@@ -129,6 +157,9 @@ pub(crate) fn refresh(
         }
         if counts_changed {
             refresh_counts(tx)?;
+        }
+        if removals_changed {
+            refresh_removals(tx)?;
         }
         Ok(written)
     })

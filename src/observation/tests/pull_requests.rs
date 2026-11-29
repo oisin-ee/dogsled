@@ -260,6 +260,86 @@ fn assert_receipt_replay(ledger: &Ledger, good: &RepositoryPulls) {
     assert_eq!(crate::lead_receipts::list(ledger, "lead-two").unwrap(), []);
 }
 
+#[test]
+fn removal_proof_updates_only_the_matching_members_receipt() -> Result<()> {
+    let ledger = Ledger::temporary();
+    lead(&ledger, "lead-one");
+    let repo = Repository::new("owner/repo");
+    let mut team = Team::new();
+    let mut pulls = Vec::new();
+    let cases = [("retired", 1), ("item", 2), ("mark", 3), ("unproven", 4)];
+    for (id, number) in cases {
+        member(&ledger, "lead-one", id, "agent", "reused", Some(id));
+        team.entry("reused".into()).or_default().push(Member {
+            lead_id: Some("lead-one".into()),
+            id: Some(id.into()),
+            head: Some(id.into()),
+            created_ms: Some(1),
+            live: false,
+        });
+        let mut row = pull(number, "reused", id);
+        row["state"] = json!("MERGED");
+        pulls.push(serde_json::from_value(row)?);
+    }
+    let index = PullRequestIndex {
+        repositories: vec![RepositoryPulls {
+            pulls: attribute(pulls, &repo.view, &team),
+            ..repo.view
+        }],
+    };
+    assert_eq!(
+        crate::lead_receipts::refresh(&ledger, Some(&index), NOW)?,
+        4
+    );
+    let removed = || -> Result<Vec<Option<bool>>> {
+        Ok(crate::lead_receipts::list(&ledger, "lead-one")?
+            .into_iter()
+            .map(|receipt| receipt.branch_removed)
+            .collect())
+    };
+    assert_eq!(removed()?, [None; 4]);
+    let branch =
+        |gone| json!({"repo":"/repo","name":"reused","ahead":0,"landed":false,"gone":gone});
+    crate::store::put_items(
+        &ledger,
+        &json!([
+            {"id":"retired","kind":"agent","host":"local","pane":"retired","owner_pane":"lead-one","created_ms":1,"closed_ms":2,"branch_retired":"reused"},
+            {"id":"item","kind":"agent","host":"local","pane":"item","owner_pane":"lead-one","created_ms":1,"closed_ms":2,"branch":branch(Some(3))},
+            {"id":"unproven","kind":"agent","host":"local","pane":"unproven","owner_pane":"lead-one","created_ms":1,"closed_ms":2,"branch_retired":"other"}
+        ]),
+    )?;
+    let mark = |id: &str, pane: &str| -> Result<_> {
+        Ok(serde_json::from_value(
+            json!({"item":id,"pane":pane,"session":"session",
+            "marked_ms":1,"closed_ms":2,"branch":branch(Some(3))}),
+        )?)
+    };
+    crate::host_store::put_marks(
+        &ledger,
+        &BTreeMap::from([
+            ("mark".into(), mark("mark", "mark")?),
+            ("unrelated".into(), mark("unrelated", "unproven")?),
+        ]),
+    )?;
+    assert_eq!(crate::lead_receipts::refresh(&ledger, None, NOW + 1)?, 0);
+    assert_eq!(removed()?, [Some(true), Some(true), Some(true), None]);
+
+    // A later index cannot reassign the existing receipt to a different member.
+    let mut replay = index;
+    replay.repositories[0].pulls[3].member_id = Some("retired".into());
+    assert_eq!(
+        crate::lead_receipts::refresh(&ledger, Some(&replay), NOW + 2)?,
+        0
+    );
+    assert_eq!(removed()?, [Some(true), Some(true), Some(true), None]);
+
+    crate::store::put_items(&ledger, &json!([]))?;
+    crate::host_store::put_marks(&ledger, &BTreeMap::new())?;
+    assert_eq!(crate::lead_receipts::refresh(&ledger, None, NOW + 3)?, 0);
+    assert_eq!(removed()?, [Some(true), Some(true), Some(true), None]);
+    Ok(())
+}
+
 fn publication(now: u64) -> Publication {
     Publication {
         published_ms: now,
