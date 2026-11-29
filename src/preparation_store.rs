@@ -211,7 +211,7 @@ fn value<T: Serialize>(record: Option<T>) -> Result<Option<Value>> {
 }
 
 macro_rules! records {
-    ($module:ident, $table:literal, $type:ty, $save:ident, $load:ident) => {
+    ($module:ident, $table:literal, $type:ty, $save:ident, $load:ident $(; $keyed:ident)? $(, $value:ident)?) => {
         pub(crate) mod $module {
             use super::*;
             pub(crate) fn get(ledger: &Ledger, id: &str) -> Result<Option<$type>> {
@@ -226,9 +226,9 @@ macro_rules! records {
                 crate::jobs::validate_id(id)?;
                 store::write(ledger, |tx| $save(tx, id, record))
             }
-            pub(crate) fn value(ledger: &Ledger, id: &str) -> Result<Option<Value>> {
+            $(pub(crate) fn $value(ledger: &Ledger, id: &str) -> Result<Option<Value>> {
                 super::value(get(ledger, id)?)
-            }
+            })?
             pub(crate) fn remove(ledger: &Ledger, id: &str) -> Result<()> {
                 store::write(ledger, |tx| {
                     tx.execute(concat!("DELETE FROM ", $table, " WHERE id = ?1"), [id])?;
@@ -243,6 +243,18 @@ macro_rules! records {
                         .collect::<rusqlite::Result<_>>()?)
                 })
             }
+            $(pub(crate) fn $keyed(ledger: &Ledger) -> Result<Vec<(String, Result<$type>)>> {
+                store::read(ledger, |tx| {
+                    let mut statement =
+                        tx.prepare_cached(concat!("SELECT * FROM ", $table, " ORDER BY id"))?;
+                    let mut rows = statement.query([])?;
+                    let mut records = Vec::new();
+                    while let Some(row) = rows.next()? {
+                        records.push((required(row, "id")?, $load(tx, row)));
+                    }
+                    Ok(records)
+                })
+            })?
             pub(crate) fn all(ledger: &Ledger) -> Result<Vec<$type>> {
                 store::read(ledger, |tx| {
                     let mut statement =
@@ -264,42 +276,44 @@ records!(
     "preparation_receipts",
     PreparationReceipt,
     save_receipt,
-    load_receipt
+    load_receipt; keyed, value
 );
 records!(
     dispositions,
     "preparation_dispositions",
     disposition::Receipt,
     save_disposition,
-    load_disposition
+    load_disposition; keyed, value
 );
 records!(
     grants,
     "placement_grants",
     PlacementGrant,
     save_grant,
-    load_grant
+    load_grant; keyed
 );
 records!(
     lifecycles,
     "placement_grant_lifecycles",
     GrantLifecycle,
     save_lifecycle,
-    load_lifecycle
+    load_lifecycle; keyed
 );
 records!(
     expectations,
     "preparation_expectations",
     PreparationLookup,
     save_expectation,
-    load_expectation
+    load_expectation,
+    value
 );
 records!(
     retirements,
     "preparation_retirements",
     Intent,
     save_retirement,
-    load_retirement
+    load_retirement,
+    value
 );
 
 pub(crate) fn pending(ledger: &Ledger) -> Result<Vec<Pending>> {

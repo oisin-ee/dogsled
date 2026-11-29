@@ -390,14 +390,15 @@ fn records(ledger: &Ledger, directory: &str) -> Result<Vec<(String, Option<Value
     }
     macro_rules! records {
         ($module:ident, $suffix:literal) => {{
-            let mut records = Vec::new();
-            for id in crate::preparation_store::$module::ids(ledger)? {
-                records.push((
-                    format!("{id}{}", $suffix),
-                    crate::preparation_store::$module::value(ledger, &id)?,
-                ));
-            }
-            records
+            crate::preparation_store::$module::keyed(ledger)?
+                .into_iter()
+                .map(|(id, record)| {
+                    Ok((
+                        format!("{id}{}", $suffix),
+                        Some(serde_json::to_value(record?)?),
+                    ))
+                })
+                .collect::<Result<Vec<_>>>()?
         }};
     }
     if directory == "placement-grants" {
@@ -472,31 +473,24 @@ fn owner_panes<'a>(
             );
         }
     }
-    for id in crate::launch_store::ids(ledger)? {
-        let launch = if let Some(release) = crate::launch_store::release(ledger, &id)? {
-            Some(release.certificate.launch)
-        } else {
-            crate::launch_store::receipt(ledger, &id)?
-                .and_then(|receipt| receipt.get("launch").cloned())
-                .map(serde_json::from_value::<crate::work::Launch>)
-                .transpose()?
-        };
-        if let Some(launch) = launch {
-            owners.insert(
-                id,
-                (
-                    launch.owner,
-                    launch.owner_host.unwrap_or_else(|| host.into()),
-                ),
-            );
-        }
+    for (id, launch) in crate::launch_store::owner_launches(ledger)? {
+        owners.insert(
+            id,
+            (
+                launch.owner,
+                launch.owner_host.unwrap_or_else(|| host.into()),
+            ),
+        );
     }
     item_and_lead_owners(ledger, host, &mut owners)?;
-    for id in crate::host_store::landing(ledger)?.keys() {
-        if !owners.contains_key(id)
-            && let Some(custody) = crate::custody::get(ledger, id)?
-        {
-            owners.insert(id.clone(), (custody.custodian_pane, custody.host));
+    let landing = crate::host_store::landing(ledger)?;
+    if !landing.is_empty() {
+        for custody in crate::custody::list(ledger)? {
+            if landing.contains_key(&custody.item) {
+                owners
+                    .entry(custody.item)
+                    .or_insert((custody.custodian_pane, custody.host));
+            }
         }
     }
     for saved in crate::job_store::cancellations(ledger)? {
@@ -683,18 +677,31 @@ struct SettlementReports<'a> {
     settled: BTreeSet<String>,
     pending: BTreeMap<&'a str, &'static str>,
     invalid: Vec<(&'a str, String)>,
+    backfilled: BTreeMap<String, Option<u64>>,
 }
 
 impl<'a> SettlementReports<'a> {
     fn read(ledger: &Ledger, owners: &'a Owners, now: u64) -> Self {
         let mut reports = Self::default();
-        for id in owners.keys() {
-            match crate::work::settlement(ledger, id, now) {
+        let decisions =
+            match crate::work::settlements(ledger, owners.keys().map(String::as_str), now) {
+                Ok(decisions) => decisions,
+                Err(error) => {
+                    let reason = error.to_string();
+                    reports
+                        .invalid
+                        .extend(owners.keys().map(|id| (id.as_str(), reason.clone())));
+                    return reports;
+                }
+            };
+        reports.backfilled = decisions.backfilled;
+        for (id, decision) in decisions.decisions {
+            match decision {
                 Ok(crate::work::Settlement::Settled) => {
-                    reports.settled.insert(id.clone());
+                    reports.settled.insert(id.into());
                 }
                 Ok(crate::work::Settlement::Pending(reason)) => {
-                    reports.pending.insert(id.as_str(), reason);
+                    reports.pending.insert(id, reason);
                 }
                 Err(error) => reports.invalid.push((id, error.to_string())),
             }
@@ -716,13 +723,45 @@ impl<'a> SettlementReports<'a> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static PHASE_TIMINGS: std::cell::RefCell<Option<crate::observation::timing::Phases>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn time_local(
+    ledger: &Ledger,
+    host: &str,
+    now: u64,
+    ttl_ms: u64,
+) -> (Result<Vec<Hold>>, crate::observation::timing::Phases) {
+    PHASE_TIMINGS.replace(Some(Vec::new()));
+    let holds = local(ledger, host, now, ttl_ms);
+    (holds, PHASE_TIMINGS.take().unwrap_or_default())
+}
+
+macro_rules! phase {
+    ($phase:literal, $operation:expr) => {{
+        #[cfg(test)]
+        let start = std::time::Instant::now();
+        let result = $operation;
+        #[cfg(test)]
+        PHASE_TIMINGS.with_borrow_mut(|phases| {
+            if let Some(phases) = phases {
+                phases.push(($phase, start.elapsed()));
+            }
+        });
+        result
+    }};
+}
+
 /// The host reports existing claims; it never decides whether to release them.
 pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<Hold>> {
     let mut holds = Vec::new();
     // Validity holds and their owners come from this one read.
     let validities = crate::job_store::owned_validities(ledger)?;
     let admissions = records(ledger, "admissions")?;
-    let launches = crate::launch_store::progress_entries(ledger)?;
+    let mut launches = crate::launch_store::progress_entries(ledger)?;
     let grants = records(ledger, "placement-grants")?;
     let tickets = crate::work::queue(ledger)?;
     let jobs = crate::jobs::list(ledger)?;
@@ -736,6 +775,15 @@ pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<H
     )?;
     let job_requests = job_requests(&jobs, &tickets, admissions.iter().chain(&launches));
     let decisions = SettlementReports::read(ledger, &owners, now);
+    if !decisions.backfilled.is_empty() {
+        for (id, progress) in &mut launches {
+            if let Some(finished) = decisions.backfilled.get(id)
+                && let Some(progress) = progress
+            {
+                progress["finished_ms"] = serde_json::to_value(finished)?;
+            }
+        }
+    }
     let settled = &decisions.settled;
     let leads = lead_validity_owners(ledger, &validities)?;
     let owned = |code: &str, resource: String, id: &str| {
@@ -753,21 +801,73 @@ pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<H
     }
     holds.extend(preparations(ledger, &owned)?);
     holds.extend(capacity(ledger, host, now, ttl_ms, &tickets, &owned)?);
+    holds.extend(authority_holds(&validities, &grants, settled, &owned)?);
+    for ticket in &tickets {
+        if let Some(reason) = &ticket.error
+            && !settled.contains(&ticket.request.id)
+        {
+            holds.push(
+                owned(
+                    "admission",
+                    format!("ticket {}", ticket.id),
+                    &ticket.request.id,
+                )?
+                .with_reason(reason),
+            );
+        }
+    }
+    holds.extend(phase!(
+        "completion_holds",
+        completion_holds(
+            ledger,
+            now,
+            settled,
+            &owned,
+            [&admissions, &launches, &grants]
+        )
+    )?);
+    holds.extend(phase!(
+        "preservation_holds",
+        preservation_holds(ledger, host)
+    )?);
+    holds.extend(notification_holds(ledger, &owned)?);
+    holds.extend(self::admissions(admissions, &tickets, settled, &owned)?);
+    holds.extend(phase!(
+        "releases",
+        releases(ledger, &launches, settled, &owned)
+    )?);
+    holds.extend(phase!(
+        "checkouts",
+        checkouts(ledger, host, &launches, settled)
+    )?);
+    holds.extend(branches(ledger, host, &owned)?);
+    holds.extend(phase!(
+        "jobs_and_closures",
+        jobs_and_closures(ledger, host, &jobs, &owned)
+    )?);
+    job_commands(&mut holds, &owners, &jobs, &job_requests);
+    Ok(holds)
+}
+
+fn authority_holds(
+    validities: &[crate::job_store::OwnedValidity],
+    grants: &[(String, Option<Value>)],
+    settled: &BTreeSet<String>,
+    owned: &impl Fn(&str, String, &str) -> Result<Hold>,
+) -> Result<Vec<Hold>> {
+    let mut holds = Vec::new();
+    let validity_records = validities
+        .iter()
+        .map(|saved| {
+            Ok((
+                format!("{}.json", saved.id),
+                Some(serde_json::to_value(saved.validity)?),
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
     for (directory, code, saved) in [
         ("placement-grants", "placement_grant", grants),
-        (
-            "job-validity",
-            "validity",
-            validities
-                .iter()
-                .map(|saved| {
-                    Ok((
-                        format!("{}.json", saved.id),
-                        Some(serde_json::to_value(saved.validity)?),
-                    ))
-                })
-                .collect::<Result<Vec<_>>>()?,
-        ),
+        ("job-validity", "validity", validity_records.as_slice()),
     ] {
         for (name, value) in saved {
             if directory == "placement-grants" && name.ends_with(".lifecycle.json") {
@@ -784,29 +884,6 @@ pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<H
             )?);
         }
     }
-    for ticket in &tickets {
-        if let Some(reason) = &ticket.error
-            && !settled.contains(&ticket.request.id)
-        {
-            holds.push(
-                owned(
-                    "admission",
-                    format!("ticket {}", ticket.id),
-                    &ticket.request.id,
-                )?
-                .with_reason(reason),
-            );
-        }
-    }
-    holds.extend(completion_holds(ledger, now, settled, &owned)?);
-    holds.extend(preservation_holds(ledger, host)?);
-    holds.extend(notification_holds(ledger, &owned)?);
-    holds.extend(self::admissions(admissions, &tickets, settled, &owned)?);
-    holds.extend(releases(ledger, &launches, settled, &owned)?);
-    holds.extend(checkouts(ledger, host, &launches, settled)?);
-    holds.extend(branches(ledger, host, &owned)?);
-    holds.extend(jobs_and_closures(ledger, host, &jobs, &owned)?);
-    job_commands(&mut holds, &owners, &jobs, &job_requests);
     Ok(holds)
 }
 
@@ -831,6 +908,7 @@ fn completion_holds(
     now: u64,
     settled: &BTreeSet<String>,
     owned: &impl Fn(&str, String, &str) -> Result<Hold>,
+    [admissions, launches, grants]: [&[(String, Option<Value>)]; 3],
 ) -> Result<Vec<Hold>> {
     let mut holds = Vec::new();
     // Do not call the owners' retention predicates: those can initialize the clock.
@@ -846,17 +924,13 @@ fn completion_holds(
         .and_then(|value| value.as_ref())
         .and_then(|value| value["high_water_ms"].as_u64())
         .map(|time| time.max(now));
-    for directory in [
-        "admissions",
-        "preparation-receipts",
-        "launches",
-        "placement-grants",
+    let preparations = records(ledger, "preparation-receipts")?;
+    for (directory, saved) in [
+        ("admissions", admissions),
+        ("preparation-receipts", preparations.as_slice()),
+        ("launches", launches),
+        ("placement-grants", grants),
     ] {
-        let saved = if directory == "launches" {
-            crate::launch_store::progress_entries(ledger)?
-        } else {
-            records(ledger, directory)?
-        };
         for (name, value) in saved {
             if directory == "placement-grants" && !name.ends_with(".lifecycle.json") {
                 continue;
@@ -975,6 +1049,8 @@ fn preparations(
         .into_iter()
         .map(serde_json::to_value)
         .collect::<std::result::Result<_, _>>()?;
+    let dispositions = crate::preparation_store::dispositions::keyed(ledger)
+        .map(|records| records.into_iter().collect::<BTreeMap<_, _>>());
     for claim in preparations {
         let resource = format!("preparation claim for {}", text(&claim, "/path"));
         // Every claim names its request. One without it is a damaged record.
@@ -983,7 +1059,7 @@ fn preparations(
             continue;
         };
         let disposition = crate::jobs::validate_id(id)
-            .and_then(|()| crate::preparation_store::dispositions::get(ledger, id));
+            .and_then(|()| crate::work::retained_row(&dispositions, id));
         let code = match &disposition {
             Err(_) => "unreadable",
             Ok(Some(_)) => "preparation_fenced",
@@ -1001,18 +1077,18 @@ fn preparations(
             );
             if let crate::prepare::disposition::Policy::Prohibit {
                 basis: crate::prepare::disposition::Basis::Retired { audit, .. },
-            } = disposition.request.policy
+            } = &disposition.request.policy
             {
                 hold.reason
                     .push_str("; retirement releases ownership only; task unresolved");
                 hold.command_argv = vec![
                     "dogsled".into(),
                     "retire-preparation".into(),
-                    audit.request_id,
+                    audit.request_id.clone(),
                     "--host".into(),
-                    audit.host.id,
+                    audit.host.id.clone(),
                     "--reason".into(),
-                    audit.reason,
+                    audit.reason.clone(),
                 ];
                 if matches!(
                     audit.authority,
@@ -1020,7 +1096,7 @@ fn preparations(
                 ) {
                     hold.command_argv.push("--cleanup".into());
                 }
-                hold.command_host = audit.actor.host;
+                hold.command_host.clone_from(&audit.actor.host);
                 hold.next_command = command_line(&hold.command_argv);
             }
         }
@@ -1221,20 +1297,24 @@ fn checkouts(
     settled: &BTreeSet<String>,
 ) -> Result<Vec<Hold>> {
     let mut holds = Vec::new();
-    let trees: Vec<crate::cleanup::Tree> = crate::host_store::trees(ledger)?;
-    let requests: Vec<crate::work::Launch> = launches
+    let trees = crate::host_store::trees(ledger)?;
+    if trees.is_empty() {
+        return Ok(holds);
+    }
+    let requests = launches
         .iter()
         .filter_map(|(_, value)| {
             serde_json::from_value(value.as_ref()?.get("request")?.clone()).ok()
         })
-        .collect();
+        .filter(|request: &crate::work::Launch| !settled.contains(&request.id));
+    let mut by_path = BTreeMap::new();
+    for request in requests {
+        by_path.entry(request.cwd.clone()).or_insert(request);
+    }
     for tree in trees {
         // A registry entry locates a cleanup candidate; it is not ownership evidence.
         // Only a still-owned execution can retain this checkout.
-        let Some(request) = requests
-            .iter()
-            .find(|request| request.cwd == tree.path && !settled.contains(&request.id))
-        else {
+        let Some(request) = by_path.get(&tree.path) else {
             continue;
         };
         let mut hold = report(

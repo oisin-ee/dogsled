@@ -2,6 +2,7 @@
 
 use rusqlite::types::Value as Sql;
 use rusqlite::{OptionalExtension, Row, Transaction};
+use std::collections::BTreeMap;
 
 use crate::error::{Error, Result};
 use crate::jobs::{Clock, ExecutionScope, Job, Startup, Validity};
@@ -171,6 +172,16 @@ pub(crate) fn all(ledger: &Ledger) -> Result<Vec<Job>> {
         }
         Ok(jobs)
     })
+}
+
+pub(crate) fn settlement_jobs(tx: &Transaction<'_>) -> Result<BTreeMap<String, Result<Job>>> {
+    let mut statement = tx.prepare_cached("SELECT * FROM jobs")?;
+    let mut rows = statement.query([])?;
+    let mut records = BTreeMap::new();
+    while let Some(row) = rows.next()? {
+        records.insert(required(row, "id")?, job_row(tx, row));
+    }
+    Ok(records)
 }
 
 pub(crate) fn load(tx: &Transaction<'_>, id: &str) -> Result<Option<Job>> {
@@ -418,6 +429,31 @@ pub(crate) fn unstarted_finished(ledger: &Ledger, id: &str) -> Result<Option<u64
     })
 }
 
+pub(crate) struct SettlementValidity {
+    pub finished: Result<Option<u64>>,
+    pub validity: Result<Option<Validity>>,
+}
+
+pub(crate) fn settlement_validities(
+    tx: &Transaction<'_>,
+) -> Result<BTreeMap<String, SettlementValidity>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT id, version, created_ms, unstarted_finished_ms FROM job_validity",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut records = BTreeMap::new();
+    while let Some(row) = rows.next()? {
+        records.insert(
+            required(row, "id")?,
+            SettlementValidity {
+                finished: number(row, "unstarted_finished_ms"),
+                validity: (|| rows::validity(row.get(1)?, row.get(2)?))(),
+            },
+        );
+    }
+    Ok(records)
+}
+
 pub(crate) fn finish_unstarted(ledger: &Ledger, id: &str, finished: u64) -> Result<()> {
     store::write(ledger, |tx| {
         tx.execute("UPDATE job_validity SET unstarted_finished_ms = COALESCE(unstarted_finished_ms, ?2) WHERE id = ?1",
@@ -602,6 +638,18 @@ pub(crate) fn cancellation(ledger: &Ledger, id: &str) -> Result<Option<crate::wo
             .map(|row| cancellation_row(tx, row))
             .transpose()
     })
+}
+
+pub(crate) fn settlement_cancellations(
+    tx: &Transaction<'_>,
+) -> Result<BTreeMap<String, Result<crate::work::Cancellation>>> {
+    let mut statement = tx.prepare_cached("SELECT * FROM cancellations")?;
+    let mut rows = statement.query([])?;
+    let mut records = BTreeMap::new();
+    while let Some(row) = rows.next()? {
+        records.insert(required(row, "id")?, cancellation_row(tx, row));
+    }
+    Ok(records)
 }
 
 pub(crate) fn cancellations(ledger: &Ledger) -> Result<Vec<crate::work::Cancellation>> {

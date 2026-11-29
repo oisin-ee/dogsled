@@ -23,7 +23,7 @@ fn with_pane<T>(ledger: &Ledger, pane: &str, f: impl FnOnce() -> Result<T>) -> R
     ledger.child("launch-panes").with_lock(&key, f)
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Progress {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) finished_ms: Option<u64>,
@@ -50,7 +50,7 @@ pub(crate) struct Progress {
     pub(crate) origin_release: Option<ReferenceReleaseAck>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum PreflightRefusal {
     LineBudget { bytes: usize },
@@ -129,6 +129,14 @@ pub(crate) fn retention_completion(ledger: &Ledger, id: &str) -> Result<Option<u
 }
 
 fn progress_completion(ledger: &Ledger, id: &str, progress: &Progress) -> Result<Option<u64>> {
+    progress_completion_from(RetentionEvidence::live(ledger), id, progress)
+}
+
+fn progress_completion_from(
+    evidence: RetentionEvidence<'_>,
+    id: &str,
+    progress: &Progress,
+) -> Result<Option<u64>> {
     if progress.request.id != id {
         return Err(
             crate::worktree::refuse("launch completion identity changed")
@@ -167,9 +175,8 @@ fn progress_completion(ledger: &Ledger, id: &str, progress: &Progress) -> Result
         || progress.stopped.is_some()
         || progress.terminal_receipt.is_some()
         || (progress.confirmed && progress.closed_ms.is_some())
-        || refused_before_start(ledger, &progress.request)?;
-    crate::jobs::completion_time(
-        ledger,
+        || evidence.refused(&progress.request)?;
+    evidence.completion(
         progress.finished_ms,
         progress.request.validity.map(|v| v.created_ms),
         terminal,
@@ -452,7 +459,83 @@ pub(crate) fn job_refusal(ledger: &Ledger, launch: &Launch) -> Result<Option<Str
 
 /// The request lock owns terminal evidence and release acceptance.
 fn ordinary_evidence_locked(ledger: &Ledger, id: &str) -> Result<OrdinaryEvidence> {
-    if let Some(mut progress) = crate::launch_store::progress(ledger, id)? {
+    ordinary_evidence_from(RetentionEvidence::live(ledger), id)
+}
+
+fn matching_done_mark<'a>(
+    progress: &Progress,
+    id: &str,
+    marks: impl IntoIterator<Item = &'a crate::done::Mark>,
+) -> Option<&'a crate::done::Mark> {
+    marks.into_iter().find(|mark| {
+        mark.item.as_deref() == Some(id)
+            && progress.pane.as_ref() == Some(&mark.pane)
+            && mark.closed_ms.is_some()
+            && mark.sealed.is_some()
+            && mark.native_done
+            && mark.reply.is_some()
+    })
+}
+
+fn backfill_progress(progress: &mut Progress, mark: &crate::done::Mark) {
+    progress.closed_ms = mark.closed_ms;
+    progress.finished_ms = progress.finished_ms.or(mark.closed_ms);
+}
+
+/// Ordinary evidence can still hydrate a saved close before validating it.
+fn ordinary_progress_with_closure(
+    evidence: RetentionEvidence<'_>,
+    id: &str,
+    mut progress: Progress,
+) -> Result<Progress> {
+    if progress.closed_ms.is_some() || progress.request.unit.is_some() {
+        return Ok(progress);
+    }
+    let marks;
+    let rows = if let Some(snapshot) = evidence.snapshot {
+        snapshot
+            .done
+            .as_ref()
+            .map_err(work::retained_error)?
+            .as_slice()
+    } else {
+        marks = crate::done::list(evidence.ledger)?;
+        &marks
+    };
+    let Some(mark) = matching_done_mark(&progress, id, rows) else {
+        return Ok(progress);
+    };
+    let Some(snapshot) = evidence.snapshot else {
+        backfill_progress(&mut progress, mark);
+        crate::launch_store::put_progress(evidence.ledger, id, &progress)?;
+        return Ok(progress);
+    };
+    // Recheck progress under the launch lock, inside the one backfill transaction.
+    evidence.ledger.child("launches").with_lock(id, || {
+        let mut written = None;
+        crate::launch_store::update_progress(evidence.ledger, id, |current| {
+            let fill = current.closed_ms.is_none()
+                && current.request.unit.is_none()
+                && matching_done_mark(current, id, [mark]).is_some();
+            if fill {
+                crate::jobs::validate_id(id)?;
+                backfill_progress(current, mark);
+            }
+            written = Some(current.clone());
+            Ok(fill)
+        })?;
+        let progress = written
+            .ok_or_else(|| crate::unit_transport::conflict("ordinary launch progress missing"))?;
+        snapshot
+            .backfilled
+            .borrow_mut()
+            .insert(id.to_owned(), progress.finished_ms);
+        Ok(progress)
+    })
+}
+
+fn ordinary_evidence_from(evidence: RetentionEvidence<'_>, id: &str) -> Result<OrdinaryEvidence> {
+    if let Some(mut progress) = evidence.progress(id)? {
         if matches!(
             progress.preflight_refusal,
             Some(PreflightRefusal::Job { .. })
@@ -461,11 +544,13 @@ fn ordinary_evidence_locked(ledger: &Ledger, id: &str) -> Result<OrdinaryEvidenc
                 .preflight_failure()?
                 .ok_or_else(|| crate::unit_transport::conflict("job refusal evidence missing"))?
                 .to_owned();
-            let finished_ms = retention_completion(ledger, id)?
+            let finished_ms = evidence
+                .progress_completion(id, &progress)?
                 .ok_or_else(|| crate::unit_transport::conflict("job refusal completion missing"))?;
-            if crate::jobs::record(ledger, id)?
+            if evidence
+                .job(id)?
                 .is_some_and(|job| !refused_intent_matches(&job, &progress.request, &failed))
-                || crate::launch_store::receipt(ledger, id)?.is_some()
+                || evidence.receipt(id)?.is_some()
             {
                 return Err(crate::unit_transport::conflict(
                     "job refusal has execution evidence",
@@ -479,22 +564,9 @@ fn ordinary_evidence_locked(ledger: &Ledger, id: &str) -> Result<OrdinaryEvidenc
                 },
             });
         }
-        if progress.closed_ms.is_none()
-            && progress.request.unit.is_none()
-            && let Some(mark) = crate::done::list(ledger)?.into_iter().find(|mark| {
-                mark.item.as_deref() == Some(id)
-                    && progress.pane.as_ref() == Some(&mark.pane)
-                    && mark.closed_ms.is_some()
-                    && mark.sealed.is_some()
-                    && mark.native_done
-                    && mark.reply.is_some()
-            })
+        progress = ordinary_progress_with_closure(evidence, id, progress)?;
+        if progress.request.unit.is_some() || evidence.progress_completion(id, &progress)?.is_none()
         {
-            progress.closed_ms = mark.closed_ms;
-            progress.finished_ms = progress.finished_ms.or(mark.closed_ms);
-            crate::launch_store::put_progress(ledger, id, &progress)?;
-        }
-        if progress.request.unit.is_some() || retention_completion(ledger, id)?.is_none() {
             return Err(crate::unit_transport::conflict(
                 "ordinary execution is not terminal",
             ));
@@ -515,10 +587,11 @@ fn ordinary_evidence_locked(ledger: &Ledger, id: &str) -> Result<OrdinaryEvidenc
             },
         });
     }
-    let receipt = crate::launch_store::receipt(ledger, id)?
+    let receipt = evidence
+        .receipt(id)?
         .ok_or_else(|| crate::unit_transport::conflict("ordinary launch receipt missing"))?;
     let launch: Launch = serde_json::from_value(receipt["launch"].clone())?;
-    let mut job = match crate::jobs::record(ledger, id)? {
+    let mut job = match evidence.job(id)? {
         Some(job) => job,
         None => serde_json::from_value(receipt["terminal_job"].clone())?,
     };
@@ -874,8 +947,111 @@ pub(crate) fn retained_execution(ledger: &Ledger, id: &str) -> Result<bool> {
     )
 }
 
-pub(crate) fn ordinary_released(ledger: &Ledger, id: &str, now: u64) -> Result<bool> {
-    let Some(release) = crate::launch_store::release(ledger, id)? else {
+pub(crate) struct RetentionSnapshot {
+    pub launch: crate::launch_store::SettlementRows,
+    pub jobs: work::SettlementRows<crate::jobs::Job>,
+    pub done: Result<Vec<crate::done::Mark>>,
+    pub clock: work::SettlementClock,
+    pub backfilled: std::cell::RefCell<std::collections::BTreeMap<String, Option<u64>>>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct RetentionEvidence<'a> {
+    ledger: &'a Ledger,
+    snapshot: Option<&'a RetentionSnapshot>,
+}
+
+impl<'a> RetentionEvidence<'a> {
+    fn live(ledger: &'a Ledger) -> Self {
+        Self {
+            ledger,
+            snapshot: None,
+        }
+    }
+
+    pub(crate) fn captured(ledger: &'a Ledger, snapshot: &'a RetentionSnapshot) -> Self {
+        Self {
+            ledger,
+            snapshot: Some(snapshot),
+        }
+    }
+
+    fn progress(self, id: &str) -> Result<Option<Progress>> {
+        self.snapshot.map_or_else(
+            || crate::launch_store::progress(self.ledger, id),
+            |rows| Ok(work::retained_row(&rows.launch.progress, id)?.cloned()),
+        )
+    }
+
+    fn receipt(self, id: &str) -> Result<Option<Value>> {
+        self.snapshot.map_or_else(
+            || crate::launch_store::receipt(self.ledger, id),
+            |rows| Ok(work::retained_row(&rows.launch.receipts, id)?.cloned()),
+        )
+    }
+
+    pub(crate) fn ordinary(self, id: &str) -> Result<Option<OrdinaryReleaseAck>> {
+        self.snapshot.map_or_else(
+            || crate::launch_store::release(self.ledger, id),
+            |rows| Ok(work::retained_row(&rows.launch.ordinary, id)?.cloned()),
+        )
+    }
+
+    pub(crate) fn seeded(self, id: &str) -> Result<Option<ReferenceReleaseAck>> {
+        self.snapshot.map_or_else(
+            || crate::launch_store::reference_release(self.ledger, id),
+            |rows| Ok(work::retained_row(&rows.launch.seeded, id)?.cloned()),
+        )
+    }
+
+    fn job(self, id: &str) -> Result<Option<crate::jobs::Job>> {
+        self.snapshot.map_or_else(
+            || crate::jobs::record(self.ledger, id),
+            |rows| {
+                crate::jobs::validate_id(id)?;
+                Ok(work::retained_row(&rows.jobs, id)?.cloned())
+            },
+        )
+    }
+
+    fn progress_completion(self, id: &str, progress: &Progress) -> Result<Option<u64>> {
+        if self.snapshot.is_some() {
+            crate::jobs::validate_id(id)?;
+            progress_completion_from(self, id, progress)
+        } else {
+            retention_completion(self.ledger, id)
+        }
+    }
+
+    fn refused(self, request: &Launch) -> Result<bool> {
+        if self.snapshot.is_some() {
+            let receipt = self
+                .receipt(&request.id)?
+                .map(serde_json::from_value)
+                .transpose()?;
+            let progress = self.progress(&request.id)?;
+            refused_with(request, receipt.as_ref(), progress.as_ref())
+        } else {
+            refused_before_start(self.ledger, request)
+        }
+    }
+
+    pub(crate) fn completion(
+        self,
+        finished: Option<u64>,
+        created: Option<u64>,
+        terminal: bool,
+    ) -> Result<Option<u64>> {
+        if let Some(snapshot) = self.snapshot {
+            work::completion_from_clock(&snapshot.clock, finished, created, terminal)
+        } else {
+            crate::jobs::completion_time(self.ledger, finished, created, terminal)
+        }
+    }
+}
+
+pub(crate) fn ordinary_released(source: RetentionEvidence<'_>, id: &str, now: u64) -> Result<bool> {
+    let Some(release) = source.ordinary(id)? else {
         return Ok(false);
     };
     release.certificate.validate()?;
@@ -884,7 +1060,7 @@ pub(crate) fn ordinary_released(ledger: &Ledger, id: &str, now: u64) -> Result<b
             "ordinary release identity changed",
         ));
     }
-    Ok(ordinary_retention_completion(ledger, id, &release, now)?.is_some())
+    Ok(ordinary_retention_completion_from(source, id, &release, now)?.is_some())
 }
 
 fn ordinary_retention_completion(
@@ -893,13 +1069,20 @@ fn ordinary_retention_completion(
     release: &OrdinaryReleaseAck,
     now: u64,
 ) -> Result<Option<u64>> {
+    ordinary_retention_completion_from(RetentionEvidence::live(ledger), id, release, now)
+}
+
+fn ordinary_retention_completion_from(
+    source: RetentionEvidence<'_>,
+    id: &str,
+    release: &OrdinaryReleaseAck,
+    now: u64,
+) -> Result<Option<u64>> {
     if release.accepted_ms > now {
         return Ok(None);
     }
-    if crate::launch_store::receipt(ledger, id)?.is_some()
-        || crate::launch_store::progress(ledger, id)?.is_some()
-    {
-        let evidence = ordinary_evidence_locked(ledger, id)?;
+    if source.receipt(id)?.is_some() || source.progress(id)?.is_some() {
+        let evidence = ordinary_evidence_from(source, id)?;
         if evidence.launch != release.certificate.launch
             || evidence.terminal_evidence != release.certificate.terminal_evidence
         {
@@ -913,8 +1096,7 @@ fn ordinary_retention_completion(
         OrdinaryTerminal::Refused { finished_ms, .. } => Some(*finished_ms),
         OrdinaryTerminal::Agent { closed_ms, .. } => Some(*closed_ms),
     };
-    crate::jobs::completion_time(
-        ledger,
+    source.completion(
         ended,
         release.certificate.launch.validity.map(|v| v.created_ms),
         true,
@@ -924,11 +1106,12 @@ fn ordinary_retention_completion(
 /// The execution host need not wait for the origin to record its copy of the
 /// acknowledgement. The host persisted it with the matching launch progress.
 pub(crate) fn seeded_release_completion(
-    ledger: &Ledger,
+    source: RetentionEvidence<'_>,
     id: &str,
     now: u64,
 ) -> Result<Option<work::Settlement>> {
-    let (release, progress) = crate::launch_store::reference_state(ledger, id)?;
+    let release = source.seeded(id)?;
+    let progress = source.progress(id)?;
     let Some(progress) = progress.filter(|progress| progress.request.unit.is_some()) else {
         return Ok(release.map(|_| work::Settlement::Pending("missing seeded launch progress")));
     };
@@ -940,7 +1123,7 @@ pub(crate) fn seeded_release_completion(
         ));
     }
     Ok(Some(
-        match seeded_retention_completion(ledger, id, &progress, now)? {
+        match seeded_retention_completion_from(source, id, &progress, now)? {
             Ok(_) => work::Settlement::Settled,
             Err(reason) => work::Settlement::Pending(reason),
         },
@@ -949,6 +1132,15 @@ pub(crate) fn seeded_release_completion(
 
 fn seeded_retention_completion(
     ledger: &Ledger,
+    id: &str,
+    progress: &Progress,
+    now: u64,
+) -> Result<std::result::Result<u64, &'static str>> {
+    seeded_retention_completion_from(RetentionEvidence::live(ledger), id, progress, now)
+}
+
+fn seeded_retention_completion_from(
+    source: RetentionEvidence<'_>,
     id: &str,
     progress: &Progress,
     now: u64,
@@ -965,7 +1157,7 @@ fn seeded_retention_completion(
     if release.accepted_ms > now {
         return Ok(Err("seeded release acknowledgement is in the future"));
     }
-    let receipt = crate::launch_store::receipt(ledger, id)?;
+    let receipt = source.receipt(id)?;
     let failed = receipt
         .as_ref()
         .and_then(|receipt| receipt["failed"].as_str());
@@ -984,17 +1176,14 @@ fn seeded_retention_completion(
             progress.stopped.as_ref() == Some(stopped.as_ref())
         }
         crate::unit_reply::HostEvidence::Refused(refusal) => {
-            failed == Some(refusal.failed.as_str())
-                && refused_before_start(ledger, &progress.request)?
+            failed == Some(refusal.failed.as_str()) && source.refused(&progress.request)?
         }
     };
     if !matches {
         return Ok(Err("seeded release does not match terminal evidence"));
     }
-    Ok(
-        progress_completion(ledger, id, progress)?
-            .ok_or("missing seeded execution completion time"),
-    )
+    Ok(progress_completion_from(source, id, progress)?
+        .ok_or("missing seeded execution completion time"))
 }
 
 /// The preparation gate is held outside this request lock, matching dispatch.
@@ -2071,7 +2260,16 @@ fn refused(
 /// The caller holds preparation protection, and the final check holds the launch lock.
 pub(crate) fn refused_before_start(ledger: &Ledger, request: &Launch) -> Result<bool> {
     let receipt = crate::launch_store::receipt_as::<Receipt>(ledger, &request.id)?;
-    let Some(progress) = crate::launch_store::progress(ledger, &request.id)? else {
+    let progress = crate::launch_store::progress(ledger, &request.id)?;
+    refused_with(request, receipt.as_ref(), progress.as_ref())
+}
+
+fn refused_with(
+    request: &Launch,
+    receipt: Option<&Receipt>,
+    progress: Option<&Progress>,
+) -> Result<bool> {
+    let Some(progress) = progress else {
         return if matches!(receipt, Some(Receipt::Refused { .. })) {
             Err(crate::worktree::refuse("refusal has no launch provenance")
                 .because(Cause::LaunchReceiptMissing))
@@ -2080,7 +2278,7 @@ pub(crate) fn refused_before_start(ledger: &Ledger, request: &Launch) -> Result<
         };
     };
     let preflight = progress.preflight_failure()?;
-    let failed = match &receipt {
+    let failed = match receipt {
         Some(Receipt::Refused { failed }) => failed.as_str(),
         None if preflight.is_some() => preflight.unwrap_or_default(),
         _ => return Ok(false),

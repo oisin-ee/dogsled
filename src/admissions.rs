@@ -5,6 +5,7 @@ use rusqlite::types::Value as Sql;
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 use crate::error::{Error, Result};
 use crate::ledger::Ledger;
@@ -192,6 +193,18 @@ pub(crate) fn owned(ledger: &Ledger, owner: &str) -> Result<Vec<Attempt>> {
 /// Hold the request's admission lock while `f` runs.
 pub(crate) fn lock<T>(ledger: &Ledger, id: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
     ledger.child("admissions").with_lock(id, f)
+}
+
+pub(crate) fn settlement_rows(tx: &Transaction<'_>) -> Result<BTreeMap<String, Result<Attempt>>> {
+    let mut statement = tx.prepare_cached("SELECT * FROM admissions")?;
+    let mut rows = statement.query([])?;
+    let mut result = BTreeMap::new();
+    while let Some(row) = rows.next()? {
+        let id: String = row.get("id")?;
+        let decoded = attempt(tx, &id, row);
+        result.insert(id, decoded);
+    }
+    Ok(result)
 }
 
 /// Every `(request id, attempt)` pair in its serialized form.

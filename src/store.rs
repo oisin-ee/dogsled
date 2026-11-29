@@ -345,11 +345,30 @@ fn connection(ledger: &Ledger, path: &std::path::Path) -> Result<(Identity, Conn
     Ok((opened, connection))
 }
 
+#[cfg(test)]
+thread_local! {
+    static TRANSACTIONS: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+#[cfg(test)]
+pub(crate) fn transaction_counts() -> (usize, usize) {
+    TRANSACTIONS.get()
+}
+
 fn transact<T>(
     ledger: &Ledger,
     behavior: TransactionBehavior,
     f: impl FnOnce(&Transaction<'_>) -> Result<T>,
 ) -> Result<T> {
+    #[cfg(test)]
+    {
+        let (reads, writes) = TRANSACTIONS.get();
+        TRANSACTIONS.set(if matches!(behavior, TransactionBehavior::Deferred) {
+            (reads + 1, writes)
+        } else {
+            (reads, writes + 1)
+        });
+    }
     (|| {
         #[cfg(debug_assertions)]
         if READ_ONLY.get() {

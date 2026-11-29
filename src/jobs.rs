@@ -476,7 +476,8 @@ pub(crate) fn completion_time_in(
     )
 }
 
-fn completion_at(
+/// Validate terminal provenance using the clock already read by the caller.
+pub(crate) fn completion_at(
     high_water_ms: Option<u64>,
     finished: Option<u64>,
     created: Option<u64>,
