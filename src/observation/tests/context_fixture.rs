@@ -296,7 +296,25 @@ fn normalize(value: &mut Value, root: &str, hostname: &str) {
 #[test]
 fn context_pre_handoff_snapshot_matches_real_capture_and_compose() {
     let fixture = Fixture::new();
-    let publication = fixture.publication();
+    let mut publication = fixture.publication();
+    for path in [
+        "/views/portal/data/board/hosts",
+        "/views/portal_board/data/hosts",
+    ] {
+        let hosts = publication
+            .pointer_mut(path)
+            .unwrap_or_else(|| panic!("missing {path}"));
+        let local = hosts
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|host| host["label"] == "local")
+            .unwrap();
+        assert_eq!(
+            local.as_object_mut().unwrap().remove("os"),
+            Some(json!(std::env::consts::OS))
+        );
+    }
     let boards = &publication["views"]["boards"]["data"];
     for (owner, child, other) in [("w1:p1", "mine", "theirs"), ("w9:p9", "theirs", "mine")] {
         assert_eq!(

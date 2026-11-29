@@ -289,7 +289,7 @@ impl Cache {
         let decisions = HostDecisions {
             branches: branches
                 .iter()
-                .map(|branch| {
+                .filter_map(|branch| {
                     let repository = self.origins.repository(branch).map(str::to_ascii_lowercase);
                     branch.decision(repository.as_deref(), &index)
                 })

@@ -101,7 +101,7 @@ impl NewConversation {
         None
     }
 
-    fn send(self, key: String, body: CreateLeadBody) {
+    pub(crate) fn send(self, key: String, body: CreateLeadBody) {
         let prompt = body.prompt.clone();
         self.submit(key, prompt, |key| async move {
             api::create_lead(&key, &body).await
@@ -389,7 +389,7 @@ pub(crate) fn NewLeadForm(
     let leads = running
         .iter()
         .filter(|group| group.repository.as_deref().map(str::to_lowercase) == chosen)
-        .flat_map(|group| group.rows.iter().filter(|row| !row.worker))
+        .flat_map(|group| &group.rows)
         .cloned()
         .collect::<Vec<_>>();
     // Message, repository, model, effort: the composer holds them in that keyboard order.

@@ -1350,385 +1350,143 @@ fn worker_lead() -> crate::board::NavigationRow {
     crate::board::NavigationRow {
         pane: Some("lead".into()),
         title: "Ship the portal".into(),
-        runtime: crate::board::Runtime {
-            host: "local".into(),
-            model: None,
-        },
-        role: "lead".into(),
         host: "local".into(),
         state: "working".into(),
-        worker: false,
+        secondary: "Working".into(),
         autonomous: false,
         unseen: false,
-        workers: Vec::new(),
-        jobs: Vec::new(),
-        stale: false,
+        lead_id: Some("lead-id".into()),
         progress: Some((2, 6)),
     }
-}
-
-fn worker_row(id: &str, state: &str) -> Result<portal_types::RowView, serde_json::Error> {
-    serde_json::from_value(serde_json::json!({
-        "group": "running", "kind": "agent", "id": id, "name": id, "title": format!("Task {id}"),
-        "what": "pi · model", "host": "netcup", "pane": id, "owner_pane": "lead", "owner_host": "local",
-        "state": state, "activity": format!("Latest activity for {id}"), "age_ms": 120_000, "quiet_ms": 13_000
-    }))
-}
-
-fn hold_row(id: &str, owner: Option<&str>) -> Result<portal_types::RowView, serde_json::Error> {
-    serde_json::from_value(serde_json::json!({
-        "group": "attention", "kind": "hold", "id": id, "name": id,
-        "what": "resource hold", "host": "local", "pane": null, "owner_pane": owner,
-        "state": "held", "activity": "", "age_ms": 0
-    }))
-}
-
-#[test]
-fn owned_work_ui_jobs_are_status_rows_only() -> Result<(), serde_json::Error> {
-    let mut rows = ["iOS", "Android", "web"]
-        .map(|name| worker_row(name, "working"))
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()?;
-    for name in ["dev-ios", "dev-web"] {
-        let mut row = worker_row(name, "working")?;
-        row.kind = "job".into();
-        rows.push(row);
-    }
-    let mut nested = worker_row("check", "exit 1")?;
-    nested.kind = "job".into();
-    nested.owner_host = Some("netcup".into());
-    nested.owner_pane = Some("web".into());
-    rows.push(nested);
-    let board = portal_types::BoardView {
-        hosts: vec![],
-        repos: vec![portal_types::RepoGroup {
-            repository: None,
-            rows,
-            todos: vec![],
-        }],
-        generated_ms: 0,
-    };
-    let direct = crate::workers::direct_rows(&board, "local", Some("lead"));
-    assert_eq!(crate::workers::active_count(&direct), 3);
-    assert_eq!(direct.len(), 5);
-    assert_eq!(
-        crate::workers::direct_rows(&board, "netcup", Some("web"))[0].id,
-        "check"
-    );
-    let mut dom = VirtualDom::new_with_props(workers_root, (direct, Vec::new()));
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    assert!(
-        html.contains("Jobs · 2") && html.contains("Task Android"),
-        "{html}"
-    );
-    let pane = portal_types::agents::AgentAddress {
-        host: "netcup".into(),
-        pane: "dev-web".into(),
-    };
-    assert_eq!(
-        crate::board::status_only(&board, &[], &pane),
-        Some("Command job · status only")
-    );
-    let orphan: portal_types::agents::AgentView = serde_json::from_value(
-        serde_json::json!({"host":"local","pane":"shell","agent":"dogsled-job","state":"working","repository":"repo"}),
-    )?;
-    let groups = crate::board::navigation_groups(&board, &[orphan]);
-    let repo = groups
-        .repos
-        .iter()
-        .find(|r| r.repository.as_deref() == Some("repo"))
-        .unwrap();
-    assert_eq!(repo.agent_count(), 0);
-    assert_eq!(repo.rows[0].title, "Job · owner unavailable");
-    Ok(())
 }
 
 fn worker_context(selected: Option<portal_types::agents::AgentAddress>) {
     use_context_provider(|| Signal::new(selected));
     use_context_provider(|| Signal::new(None::<crate::app::InboxSelection>));
     use_context_provider(|| Signal::new(crate::app::LeadPanel::Chat));
-    use_context_provider(|| crate::app::LeadDetail(Signal::new(crate::app::LeadPanel::Workers)));
 }
 
-fn workers_root(props: (Vec<portal_types::RowView>, Vec<crate::app::InboxItem>)) -> Element {
+fn lead_team(
+    members: Vec<portal_types::lead_work::TeamMember>,
+) -> portal_types::lead_work::LeadTeam {
+    portal_types::lead_work::LeadTeam {
+        lead_id: "lead-id".into(),
+        host: "local".into(),
+        pane: Some("lead".into()),
+        address: Some(portal_types::agents::AgentAddress::local("lead")),
+        members,
+        receipts: vec![],
+    }
+}
+
+fn workers_root(team: portal_types::lead_work::LeadTeam) -> Element {
     worker_context(Some(portal_types::agents::AgentAddress {
-        host: "netcup".into(),
-        pane: "working".into(),
+        host: "peer".into(),
+        pane: "active".into(),
     }));
-    rsx! { crate::workers::Workers { rows: props.0, inbox: props.1 } }
+    rsx! { crate::workers::Team { team: Some(team), inbox: vec![], gap: None } }
 }
 
 #[test]
-fn workers_render_the_four_groups_in_order_and_mark_the_open_worker()
+fn team_lists_live_and_closed_workers_and_status_only_jobs_in_record_order()
 -> Result<(), serde_json::Error> {
-    let mut unseen = worker_row("unseen", "done")?;
-    unseen.unseen = true;
-    let prompt = crate::app::InboxItem {
-        selection: crate::app::InboxSelection {
-            host: "netcup".into(),
-            pane: "prompt".into(),
-            kind: crate::app::InboxKind::Prompt,
-            id: "prompt".into(),
-        },
-        revision: 0,
-        title: "Key prompt".into(),
-        agent_title: None,
-        repository: None,
-        age_ms: 0,
-    };
-    let mut idle = worker_row("idle", "idle")?;
-    idle.turn_clock = Some(portal_types::WorkerClock {
-        clock: portal_types::agents::TurnClock::Finished { elapsed_ms: 76_900 },
-        valid_until_ms: u64::MAX,
-    });
-    let rows = vec![
-        worker_row("finished", "closed")?,
-        idle,
-        worker_row("working", "working")?,
-        unseen,
-        worker_row("prompt", "blocked")?,
-    ];
-    let mut dom = VirtualDom::new_with_props(workers_root, (rows, vec![prompt]));
+    let team = lead_team(serde_json::from_value(serde_json::json!([
+        {"item_id":"1","kind":"agent","name":"Active worker","state":"working","address":{"host":"peer","pane":"active"},"branch":"feat/active"},
+        {"item_id":"2","kind":"job","name":"Check command","state":"ended","address":{"host":"peer","pane":"job"}},
+        {"item_id":"3","kind":"agent","name":"Retained worker","state":"closed","closed_ms":6}
+    ]))?);
+    let mut dom = VirtualDom::new_with_props(workers_root, team);
     dom.rebuild_in_place();
     let html = dioxus_ssr::render(&dom);
-    let headings = [
-        "Waiting on you · 2",
-        "Working · 1",
-        "Idle · 1",
-        "Finished · 1",
-    ];
-    let mut previous = 0;
-    for heading in headings {
-        let position = html.find(&format!("<h3>{heading}</h3>"));
-        assert!(
-            position.is_some_and(|position| position >= previous),
-            "missing/out of order {heading}: {html}"
-        );
-        previous = position.unwrap_or(previous);
-    }
-    for expected in [
-        "1 working",
-        "Task working",
-        "working · netcup",
-        "idle · 1m 16s · netcup",
-        "Latest activity for working",
-        "Finished · netcup",
-        r#"aria-current="true""#,
+    let positions = ["Active worker", "Check command", "Retained worker"]
+        .map(|name| html.find(name).expect(name));
+    assert!(positions.is_sorted(), "{html}");
+    for value in [
+        "Worker · Working",
+        "feat/active",
+        "Job · Ended",
+        "Worker · Closed",
+        "aria-current=\"true\"",
     ] {
-        assert!(html.contains(expected), "missing {expected}: {html}");
+        assert!(html.contains(value), "missing {value}: {html}");
     }
-    assert!(!html.contains("Held by the lead"));
-    Ok(())
-}
-
-#[test]
-fn worker_rows_filter_by_owner_host_and_pane_including_closed() -> Result<(), serde_json::Error> {
-    let mut foreign_host = worker_row("foreign-host", "working")?;
-    foreign_host.owner_host = Some("netcup".into());
-    let mut foreign_pane = worker_row("foreign-pane", "idle")?;
-    foreign_pane.owner_pane = Some("other-lead".into());
-    let board = portal_types::BoardView {
-        hosts: Vec::new(),
-        generated_ms: 0,
-        repos: vec![portal_types::RepoGroup {
-            repository: None,
-            todos: Vec::new(),
-            rows: vec![
-                worker_row("working", "working")?,
-                foreign_host,
-                foreign_pane,
-                worker_row("closed", "closed")?,
-            ],
-        }],
-    };
-    let rows = crate::workers::owned_rows(
-        Some(&board),
-        Some(&portal_types::agents::AgentAddress::local("lead")),
-    );
     assert_eq!(
-        rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
-        ["working", "closed"]
+        html.matches("<button").count(),
+        1,
+        "only the live worker opens: {html}"
     );
-    assert!(crate::workers::owned_rows(Some(&board), None).is_empty());
+    let job = serde_json::from_value(
+        serde_json::json!({"host":"peer","pane":"job","agent":"dogsled-job","state":"idle"}),
+    )?;
+    let board = portal_types::BoardView {
+        hosts: vec![],
+        repos: vec![],
+        generated_ms: 0,
+    };
+    assert_eq!(
+        crate::board::status_only(
+            &board,
+            &[job],
+            &portal_types::agents::AgentAddress {
+                host: "peer".into(),
+                pane: "job".into()
+            }
+        ),
+        Some("Command job · status only")
+    );
     Ok(())
 }
 
-fn worker_sidebar_root(
-    props: (crate::board::NavigationRepo, Vec<crate::app::InboxItem>),
-) -> Element {
-    worker_context(Some(portal_types::agents::AgentAddress {
-        host: "netcup".into(),
-        pane: "worker".into(),
-    }));
-    rsx! { crate::components::sidebar::SidebarProvider { crate::board::RepoGroup { group: props.0, inbox: props.1 } } }
+fn worker_sidebar_root(group: crate::board::NavigationRepo) -> Element {
+    worker_context(None);
+    rsx! { crate::components::sidebar::SidebarProvider { crate::board::RepoGroup { group } } }
 }
 
 #[test]
-fn sidebar_identifies_agents_and_retained_branches() -> Result<(), serde_json::Error> {
-    let mut closed = worker_row("old", "closed")?;
-    closed.group = portal_types::GroupView::ToLand;
-    closed.branch = Some("fix/checkout".into());
+fn sidebar_draws_leads_only_and_groups_repository_free_leads_under_other()
+-> Result<(), serde_json::Error> {
     let board = portal_types::BoardView {
-        hosts: serde_json::from_value(
-            serde_json::json!([{"label":"local","hostname":"MacBook","service":"up","reachable":true,"cores":1,"eligible":true}]),
-        )?,
+        hosts: vec![],
         generated_ms: 0,
         repos: vec![portal_types::RepoGroup {
             repository: None,
             todos: vec![],
-            rows: vec![closed],
+            rows: serde_json::from_value(serde_json::json!([
+                {"group":"to_land","kind":"agent","id":"old","name":"Old worker","what":"worker","host":"local","state":"closed","activity":"","age_ms":0,"branch":"fix/checkout"},
+                {"group":"held","kind":"hold","id":"resource","name":"Resource hold","what":"held","host":"local","state":"held","activity":"","age_ms":0}
+            ]))?,
         }],
     };
     let agents = serde_json::from_value::<Vec<_>>(serde_json::json!([
-        {"host":"local","pane":"lead","name":"Ship it","state":"working","model":"opus 5"},
-        {"host":"netcup","pane":"lead","state":"idle"}
+        {"host":"local","pane":"lead","name":"Ship the portal","state":"working"},
+        {"host":"peer","pane":"worker","name":"Other worker","state":"working","launch":"confirmed"},
+        {"host":"peer","pane":"job","name":"Job name","state":"working","agent":"dogsled-job"}
     ]))?;
-    let mut nav = crate::board::navigation_groups(&board, &agents);
-    let mut dom =
-        VirtualDom::new_with_props(worker_sidebar_root, (nav.repos.remove(0), Vec::new()));
+    let mut nav = crate::board::navigation_groups(&board, &agents, &[lead_team(vec![])]);
+    assert_eq!(nav.repos.len(), 1);
+    assert_eq!(nav.repos[0].agent_count(), 1);
+    let mut dom = VirtualDom::new_with_props(worker_sidebar_root, nav.repos.remove(0));
     dom.rebuild_in_place();
     let html = dioxus_ssr::render(&dom);
-    for label in [
+    for expected in ["Other", "Ship the portal", "Working"] {
+        assert!(html.contains(expected), "{html}");
+    }
+    for removed in [
         "Repository unknown",
-        "<details",
-        "1 branch to review",
+        "to review",
         "fix/checkout",
-        r#"title="Host MacBook""#,
-        r#"title="Model opus 5""#,
-        r#"title="Host netcup""#,
+        "Other worker",
+        "Job name",
+        "Resource hold",
     ] {
-        assert!(html.contains(label), "missing {label}: {html}");
+        assert!(!html.contains(removed), "{html}");
     }
     assert!(
-        !html.contains("Host:") && !html.contains("Model:"),
-        "{html}"
+        crate::board::navigation_groups(&board, &[], &[])
+            .repos
+            .is_empty()
     );
-    assert_eq!(html.matches(r#"data-part="model""#).count(), 1, "{html}");
     Ok(())
-}
-
-#[test]
-fn resource_holds_are_excluded_from_owned_workers_and_sidebar_summary()
--> Result<(), serde_json::Error> {
-    let mut job = worker_row("job", "done")?;
-    job.kind = "job".into();
-    job.pane = None;
-    job.group = portal_types::GroupView::ToLand;
-    let board = portal_types::BoardView {
-        hosts: Vec::new(),
-        generated_ms: 0,
-        repos: vec![portal_types::RepoGroup {
-            repository: Some("owner/repo".into()),
-            todos: Vec::new(),
-            rows: vec![
-                worker_row("worker", "working")?,
-                job,
-                hold_row("resource", Some("lead"))?,
-            ],
-        }],
-    };
-    let agents =
-        serde_json::from_value::<Vec<portal_types::agents::AgentView>>(serde_json::json!([{
-            "host": "local", "pane": "lead", "name": "Ship the portal",
-            "state": "working", "repository": "owner/repo"
-        }]))?;
-    let navigation = crate::board::navigation_groups(&board, &agents);
-    assert_eq!(navigation.repos.len(), 1);
-    let repo = &navigation.repos[0];
-    assert_eq!(repo.agent_count(), 1);
-    assert_eq!(repo.rows.len(), 1);
-    assert!(repo.to_land.is_empty(), "jobs are not branches");
-    let lead = &repo.rows[0];
-    assert_eq!(
-        lead.workers
-            .iter()
-            .map(|row| row.role.as_str())
-            .collect::<Vec<_>>(),
-        ["agent"]
-    );
-    assert_eq!(lead.jobs.len(), 1);
-    let owned = crate::workers::owned_rows(
-        Some(&board),
-        Some(&portal_types::agents::AgentAddress::local("lead")),
-    );
-    assert_eq!(
-        owned.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
-        ["worker", "job"]
-    );
-    let mut dom = VirtualDom::new_with_props(worker_sidebar_root, (repo.clone(), Vec::new()));
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    assert!(
-        html.contains("Show workers for Ship the portal: 1 worker · 1 working · 1 finished job"),
-        "{html}"
-    );
-    assert_eq!(html.matches("class=\"worker-dot\"").count(), 1, "{html}");
-    assert!(!html.contains("resource"), "{html}");
-    Ok(())
-}
-
-#[test]
-fn unowned_resource_holds_never_become_sidebar_rows() -> Result<(), serde_json::Error> {
-    for repository in [None, Some("owner/repo".to_owned())] {
-        let board = portal_types::BoardView {
-            hosts: Vec::new(),
-            generated_ms: 0,
-            repos: vec![portal_types::RepoGroup {
-                repository,
-                todos: Vec::new(),
-                rows: vec![
-                    hold_row("unowned", None)?,
-                    hold_row("orphan", Some("missing"))?,
-                ],
-            }],
-        };
-        let navigation = crate::board::navigation_groups(&board, &[]);
-        assert!(navigation.repos.is_empty());
-    }
-    Ok(())
-}
-
-#[test]
-fn sidebar_worker_summary_rolls_up_attention_and_keeps_the_lead_active() {
-    let mut lead = worker_lead();
-    let mut worker = worker_lead();
-    worker.worker = true;
-    worker.host = "netcup".into();
-    worker.pane = Some("worker".into());
-    worker.title = "Not a sidebar entry".into();
-    worker.unseen = true;
-    let mut finished = worker.clone();
-    finished.pane = None;
-    finished.state = "closed".into();
-    finished.unseen = false;
-    lead.workers.push(worker);
-    lead.workers.push(finished);
-    let repo = crate::board::NavigationRepo {
-        repository: Some("owner/repo".into()),
-        rows: vec![lead],
-        to_land: Vec::new(),
-    };
-    assert_eq!(repo.agent_count(), 1);
-    let mut dom = VirtualDom::new_with_props(worker_sidebar_root, (repo, Vec::new()));
-    dom.rebuild_in_place();
-    let html = dioxus_ssr::render(&dom);
-    assert_eq!(
-        html.matches("class=\"worker-dot\"").count(),
-        1,
-        "a finished worker has no dot: {html}"
-    );
-    for expected in [
-        "1 worker · 1 working · 1 finished",
-        "Show workers for Ship the portal: 1 worker",
-        "data-waiting=true",
-        r#"data-state="waiting""#,
-        r#"aria-current="true""#,
-    ] {
-        assert!(html.contains(expected), "missing {expected}: {html}");
-    }
-    assert!(!html.contains("Not a sidebar entry"));
-    assert!(!html.contains("sidebar-menu-sub"));
 }
 
 fn worker_heading_root() -> Element {
@@ -1737,7 +1495,7 @@ fn worker_heading_root() -> Element {
     let images = use_signal(Vec::<String>::new);
     let uploading = use_signal(|| false);
     rsx! {
-        crate::workers::WorkerHeading { title: "Worker task", lead: worker_lead(), what: "pi · model", host: "netcup" }
+        crate::workers::WorkerHeading { title: "Worker task", lead: worker_lead(), what: "pi · model" }
         crate::agent_view::Composer { draft, images, uploading, disabled: false, busy: false,
             placeholder: Some("Message the worker…".to_owned()), on_error: |_| {}, on_send: |_| {} }
     }
@@ -1751,7 +1509,7 @@ fn worker_header_links_back_to_lead_and_composer_targets_the_worker() {
         "Worker task",
         "Worker of ",
         "Ship the portal",
-        " · pi · model · netcup",
+        " · pi · model",
         r#"placeholder="Message the worker…""#,
     ] {
         assert!(html.contains(expected), "missing {expected}: {html}");
@@ -1874,7 +1632,7 @@ fn unreadable_inbox_root() -> Element {
     rsx! {
         crate::components::sidebar::SidebarProvider {
             crate::app::NeedsYou { count: None, error: Some("netcup: unreachable".to_owned()), waiting: Vec::new(),
-                inbox: Vec::new(), elapsed_ms: 0, agents: Vec::new(), reachable: true }
+                elapsed_ms: 0, agents: Vec::new(), reachable: true }
         }
     }
 }
