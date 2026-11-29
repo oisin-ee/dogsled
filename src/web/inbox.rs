@@ -1,13 +1,12 @@
-//! Unified actionable inbox, derived from the existing stores and board snapshot.
+//! Read the inbox from the same observation publication as the portal.
 
 use axum::extract::State;
 use axum::response::Response;
 use axum::{Router, routing::get};
-use portal_types::agents::AgentView;
-use portal_types::inbox::{InboxItem, InboxKind, InboxView};
-use portal_types::questions::Pending;
-use portal_types::reviews::{Review, plan_title};
-use portal_types::{BoardView, RowView};
+use portal_types::inbox::InboxView;
+
+#[cfg(test)]
+pub(crate) use crate::observation::project::inbox::view;
 
 use super::AppState;
 
@@ -16,18 +15,13 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn list(State(state): State<AppState>) -> Response {
-    let current = state.portal.borrow().clone();
-    let inbox = match projected(&state, &current).await {
-        Ok(inbox) => inbox,
-        Err(error) => return super::observation_error(&error),
-    };
-    AppState::project(&current, |_| Some(inbox))
+    state.projection(|snapshot| snapshot.inbox.clone())
 }
 
 type Projection = Result<InboxView, String>;
 type Sender = tokio::sync::watch::Sender<Option<Projection>>;
 
-/// One inbox projection per web server, not one fan-out to peers per open tab.
+/// Fan out changes from the portal watch without sending duplicate inbox frames.
 #[derive(Debug, Clone, Default)]
 pub(super) struct LiveInbox(std::sync::Arc<std::sync::Mutex<Option<Sender>>>);
 
@@ -50,11 +44,7 @@ impl LiveInbox {
             let mut portal = state.portal.clone();
             loop {
                 let current = portal.borrow_and_update().clone();
-                let result = tokio::select! {
-                    () = state.stop.cancelled() => break,
-                    () = sender.closed() => break,
-                    result = projected(&state, &current) => result,
-                };
+                let result = projected(&current);
                 sender.send_if_modified(|previous| {
                     if previous.as_ref() == Some(&result) {
                         return false;
@@ -73,69 +63,15 @@ impl LiveInbox {
     }
 }
 
-async fn projected(state: &AppState, current: &super::PortalState) -> Projection {
+fn projected(current: &super::PortalState) -> Projection {
     if let Some(error) = &current.error {
         return Err(error.clone());
     }
-    let (mut inbox, hosts) = current
+    current
         .snapshot
         .as_ref()
-        .and_then(|snapshot| Some((snapshot.inbox.clone()?, &snapshot.board.as_ref()?.hosts)))
-        .ok_or_else(|| "inbox unavailable".to_owned())?;
-    inbox.items.retain(|item| item.host == crate::hosts::LOCAL);
-    let mut peers = tokio::task::JoinSet::new();
-    for host in hosts
-        .iter()
-        .filter(|host| host.label != crate::hosts::LOCAL)
-        .cloned()
-    {
-        if !host.reachable {
-            inbox.gaps.push(portal_types::inbox::HostGap {
-                host: host.label,
-                error: host.reason.unwrap_or_else(|| "host unreachable".into()),
-            });
-            continue;
-        }
-        let state = state.clone();
-        peers.spawn_blocking(move || {
-            let result = super::agents::peer_call(
-                &state,
-                &host.label,
-                "",
-                &super::agents::PeerOperation::Inbox,
-            )
-            .and_then(|reply| {
-                if reply.status != 200 {
-                    return Err(crate::error::Error::Invalid("inbox unavailable".into()));
-                }
-                Ok(serde_json::from_value::<InboxView>(reply.body)?)
-            });
-            (host.label, result)
-        });
-    }
-    while let Some(result) = peers.join_next().await {
-        match result {
-            Ok((host, Ok(mut peer))) => {
-                peer.items.retain(|item| item.host == crate::hosts::LOCAL);
-                for item in &mut peer.items {
-                    item.host.clone_from(&host);
-                }
-                // Each peer contributes only its local items, never another peer's rows.
-                inbox.items.extend(peer.items);
-                inbox.gaps.extend(peer.gaps.into_iter().map(|mut gap| {
-                    gap.host.clone_from(&host);
-                    gap
-                }));
-            }
-            Ok((host, Err(error))) => inbox.gaps.push(portal_types::inbox::HostGap {
-                host,
-                error: error.to_string(),
-            }),
-            Err(error) => return Err(error.to_string()),
-        }
-    }
-    inbox.count = inbox.items.len();
-    Ok(inbox)
+        .and_then(|snapshot| snapshot.inbox.clone())
+        .ok_or_else(|| "inbox unavailable".to_owned())
 }
 
 /// Select the owning serve's publication, including an explicit unavailable result.
@@ -149,142 +85,19 @@ pub(super) async fn published(
     .map_err(|error| crate::error::Error::Invalid(error.to_string()))??;
     let snapshot: portal_types::PortalSnapshot =
         crate::observation::read::view(&published, "portal")?;
-    snapshot
+    let mut inbox = snapshot
         .inbox
-        .ok_or_else(|| crate::error::Error::Invalid("inbox observation unavailable".into()))
-}
-
-pub(crate) fn view(
-    board: &BoardView,
-    reviews: &[Review],
-    questions: &[Pending],
-    agents: &[AgentView],
-    now: u64,
-) -> InboxView {
-    let rows: Vec<&RowView> = board.repos.iter().flat_map(|repo| &repo.rows).collect();
-    let row_for = |pane: &str| {
-        rows.iter()
-            .copied()
-            .find(|row| row.pane.as_deref() == Some(pane))
-    };
-    let metadata = |pane: &str| {
-        let row = row_for(pane);
-        let agent = agents.iter().find(|agent| agent.pane == pane);
-        (
-            row.map(|row| row.title.clone().unwrap_or_else(|| row.name.clone()))
-                .or_else(|| agent.and_then(|agent| agent.name.clone())),
-            row.and_then(|row| row.repository.clone())
-                .or_else(|| agent.and_then(|agent| agent.repository.clone())),
-        )
-    };
-    let present = |pane: &str| {
-        agents
-            .iter()
-            .any(|agent| agent.host == "local" && agent.pane == pane)
-    };
-    let mut items = Vec::new();
-    for review in reviews
-        .iter()
-        .filter(|review| review.decision.is_none() && present(&review.pane))
-    {
-        let (agent_title, repository) = metadata(&review.pane);
-        items.push(InboxItem {
-            host: crate::hosts::LOCAL.into(),
-            kind: InboxKind::Review,
-            id: review.id.clone(),
-            revision: review.revisions.len() as u64,
-            pane: review.pane.clone(),
-            title: review_title(review),
-            agent_title,
-            repository,
-            age_ms: now.saturating_sub(
-                review
-                    .revisions
-                    .last()
-                    .map_or(now, |revision| revision.submitted_ms),
-            ),
-        });
+        .ok_or_else(|| crate::error::Error::Invalid("inbox observation unavailable".into()))?;
+    // Old origins still request this host's inbox through the peer operation.
+    inbox.items.retain(|item| item.host == crate::hosts::LOCAL);
+    inbox.gaps.retain(|gap| gap.host == crate::hosts::LOCAL);
+    if !inbox.gaps.is_empty() {
+        return Err(crate::error::Error::Invalid(
+            "inbox observation unavailable".into(),
+        ));
     }
-    for question in questions.iter().filter(|question| present(&question.pane)) {
-        let (agent_title, repository) = metadata(&question.pane);
-        items.push(InboxItem {
-            host: crate::hosts::LOCAL.into(),
-            kind: InboxKind::Question,
-            id: question.id.clone(),
-            revision: 0,
-            pane: question.pane.clone(),
-            title: question_title(question),
-            agent_title,
-            repository,
-            age_ms: now.saturating_sub(question.created_ms),
-        });
-    }
-    for agent in agents {
-        let Some(prompt) = &agent.blocked else {
-            continue;
-        };
-        let (agent_title, repository) = metadata(&agent.pane);
-        items.push(InboxItem {
-            host: agent.host.clone(),
-            kind: InboxKind::Prompt,
-            id: agent.pane.clone(),
-            revision: 0,
-            pane: agent.pane.clone(),
-            title: prompt.question.clone(),
-            agent_title,
-            repository,
-            age_ms: row_for(&agent.pane).map_or(0, |row| row.age_ms),
-        });
-    }
-    for row in rows.into_iter().filter(|row| row.unseen) {
-        items.push(InboxItem {
-            host: row.host.clone(),
-            kind: InboxKind::UnseenWorker,
-            id: row.id.clone(),
-            revision: 0,
-            pane: row.pane.clone().unwrap_or_default(),
-            title: row.title.clone().unwrap_or_else(|| row.name.clone()),
-            agent_title: Some(row.name.clone()),
-            repository: row.repository.clone(),
-            age_ms: row.age_ms,
-        });
-    }
-    InboxView {
-        count: items.len(),
-        items,
-        gaps: Vec::new(),
-    }
-}
-
-fn question_title(pending: &Pending) -> String {
-    pending
-        .questions
-        .title
-        .clone()
-        .or_else(|| {
-            pending
-                .questions
-                .questions
-                .first()
-                .map(|question| question.question.clone())
-        })
-        .unwrap_or_else(|| "Question".into())
-}
-
-fn review_title(review: &Review) -> String {
-    let latest = review.revisions.last();
-    let title = latest
-        .and_then(|revision| plan_title(&revision.content))
-        .unwrap_or_else(|| {
-            review
-                .path
-                .rsplit('/')
-                .next()
-                .unwrap_or(&review.path)
-                .to_owned()
-        });
-    let revision = latest.map_or(0, |revision| revision.n);
-    format!("{title}, revision {revision}")
+    inbox.count = inbox.items.len();
+    Ok(inbox)
 }
 
 #[cfg(test)]
@@ -293,8 +106,11 @@ mod tests {
     use crate::error::{Error, Result};
     use axum::body::Body;
     use axum::http::{Request, StatusCode, header};
-    use portal_types::agents::BlockedPrompt;
-    use portal_types::questions::AskBody;
+    use portal_types::BoardView;
+    use portal_types::agents::{AgentView, BlockedPrompt};
+    use portal_types::inbox::InboxKind;
+    use portal_types::questions::{AskBody, Pending};
+    use portal_types::reviews::Review;
     use serde_json::json;
     use tower::ServiceExt;
 

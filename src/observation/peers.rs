@@ -1,6 +1,7 @@
 //! Observer-owned peer exchange. Only host-owned domains cross the host boundary;
 //! fleet projections and their revisions never become peer inputs.
 
+use super::project::inbox::{DOMAIN as OWNER_INBOX, OwnerInbox};
 use super::{Availability, Domains, Gap, PeerSource, Published, VERSION};
 use crate::drop::Checked;
 use crate::error::{Error, Result};
@@ -100,11 +101,20 @@ const CHECK_INTERVAL_MS: u64 = 3_600_000;
 const CACHE_MS: u64 = 10_000;
 
 pub(crate) fn exportable(local: &Domains) -> Domains {
-    local
+    let mut export: Domains = local
         .iter()
         .filter(|(key, _)| matches!(key.as_str(), "host" | "headroom" | "todos" | "branches"))
         .map(|(key, value)| (key.clone(), value.clone()))
-        .collect()
+        .collect();
+    // Older receivers validate the exact domain allowlist but ignore host extensions.
+    if let Some(inbox) = local.get(OWNER_INBOX)
+        && let Some(host) = export
+            .get_mut("host")
+            .and_then(serde_json::Value::as_object_mut)
+    {
+        host.insert(OWNER_INBOX.into(), inbox.clone());
+    }
+    export
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -163,8 +173,18 @@ impl Export {
     /// framing does not lift that transport's stdout limit. Drop only optional metadata.
     pub(super) fn into_wire_value(self, limit: usize) -> Result<serde_json::Value> {
         let mut value = serde_json::to_value(self)?;
+        if serde_json::to_vec(&value)?.len() < limit {
+            return Ok(value);
+        }
+        if let Some(inbox) = value.pointer_mut("/local/host/owner_inbox")
+            && inbox.get("items").is_some()
+        {
+            *inbox = serde_json::to_value(OwnerInbox::TooLarge)?;
+            if serde_json::to_vec(&value)?.len() < limit {
+                return Ok(value);
+            }
+        }
         if value.pointer("/local/host/owned_work").is_some()
-            && serde_json::to_vec(&value)?.len() >= limit
             && let Some(host) = value
                 .pointer_mut("/local/host")
                 .and_then(serde_json::Value::as_object_mut)
@@ -181,6 +201,11 @@ impl Export {
             {
                 host.remove("owned_work");
             }
+        }
+        if serde_json::to_vec(&value)?.len() >= limit {
+            return Err(Error::Invalid(
+                "host observation exceeds export budget".into(),
+            ));
         }
         Ok(value)
     }
@@ -485,6 +510,7 @@ type Previous = (Vec<String>, Option<Cached>);
 #[derive(Default)]
 pub(crate) struct Ingestion {
     pub(super) ownership: Ownership,
+    pub(super) inbox: Option<Arc<OwnerInbox>>,
     export: Option<Export>,
     pub source: Option<PeerSource>,
     pub cached: Option<Cached>,
@@ -504,6 +530,7 @@ impl Ingestion {
 
     pub fn reset(&mut self) {
         self.export = None;
+        self.inbox = None;
         self.forced = true;
     }
 
@@ -564,6 +591,9 @@ impl Ingestion {
         };
         self.ownership
             .replace(Some(wire_host), availability == Availability::Available);
+        self.inbox = wire_host.get(OWNER_INBOX).map(|value| {
+            Arc::new(serde_json::from_value(value.clone()).unwrap_or(OwnerInbox::Unavailable))
+        });
         let changed = self.export.as_ref().is_none_or(|old| {
             old.epoch != export.epoch || old.local_revision != export.local_revision
         });
@@ -607,6 +637,7 @@ impl Ingestion {
         let report =
             fleet.remote::<Option<crate::node::SnapshotReport>>(host, &["snapshot".into()])?;
         let snapshot = report.as_ref().and_then(|report| report.snapshot.as_ref());
+        self.inbox = None;
         self.ownership.current = false;
         if snapshot.is_some_and(|snapshot| snapshot.fresh(now)) {
             self.ownership

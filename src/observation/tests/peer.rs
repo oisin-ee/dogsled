@@ -1495,6 +1495,197 @@ fn held_channel_routes_reads_and_shared_follows_without_delaying_exports() {
     wait_for(|| details.no_viewers().then_some(()));
 }
 
+fn inbox_publication(fleet: &Fleet<'_>, now: u64, agents: &[crate::probe::Agent]) -> Publication {
+    let mut frame = input(now);
+    frame.local.insert(
+        "status".into(),
+        json!(super::super::collect::status(fleet.ledger, Vec::new(), now).unwrap()),
+    );
+    frame.local.insert("todos".into(), json!([]));
+    frame
+        .local
+        .insert("terminals".into(), json!({"agents": agents, "panes": []}));
+    frame.sources.local.insert("status".into(), now);
+    frame
+}
+
+fn receive_inbox(
+    fixture: &Fixture,
+    ingestion: &mut peers::Ingestion,
+    export: peers::Export,
+    now: u64,
+) -> serde_json::Value {
+    use super::super::{peers_runtime, project};
+    let fleet = fixture.fleet();
+    ingestion
+        .pushed(&fleet, &fixture.host, now, export)
+        .unwrap();
+    let report = fleet.cached_report(&fixture.host, ingestion.cached.clone().unwrap(), now);
+    let mut frame = inbox_publication(&fleet, now, &[]);
+    let local = project::Projector::default().inputs(&fleet, &frame);
+    peers_runtime::peer_gaps(
+        &fixture.host,
+        &report,
+        ingestion.source.clone().unwrap(),
+        &ingestion.gaps(),
+        &mut frame,
+        now,
+    );
+    let inboxes = ingestion
+        .inbox
+        .iter()
+        .map(|value| (fixture.host.id.clone(), std::sync::Arc::clone(value)))
+        .collect();
+    project::compose(
+        &local,
+        vec![report],
+        &fleet.thresholds(),
+        &mut frame,
+        BTreeMap::new(),
+        &inboxes,
+    )
+    .unwrap();
+    assert_eq!(
+        frame.local["owner_inbox"],
+        json!({"status": "ready", "items": []})
+    );
+    frame.views["portal"]["data"]["inbox"].clone()
+}
+
+#[test]
+fn held_export_pushes_question_without_restarting_the_peer() {
+    use super::super::{
+        peer_channel::{Session, Start},
+        project,
+    };
+    let origin = Fixture::new();
+    let peer = Fixture::new();
+    let fleet = peer.fleet();
+    let now = crate::ledger::now_ms();
+    let mut frame = inbox_publication(
+        &fleet,
+        now,
+        &[crate::probe::Agent {
+            pane: "worker-pane".into(),
+            state: "idle".into(),
+            ..Default::default()
+        }],
+    );
+    let mut projector = project::Projector::default();
+    let collect = |projector: &mut project::Projector, frame: &mut Publication, at| {
+        frame.published_ms = at;
+        frame.sources.local.insert("status".into(), at);
+        frame.local.remove("owner_inbox");
+        let local = projector.inputs(&fleet, frame);
+        project::derive(&local, Vec::new(), &fleet.thresholds(), frame).unwrap();
+    };
+    let mut publisher = Publisher::new().unwrap();
+    let mut server = ipc::Server::new(&peer.ledger.dir).unwrap();
+    server.bind(publisher.subscribe()).unwrap();
+    collect(&mut projector, &mut frame, now);
+    let before = publisher.replace(frame.clone()).unwrap();
+    let Start::Ready(mut session) =
+        Session::start(&origin.host, channel_child_command(&peer.ledger)).unwrap()
+    else {
+        panic!("the current peer must offer a channel");
+    };
+    assert!(session.export(Vec::new(), None, true));
+    let mut ingestion = peers::Ingestion::default();
+    let initial = receive_inbox(
+        &origin,
+        &mut ingestion,
+        wait_for(|| session.take_export()),
+        now,
+    );
+    assert_eq!(initial, json!({"count": 0, "items": []}));
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let id = runtime
+        .block_on(
+            crate::web::store::Store::new(peer.ledger.clone()).create(
+                serde_json::from_value(json!({
+                    "pane": "worker-pane", "session": "session", "cwd": "/repo",
+                    "questions": {"questions": [{"id":"q", "type":"text", "question":"Which?"}]}
+                }))
+                .unwrap(),
+            ),
+        )
+        .unwrap();
+    collect(&mut projector, &mut frame, now + 1);
+    let changed = publisher.replace(frame.clone()).unwrap();
+    let pushed = wait_for(|| session.take_export());
+    assert!(changed.local_revision > before.local_revision);
+    assert_eq!(pushed.epoch, before.epoch);
+    assert_eq!(pushed.local_revision, changed.local_revision);
+    let inbox = receive_inbox(&origin, &mut ingestion, pushed, now + 1);
+    assert_eq!(inbox["count"], 1);
+    assert_eq!(inbox["items"][0]["id"], id);
+    assert_eq!(inbox["items"][0]["host"], origin.host.label);
+    assert_eq!(inbox["items"][0]["kind"], "question");
+    assert!(origin.shell.calls.lock().unwrap().is_empty());
+
+    collect(&mut projector, &mut frame, now + 5_000);
+    let later = publisher.replace(frame).unwrap();
+    assert_eq!(later.local_revision, changed.local_revision);
+    assert!(later.revision > changed.revision);
+}
+
+#[test]
+fn absent_and_oversized_owner_inboxes_are_distinct_gaps() {
+    let fixture = Fixture::new();
+    let now = crate::ledger::now_ms();
+    let mut frame = input(now);
+    let mut publisher = Publisher::new().unwrap();
+    let mut ingestion = peers::Ingestion::default();
+    let old = peers::Export::of(&publisher.replace(frame.clone()).unwrap());
+    let older = receive_inbox(&fixture, &mut ingestion, old.clone(), now);
+    assert_eq!(older["items"], json!([]));
+    assert_eq!(
+        older["gaps"],
+        json!([{ "host": fixture.host.label,
+            "error": "peer-label runs an older dogsled; upgrade it to show its inbox"
+        }])
+    );
+
+    frame.local.insert(
+        "owner_inbox".into(),
+        json!({"status":"ready", "items":[{
+            "id": "one", "kind": "question", "pane": "worker", "title": "x".repeat(4096),
+            "revision": 0, "created_ms": now
+        }]}),
+    );
+    let limit = serde_json::to_vec(&old).unwrap().len() + 128;
+    let wire = peers::Export::of(&publisher.replace(frame).unwrap())
+        .into_wire_value(limit)
+        .unwrap();
+    assert!(serde_json::to_vec(&wire).unwrap().len() < limit);
+    assert_eq!(
+        wire["local"]["host"]["owner_inbox"],
+        json!({"status": "too_large"})
+    );
+    let local = wire["local"].as_object().unwrap();
+    assert!(
+        local
+            .keys()
+            .all(|key| matches!(key.as_str(), "host" | "headroom" | "todos" | "branches"))
+    );
+    serde_json::from_value::<crate::node::SnapshotReport>(local["host"].clone()).unwrap();
+    let oversized = receive_inbox(
+        &fixture,
+        &mut ingestion,
+        serde_json::from_value(wire).unwrap(),
+        now,
+    );
+    assert_eq!(oversized["items"], json!([]));
+    assert_eq!(
+        oversized["gaps"],
+        json!([{ "host": fixture.host.label, "error": "inbox too large to export" }])
+    );
+}
+
 #[test]
 fn older_peer_polls_base_export_and_refuses_routed_reads() {
     use super::super::peer_channel::{Registry, Session};
