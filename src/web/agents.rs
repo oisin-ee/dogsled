@@ -352,16 +352,6 @@ fn activity_command(
     }
 }
 
-// S5-B removes the last caller in inbox.rs.
-pub(super) fn peer_call(
-    state: &AppState,
-    host: &str,
-    pane: &str,
-    operation: &PeerOperation,
-) -> crate::error::Result<PeerReply> {
-    send_agent_detail(state, host, pane, operation)
-}
-
 pub(super) fn send_peer_command(
     state: &AppState,
     host: &str,
