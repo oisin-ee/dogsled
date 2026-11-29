@@ -1,7 +1,9 @@
 //! Observer-owned peer exchange. Only host-owned domains cross the host boundary;
 //! fleet projections and their revisions never become peer inputs.
 
-use super::project::inbox::{DOMAIN as OWNER_INBOX, OwnerInbox};
+use super::project::inbox::{DOMAIN as OWNER_INBOX, OwnerInbox, PeerInboxes};
+use super::project::pull_requests::{HostPullRequests, PeerPullRequests};
+use super::pull_requests::DOMAIN as PULL_REQUESTS;
 use super::{Availability, Domains, Gap, PeerSource, Published, VERSION};
 use crate::drop::Checked;
 use crate::error::{Error, Result};
@@ -107,12 +109,15 @@ pub(crate) fn exportable(local: &Domains) -> Domains {
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
     // Older receivers validate the exact domain allowlist but ignore host extensions.
-    if let Some(inbox) = local.get(OWNER_INBOX)
-        && let Some(host) = export
-            .get_mut("host")
-            .and_then(serde_json::Value::as_object_mut)
+    if let Some(host) = export
+        .get_mut("host")
+        .and_then(serde_json::Value::as_object_mut)
     {
-        host.insert(OWNER_INBOX.into(), inbox.clone());
+        for domain in [OWNER_INBOX, PULL_REQUESTS] {
+            if let Some(extension) = local.get(domain) {
+                host.insert(domain.into(), extension.clone());
+            }
+        }
     }
     export
 }
@@ -175,6 +180,14 @@ impl Export {
         let mut value = serde_json::to_value(self)?;
         if serde_json::to_vec(&value)?.len() < limit {
             return Ok(value);
+        }
+        if let Some(pulls) = value.pointer_mut("/local/host/pull_requests")
+            && pulls.get("index").is_some()
+        {
+            *pulls = serde_json::to_value(HostPullRequests::TooLarge)?;
+            if serde_json::to_vec(&value)?.len() < limit {
+                return Ok(value);
+            }
         }
         if let Some(inbox) = value.pointer_mut("/local/host/owner_inbox")
             && inbox.get("items").is_some()
@@ -286,7 +299,7 @@ pub(crate) struct Branches {
     stale: bool,
 }
 
-fn cached_fresh(cached: &Cached, now: u64) -> bool {
+pub(crate) fn cached_fresh(cached: &Cached, now: u64) -> bool {
     cached.available
         && cached.reachable
         && cached.running.unwrap_or(true)
@@ -319,12 +332,14 @@ fn stale_branches() -> Gap {
     }
 }
 
+pub(crate) fn mark_matches(item: &crate::items::Item, mark: &crate::done::Mark) -> bool {
+    mark.item
+        .as_deref()
+        .map_or(mark.pane == item.pane, |id| id == item.id)
+}
+
 fn has_mark(item: &crate::items::Item, marks: &[crate::done::Mark]) -> bool {
-    marks.iter().any(|mark| {
-        mark.item
-            .as_deref()
-            .map_or(mark.pane == item.pane, |id| id == item.id)
-    })
+    marks.iter().any(|mark| mark_matches(item, mark))
 }
 
 fn missing(ledger: &Ledger, host: &str, now: u64) -> Result<Vec<Checked>> {
@@ -402,13 +417,12 @@ impl Branches {
                 .insert(check.item.clone(), (check.branch.clone(), now));
             let key = (check.branch.repo.clone(), check.branch.name.clone());
             let result = sampled.entry(key).or_insert_with(|| {
-                let mut branch = check.branch.clone();
-                crate::done::refresh_branch(node.shell, &mut branch)
-                    .map(|()| branch)
+                crate::done::observe_branch(node.ledger, node.shell, check.branch.clone(), now)
                     .map_err(|error| error.to_string())
             });
             match result {
-                Ok(branch) => {
+                Ok(None) => (),
+                Ok(Some(branch)) => {
                     self.failures.remove(&check.item);
                     check.branch.clone_from(branch);
                     let observation = BranchObservation {
@@ -420,7 +434,7 @@ impl Branches {
                         crate::hosts::LOCAL,
                         std::slice::from_ref(&observation),
                     )?;
-                    crate::done::observed_branch(node.ledger, &observation.checked)?;
+                    crate::done::observed_branch(node.ledger, &observation.checked, now)?;
                     self.results
                         .insert(observation.checked.item.clone(), observation);
                 }
@@ -508,9 +522,16 @@ type Received = Result<(Option<crate::node::SnapshotReport>, Vec<BranchObservati
 type Previous = (Vec<String>, Option<Cached>);
 
 #[derive(Default)]
+pub(super) struct PeerExtensions {
+    pub(super) inboxes: PeerInboxes,
+    pub(super) pull_requests: PeerPullRequests,
+}
+
+#[derive(Default)]
 pub(crate) struct Ingestion {
     pub(super) ownership: Ownership,
     pub(super) inbox: Option<Arc<OwnerInbox>>,
+    pub(super) pull_requests: Option<Arc<HostPullRequests>>,
     export: Option<Export>,
     pub source: Option<PeerSource>,
     pub cached: Option<Cached>,
@@ -531,6 +552,7 @@ impl Ingestion {
     pub fn reset(&mut self) {
         self.export = None;
         self.inbox = None;
+        self.pull_requests = None;
         self.forced = true;
     }
 
@@ -594,6 +616,9 @@ impl Ingestion {
         self.inbox = wire_host.get(OWNER_INBOX).map(|value| {
             Arc::new(serde_json::from_value(value.clone()).unwrap_or(OwnerInbox::Unavailable))
         });
+        self.pull_requests = wire_host
+            .get(PULL_REQUESTS)
+            .map(|value| Arc::new(serde_json::from_value(value.clone()).unwrap_or_default()));
         let changed = self.export.as_ref().is_none_or(|old| {
             old.epoch != export.epoch || old.local_revision != export.local_revision
         });
@@ -638,6 +663,7 @@ impl Ingestion {
             fleet.remote::<Option<crate::node::SnapshotReport>>(host, &["snapshot".into()])?;
         let snapshot = report.as_ref().and_then(|report| report.snapshot.as_ref());
         self.inbox = None;
+        self.pull_requests = None;
         self.ownership.current = false;
         if snapshot.is_some_and(|snapshot| snapshot.fresh(now)) {
             self.ownership

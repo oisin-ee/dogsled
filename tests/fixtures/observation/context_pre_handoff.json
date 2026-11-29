@@ -146,6 +146,12 @@
       "items": [],
       "status": "ready"
     },
+    "pull_requests": {
+      "index": {
+        "repositories": []
+      },
+      "status": "ready"
+    },
     "repos": {
       "error": "gh api user/repos?per_page=100&affiliation=owner,collaborator,organization_member --paginate: exit fake: no scripted response for `gh api user/repos?per_page=100&affiliation=owner,collaborator,organization_member --paginate`",
       "repos": []
@@ -353,6 +359,7 @@
       "host": 10000,
       "lead_starts": 10000,
       "models": 10000,
+      "pull_requests": 10000,
       "questions": 10000,
       "repos": 10000,
       "reviews": 10000,
@@ -996,6 +1003,9 @@
         },
         "lead_starts": [],
         "published_ms": 10000,
+        "pull_requests": {
+          "repositories": []
+        },
         "repos": {
           "error": "gh api user/repos?per_page=100&affiliation=owner,collaborator,organization_member --paginate: exit fake: no scripted response for `gh api user/repos?per_page=100&affiliation=owner,collaborator,organization_member --paginate`",
           "repos": []

@@ -5,6 +5,7 @@ pub mod agents;
 pub mod autonomy;
 pub mod files;
 pub mod inbox;
+pub mod lead_work;
 pub mod live;
 pub mod metrics;
 pub mod models;
@@ -57,6 +58,8 @@ pub struct PortalSnapshot {
     pub agents: Option<Vec<agents::AgentView>>,
     pub inbox: Option<inbox::InboxView>,
     pub repos: Option<agents::RepoList>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_requests: Option<lead_work::PullRequestIndex>,
     /// The fleet switch. Absent when autonomy could not be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub autonomy: Option<autonomy::AutonomyView>,

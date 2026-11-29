@@ -30,6 +30,7 @@ pub(super) fn publish(
         agents: Some(agents),
         inbox: Some(inbox),
         repos: None,
+        pull_requests: None,
         autonomy: None,
         lead_starts: None,
         gaps: vec![],

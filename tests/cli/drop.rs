@@ -213,19 +213,28 @@ fn an_unreadable_pane_list_keeps_the_owner_rule() {
 fn missing_mark_and_missing_branch_leave_board_but_existing_branch_stays() {
     for gone in [true, false] {
         let (rig, repo) = rig(&format!("drop-missing-mark-{gone}"));
+        git(&repo, &["branch", "-D", "feat/x"]);
         if gone {
-            git(&repo, &["branch", "-D", "feat/x"]);
             git(&repo, &["push", "origin", "--delete", "feat/x"]);
+        } else {
+            git(&repo, &["update-ref", "-d", "refs/remotes/origin/feat/x"]);
         }
         let out = rig.run(&["serve", "--once", "--interval", "1"]);
         assert!(out.status.success(), "{out:?}");
         let _serve = rig.serve();
         wait_publication(&rig, |frame| {
-            frame["views"]["status"]["data"]["items"][0]["branch_checked_ms"].is_u64()
+            let item = &frame["views"]["status"]["data"]["items"][0];
+            item["branch_checked_ms"].is_u64() && (!gone || item["branch_retired"] == "feat/x")
         });
         assert_eq!(rows(&rig).is_empty(), gone);
         let item = &rig.items()[0];
-        assert_eq!(item["branch"]["landed"], gone);
+        if gone {
+            assert_eq!(item["branch_retired"], "feat/x");
+            assert!(item["branch"].is_null());
+        } else {
+            assert_eq!(item["branch"]["landed"], false);
+            assert!(item["branch"]["gone"].is_null());
+        }
         assert!(item["branch_checked_ms"].is_u64());
     }
 }

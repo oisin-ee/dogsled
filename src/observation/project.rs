@@ -1,6 +1,7 @@
 //! Shared reader projections. Capture replaces one immutable local input value; peer-only
 //! composition borrows that value and a single frozen peer set, without observation or I/O.
 
+use super::peers::PeerExtensions;
 use super::{Availability, Domains, Gap, Publication};
 use crate::board::{self, Board, TodoSections};
 use crate::commands::Status;
@@ -18,6 +19,7 @@ use std::sync::Arc;
 mod autonomy;
 pub(crate) mod inbox;
 pub(super) mod lead_starts;
+pub(super) mod pull_requests;
 
 /// Every domain carries its gaps with its data. `None` means no usable input, not empty
 /// success. Retained source values remain useful, but their failures travel with them.
@@ -43,6 +45,7 @@ pub(crate) struct LocalInputs {
     questions: Option<Vec<Pending>>,
     reviews: Option<Vec<Review>>,
     inbox: inbox::OwnerInbox,
+    pull_requests: pull_requests::HostPullRequests,
     repos: Option<portal_types::agents::RepoList>,
     models: Option<portal_types::models::ModelCatalogue>,
     gaps: Vec<Gap>,
@@ -214,6 +217,7 @@ impl LocalInputs {
             questions,
             reviews,
             inbox: inbox::OwnerInbox::Unavailable,
+            pull_requests: domain(&input.local, super::pull_requests::DOMAIN).unwrap_or_default(),
             repos,
             models,
             gaps,
@@ -387,7 +391,14 @@ pub(crate) fn derive_with_ownership(
     input: &mut Publication,
     ownership: BTreeMap<String, super::peers::Ownership>,
 ) -> Result<()> {
-    compose(local, reports, limits, input, ownership, &BTreeMap::new())
+    compose(
+        local,
+        reports,
+        limits,
+        input,
+        ownership,
+        &PeerExtensions::default(),
+    )
 }
 
 pub(super) fn compose(
@@ -396,7 +407,7 @@ pub(super) fn compose(
     limits: &Thresholds,
     input: &mut Publication,
     mut ownership: BTreeMap<String, super::peers::Ownership>,
-    peer_inboxes: &inbox::PeerInboxes,
+    peer_extensions: &PeerExtensions,
 ) -> Result<()> {
     input
         .local
@@ -492,7 +503,7 @@ pub(super) fn compose(
         &ownership,
         board.as_ref().zip(status.as_ref()),
         &gaps,
-        peer_inboxes,
+        peer_extensions,
     )?;
     input.gaps = gaps;
     Ok(())
@@ -505,7 +516,7 @@ fn portal_views(
     ownership: &BTreeMap<String, super::peers::Ownership>,
     board: Option<(&Board, &Status)>,
     gaps: &[Gap],
-    peer_inboxes: &inbox::PeerInboxes,
+    peer_extensions: &PeerExtensions,
 ) -> Result<()> {
     let (board, status) = board.unzip();
     let views = &mut input.views;
@@ -543,8 +554,15 @@ fn portal_views(
         &local.inbox,
         reports,
         &input.sources.peers,
-        peer_inboxes,
+        &peer_extensions.inboxes,
         local.now,
+    );
+    portal.pull_requests = pull_requests::merge(
+        &local.pull_requests,
+        reports,
+        &input.sources.peers,
+        &peer_extensions.pull_requests,
+        &mut portal.gaps,
     );
     project_ownership(&mut portal, reports, ownership, status);
     // Ownership gaps describe the portal hierarchy, not failure of the local board.
@@ -823,6 +841,7 @@ fn portal(
         agents,
         inbox: None,
         repos: local.repos.clone(),
+        pull_requests: None,
         autonomy,
         lead_starts: None,
         gaps: gaps.to_vec(),

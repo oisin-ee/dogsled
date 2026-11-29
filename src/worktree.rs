@@ -1238,6 +1238,7 @@ fn normalize_preserved(
                 name: now.branch.clone(),
                 ahead: 0,
                 landed: false,
+                gone: None,
             };
             crate::done::refresh_branch(shell, &mut branch)?;
             result.retained_branch = (!branch.landed).then_some(branch);

@@ -340,6 +340,7 @@ fn input(socket: &Client, ledger: &Ledger) -> Publication {
         agents: Some(agents),
         inbox: Some(inbox),
         repos: None,
+        pull_requests: None,
         autonomy: None,
         lead_starts: None,
         gaps: vec![],

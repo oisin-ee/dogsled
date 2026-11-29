@@ -424,11 +424,22 @@ fn cold_serve_samples_cpu_before_long_interval_without_local_events() {
     rig.script("df", "#!/bin/sh\nprintf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nfixture 1000 500 500 50%% /\n'\n");
     // The fixture supports native reads but rejects event subscriptions.
     let _observer = Rig::background(rig.cmd(&["serve", "--interval", "3600"]));
+    // Wait for the publication of the baseline sample itself. A first sample can
+    // already carry `busy` (the Darwin sampler measures its own first interval) and
+    // can land after `origin_ms + 1 s` when startup is slow, so neither proves the
+    // second sample.
     let frame = wait_publication(&rig, |frame| {
+        let samples = rig.state(&["samples"]);
+        let baseline = samples
+            .as_array()
+            .and_then(|samples| samples.get(1))
+            .and_then(|sample| sample["ts_ms"].as_u64());
         frame["local"]["host"]["probe"]["busy"].is_number()
-            && frame["local"]["host"]["sampled_ms"]
-                .as_u64()
-                .is_some_and(|at| at >= rig.origin_ms + 1_000)
+            && baseline.is_some_and(|baseline| {
+                frame["local"]["host"]["sampled_ms"]
+                    .as_u64()
+                    .is_some_and(|at| at >= baseline)
+            })
     });
     let probe = &frame["local"]["host"]["probe"];
     let cores = probe["cores"].as_f64().unwrap();

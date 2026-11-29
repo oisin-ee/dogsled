@@ -129,6 +129,7 @@ fn retained_branch(fixture: &Fixture) -> crate::done::Branch {
         name: "retained".into(),
         ahead: 1,
         landed: false,
+        gone: None,
     };
     crate::store::write(&fixture.ledger, |tx| {
         let mut items = crate::tables::items(tx)?;
@@ -272,6 +273,7 @@ fn identical_unlanded_import_reports_no_local_row_change() {
         name: "retained".into(),
         ahead: 1,
         landed: false,
+        gone: None,
     };
     crate::store::write(&fixture.ledger, |tx| {
         let mut items = crate::tables::items(tx)?;
