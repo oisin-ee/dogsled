@@ -161,8 +161,10 @@ pub enum Refusal {
         host: String,
         from: String,
     },
-    /// No item with that identity is recorded here.
-    #[error("{item}: no such item is recorded on this host; the claim is refused")]
+    /// No claimable agent item with that identity is recorded here.
+    #[error(
+        "{item}: no agent item with this ID is recorded on this host; only agents can be claimed"
+    )]
     UnknownItem { item: String },
 }
 
@@ -422,7 +424,10 @@ fn claim_locked(
     session: &SessionState,
 ) -> std::result::Result<ClaimOutcome, ClaimError> {
     let items = crate::items::list(ledger)?;
-    let Some(item) = items.iter().find(|i| i.id == request.item) else {
+    let Some(item) = items
+        .iter()
+        .find(|i| i.id == request.item && i.kind == "agent")
+    else {
         return Err(Refusal::UnknownItem {
             item: request.item.clone(),
         }
@@ -723,6 +728,35 @@ mod tests {
         assert!(custody.held_by("w1:p1", Some("owner-session")));
         assert!(!custody.held_by("w1:p1", Some("other-session")));
         std::fs::remove_dir_all(ledger.dir).unwrap();
+    }
+
+    #[test]
+    fn a_job_cannot_be_claimed_after_its_owner_session_ends() {
+        let ledger = ledger();
+        let job = Item {
+            id: "job".into(),
+            kind: "job".into(),
+            host: crate::hosts::LOCAL.into(),
+            pane: "w2:p1".into(),
+            owner_pane: "w1:p1".into(),
+            owner_session: Some("owner-session".into()),
+            ..Item::default()
+        };
+        crate::items::record(&ledger, job.clone()).unwrap();
+        let shell = shell_with_owner("replacement-session");
+        let request = ClaimRequest {
+            item: job.id.clone(),
+            ..request(&host(), 0)
+        };
+
+        let error = claim(&ledger, &request, &shell).unwrap_err();
+        assert_eq!(
+            refusal(&error),
+            &Refusal::UnknownItem {
+                item: job.id.clone()
+            }
+        );
+        assert_eq!(get(&ledger, &job.id).unwrap(), None);
     }
 
     #[test]
