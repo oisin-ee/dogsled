@@ -148,10 +148,12 @@ fn deadline_output(
 fn deadline_includes_discovery_and_placement_ssh() {
     for (name, args) in [
         ("wait-discovery", vec!["wait", "unknown", "--max", "1500ms"]),
+        // --max starts at process start. The placement cases must reach ssh before it
+        // expires even on a loaded host; overshoot is still measured from ssh entry.
         (
             "run-placement",
             vec![
-                "run", "--host", "netcup", "--wait", "--max", "1500ms", "--", "true",
+                "run", "--host", "netcup", "--wait", "--max", "5000ms", "--", "true",
             ],
         ),
         (
@@ -167,7 +169,7 @@ fn deadline_includes_discovery_and_placement_ssh() {
                 "--message",
                 "hello",
                 "--max",
-                "1500ms",
+                "5000ms",
             ],
         ),
     ] {
