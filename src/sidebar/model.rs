@@ -525,6 +525,7 @@ pub mod tests {
             }
             .into(),
             id: id.into(),
+            lead_id: None,
             name: id.into(),
             what: "pi · astra".into(),
             host: "netcup".into(),

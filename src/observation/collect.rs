@@ -6,7 +6,7 @@ mod catalogue;
 #[path = "models.rs"]
 mod models;
 
-use super::project::pull_requests::HostPullRequests;
+use super::project::{lead_teams, pull_requests::HostPullRequests};
 use super::pull_requests::{self, Cache};
 use super::timing::{Phases, measure};
 use super::{Availability, Domains, Gap, Publication, Sources};
@@ -368,9 +368,25 @@ impl Collector {
     }
 
     fn refresh_pull_requests(&mut self, ledger: &Ledger, now: u64) {
-        let index = self
-            .pull_requests
-            .refresh(ledger, now)
+        const RECEIPTS: &str = "lead_receipts";
+        let index = self.pull_requests.refresh(ledger, now);
+        let receipts = crate::lead_receipts::refresh(ledger, index.as_ref().ok(), now);
+        match receipts {
+            Ok(_) => {
+                self.gaps.remove(RECEIPTS);
+            }
+            Err(error) => {
+                self.gaps.insert(
+                    RECEIPTS.into(),
+                    Gap {
+                        domain: RECEIPTS.into(),
+                        availability: Availability::Failed,
+                        detail: error.to_string(),
+                    },
+                );
+            }
+        }
+        let index = index
             .map(HostPullRequests::Ready)
             .and_then(|index| serde_json::to_value(index).map_err(Into::into));
         if let Ok(value) = &index
@@ -380,6 +396,15 @@ impl Collector {
             return;
         }
         self.record_value(pull_requests::DOMAIN, now, index);
+    }
+
+    fn refresh_lead_teams(&mut self, ledger: &Ledger, now: u64) {
+        let teams = lead_teams::capture(ledger, self.report.as_slice());
+        if teams.is_err() {
+            self.local.remove(lead_teams::DOMAIN);
+            self.measured.remove(lead_teams::DOMAIN);
+        }
+        self.record(lead_teams::DOMAIN, now, teams);
     }
 
     /// Ledger changes reuse the last terminal/resource sample. The source's `sampled_ms`
@@ -451,6 +476,9 @@ impl Collector {
             }
         };
         timings.push(("collect.status", started.elapsed()));
+        measure(&mut timings, "collect.lead_teams", || {
+            self.refresh_lead_teams(node.ledger, now);
+        });
         let started = Instant::now();
         let todos = todos(node.ledger);
         timings.push(("collect.todos", started.elapsed()));

@@ -164,12 +164,12 @@ fn batches_teams_matches_reused_refs_and_retains_the_complete_result_on_failure(
     assert_eq!(
         good.pulls
             .iter()
-            .map(|row| (row.number, row.lead_id.as_str(), row.member_id.as_deref()))
+            .map(|row| (row.number, row.lead_id.as_deref(), row.member_id.as_deref()))
             .collect::<Vec<_>>(),
         [
-            (1, "lead-one", Some("old")),
-            (2, "lead-two", Some("new")),
-            (3, "lead-one", Some("worker"))
+            (1, Some("lead-one"), Some("old")),
+            (2, Some("lead-two"), Some("new")),
+            (3, Some("lead-one"), Some("worker"))
         ]
     );
     assert_eq!(good.pulls[0].state, State::Merged);

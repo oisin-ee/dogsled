@@ -18,7 +18,7 @@ const VERSION: i64 = 10;
 /// same version keeps using an upgraded store and ignores what it does not know. A store
 /// with no revision record is at revision `VERSION`. A higher revision, from a newer
 /// release, is used as it is and never lowered.
-const REVISION: i64 = 11;
+const REVISION: i64 = 13;
 
 /// The store's additive revision. It is not in `user_version`, which older releases check.
 pub(crate) const REVISION_SCHEMA: &str = "
@@ -37,6 +37,7 @@ pub(crate) fn schema() -> String {
         crate::launch_store::SCHEMA,
         crate::lead_store::SCHEMA,
         crate::lead_history::SCHEMA,
+        crate::lead_receipts::SCHEMA,
         crate::leads::requests::SCHEMA,
         crate::autonomy::SCHEMA,
         crate::web_store::SCHEMA,
@@ -99,6 +100,9 @@ fn revise(connection: &mut Connection, from: i64) -> Result<()> {
     if from < 11 {
         tx.execute_batch(crate::lead_history::SCHEMA)?;
         crate::lead_history::backfill(&tx, crate::ledger::now_ms())?;
+    }
+    if from < 13 {
+        tx.execute_batch(crate::lead_receipts::SCHEMA)?;
     }
     tx.execute_batch(REVISION_SCHEMA)?;
     tx.execute(

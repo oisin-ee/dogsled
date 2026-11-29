@@ -497,6 +497,8 @@ pub struct Row {
     pub group: Group,
     pub kind: String,
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead_id: Option<String>,
     pub name: String,
     /// `pi · astra→opus 5.5`, `codex · gpt-5.6-sol`, or `job`.
     pub what: String,
@@ -624,6 +626,7 @@ fn closed_branch_row(
         holds: Vec::new(),
         group: Group::ToLand,
         kind: "agent".into(),
+        lead_id: None,
         id: item.id.clone(),
         name: item.name.clone().unwrap_or_else(|| item.pane.clone()),
         what: what(item, None),
@@ -725,6 +728,7 @@ fn agent_row(item: &Item, hosts: &[HostReport], now: u64) -> Row {
         holds: Vec::new(),
         group,
         kind: "agent".into(),
+        lead_id: None,
         id: item.id.clone(),
         name: item.name.clone().unwrap_or_else(|| item.pane.clone()),
         what: what(item, agent),
@@ -789,6 +793,25 @@ pub(crate) fn item_repository(hosts: &[HostReport], item: &Item) -> Option<Strin
     }
 }
 
+pub(crate) fn member_state(
+    item: &Item,
+    hosts: &[HostReport],
+) -> portal_types::lead_work::TeamMemberState {
+    use portal_types::lead_work::TeamMemberState as State;
+    if item.kind == "job" {
+        return match job(hosts, item) {
+            Some(job) if job.ended_ms.is_some() => State::Ended,
+            Some(job) if job.state == "blocked" => State::Blocked,
+            _ => State::Working,
+        };
+    }
+    match crate::items::lifecycle(item, hosts).state {
+        crate::lifecycle::State::Blocked | crate::lifecycle::State::Asking => State::Blocked,
+        crate::lifecycle::State::Done => State::Done,
+        _ => State::Working,
+    }
+}
+
 fn job_row(item: &Item, hosts: &[HostReport], now: u64) -> Row {
     let job = job(hosts, item);
     let state = job.map_or_else(
@@ -809,6 +832,7 @@ fn job_row(item: &Item, hosts: &[HostReport], now: u64) -> Row {
         },
         kind: "job".into(),
         id: item.id.clone(),
+        lead_id: None,
         name: job
             .and_then(|j| j.cmd.first())
             .map(|c| c.rsplit('/').next().unwrap_or(c).to_owned())
@@ -861,6 +885,7 @@ fn waiting(ticket: &crate::work::Ticket, hosts: &[HostReport], now: u64) -> Row 
         group: Group::Waiting,
         kind: kind.into(),
         id: ticket.id.clone(),
+        lead_id: None,
         name,
         what,
         host: target.clone().unwrap_or_else(|| "any".into()),
@@ -948,6 +973,32 @@ pub fn build(status: &Status, owner: Option<&str>, now: u64) -> Board {
     }
 }
 
+/// Annotate item-backed rows without changing their ownership or action groups.
+pub(crate) fn resolve_leads(board: &mut Board, teams: &[portal_types::lead_work::LeadTeam]) {
+    use portal_types::lead_work::TeamMemberKind;
+    let leads: std::collections::BTreeMap<_, _> = teams
+        .iter()
+        .flat_map(|team| {
+            team.members.iter().map(|member| {
+                let kind = match member.kind {
+                    TeamMemberKind::Agent => "agent",
+                    TeamMemberKind::Job => "job",
+                };
+                ((member.item_id.as_str(), kind), &team.lead_id)
+            })
+        })
+        .collect();
+    for row in board
+        .rows
+        .iter_mut()
+        .filter(|row| !matches!(row.group, Group::Held | Group::Waiting))
+    {
+        row.lead_id = leads
+            .get(&(row.id.as_str(), row.kind.as_str()))
+            .map(|id| (*id).clone());
+    }
+}
+
 fn resource_rows(status: &Status, rows: &mut Vec<Row>, owner: Option<&str>) {
     let mut request_ids = std::collections::BTreeSet::new();
     for row in rows.iter_mut() {
@@ -981,6 +1032,7 @@ fn resource_rows(status: &Status, rows: &mut Vec<Row>, owner: Option<&str>) {
             .map(|hold| Row {
                 holds: Vec::new(),
                 group: Group::Held,
+                lead_id: None,
                 kind: "hold".into(),
                 id: format!("hold:{}:{}:{}", hold.host, hold.code, hold.resource),
                 name: hold.resource.clone(),

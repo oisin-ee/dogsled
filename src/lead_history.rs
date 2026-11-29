@@ -57,13 +57,10 @@ pub(crate) struct Member {
     pub recorded_ms: u64,
 }
 
-// The portal's team projection is a separate unit.
-#[allow(dead_code)]
 pub(crate) fn team(ledger: &Ledger, lead_id: &str) -> Result<Vec<Member>> {
     store::read(ledger, |tx| members(tx, Some(lead_id)))
 }
 
-#[allow(dead_code)]
 pub(crate) fn unattributed(ledger: &Ledger) -> Result<Vec<Member>> {
     store::read(ledger, |tx| members(tx, None))
 }
@@ -207,6 +204,35 @@ fn root(
         cursor = next;
     }
     Ok((None, None))
+}
+
+/// Resolve current owner chains first; a recorded attribution survives an expired parent.
+pub(crate) fn item_leads(
+    ledger: &Ledger,
+    items: &[Item],
+) -> Result<std::collections::BTreeMap<(String, String), String>> {
+    store::read(ledger, |tx| {
+        let mut leads = std::collections::BTreeMap::new();
+        for item in items
+            .iter()
+            .filter(|item| matches!(item.kind.as_str(), "agent" | "job"))
+        {
+            let saved = by_item(tx, item)?;
+            let foreign_owner = saved
+                .as_ref()
+                .and_then(|row| row.owner_host.as_deref())
+                .is_some_and(|host| host != crate::inbox::hostname());
+            let current = if foreign_owner {
+                None
+            } else {
+                root(tx, item, items)?.1
+            };
+            if let Some(lead) = current.or_else(|| saved.and_then(|row| row.lead_id)) {
+                leads.insert((item.id.clone(), item.kind.clone()), lead);
+            }
+        }
+        Ok(leads)
+    })
 }
 
 pub(crate) fn record(

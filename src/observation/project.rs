@@ -19,6 +19,7 @@ use std::sync::Arc;
 mod autonomy;
 pub(crate) mod inbox;
 pub(super) mod lead_starts;
+pub(super) mod lead_teams;
 pub(super) mod pull_requests;
 
 /// Every domain carries its gaps with its data. `None` means no usable input, not empty
@@ -46,6 +47,7 @@ pub(crate) struct LocalInputs {
     reviews: Option<Vec<Review>>,
     inbox: inbox::OwnerInbox,
     pull_requests: pull_requests::HostPullRequests,
+    lead_teams: lead_teams::HostLeadTeams,
     repos: Option<portal_types::agents::RepoList>,
     models: Option<portal_types::models::ModelCatalogue>,
     gaps: Vec<Gap>,
@@ -218,6 +220,7 @@ impl LocalInputs {
             reviews,
             inbox: inbox::OwnerInbox::Unavailable,
             pull_requests: domain(&input.local, super::pull_requests::DOMAIN).unwrap_or_default(),
+            lead_teams: domain(&input.local, lead_teams::DOMAIN).unwrap_or_default(),
             repos,
             models,
             gaps,
@@ -364,6 +367,7 @@ fn owners<'a>(status: &'a Status, todos: &'a [TodoSections]) -> BTreeSet<&'a str
 
 fn enriched(status: &Status, owner: Option<&str>, local: &LocalInputs) -> Option<Board> {
     let mut board = board::build(status, owner, local.now);
+    board::resolve_leads(&mut board, local.lead_teams.teams());
     board::enrich_captured(
         &mut board,
         status,
@@ -550,6 +554,20 @@ fn portal_views(
         input.published_ms,
     );
     portal.lead_starts = starts;
+    if let lead_teams::HostLeadTeams::Ready {
+        teams,
+        unattributed,
+    } = &local.lead_teams
+    {
+        portal.lead_teams = Some(teams.clone());
+        if *unattributed > 0 {
+            portal.gaps.push(Gap {
+                domain: lead_teams::DOMAIN.into(),
+                availability: Availability::Unavailable,
+                detail: format!("{unattributed} workers or jobs have no provable lead"),
+            });
+        }
+    }
     portal.inbox = inbox::merge(
         &local.inbox,
         reports,
@@ -651,6 +669,7 @@ fn sidebar_views(
             .map(|owner| {
                 let data = local.enrichment.as_ref().map(|enrichment| {
                     let mut board = board::build(status, Some(owner), local.now);
+                    board::resolve_leads(&mut board, local.lead_teams.teams());
                     board::enrich_captured(
                         &mut board,
                         status,
@@ -842,6 +861,8 @@ fn portal(
         inbox: None,
         repos: local.repos.clone(),
         pull_requests: None,
+        lead_teams: None,
+        repository_decisions: None,
         autonomy,
         lead_starts: None,
         gaps: gaps.to_vec(),

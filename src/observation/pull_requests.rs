@@ -508,7 +508,7 @@ fn attribute(pulls: Vec<Pull>, previous: &RepositoryPulls, team: &Team) -> Vec<P
                 && member.head.is_none()
                 // Without a saved tip, an older PR might be from a previous use of the ref.
                 && parse_time(&pull.created_at).is_some_and(|at| at >= member.created_ms)
-                && prior.get(&pull.number).is_none_or(|row| row.lead_id == member.lead_id
+                && prior.get(&pull.number).is_none_or(|row| row.lead_id.as_deref() == Some(member.lead_id.as_str())
                     && row.member_id.as_deref() == Some(&member.id)) =>
             {
                 member
@@ -536,7 +536,7 @@ fn attribute(pulls: Vec<Pull>, previous: &RepositoryPulls, team: &Team) -> Vec<P
             _ => Checks::Unknown,
         };
         rows.push(PullRequestRow {
-            lead_id: member.lead_id.clone(),
+            lead_id: Some(member.lead_id.clone()),
             member_id: Some(member.id.clone()),
             number: pull.number,
             title: pull.title,
