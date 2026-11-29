@@ -307,7 +307,8 @@ A missing child item, changed custody, or replacement recipient session does not
 Dogsled retains a diagnostic for an undelivered or superseded notification.
 Receipt delivery and task acceptance remain separate operations.
 
-Origin release uses an explicit, versioned certificate after the provider releases the exact binding.
+The provider sends a release marker for the exact binding to `dogsled unit release` on the origin host.
+The marker does not prove that the worker stopped. Dogsled builds a versioned certificate from its saved records.
 The certificate names the origin host, execution, binding, launch, terminal evidence, and custody revision.
 It must release all four reference classes: execution, recovery, task binding, and custody.
 These protocol recovery references are not the pinned Git recovery refs.
@@ -315,12 +316,14 @@ These protocol recovery references are not the pinned Git recovery refs.
 The origin saves its release intent before it contacts the execution host.
 The host compares the certificate with its retained launch and terminal evidence under the launch lock.
 An identical retry returns the saved acknowledgement. A changed certificate refuses.
-A lost reply leaves the origin intent available for replay.
+The command returns `pending` if terminal evidence or host acknowledgement is not available.
+The provider keeps the marker until the command returns `acknowledged`. A lost reply leaves the saved certificate available for retry.
 An inbox acknowledgement, settlement acknowledgement, silent owner, or offline origin does not prove reference release.
 
 The protocol commands are:
 
 ```sh
+dogsled unit release --input '<Provider release marker JSON>'
 dogsled unit release-references --input '<ReferenceRelease JSON>'
 dogsled host release-references --input '<ReferenceRelease JSON>'
 dogsled host reference-release-status --input '<ExecutionRef JSON>'

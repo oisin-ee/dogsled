@@ -681,6 +681,11 @@ pub enum UnitCommand {
         #[arg(long)]
         input: String,
     },
+    /// Release the exact binding named by a provider release marker.
+    Release {
+        #[arg(long)]
+        input: String,
+    },
     /// Retry durable release intents without recapturing or reopening references.
     RetryReferenceReleases,
     /// Record provider success or confirmed duplicate application.

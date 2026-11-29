@@ -201,16 +201,14 @@ fn r1c_remote_release_requires_exact_execution_and_terminal_identity() {
     assert_eq!(after["terminal_receipt"], progress["terminal_receipt"]);
 }
 
-#[test]
-fn r1c_lost_release_ack_replays_without_reopening_references() {
-    let (rig, execution, certificate) = release_fixture("r1c-lost-ack");
+fn release_peer_with_one_lost_ack(rig: &Rig, execution: &Value) {
     let id = execution["requestId"].as_str().unwrap();
     rig.peer();
     rig.config(&format!(
         "remote_command = ['{}']\n",
         env!("CARGO_BIN_EXE_dogsled")
     ));
-    let mut attempt = admission(&rig, &execution);
+    let mut attempt = admission(rig, execution);
     attempt["host"] = json!({"id":"peer","label":"netcup","target":"dev@peer"});
     rig.put_admission(id, &attempt);
     for record in ["progress", "seed", "receipt"] {
@@ -235,6 +233,13 @@ exit "$code"
             env!("CARGO_BIN_EXE_dogsled")
         ),
     );
+}
+
+#[test]
+fn r1c_lost_release_ack_replays_without_reopening_references() {
+    let (rig, execution, certificate) = release_fixture("r1c-lost-ack");
+    let id = execution["requestId"].as_str().unwrap();
+    release_peer_with_one_lost_ack(&rig, &execution);
     let (code, pending) = operation(&rig, "release-references", &certificate);
     assert_eq!(code, 0, "{pending}");
     assert_eq!(pending["reason"], "awaiting origin reference release");
@@ -264,6 +269,98 @@ exit "$code"
             .count(),
         2
     );
+}
+
+#[test]
+fn provider_release_retries_the_same_certificate_until_peer_acknowledges_then_releases_holds() {
+    let (rig, execution, certificate) = release_fixture("provider-release");
+    let id = execution["requestId"].as_str().unwrap();
+    release_peer_with_one_lost_ack(&rig, &execution);
+    let marker = json!({"version":1,"execution":execution,"binding":certificate["binding"],"disposition":"returned"});
+    assert_eq!(
+        operation(&rig, "release", &marker),
+        (
+            0,
+            json!({"state":"pending","reason":"awaiting host release acknowledgement"})
+        )
+    );
+    let saved = &admission(&rig, &execution)["unit"]["reference_release"];
+    assert_eq!(saved["certificate"], certificate);
+    assert!(saved["acknowledgement"].is_null());
+    let host = rig.peer_launch_record(id, "progress");
+    assert_eq!(host["origin_release"]["certificate"], certificate);
+
+    let acknowledged = (0, json!({"state":"acknowledged"}));
+    assert_eq!(operation(&rig, "release", &marker), acknowledged);
+    let saved = &admission(&rig, &execution)["unit"]["reference_release"];
+    assert_eq!(saved["acknowledgement"], host["origin_release"]);
+    assert_eq!(operation(&rig, "release", &marker), acknowledged);
+    assert_eq!(
+        admission(&rig, &execution)["unit"]["reference_release"],
+        *saved
+    );
+    assert_eq!(
+        rig.log("ssh.log")
+            .matches("host release-references ")
+            .count(),
+        2
+    );
+
+    rig.put("agents.json", &json!({"result":{"agents":[]}}));
+    rig.put("panes.json", &json!({"result":{"panes":[]}}));
+    let now = rig.now_ms() + 30 * 24 * 60 * 60 * 1000 + 1;
+    fs::write(rig.dir.join("clock"), now.to_string()).unwrap();
+    let out = rig
+        .cmd(&["serve", "--once"])
+        .env("DOGSLED_STATE", rig.dir.join("peer-state"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert!(rig.peer_launch_record(id, "progress").is_null(), "{out:?}");
+    assert!(rig.peer_launch_record(id, "seed").is_null());
+    assert!(rig.peer_launch_record(id, "receipt").is_null());
+}
+
+#[test]
+fn provider_release_requires_the_origin_binding_and_terminal_evidence() {
+    let (rig, execution, input) = launched("provider-release-pending");
+    let id = execution["requestId"].as_str().unwrap();
+    let marker =
+        json!({"version":1,"execution":execution,"binding":input["binding"],"disposition":"done"});
+    let before = admission(&rig, &execution);
+    assert_eq!(
+        operation(&rig, "release", &marker),
+        (
+            0,
+            json!({"state":"pending","reason":"no terminal evidence yet"})
+        )
+    );
+    assert_eq!(admission(&rig, &execution), before);
+
+    let mut changed = marker.clone();
+    changed["binding"]["exportDigest"] = json!("changed");
+    let (code, error) = operation(&rig, "release", &changed);
+    assert_eq!(code, 2, "{error}");
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("committed binding")
+    );
+    assert_eq!(admission(&rig, &execution), before);
+
+    let mut foreign = before;
+    foreign["launch"]["owner_host"] = json!("another-origin");
+    rig.put_admission(id, &foreign);
+    let (code, error) = operation(&rig, "release", &marker);
+    assert_eq!(code, 2, "{error}");
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("origin host")
+    );
+    assert_eq!(admission(&rig, &execution), foreign);
 }
 
 #[test]

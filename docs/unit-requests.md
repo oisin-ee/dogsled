@@ -71,8 +71,24 @@ A committed unit whose ticket ended `failed` or `cancelled` settles as `not_star
 ## Origin reference release
 
 Settlement delivery does not release the execution binding or its recovery references.
-The provider must explicitly release the exact binding through a versioned certificate.
-The origin records the certificate before host transport.
+The provider records a release marker for the exact binding when it clears that binding.
+It sends the marker to Dogsled on the origin host:
+
+```text
+dogsled unit release --input '{"version":1,"execution":<ExecutionRef>,"binding":<TaskBinding>,"disposition":"returned"}'
+```
+
+The disposition is `returned`, `stopped`, `done`, or `dropped`.
+Dogsled refuses a request from another origin or with a changed binding.
+Dogsled gets the launch, terminal evidence, and custody revision from its own records.
+It saves the certificate before it contacts the execution host.
+
+`{"state":"acknowledged"}` means that the execution host accepted the certificate.
+`{"state":"pending","reason":"..."}` means that the provider must keep the marker for retry.
+For example, a marker for a worker without terminal evidence returns `pending` with the reason `no terminal evidence yet`.
+A retry reuses the saved certificate.
+
+The certificate and retry commands remain available:
 
 ```text
 dogsled unit release-references --input '<ReferenceRelease JSON>'
