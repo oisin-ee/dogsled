@@ -430,16 +430,19 @@ pub(crate) fn items(ledger: &Ledger) -> Result<serde_json::Value> {
     })
 }
 
+/// The tables and columns that store revision 12 adds, removed again, so that a test can
+/// emulate a store written before it.
+#[cfg(test)]
+pub(crate) const REVISION_12_LAYOUT_REMOVAL: &str = "ALTER TABLE items DROP COLUMN branch_retired;
+     ALTER TABLE items DROP COLUMN branch_gone;
+     ALTER TABLE host_marks_entries DROP COLUMN branch_gone;
+     ALTER TABLE host_peer_handoffs DROP COLUMN branch_gone;
+     DROP TABLE retained_branch_probes;";
+
 #[cfg(test)]
 pub(crate) fn remove_revision_12(conn: &Connection) -> rusqlite::Result<()> {
-    conn.execute_batch(
-        "ALTER TABLE items DROP COLUMN branch_retired;
-         ALTER TABLE items DROP COLUMN branch_gone;
-         ALTER TABLE host_marks_entries DROP COLUMN branch_gone;
-         ALTER TABLE host_peer_handoffs DROP COLUMN branch_gone;
-         DROP TABLE retained_branch_probes;
-         UPDATE store_revision SET revision = 11;",
-    )
+    conn.execute_batch(REVISION_12_LAYOUT_REMOVAL)?;
+    conn.execute_batch("UPDATE store_revision SET revision = 11;")
 }
 
 #[cfg(test)]
