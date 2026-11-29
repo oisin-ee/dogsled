@@ -18,7 +18,7 @@ const VERSION: i64 = 10;
 /// same version keeps using an upgraded store and ignores what it does not know. A store
 /// with no revision record is at revision `VERSION`. A higher revision, from a newer
 /// release, is used as it is and never lowered.
-const REVISION: i64 = 13;
+const REVISION: i64 = 14;
 
 /// The store's additive revision. It is not in `user_version`, which older releases check.
 pub(crate) const REVISION_SCHEMA: &str = "
@@ -116,6 +116,12 @@ fn revise(connection: &mut Connection, from: i64) -> Result<()> {
     }
     if from < 13 {
         tx.execute_batch(crate::lead_receipts::SCHEMA)?;
+    }
+    if from < 14 {
+        tx.execute_batch(
+            "ALTER TABLE host_snapshot_probe_agent_panes ADD COLUMN session_said TEXT;
+             UPDATE host_snapshot_probe_agent_panes SET transcript_modified=NULL WHERE transcript IS NOT NULL;",
+        )?;
     }
     tx.execute_batch(REVISION_SCHEMA)?;
     tx.execute(
@@ -453,6 +459,11 @@ pub(crate) fn items(ledger: &Ledger) -> Result<serde_json::Value> {
     })
 }
 
+/// The column that store revision 14 adds, removed again for older-store tests.
+#[cfg(test)]
+pub(crate) const REVISION_14_LAYOUT_REMOVAL: &str =
+    "ALTER TABLE host_snapshot_probe_agent_panes DROP COLUMN session_said;";
+
 /// The table that store revision 13 adds, removed again, so that a test can emulate a store
 /// written before it.
 #[cfg(test)]
@@ -469,6 +480,7 @@ pub(crate) const REVISION_12_LAYOUT_REMOVAL: &str = "ALTER TABLE items DROP COLU
 
 #[cfg(test)]
 pub(crate) fn remove_revision_12(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(REVISION_14_LAYOUT_REMOVAL)?;
     conn.execute_batch(REVISION_13_LAYOUT_REMOVAL)?;
     conn.execute_batch(REVISION_12_LAYOUT_REMOVAL)?;
     conn.execute_batch("UPDATE store_revision SET revision = 11;")
@@ -794,13 +806,14 @@ mod tests {
         write(&ledger, |tx| sync_items(tx, &[item("keep")]))?;
         release();
         let connection = Connection::open(ledger.dir.join("state.db"))?;
+        connection.execute_batch(REVISION_14_LAYOUT_REMOVAL)?;
         connection.execute_batch(REVISION_13_LAYOUT_REMOVAL)?;
         connection.execute_batch("UPDATE store_revision SET revision = 12;")?;
         drop(connection);
         assert_eq!(items(&ledger)?, json!([item("keep")]));
         read(&ledger, |tx| {
             assert_eq!(version(tx)?, 10);
-            assert_eq!(revision(tx)?, 13);
+            assert_eq!(revision(tx)?, REVISION);
             assert_eq!(
                 tx.query_row("SELECT count(*) FROM lead_receipts", [], |row| row
                     .get::<_, i64>(0))?,
@@ -808,6 +821,47 @@ mod tests {
             );
             Ok(())
         })
+    }
+
+    #[test]
+    fn session_said_upgrades_revision_13_in_place() -> Result<()> {
+        let ledger = Ledger::temporary();
+        write(&ledger, |tx| sync_items(tx, &[item("keep")]))?;
+        let mut snapshot = serde_json::from_value::<crate::node::Snapshot>(json!({
+            "sampled_ms": 7,
+            "probe": {
+                "host":"local", "label":"local", "load1":0, "cores":4,
+                "memory":{"used_bytes":0,"total_bytes":0}, "disk_free_percent":50,
+                "agents":{"total":2,"by_status":{}}, "reservations":[], "panes":[],
+                "agent_panes":[
+                    {"pane":"with-transcript","state":"idle","transcript":"session.jsonl",
+                     "transcript_modified":7,"session":{"activity":"Checking"}},
+                    {"pane":"without-transcript","state":"idle","transcript_modified":7}
+                ]
+            }
+        }))?;
+        crate::host_store::put_snapshot(&ledger, &snapshot)?;
+        release();
+        let connection = Connection::open(ledger.dir.join("state.db"))?;
+        connection.execute_batch(REVISION_14_LAYOUT_REMOVAL)?;
+        connection.execute_batch("UPDATE store_revision SET revision = 13;")?;
+        drop(connection);
+
+        assert_eq!(items(&ledger)?, json!([item("keep")]));
+        snapshot.probe.agent_panes[0].transcript_modified = None;
+        assert_eq!(
+            crate::host_store::snapshot(&ledger)?,
+            Some(snapshot.clone())
+        );
+        read(&ledger, |tx| {
+            assert_eq!(version(tx)?, 10);
+            assert_eq!(revision(tx)?, 14);
+            Ok(())
+        })?;
+        snapshot.probe.agent_panes[0].session.said = Some("Checks passed.".into());
+        crate::host_store::put_snapshot(&ledger, &snapshot)?;
+        assert_eq!(crate::host_store::snapshot(&ledger)?, Some(snapshot));
+        Ok(())
     }
 
     #[test]

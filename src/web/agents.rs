@@ -795,6 +795,7 @@ fn view_of(
         name: agent["name"].as_str().map(str::to_owned),
         title,
         model: None,
+        said: None,
         agent: agent["agent"].as_str().map(str::to_owned),
         state: agent["agent_status"]
             .as_str()
