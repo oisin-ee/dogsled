@@ -3482,6 +3482,11 @@ pub(crate) fn settled(ledger: &Ledger, id: &str, now: u64) -> Result<bool> {
 }
 
 #[test]
+fn settlement_decisions_preserve_reasons_and_recheck_references() {
+    crate::work_tests::assert_settlement_decisions_preserve_reasons_and_recheck_references();
+}
+
+#[test]
 fn seeded_release_requires_matching_terminal_proof_and_an_ack_on_each_host() {
     crate::work_tests::assert_seeded_release_requires_matching_terminal_proof_and_an_ack_on_each_host();
 }

@@ -365,6 +365,70 @@ pub(super) fn assert_seeded_release_requires_matching_terminal_proof_and_an_ack_
     }
 }
 
+pub(super) fn assert_settlement_decisions_preserve_reasons_and_recheck_references() {
+    use work::Settlement::{Pending, Settled};
+
+    let ledger = Ledger::temporary();
+    let now = 2000;
+    settlement_admission(&ledger, "certified", true, true);
+    settlement_admission(&ledger, "ticket", true, true);
+    settlement_admission(&ledger, "unfinished", false, false);
+    settlement_admission(&ledger, "legacy", false, true);
+    settlement_admission(&ledger, "invalid", false, true);
+    crate::store::put_tickets(&ledger, &[settlement_ticket("ticket", "admitting")]).unwrap();
+    crate::store::put_items(
+        &ledger,
+        &vec![Item {
+            id: "legacy".into(),
+            host: "local".into(),
+            closed_ms: Some(1000),
+            ..Item::default()
+        }],
+    )
+    .unwrap();
+    let seeded = seeded_release_fixture(&settlement_request("unacknowledged"), 1000);
+    let mut admission = seeded.admission;
+    crate::admissions::put_value(&ledger, "unacknowledged", &admission).unwrap();
+    assert_eq!(
+        work::settlement(&ledger, "unacknowledged", now).unwrap(),
+        Pending(work::PROVIDER_RELEASE_MISSING)
+    );
+    admission["unit"]["reference_release"] = json!({"certificate": seeded.certificate});
+    crate::admissions::put_value(&ledger, "unacknowledged", &admission).unwrap();
+    for (id, expected) in [
+        ("certified", Settled),
+        ("ticket", Pending("admission ticket is still active")),
+        ("unfinished", Pending("missing origin completion proof")),
+        ("legacy", Pending("missing ordinary release certificate")),
+        (
+            "missing",
+            Pending("missing completion or ordinary release proof"),
+        ),
+        (
+            "unacknowledged",
+            Pending("awaiting execution host release acknowledgement"),
+        ),
+    ] {
+        assert_eq!(
+            work::settlement(&ledger, id, now).unwrap(),
+            expected,
+            "{id}"
+        );
+    }
+    assert_eq!(
+        work::settlement(&ledger, "invalid", now)
+            .unwrap_err()
+            .to_string(),
+        "completion timestamp contradicts terminal provenance; retention refused"
+    );
+    crate::store::put_tickets(&ledger, &[settlement_ticket("certified", "pending")]).unwrap();
+    assert_eq!(
+        work::settlement(&ledger, "certified", now).unwrap(),
+        Pending("admission ticket is still active")
+    );
+    std::fs::remove_dir_all(ledger.dir).unwrap();
+}
+
 fn seed_close_publication(ledger: &Ledger) -> Vec<String> {
     let ids: Vec<_> = (0..779).map(|n| format!("close-{n:03}")).collect();
     for (n, id) in ids.iter().enumerate() {
