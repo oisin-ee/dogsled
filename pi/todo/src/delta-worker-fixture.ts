@@ -1,6 +1,9 @@
 import { DELTA_ENTRY, branchSnapshot } from "./state.ts";
+import type { ReleaseMarker, TaskBinding } from "./wasm.ts";
 import { contract, first, firstId, last } from "./contract-fixture.ts";
+import type { Immutable } from "./delta.ts";
 import type { RuntimeFixture } from "./runtime-fixture.ts";
+import type { TaskProviderV1 } from "./provider-contract.ts";
 import { apply } from "./wasm.ts";
 import { importFixture } from "./import-fixture.ts";
 import { leafTask } from "./delta.ts";
@@ -15,6 +18,28 @@ const workers = 100,
         assignment: { kind: "worker" as const, profile: "general" },
       }),
     })),
+  releaseReplay = (
+    provider: Readonly<TaskProviderV1>,
+    binding: Immutable<TaskBinding>,
+    manager: Readonly<Pick<RuntimeFixture["manager"], "getBranch">>,
+  ): {
+    acknowledged: boolean;
+    acknowledgementEntry: unknown;
+    markers: ReleaseMarker[];
+    pending: ReleaseMarker[];
+    replayedMarkers: ReleaseMarker[] | undefined;
+  } => {
+    const markers = value(provider.releasable()),
+      acknowledged = value(provider.acknowledgeRelease(binding.execution, binding)),
+      branch = manager.getBranch();
+    return {
+      acknowledged,
+      acknowledgementEntry: branch.at(last),
+      markers,
+      pending: value(provider.releasable()),
+      replayedMarkers: branchSnapshot(branch).tasks.at(first)?.unit?.releaseMarkers,
+    };
+  },
   claimScenario = async (): Promise<{ actual: unknown; origin: string }> => {
     const runtime = await runtimeFixture();
     try {
@@ -49,6 +74,7 @@ const workers = 100,
           claimEntry,
           evidence: task?.unit?.evidence?.length,
           origin: task?.unit?.reference.contractEntryId,
+          release: releaseReplay(provider, claimed.binding, runtime.manager),
           settleEntry,
           settled,
           task,

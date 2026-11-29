@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { rig } from "./unit-fixture.test.ts";
 import { repositoryIdentity, type Result } from "./unit-protocol.ts";
+import { UnitBridge } from "./unit-bridge.ts";
+import { value, worker } from "./todo/src/provider-fixture.ts";
 
 /** The rig provider, with a captured settlement and a replaceable inspected reference. */
 function capture(r: ReturnType<typeof rig>) {
@@ -87,6 +89,50 @@ test("legacy spawn stays unchanged and missing capability does not prepare", asy
 	const r = rig(), legacy = r.event({ name: "old", task: "old brief" });
 	assert.equal(await r.bridge.call(legacy, r.ctx), undefined); assert.equal(r.calls.length, 0);
 	r.missing(); assert.equal((await r.bridge.call(r.event(), r.ctx))?.block, true); assert.equal(r.calls.length, 0);
+});
+
+test("settlement sends the persisted release, and startup retries identical bytes until acknowledged", { timeout: 20_000 }, async () => {
+	const r = rig(), { test: todo, claimed } = await worker();
+	const { binding } = claimed, { execution } = binding;
+	const ctx = { ...r.ctx, sessionManager: todo.manager };
+	const inputs: string[] = [];
+	let reply: () => unknown | Promise<unknown> = () => ({ state: "pending", reason: "no terminal evidence yet" });
+	const bridge = () => new UnitBridge({ ...r.api, async exec(binary, args, options) {
+		if (args[1] !== "release") return r.api.exec(binary, args, options);
+		assert.deepEqual(args.slice(0, 3), ["unit", "release", "--input"]);
+		inputs.push(args[3]!);
+		return { code: 0, stdout: JSON.stringify(await reply()), stderr: "", killed: false };
+	} }, "dogsled", todo.provider);
+	const original = bridge();
+	try {
+		original.start();
+		r.settlements.push({ version: 1, eventId: "returned", binding, result: {
+			kind: "returned", evidence: { execution, resultId: "reply", summary: "Returned" },
+		} });
+		await original.drain(ctx);
+		assert.equal(r.state().acks, 1);
+		assert.equal(inputs.length, 1);
+		assert.deepEqual(JSON.parse(inputs[0]!), { version: 1, execution, binding, disposition: "returned" });
+		assert.equal(value(todo.provider().releasable()).length, 1, "pending must keep the marker");
+
+		let signalSent!: () => void, respond!: (result: unknown) => void;
+		const sent = new Promise<void>(resolve => { signalSent = resolve; });
+		const response = new Promise<unknown>(resolve => { respond = resolve; });
+		reply = () => { signalSent(); return response; };
+		const inFlight = original.release(ctx);
+		await sent;
+		original.stop();
+		respond({ state: "acknowledged" });
+		await inFlight;
+		assert.equal(value(todo.provider().releasable()).length, 1, "a stopped bridge must not acknowledge");
+
+		reply = () => ({ state: "acknowledged" });
+		await bridge().start("startup", ctx);
+		assert.deepEqual(inputs, Array(3).fill(inputs[0]));
+		assert.deepEqual(value(todo.provider().releasable()), []);
+	} finally {
+		todo.session.dispose();
+	}
 });
 
 test("settlement stays pending on the wrong branch and duplicate success is acknowledged without a model turn", async () => {

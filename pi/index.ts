@@ -33,10 +33,13 @@ export function versionMismatch(output: string): string | undefined {
 }
 
 export default function dogsled(pi: ExtensionAPI) {
-	const todo = createTodo(pi, { seedPath: () => {
-		const value = pi.getFlag("todo-unit-file");
-		return typeof value === "string" ? value : undefined;
-	} });
+	const todo = createTodo(pi, {
+		seedPath: () => {
+			const value = pi.getFlag("todo-unit-file");
+			return typeof value === "string" ? value : undefined;
+		},
+		afterClose: ctx => units.release(ctx),
+	});
 	const binary = process.env["DOGSLED_BIN"] ?? "dogsled";
 	const owner = process.env["HERDR_PANE_ID"];
 	let timer: ReturnType<typeof setInterval> | undefined;
@@ -295,7 +298,7 @@ export default function dogsled(pi: ExtensionAPI) {
 	}
 
 	pi.on("session_start", async (event, ctx) => {
-		units.start(event.reason);
+		const releases = units.start(event.reason, ctx);
 		const wasSide = sideDisplay;
 		sideDisplay = Boolean(owner) && ctx.mode === "tui" && await herdrAvailable() && await openSide(ctx);
 		if (ctx.mode === "tui" && (!sideDisplay || (!wasSide && requestWorkRender))) ctx.ui.setWidget("dogsled", undefined);
@@ -316,6 +319,7 @@ export default function dogsled(pi: ExtensionAPI) {
 		board = { hosts: [], rows: [] };
 		failure = owner ? undefined : "Dogsled needs a Herdr owner pane";
 		todos.start(ctx);
+		await releases;
 		if (!owner) { draw(ctx); return; }
 		timer = setInterval(() => { void update(ctx); }, REFRESH_MS);
 		timer.unref();
