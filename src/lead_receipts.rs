@@ -26,28 +26,55 @@ CREATE TABLE lead_receipts (
 ) STRICT;
 ";
 
-// History expires. Losing history must not undo closure evidence already in a receipt.
-const COUNTS: &str = "SELECT
-    count(CASE WHEN kind = 'agent' THEN 1 END),
-    count(CASE WHEN kind = 'job' THEN 1 END)
-    FROM lead_members WHERE lead_id = ?1 AND closed_ms IS NOT NULL";
+// A landing closes the work of its exact member: the member and everything it started,
+// never the lead's other children. A member that is the lead itself has no such team.
+const COUNTS: &str = "WITH RECURSIVE team(id) AS (
+        SELECT ?2 WHERE ?2 <> ?1
+        UNION SELECT member.item_id FROM lead_members AS member JOIN team ON member.parent_id = team.id
+        WHERE member.lead_id = ?1 AND member.item_id <> ?1
+    )
+    SELECT count(CASE WHEN kind = 'agent' THEN 1 END),
+           count(CASE WHEN kind = 'job' THEN 1 END)
+    FROM lead_members WHERE lead_id = ?1 AND closed_ms IS NOT NULL AND item_id IN team";
+
+fn counts(tx: &rusqlite::Connection, lead: &str, member: &str) -> Result<(i64, i64)> {
+    Ok(tx
+        .prepare_cached(COUNTS)?
+        .query_row([lead, member], |row| Ok((row.get(0)?, row.get(1)?)))?)
+}
+
+type Key = (String, String, i64);
+
+/// History expires. Losing history must not undo closure evidence already in a receipt,
+/// so a receipt's counts only rise.
+fn raised_counts(tx: &rusqlite::Connection) -> Result<Vec<(Key, i64, i64)>> {
+    let mut query = tx.prepare_cached(
+        "SELECT lead_id, repository, number, member_id, workers_closed, jobs_closed
+         FROM lead_receipts",
+    )?;
+    let mut rows = query.query([])?;
+    let mut raised = Vec::new();
+    while let Some(row) = rows.next()? {
+        let (lead, member): (String, String) = (row.get(0)?, row.get(3)?);
+        let (workers, jobs) = counts(tx, &lead, &member)?;
+        if workers > row.get(4)? || jobs > row.get(5)? {
+            raised.push(((lead, row.get(1)?, row.get(2)?), workers, jobs));
+        }
+    }
+    Ok(raised)
+}
 
 fn refresh_counts(tx: &Transaction<'_>) -> Result<usize> {
-    Ok(tx
-        .prepare_cached(
-            "WITH counts AS (
-             SELECT lead_id, count(CASE WHEN kind = 'agent' THEN 1 END) AS workers,
-                             count(CASE WHEN kind = 'job' THEN 1 END) AS jobs
-             FROM lead_members WHERE lead_id IS NOT NULL AND closed_ms IS NOT NULL
-             GROUP BY lead_id
-         )
-         UPDATE lead_receipts AS receipt
-         SET workers_closed = max(workers_closed, counts.workers),
-             jobs_closed = max(jobs_closed, counts.jobs)
-         FROM counts WHERE counts.lead_id = receipt.lead_id
-             AND (counts.workers > workers_closed OR counts.jobs > jobs_closed)",
-        )?
-        .execute([])?)
+    let mut update = tx.prepare_cached(
+        "UPDATE lead_receipts
+         SET workers_closed = max(workers_closed, ?4), jobs_closed = max(jobs_closed, ?5)
+         WHERE lead_id = ?1 AND repository = ?2 AND number = ?3",
+    )?;
+    let mut written = 0;
+    for ((lead, repository, number), workers, jobs) in raised_counts(tx)? {
+        written += update.execute(params![lead, repository, number, workers, jobs])?;
+    }
+    Ok(written)
 }
 
 // A receipt remembers the PR's exact member, not all members who used the same ref.
@@ -108,18 +135,10 @@ pub(crate) fn refresh(
                     params![member, lead, repo, pull.head_ref, integer(pull.number)?],
                     |row| row.get(0),
                 )? {
-                    new.push((repo, pull, lead));
+                    new.push((repo, pull, lead, member));
                 }
             }
-            let changed = tx
-                .prepare_cached(
-                    "SELECT EXISTS (SELECT 1 FROM lead_receipts AS receipt WHERE
-                workers_closed < (SELECT count(*) FROM lead_members WHERE lead_id = receipt.lead_id
-                    AND kind = 'agent' AND closed_ms IS NOT NULL) OR
-                jobs_closed < (SELECT count(*) FROM lead_members WHERE lead_id = receipt.lead_id
-                    AND kind = 'job' AND closed_ms IS NOT NULL))",
-                )?
-                .query_row([], |row| row.get::<_, bool>(0))?;
+            let changed = !raised_counts(tx)?.is_empty();
             let removals = !new.is_empty() || tx.prepare_cached(&format!(
             "SELECT EXISTS (SELECT 1 FROM lead_receipts AS receipt WHERE {REMOVAL_PROVEN})"
         ))?.query_row([], |row| row.get::<_, bool>(0))?;
@@ -130,7 +149,6 @@ pub(crate) fn refresh(
     }
     store::write(ledger, |tx| {
         let mut written = 0;
-        let mut counts = tx.prepare_cached(COUNTS)?;
         let mut insert = tx.prepare_cached(
             "INSERT INTO lead_receipts (lead_id, repository, number, head_ref, merge_oid,
                  merged_ms, workers_closed, jobs_closed, recorded_ms, member_id)
@@ -139,9 +157,8 @@ pub(crate) fn refresh(
                            AND lower(repository) = ?2 AND branch = ?4)
              ON CONFLICT (lead_id, repository, number) DO NOTHING",
         )?;
-        for (repo, pull, lead) in new {
-            let (workers, jobs): (i64, i64) =
-                counts.query_row([lead], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        for (repo, pull, lead, member) in new {
+            let (workers, jobs) = counts(tx, lead, member)?;
             written += insert.execute(params![
                 lead,
                 repo,
@@ -189,4 +206,120 @@ pub(crate) fn list(ledger: &Ledger, lead_id: &str) -> Result<Vec<LeadReceipt>> {
         }
         Ok(receipts)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use portal_types::lead_work::{PullRequestChecks, PullRequestRow, RepositoryPulls};
+
+    const LEAD: &str = "lead";
+    const REPO: &str = "github.com/owner/repo";
+
+    fn member(ledger: &Ledger, id: &str, kind: &str, parent: &str, branch: Option<&str>) {
+        store::write(ledger, |tx| {
+            tx.execute(
+                "INSERT INTO lead_members (item_id, kind, host, pane, owner_pane, parent_id,
+                     lead_id, repository, branch, created_ms, closed_ms, recorded_ms)
+                 VALUES (?1, ?2, 'local', ?1, ?3, ?3, ?4, ?5, ?6, 1, NULL, 1)",
+                params![id, kind, parent, LEAD, REPO, branch],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    fn close(ledger: &Ledger, id: &str) {
+        store::write(ledger, |tx| {
+            tx.execute(
+                "UPDATE lead_members SET closed_ms = 2 WHERE item_id = ?1",
+                [id],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    fn merged(number: u64, branch: &str, member: &str) -> PullRequestRow {
+        PullRequestRow {
+            lead_id: Some(LEAD.into()),
+            member_id: Some(member.into()),
+            number,
+            title: format!("PR {number}"),
+            url: format!("https://github.com/owner/repo/pull/{number}"),
+            state: PullRequestState::Merged,
+            checks: PullRequestChecks::Success,
+            author: None,
+            head_repository: "owner/repo".into(),
+            head_ref: branch.into(),
+            head_oid: format!("{member}-tip"),
+            base_ref: "main".into(),
+            merged_ms: Some(3),
+            merge_oid: Some(format!("{member}-merge")),
+        }
+    }
+
+    fn closed(ledger: &Ledger) -> Vec<(u64, u64, u64)> {
+        list(ledger, LEAD)
+            .unwrap()
+            .into_iter()
+            .map(|receipt| (receipt.number, receipt.workers_closed, receipt.jobs_closed))
+            .collect()
+    }
+
+    #[test]
+    fn a_receipt_counts_what_its_member_closed_not_the_leads_running_total() {
+        let ledger = Ledger::temporary();
+        member(&ledger, "one", "agent", LEAD, Some("one"));
+        member(&ledger, "one-job", "job", "one", None);
+        member(&ledger, "two", "agent", LEAD, Some("two"));
+        member(&ledger, "two-sub", "agent", "two", Some("two-sub"));
+        member(&ledger, "two-sub-job", "job", "two-sub", None);
+        member(&ledger, "two-job", "job", "two", None);
+        member(&ledger, "three", "agent", LEAD, Some("three"));
+        member(&ledger, "other", "agent", LEAD, None);
+        member(&ledger, "lead-job", "job", LEAD, None);
+        for id in [
+            "one",
+            "one-job",
+            "two",
+            "two-sub",
+            "two-sub-job",
+            "other",
+            "lead-job",
+        ] {
+            close(&ledger, id);
+        }
+        let index = PullRequestIndex {
+            repositories: vec![RepositoryPulls {
+                repository: "owner/repo".into(),
+                revision: 1,
+                fetched_ms: Some(3),
+                availability: portal_types::ObservationAvailability::Available,
+                error: None,
+                pulls: vec![
+                    merged(1, "one", "one"),
+                    merged(2, "two", "two"),
+                    merged(3, "three", "three"),
+                ],
+            }],
+        };
+        assert_eq!(refresh(&ledger, Some(&index), 4).unwrap(), 3);
+        // The lead's other children and its own jobs belong to no landing.
+        assert_eq!(closed(&ledger), [(1, 1, 1), (2, 2, 1), (3, 0, 0)]);
+
+        close(&ledger, "three");
+        close(&ledger, "two-job");
+        assert_eq!(refresh(&ledger, Some(&index), 5).unwrap(), 0);
+        assert_eq!(closed(&ledger), [(1, 1, 1), (2, 2, 2), (3, 1, 0)]);
+
+        // Expired history does not lower a count already recorded.
+        store::write(&ledger, |tx| {
+            tx.execute("DELETE FROM lead_members WHERE item_id <> 'three'", [])?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(refresh(&ledger, None, 6).unwrap(), 0);
+        assert_eq!(closed(&ledger), [(1, 1, 1), (2, 2, 2), (3, 1, 0)]);
+    }
 }
