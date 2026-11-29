@@ -125,6 +125,10 @@ pub(crate) fn retention_completion(ledger: &Ledger, id: &str) -> Result<Option<u
     let Some(progress) = crate::launch_store::progress(ledger, id)? else {
         return Ok(None);
     };
+    progress_completion(ledger, id, &progress)
+}
+
+fn progress_completion(ledger: &Ledger, id: &str, progress: &Progress) -> Result<Option<u64>> {
     if progress.request.id != id {
         return Err(
             crate::worktree::refuse("launch completion identity changed")
@@ -917,40 +921,80 @@ fn ordinary_retention_completion(
     )
 }
 
+/// The execution host need not wait for the origin to record its copy of the
+/// acknowledgement. The host persisted it with the matching launch progress.
+pub(crate) fn seeded_release_completion(
+    ledger: &Ledger,
+    id: &str,
+    now: u64,
+) -> Result<Option<work::Settlement>> {
+    let (release, progress) = crate::launch_store::reference_state(ledger, id)?;
+    let Some(progress) = progress.filter(|progress| progress.request.unit.is_some()) else {
+        return Ok(release.map(|_| work::Settlement::Pending("missing seeded launch progress")));
+    };
+    if let Some(release) = release
+        && progress.origin_release.as_ref() != Some(&release)
+    {
+        return Err(crate::unit_transport::conflict(
+            "seeded release acknowledgement contradicts launch progress",
+        ));
+    }
+    Ok(Some(
+        match seeded_retention_completion(ledger, id, &progress, now)? {
+            Ok(_) => work::Settlement::Settled,
+            Err(reason) => work::Settlement::Pending(reason),
+        },
+    ))
+}
+
 fn seeded_retention_completion(
     ledger: &Ledger,
     id: &str,
     progress: &Progress,
     now: u64,
-) -> Result<Option<u64>> {
+) -> Result<std::result::Result<u64, &'static str>> {
     let Some(release) = &progress.origin_release else {
-        return Ok(None);
+        return Ok(Err(work::PROVIDER_RELEASE_MISSING));
     };
     release.certificate.validate()?;
-    if release.certificate.launch != progress.request || release.accepted_ms > now {
-        return Ok(None);
+    if release.certificate.launch != progress.request {
+        return Err(crate::unit_transport::conflict(
+            "seeded release does not match launch progress",
+        ));
     }
-    let evidence = if let Some(receipt) = &progress.terminal_receipt {
-        crate::unit_reply::HostEvidence::Returned(Box::new(receipt.clone()))
-    } else if let Some(stopped) = &progress.stopped {
-        crate::unit_reply::HostEvidence::Stopped(Box::new(stopped.clone()))
-    } else if let Some(receipt) = crate::launch_store::receipt(ledger, id)? {
-        let Some(failed) = receipt["failed"].as_str() else {
-            return Ok(None);
-        };
-        crate::unit_reply::HostEvidence::Refused(Box::new(crate::unit_reply::Refusal {
-            kind: crate::unit_reply::RefusalKind::Refused,
-            launch: progress.request.clone(),
-            failed: failed.into(),
-        }))
-    } else {
-        // The accepted certificate remains authoritative after payload deletion.
-        release.certificate.terminal_evidence.clone()
+    if release.accepted_ms > now {
+        return Ok(Err("seeded release acknowledgement is in the future"));
+    }
+    let receipt = crate::launch_store::receipt(ledger, id)?;
+    let failed = receipt
+        .as_ref()
+        .and_then(|receipt| receipt["failed"].as_str());
+    if usize::from(progress.terminal_receipt.is_some())
+        + usize::from(progress.stopped.is_some())
+        + usize::from(failed.is_some())
+        != 1
+    {
+        return Ok(Err("missing or contradictory seeded terminal evidence"));
+    }
+    let matches = match &release.certificate.terminal_evidence {
+        crate::unit_reply::HostEvidence::Returned(receipt) => {
+            progress.terminal_receipt.as_ref() == Some(receipt.as_ref())
+        }
+        crate::unit_reply::HostEvidence::Stopped(stopped) => {
+            progress.stopped.as_ref() == Some(stopped.as_ref())
+        }
+        crate::unit_reply::HostEvidence::Refused(refusal) => {
+            failed == Some(refusal.failed.as_str())
+                && refused_before_start(ledger, &progress.request)?
+        }
     };
-    if evidence != release.certificate.terminal_evidence {
-        return Ok(None);
+    if !matches {
+        return Ok(Err("seeded release does not match terminal evidence"));
     }
-    retention_completion(ledger, id)
+    Ok(
+        progress_completion(ledger, id, progress)?
+            .ok_or("missing seeded execution completion time"),
+    )
 }
 
 /// The preparation gate is held outside this request lock, matching dispatch.
@@ -978,7 +1022,7 @@ pub(crate) fn expire_request(ledger: &Ledger, id: &str, now: u64) -> Result<bool
                     }
                     ordinary_retention_completion(ledger, id, release, now)?
                 } else if let Some(progress) = &progress {
-                    seeded_retention_completion(ledger, id, progress, now)?
+                    seeded_retention_completion(ledger, id, progress, now)?.ok()
                 } else {
                     return Ok(crate::launch_store::receipt(ledger, id)?.is_none());
                 };

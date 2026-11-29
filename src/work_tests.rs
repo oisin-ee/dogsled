@@ -225,6 +225,146 @@ fn settlement_reads_only_matching_ticket_and_item_rows() {
     std::fs::remove_dir_all(ledger.dir).unwrap();
 }
 
+struct SeededReleaseFixture {
+    admission: serde_json::Value,
+    progress: serde_json::Value,
+    certificate: crate::launch::ReferenceRelease,
+}
+
+fn seeded_release_fixture(request: &Request, now: u64) -> SeededReleaseFixture {
+    let id = &request.id;
+    let fixtures: serde_json::Value = serde_json::from_str(include_str!(
+        "../crates/todo-core/tests/fixtures/unit-exports.json"
+    ))
+    .unwrap();
+    let mut exported: serde_json::Value =
+        serde_json::from_str(fixtures[0]["canonical"].as_str().unwrap()).unwrap();
+    exported["digest"] = fixtures[0]["digest"].clone();
+    let reference = &exported["contract"]["ref"];
+    let execution = json!({"executor":"dogsled","ownerId":request.owner,"requestId":id});
+    let binding =
+        json!({"contract":reference,"execution":execution,"exportDigest":exported["digest"]});
+    let committed = json!({"execution":execution,"binding":binding,"exported":exported});
+    let launch = json!({
+        "id":id,"action":request.action,"host":"worker","cwd":"/",
+        "owner":request.owner,"owner_host":request.owner_host,"validity":request.validity,
+        "unit":{"version":1,"execution":execution,"binding":binding,"exported":exported}
+    });
+    let receipt = json!({
+        "ack":{"execution":execution,"unitRef":reference,"digest":exported["digest"],
+            "sealEntryId":"seal","sessionLeafId":"leaf"},
+        "sessionId":id,"replyEntryId":"reply","text":"final"
+    });
+    let admission = json!({
+        "request":request,"launch":launch,"result":{"pane":"w2:p1"},"finished_ms":now,
+        "host":{"id":"worker","label":"worker","target":"worker"},
+        "unit":{"origin":reference,"execution":execution,"placement":{},"tool_call_id":"call",
+            "committed":committed,"terminal_receipt":receipt,"settlement_ack":"returned",
+            "returned":{"version":1,"eventId":"returned","binding":binding,"result":{
+                "kind":"returned","evidence":{"execution":execution,"resultId":"reply","summary":"final"}}}}
+    });
+    let progress = json!({
+        "request":launch,"pane":"w2:p1","terminal":"term","result":{},
+        "attempted":true,"confirmed":true,"finished_ms":now,"terminal_receipt":receipt
+    });
+    let certificate = serde_json::from_value(json!({
+        "version":1,"origin_host":"origin","execution":execution,"binding":binding,
+        "launch":launch,"terminal_evidence":receipt,"custody_revision":0,
+        "released_references":["execution","recovery","task_binding","custody"]
+    }))
+    .unwrap();
+    SeededReleaseFixture {
+        admission,
+        progress,
+        certificate,
+    }
+}
+
+pub(super) fn assert_seeded_release_requires_matching_terminal_proof_and_an_ack_on_each_host() {
+    use crate::work::Settlement::{Pending, Settled};
+
+    let origin = Ledger::temporary();
+    let host = Ledger::temporary();
+    let id = "seeded-release";
+    let now = crate::ledger::now_ms();
+    let request = settlement_request(id);
+    let SeededReleaseFixture {
+        mut admission,
+        mut progress,
+        certificate,
+    } = seeded_release_fixture(&request, now);
+    crate::admissions::put_value(&origin, id, &admission).unwrap();
+    crate::launch_store::put_progress_value(&host, id, &progress).unwrap();
+    crate::store::put_items(
+        &origin,
+        &vec![Item {
+            id: id.into(),
+            kind: "agent".into(),
+            host: "worker".into(),
+            pane: "w2:p1".into(),
+            owner_pane: request.owner.clone(),
+            created_ms: 100,
+            closed_ms: Some(now),
+            ..Item::default()
+        }],
+    )
+    .unwrap();
+    for ledger in [&origin, &host] {
+        crate::jobs::record_request_validity(ledger, id, request.validity).unwrap();
+        crate::job_store::remember_owner(ledger, id, &request.owner, request.owner_host.as_deref())
+            .unwrap();
+        assert_eq!(
+            work::settlement(ledger, id, now).unwrap(),
+            Pending(work::PROVIDER_RELEASE_MISSING)
+        );
+    }
+    let reports = |ledger, hostname| crate::holds::local(ledger, hostname, now, 90_000).unwrap();
+    assert!(reports(&host, "worker").iter().any(|hold| {
+        hold.code == "launch_reference"
+            && hold.reason.contains("missing provider release certificate")
+    }));
+    assert!(reports(&origin, "origin").iter().any(|hold| {
+        hold.code == "validity" && hold.reason.contains("missing provider release certificate")
+    }));
+
+    let shell = crate::shell::System::default();
+    let ack = crate::launch::release_references(&host, &shell, &certificate).unwrap();
+    let now = now.max(ack.accepted_ms);
+    admission["unit"]["reference_release"] = json!({"certificate":certificate});
+    crate::admissions::put_value(&origin, id, &admission).unwrap();
+    assert_eq!(work::settlement(&host, id, now).unwrap(), Settled);
+    assert_eq!(
+        work::settlement(&origin, id, now).unwrap(),
+        Pending("awaiting execution host release acknowledgement")
+    );
+
+    admission["unit"]["reference_release"]["acknowledgement"] = json!(ack);
+    crate::admissions::put_value(&origin, id, &admission).unwrap();
+    for (ledger, hostname) in [(&origin, "origin"), (&host, "worker")] {
+        crate::jobs::expire(ledger, now).unwrap();
+        assert!(work::settled(ledger, id, now).unwrap());
+        let holds = crate::holds::local(ledger, hostname, now, 90_000).unwrap();
+        assert!(
+            !holds.iter().any(|hold| matches!(
+                hold.code.as_str(),
+                "validity" | "launch_reference" | "completion_missing" | "release_certificate"
+            )),
+            "{holds:?}"
+        );
+    }
+
+    progress["origin_release"] = json!(ack);
+    progress["terminal_receipt"] = serde_json::Value::Null;
+    crate::launch_store::put_progress_value(&host, id, &progress).unwrap();
+    assert_eq!(
+        work::settlement(&host, id, now).unwrap(),
+        Pending("missing or contradictory seeded terminal evidence")
+    );
+    for ledger in [origin, host] {
+        std::fs::remove_dir_all(ledger.dir).unwrap();
+    }
+}
+
 fn seed_close_publication(ledger: &Ledger) -> Vec<String> {
     let ids: Vec<_> = (0..779).map(|n| format!("close-{n:03}")).collect();
     for (n, id) in ids.iter().enumerate() {
