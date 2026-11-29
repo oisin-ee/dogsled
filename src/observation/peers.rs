@@ -479,6 +479,9 @@ impl Ownership {
     }
 }
 
+type Received = Result<(Option<crate::node::SnapshotReport>, Vec<BranchObservation>)>;
+type Previous = (Vec<String>, Option<Cached>);
+
 #[derive(Default)]
 pub(crate) struct Ingestion {
     pub(super) ownership: Ownership,
@@ -629,7 +632,8 @@ impl Ingestion {
         host: &Host,
         request: &Request,
         now: u64,
-    ) -> Result<(Option<crate::node::SnapshotReport>, Vec<BranchObservation>)> {
+        legacy: bool,
+    ) -> Received {
         let reply = fleet.remote::<serde_json::Value>(
             host,
             &[
@@ -646,17 +650,18 @@ impl Ingestion {
                     self.failure(Availability::Unsupported, now);
                     return Err(Error::Invalid("unsupported observation version".into()));
                 }
-                if value.get("version").is_none() {
+                if legacy && value.get("version").is_none() {
                     return self.legacy(fleet, host, now);
                 }
                 self.accept(serde_json::from_value(value)?, now)
             }
             Err(error)
-                if matches!(
-                    crate::hosts::Failure::of(&error),
-                    crate::hosts::Failure::RemoteCommandFailed
-                        | crate::hosts::Failure::UnexpectedOutput
-                ) || matches!(error.root(), Error::Command { .. }) =>
+                if legacy
+                    && (matches!(
+                        crate::hosts::Failure::of(&error),
+                        crate::hosts::Failure::RemoteCommandFailed
+                            | crate::hosts::Failure::UnexpectedOutput
+                    ) || matches!(error.root(), Error::Command { .. })) =>
             {
                 self.legacy(fleet, host, now)
             }
@@ -673,9 +678,29 @@ impl Ingestion {
         checks: Vec<Checked>,
         wait: bool,
     ) -> Result<bool> {
-        let source = fleet.remote_argv(host, &["snapshot".into()]);
-        let previous = crate::host_store::peer(fleet.ledger, &host.id)?
-            .filter(|cached| cached.source == source);
+        self.poll(fleet, host, now, checks, (wait, true))
+    }
+
+    /// A release with no channel still serves base exports, never routed reads or follows.
+    pub fn poll_base(
+        &mut self,
+        fleet: &Fleet<'_>,
+        host: &Host,
+        now: u64,
+        checks: Vec<Checked>,
+    ) -> Result<bool> {
+        self.poll(fleet, host, now, checks, (false, false))
+    }
+
+    fn poll(
+        &mut self,
+        fleet: &Fleet<'_>,
+        host: &Host,
+        now: u64,
+        checks: Vec<Checked>,
+        (wait, legacy): (bool, bool),
+    ) -> Result<bool> {
+        let (source, previous) = Self::previous(fleet, host)?;
         let forced = std::mem::take(&mut self.forced);
         if !forced
             && let Some(cached) = &previous
@@ -698,7 +723,64 @@ impl Ingestion {
             },
             wait,
         };
-        let received = self.receive(fleet, host, &request, now);
+        let received = self.receive(fleet, host, &request, now, legacy);
+        self.record(fleet.ledger, host, now, (source, previous), received)
+    }
+
+    fn previous(fleet: &Fleet<'_>, host: &Host) -> Result<Previous> {
+        let source = fleet.remote_argv(host, &["snapshot".into()]);
+        let previous = crate::host_store::peer(fleet.ledger, &host.id)?
+            .filter(|cached| cached.source == source);
+        Ok((source, previous))
+    }
+
+    pub fn cursor(&self) -> Option<(String, u64)> {
+        self.export
+            .as_ref()
+            .map(|value| (value.epoch.clone(), value.local_revision))
+    }
+
+    pub fn may_request_interests(&self, now: u64) -> bool {
+        self.cached
+            .as_ref()
+            .is_some_and(|cached| cached_fresh(cached, now))
+    }
+
+    pub fn pushed(
+        &mut self,
+        fleet: &Fleet<'_>,
+        host: &Host,
+        now: u64,
+        export: Export,
+    ) -> Result<bool> {
+        let previous = Self::previous(fleet, host)?;
+        let received = self.accept(export, now);
+        if received.is_err() {
+            return received.map(|_| false);
+        }
+        self.record(fleet.ledger, host, now, previous, received)
+    }
+
+    pub fn disconnected(&mut self, fleet: &Fleet<'_>, host: &Host, now: u64) -> Result<bool> {
+        let previous = Self::previous(fleet, host)?;
+        self.failure(Availability::Unavailable, now);
+        self.record(
+            fleet.ledger,
+            host,
+            now,
+            previous,
+            Err(Error::Invalid("peer channel unavailable".into())),
+        )
+    }
+
+    fn record(
+        &mut self,
+        ledger: &Ledger,
+        host: &Host,
+        now: u64,
+        (source, previous): Previous,
+        received: Received,
+    ) -> Result<bool> {
         if received.is_err()
             && !self
                 .source
@@ -739,21 +821,20 @@ impl Ingestion {
             serde_json::to_value(previous).ok() != serde_json::to_value(&cached).ok()
         });
         if changed {
-            crate::host_store::put_peer(fleet.ledger, &host.id, &cached)?;
+            crate::host_store::put_peer(ledger, &host.id, &cached)?;
         }
         self.cached = Some(cached.clone());
         if cached_fresh(&cached, now)
             && let Ok((report, branches)) = received
         {
             let marks = report.map_or_else(Vec::new, |report| report.handoffs);
-            let items = crate::items::list(fleet.ledger)?;
+            let items = crate::items::list(ledger)?;
             for branch in branches.into_iter().filter(|branch| {
                 !items
                     .iter()
                     .any(|item| item.id == branch.checked.item && has_mark(item, &marks))
             }) {
-                self.local_changed |=
-                    import(fleet.ledger, &host.id, std::slice::from_ref(&branch))?;
+                self.local_changed |= import(ledger, &host.id, std::slice::from_ref(&branch))?;
             }
         }
         Ok(changed)

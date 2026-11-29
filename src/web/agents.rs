@@ -86,8 +86,8 @@ pub(crate) enum PeerOperation {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PeerReply {
-    pub(super) status: u16,
-    pub(super) body: Value,
+    pub(crate) status: u16,
+    pub(crate) body: Value,
 }
 
 pub(crate) fn peer_command(
@@ -223,7 +223,10 @@ fn write_follow_line(output: &mut impl std::io::Write, line: &[u8]) -> std::io::
     output.flush()
 }
 
-fn event_reply(publication: &DetailFrame, pane: &str) -> crate::error::Result<PeerReply> {
+pub(crate) fn event_reply(
+    publication: &DetailFrame,
+    pane: &str,
+) -> crate::error::Result<PeerReply> {
     Ok(if publication.found {
         PeerReply {
             status: 200,
@@ -238,7 +241,7 @@ fn event_reply(publication: &DetailFrame, pane: &str) -> crate::error::Result<Pe
 }
 
 /// Execute on the named peer, with the same serve-owned read boundary as local HTTP.
-pub(super) async fn peer_read(
+pub(crate) async fn peer_read(
     state: AppState,
     pane: String,
     operation: PeerOperation,
