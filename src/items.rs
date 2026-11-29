@@ -137,14 +137,40 @@ fn change(ledger: &Ledger, f: impl FnOnce(&mut Vec<Item>)) -> Result<()> {
 /// Read the items, change them, and save them in one write transaction. `f` returns its
 /// result and whether it changed the items.
 fn update<T>(ledger: &Ledger, f: impl FnOnce(&mut Vec<Item>) -> Result<(T, bool)>) -> Result<T> {
-    crate::store::write(ledger, |tx| {
-        let mut items = crate::tables::items(tx)?;
-        let (result, changed) = f(&mut items)?;
-        if changed {
-            crate::tables::sync_items(tx, &items)?;
+    update_in(ledger, |_, items| f(items))
+}
+
+fn update_in<T>(
+    ledger: &Ledger,
+    f: impl FnOnce(&rusqlite::Transaction<'_>, &mut Vec<Item>) -> Result<(T, bool)>,
+) -> Result<T> {
+    crate::store::write(ledger, |tx| update_tx(tx, f))
+}
+
+fn update_tx<T>(
+    tx: &rusqlite::Transaction<'_>,
+    f: impl FnOnce(&rusqlite::Transaction<'_>, &mut Vec<Item>) -> Result<(T, bool)>,
+) -> Result<T> {
+    let mut items = crate::tables::items(tx)?;
+    let times = |item: &Item| (item.closed_ms, item.job_ended_ms, item.dropped_ms);
+    let previous: std::collections::BTreeMap<_, _> = items
+        .iter()
+        .map(|item| (item.id.clone(), (times(item), item.branch.clone())))
+        .collect();
+    let (result, changed) = f(tx, &mut items)?;
+    if changed {
+        let now = crate::ledger::now_ms();
+        for item in &items {
+            if previous
+                .get(item.id.as_str())
+                .is_none_or(|(stamps, branch)| *stamps != times(item) || *branch != item.branch)
+            {
+                crate::lead_history::record(tx, item, &items, None, now)?;
+            }
         }
-        Ok(result)
-    })
+        crate::tables::sync_items(tx, &items)?;
+    }
+    Ok(result)
 }
 
 /// Keep `reply` as `id`'s final reply.
@@ -276,35 +302,55 @@ pub(crate) fn retained(ledger: &Ledger, id: &str, now: u64) -> Result<bool> {
 
 /// Custody and child notification share this lock order. Re-read after locking.
 pub(crate) fn expire(ledger: &Ledger, now: u64) -> Result<()> {
-    if !list(ledger)?.iter().any(|item| {
+    expire_with(ledger, &crate::shell::System::default(), now)
+}
+
+pub(crate) fn expire_with(
+    ledger: &Ledger,
+    shell: &dyn crate::shell::Shell,
+    now: u64,
+) -> Result<()> {
+    let items_due = list(ledger)?.iter().any(|item| {
         item.closed_ms
             .is_some_and(|closed| now.saturating_sub(closed) > crate::jobs::RECORD_KEEP_MS)
-    }) {
+    });
+    if !items_due && !crate::store::read(ledger, |tx| crate::lead_history::has_expired(tx, now))? {
         return Ok(());
     }
-    let (panes, _) = crate::cleanup::pane_snapshot(&crate::shell::System::default())?;
-    let marks = crate::done::list(ledger)?;
+    let observations = if items_due {
+        Some((
+            crate::cleanup::pane_snapshot(shell)?.0,
+            crate::done::list(ledger)?,
+        ))
+    } else {
+        None
+    };
     ledger.with_lock("custody", || {
-        let expired = update(ledger, |items| {
-            let mut kept = Vec::new();
-            let mut expired = Vec::new();
-            for item in std::mem::take(items) {
-                if (item.kind == "agent"
-                    && item.host == crate::hosts::LOCAL
-                    && panes.iter().any(|pane| pane.pane_id == item.pane))
-                    || marks
-                        .iter()
-                        .any(|mark| mark.item.as_deref() == Some(&item.id))
-                    || !retention_ready(ledger, &item, now)?
-                {
-                    kept.push(item);
-                } else {
-                    expired.push(item.id);
+        let expired = crate::store::write(ledger, |tx| {
+            let expired = update_tx(tx, |tx, items| {
+                let mut expired = std::collections::BTreeSet::new();
+                if let Some((panes, marks)) = &observations {
+                    for item in items.iter() {
+                        if (item.kind == "agent"
+                            && item.host == crate::hosts::LOCAL
+                            && panes.iter().any(|pane| pane.pane_id == item.pane))
+                            || marks
+                                .iter()
+                                .any(|mark| mark.item.as_deref() == Some(&item.id))
+                            || !retention_ready(ledger, item, now)?
+                        {
+                            continue;
+                        }
+                        crate::lead_history::record(tx, item, items, None, now)?;
+                        expired.insert(item.id.clone());
+                    }
+                    items.retain(|item| !expired.contains(&item.id));
                 }
-            }
-            *items = kept;
-            let changed = !expired.is_empty();
-            Ok((expired, changed))
+                let changed = !expired.is_empty();
+                Ok((expired, changed))
+            })?;
+            crate::lead_history::expire(tx, now)?;
+            Ok(expired)
         })?;
         for id in expired {
             crate::custody::forget_released(ledger, &id)?;
@@ -331,8 +377,20 @@ pub fn record(ledger: &Ledger, item: Item) -> Result<()> {
 
 /// Persist the saved resource reference before setting any item closure timestamp.
 pub fn saved_close(ledger: &Ledger, host: &str, closed: &crate::close::Closed) -> Result<()> {
-    change(ledger, |items| {
-        for item in items.iter_mut().filter(|item| {
+    saved_close_with(ledger, host, closed, false, None)
+}
+
+/// Local removal supplies stronger evidence than a generic close receipt. A receipt
+/// that merely reconciles an absent checkout also carries `branch_deleted: false`.
+pub(crate) fn saved_close_with(
+    ledger: &Ledger,
+    host: &str,
+    closed: &crate::close::Closed,
+    removed_here: bool,
+    head: Option<&str>,
+) -> Result<()> {
+    update_in(ledger, |tx, items| {
+        let matches = |item: &Item| {
             item.host == host
                 && item.pane == closed.pane
                 && closed
@@ -340,7 +398,29 @@ pub fn saved_close(ledger: &Ledger, host: &str, closed: &crate::close::Closed) -
                     .as_ref()
                     .and_then(|recovery| recovery.item.as_ref())
                     .map_or(item.closed_ms.is_none(), |id| item.id == *id)
-        }) {
+        };
+        if let Some(tree) = closed
+            .worktree
+            .as_ref()
+            .filter(|tree| removed_here || tree.branch_deleted || head.is_some())
+        {
+            let now = crate::ledger::now_ms();
+            for item in items.iter().filter(|item| matches(item)) {
+                crate::lead_history::record(
+                    tx,
+                    item,
+                    items,
+                    Some(crate::lead_history::Worktree {
+                        branch: &tree.branch,
+                        head,
+                        branch_deleted_local: (removed_here || tree.branch_deleted)
+                            .then_some(tree.branch_deleted),
+                    }),
+                    now,
+                )?;
+            }
+        }
+        for item in items.iter_mut().filter(|item| matches(item)) {
             if let Some(recovery) = &closed.recovery {
                 item.recovery = Some(recovery.clone());
             }
@@ -349,6 +429,7 @@ pub fn saved_close(ledger: &Ledger, host: &str, closed: &crate::close::Closed) -
                 item.branch = Some(branch.clone());
             }
         }
+        Ok(((), true))
     })
 }
 
@@ -423,9 +504,8 @@ pub fn checked(
     checked: &[crate::drop::Checked],
     now: u64,
 ) -> Result<bool> {
-    crate::store::write(ledger, |tx| {
-        let mut items = crate::tables::items(tx)?;
-        let before = tx.total_changes();
+    update_in(ledger, |tx, items| {
+        let mut changed = false;
         for check in checked {
             if let Some(item) = items
                 .iter_mut()
@@ -442,12 +522,12 @@ pub fn checked(
                 && !branch.landed
                 && item.branch_checked_ms.is_none_or(|t| t <= now)
             {
+                changed |= *branch != check.branch || item.branch_checked_ms != Some(now);
                 branch.clone_from(&check.branch);
                 item.branch_checked_ms = Some(now);
             }
         }
-        crate::tables::sync_items(tx, &items)?;
-        Ok(tx.total_changes() != before)
+        Ok((changed, changed))
     })
 }
 

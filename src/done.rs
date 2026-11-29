@@ -1163,10 +1163,13 @@ fn close_mark(
         &pane,
         &crate::close::Caller::from_env(),
         crate::close::Guard::Writer,
-        |_| {
+        |mut closed| {
+            if closed.retained_branch.is_none() {
+                closed.retained_branch.clone_from(&mark.branch);
+            }
             mark.closed_ms = Some(now);
             save(ledger, mark)?;
-            crate::items::close(ledger, crate::hosts::LOCAL, &mark.pane, now)?;
+            crate::items::close_result(ledger, crate::hosts::LOCAL, &closed, now)?;
             Ok(())
         },
     )

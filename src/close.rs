@@ -264,6 +264,7 @@ pub fn with_request<T>(
                         .ok_or_else(|| refuse("preservation operation disappeared"))?;
                     validate_replay(shell, ledger, &operation)?;
                     operation.finish(ledger, &closed)?;
+                    save_branch_facts(ledger, &closed, Some(&operation), false)?;
                     reconcile(closed)
                 });
             }
@@ -518,6 +519,8 @@ fn locked_replay(
         .clone()
         .ok_or_else(|| operation.refusal("missing saved close result"))?;
     operation.finish(ledger, &closed)?;
+    // A replay may carry the placeholder `false` from before branch cleanup.
+    save_branch_facts(ledger, &closed, Some(&operation), false)?;
     Ok(Some(closed))
 }
 
@@ -617,7 +620,7 @@ fn remove_without_pane(
             evidence: &evidence,
         },
     )?;
-    Ok(Closed {
+    let closed = Closed {
         pane: pane.into(),
         worktree: Some(Worktree {
             path: tree.path,
@@ -629,7 +632,9 @@ fn remove_without_pane(
         pane_closed: false,
         retained_branch,
         recovery: None,
-    })
+    };
+    save_branch_facts(ledger, &closed, None, true)?;
+    Ok(closed)
 }
 
 /// Recheck the original terminal, ownership, lifecycle, and all external holds before clearing content.
@@ -1148,7 +1153,22 @@ fn execute_removal(
     if let Some(operation) = &mut operation {
         operation.finish(ledger, &closed)?;
     }
+    save_branch_facts(ledger, &closed, operation.as_ref(), true)?;
     Ok(closed)
+}
+
+fn save_branch_facts(
+    ledger: &Ledger,
+    closed: &Closed,
+    operation: Option<&crate::preservation::Operation>,
+    complete: bool,
+) -> Result<()> {
+    // Ordinary teardown can change HEAD even when removal succeeds. Only a final
+    // preservation snapshot has the post-teardown OID here.
+    let head = operation
+        .and_then(|operation| operation.latest.as_ref())
+        .and_then(|snapshot| snapshot.head.commit());
+    crate::items::saved_close_with(ledger, crate::hosts::LOCAL, closed, complete, head)
 }
 
 fn begin_preservation(
