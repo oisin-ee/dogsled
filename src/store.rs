@@ -645,7 +645,7 @@ mod tests {
         write(&ledger, |tx| sync_items(tx, &[item("keep")])).unwrap();
         release();
         let conn = Connection::open(ledger.dir.join("state.db")).unwrap();
-        conn.execute_batch("ALTER TABLE host_snapshot_probe_agent_panes DROP COLUMN session_reply_id; ALTER TABLE host_marks_entries DROP COLUMN end_turn_message; DROP TABLE autonomy_fleet; DROP TABLE autonomy_agents; DROP TABLE autonomy_decisions; DROP TABLE lead_requests; DROP TABLE lead_members; DROP TABLE store_revision; PRAGMA user_version=6;").unwrap();
+        conn.execute_batch("ALTER TABLE host_snapshot_probe_agent_panes DROP COLUMN session_reply_id; ALTER TABLE host_marks_entries DROP COLUMN end_turn_message; DROP TABLE autonomy_fleet; DROP TABLE autonomy_agents; DROP TABLE autonomy_decisions; DROP TABLE lead_requests; DROP TABLE lead_receipts; DROP TABLE lead_members; DROP TABLE store_revision; PRAGMA user_version=6;").unwrap();
         drop(conn);
         assert_eq!(items(&ledger).unwrap(), json!([item("keep")]));
         std::fs::remove_dir_all(ledger.dir).unwrap();
@@ -658,7 +658,7 @@ mod tests {
         release();
         let conn = Connection::open(ledger.dir.join("state.db")).unwrap();
         conn.execute_batch(
-            "DROP TABLE lead_requests; DROP TABLE lead_members; DROP TABLE store_revision; PRAGMA user_version=9;",
+            "DROP TABLE lead_requests; DROP TABLE lead_receipts; DROP TABLE lead_members; DROP TABLE store_revision; PRAGMA user_version=9;",
         )
         .unwrap();
         drop(conn);
@@ -683,8 +683,10 @@ mod tests {
         write(ledger, |tx| sync_items(tx, &[item("keep")])).unwrap();
         release();
         let conn = Connection::open(ledger.dir.join("state.db")).unwrap();
-        conn.execute_batch("DROP TABLE lead_members; DROP TABLE store_revision;")
-            .unwrap();
+        conn.execute_batch(
+            "DROP TABLE lead_receipts; DROP TABLE lead_members; DROP TABLE store_revision;",
+        )
+        .unwrap();
     }
 
     #[test]
