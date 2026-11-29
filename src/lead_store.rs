@@ -1,5 +1,5 @@
 //! Typed, host-local lead records. Launch intent is immutable; outcomes are updated
-//! transactionally. Leads have no foreign key to child items, jobs, or their retention.
+//! transactionally. Team history is stored separately from leads and live items.
 
 use crate::error::{Error, Result};
 use crate::leads::Record;
@@ -54,6 +54,16 @@ pub(crate) fn list(ledger: &Ledger) -> Result<Vec<Record>> {
         }
         Ok(records)
     })
+}
+
+pub(crate) fn on_pane_in(tx: &Transaction<'_>, pane: &str) -> Result<Vec<Record>> {
+    let mut query = tx.prepare_cached("SELECT * FROM leads WHERE pane = ?1")?;
+    let mut rows = query.query([pane])?;
+    let mut records = Vec::new();
+    while let Some(row) = rows.next()? {
+        records.push(load(row)?);
+    }
+    Ok(records)
 }
 
 pub(crate) fn exists_in(tx: &Transaction<'_>, id: &str) -> Result<bool> {
