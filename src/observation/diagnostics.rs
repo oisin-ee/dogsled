@@ -116,7 +116,7 @@ mod tests {
             published_ms: 1,
             sources: super::super::Sources::default(),
             local: super::super::Domains::from([("host".into(), serde_json::json!({"id": "a"}))]),
-            views: super::super::Domains::new(),
+            views: super::super::Views::default(),
             gaps: Vec::new(),
         };
         let mut lines = Vec::new();
@@ -157,7 +157,7 @@ mod tests {
             published_ms: 1,
             sources: super::super::Sources::default(),
             local: super::super::Domains::new(),
-            views: super::super::Domains::new(),
+            views: super::super::Views::default(),
             gaps: Vec::new(),
         };
         let previous = publisher.replace(input.clone()).unwrap();

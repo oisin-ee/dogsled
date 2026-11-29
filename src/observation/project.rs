@@ -2,7 +2,7 @@
 //! composition borrows that value and a single frozen peer set, without observation or I/O.
 
 use super::peers::PeerExtensions;
-use super::{Availability, Domains, Gap, Publication};
+use super::{Availability, Domains, Gap, Publication, Views};
 use crate::board::{self, Board, TodoSections};
 use crate::commands::Status;
 use crate::config::Thresholds;
@@ -295,40 +295,52 @@ fn captured_findings(
         .collect()
 }
 
+struct Capture {
+    domains: Domains,
+    sources: BTreeMap<String, u64>,
+    gaps: Vec<Gap>,
+    inputs: Arc<LocalInputs>,
+}
+
 #[derive(Default)]
 pub(crate) struct Projector {
-    cached: Option<(Value, Arc<LocalInputs>)>,
+    cached: Option<Capture>,
     titles: crate::web::agents::Titles,
 }
 
 impl Projector {
     pub fn inputs(&mut self, fleet: &Fleet<'_>, input: &Publication) -> Arc<LocalInputs> {
-        let key = json!({"local":input.local,"measured":input.sources.local,"gaps":input.gaps.iter().filter(|gap| !gap.domain.starts_with("peer:")).collect::<Vec<_>>()});
-        if let Some((previous, inputs)) = &self.cached
-            && *previous == key
+        let gaps = input
+            .gaps
+            .iter()
+            .filter(|gap| !gap.domain.starts_with("peer:"));
+        if let Some(previous) = &self.cached
+            && previous.domains == input.local
+            && previous.sources == input.sources.local
+            && previous.gaps.iter().eq(gaps.clone())
         {
-            return Arc::clone(inputs);
+            return Arc::clone(&previous.inputs);
         }
         let mut inputs = LocalInputs::capture(fleet, input, &mut self.titles);
-        if let Some((_, last)) = &self.cached {
-            inputs.ownership.clone_from(&last.ownership);
+        if let Some(previous) = &self.cached {
+            inputs.ownership.clone_from(&previous.inputs.ownership);
         }
         inputs.ownership.replace(
             input.local.get("host"),
             !input.gaps.iter().any(|gap| gap.domain == "host"),
         );
         let inputs = Arc::new(inputs);
-        self.cached = Some((key, Arc::clone(&inputs)));
+        self.cached = Some(Capture {
+            domains: input.local.clone(),
+            sources: input.sources.local.clone(),
+            gaps: gaps.cloned().collect(),
+            inputs: Arc::clone(&inputs),
+        });
         inputs
     }
 }
 
-fn insert<T: Serialize>(
-    views: &mut Domains,
-    key: &str,
-    data: Option<T>,
-    gaps: &[Gap],
-) -> Result<()> {
+fn insert<T: Serialize>(views: &mut Views, key: &str, data: Option<T>, gaps: &[Gap]) -> Result<()> {
     views.insert(
         key.into(),
         serde_json::to_value(View {
@@ -416,6 +428,8 @@ pub(super) fn compose(
     mut ownership: BTreeMap<String, super::peers::Ownership>,
     peer_extensions: &PeerExtensions,
 ) -> Result<()> {
+    #[cfg(test)]
+    COMPOSE_CALLS.with(|calls| calls.set(calls.get() + 1));
     input
         .local
         .insert(inbox::DOMAIN.into(), serde_json::to_value(&local.inbox)?);
@@ -457,8 +471,8 @@ pub(super) fn compose(
             input.sources.local.insert(domain.into(), local.captured_ms);
         }
     }
+    input.views = Views::default();
     let views = &mut input.views;
-    views.clear();
     repos_view(views, local.repos.as_ref(), &gaps)?;
     models_view(views, local.models.as_ref(), &gaps)?;
     insert(views, "hosts", Some(&reports), &gaps)?;
@@ -637,7 +651,7 @@ fn project_ownership(
 }
 
 fn repos_view(
-    views: &mut Domains,
+    views: &mut Views,
     repos: Option<&portal_types::agents::RepoList>,
     gaps: &[Gap],
 ) -> Result<()> {
@@ -650,7 +664,7 @@ fn repos_view(
 }
 
 fn models_view(
-    views: &mut Domains,
+    views: &mut Views,
     models: Option<&portal_types::models::ModelCatalogue>,
     gaps: &[Gap],
 ) -> Result<()> {
@@ -663,7 +677,7 @@ fn models_view(
 }
 
 fn sidebar_views(
-    views: &mut Domains,
+    views: &mut Views,
     local: &LocalInputs,
     reports: &[HostReport],
     status: Option<&Status>,
@@ -781,11 +795,7 @@ fn fleet_agents(local: &LocalInputs, reports: &[HostReport], now: u64) -> Option
     Some(agents)
 }
 
-fn agents_view(
-    views: &mut super::Domains,
-    agents: Option<&Vec<AgentView>>,
-    gaps: &[Gap],
-) -> Result<()> {
+fn agents_view(views: &mut Views, agents: Option<&Vec<AgentView>>, gaps: &[Gap]) -> Result<()> {
     let gaps: Vec<_> = gaps
         .iter()
         .filter(|gap| matches!(gap.domain.as_str(), "agents" | "terminals"))
@@ -795,7 +805,7 @@ fn agents_view(
 }
 
 fn scoped_views(
-    views: &mut super::Domains,
+    views: &mut Views,
     status: Option<&Status>,
     local: &LocalInputs,
     reports: &[HostReport],
@@ -892,6 +902,11 @@ fn portal(
 }
 
 #[cfg(test)]
+thread_local! {
+    pub(super) static COMPOSE_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
 mod model_tests {
     use super::*;
 
@@ -913,10 +928,10 @@ mod model_tests {
         let mut gaps = Vec::new();
         let captured = capture_models(&local, &mut gaps).unwrap();
         assert_eq!(captured, catalogue);
-        let mut views = Domains::new();
+        let mut views = Views::default();
         models_view(&mut views, Some(&captured), &gaps).unwrap();
         let view: View<portal_types::models::ModelCatalogue> =
-            serde_json::from_value(views.remove("models").unwrap()).unwrap();
+            serde_json::from_value(views["models"].clone()).unwrap();
         assert_eq!(view.data, Some(catalogue));
         assert_eq!(view.gaps, []);
         assert!(capture_models(&Domains::new(), &mut gaps).is_none());

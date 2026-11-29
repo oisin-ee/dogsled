@@ -277,7 +277,7 @@ impl Collector {
                 peers: BTreeMap::new(),
             },
             local: self.local.clone(),
-            views: Domains::new(),
+            views: super::Views::default(),
             gaps: self.gaps.values().cloned().collect(),
         }
     }

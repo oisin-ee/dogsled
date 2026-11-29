@@ -15,7 +15,8 @@ fn foreign_agent_cannot_satisfy_local_detail_or_activity_selection() {
             serde_json::json!({"data":{"agents":[
                 {"host":"netcup","pane":"w1:p1","state":"working"}
             ]}}),
-        )]),
+        )])
+        .into(),
         gaps: vec![],
     };
     assert!(selected_agent(&publication, "w1:p1").unwrap().is_none());
@@ -108,7 +109,8 @@ fn activity_input() -> super::super::Publication {
                 "data": {"version":1,"epoch":"","revision":0,"published_ms":1000,
                     "board":null,"agents":[],"inbox":null,"gaps":[]}, "gaps":[]
             }),
-        )]),
+        )])
+        .into(),
         gaps: vec![],
     }
 }

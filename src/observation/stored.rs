@@ -1,9 +1,7 @@
 //! Debug fixture boundary: stored capacity and read-only Herdr terminal observations enter
 //! the production projector. No native sampling, lanes, locks or store writes are available.
 
-use super::{
-    Availability, Domains, Gap, Publication, Published, Publisher, Sources, collect, project,
-};
+use super::{Availability, Gap, Publication, Published, Publisher, Sources, collect, project};
 use crate::error::{Error, Result};
 use crate::hosts::{Cached, Fleet, Host};
 use crate::ledger::Ledger;
@@ -126,7 +124,7 @@ fn publication(fleet: &Fleet<'_>, shell: &StoredOnly, now: u64) -> Result<Arc<Pu
                 serde_json::to_value(crate::board::cached_todos(fleet.ledger)?)?,
             ),
         ]),
-        views: Domains::new(),
+        views: super::Views::default(),
         gaps: Vec::new(),
     };
     input.local.insert(

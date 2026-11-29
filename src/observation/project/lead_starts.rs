@@ -1,6 +1,6 @@
 //! Lead starts belong to the service that accepted them, not the execution host.
 
-use super::{Domains, Gap, insert};
+use super::{Domains, Gap, Views, insert};
 use crate::error::Result;
 use portal_types::agents::LeadStartView;
 
@@ -8,7 +8,7 @@ pub(in crate::observation) const VIEW: &str = "lead_starts";
 
 pub(super) fn project(
     local: &Domains,
-    views: &mut Domains,
+    views: &mut Views,
     gaps: &[Gap],
 ) -> Result<Option<Vec<LeadStartView>>> {
     let gaps: Vec<_> = gaps

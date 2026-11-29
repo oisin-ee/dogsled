@@ -64,7 +64,7 @@ mod publication {
                 peers: BTreeMap::new(),
             },
             local: BTreeMap::from([("host".into(), payload.clone())]),
-            views: BTreeMap::from([("status".into(), payload)]),
+            views: BTreeMap::from([("status".into(), payload)]).into(),
             gaps: vec![Gap {
                 domain: format!("detail-{value}"),
                 availability: Availability::Unavailable,
