@@ -147,6 +147,7 @@ fn remote_repository_clone_precedes_prepare_and_failures_do_not_fall_back() {
     rig.script("ssh", r#"#!/bin/sh
 printf '%s\n' "$*" >> "$RIG/ssh.log"
 case "$*" in
+ *'host channel'*) echo "error: unrecognized subcommand 'channel'" >&2; exit 2 ;;
  *'host snapshot'*) cat "$RIG/remote.json" ;;
  *'host reserve'*)
    for remote do :; done

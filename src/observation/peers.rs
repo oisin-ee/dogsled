@@ -657,14 +657,7 @@ impl Ingestion {
         Ok((report, Vec::new()))
     }
 
-    fn receive(
-        &mut self,
-        fleet: &Fleet<'_>,
-        host: &Host,
-        request: &Request,
-        now: u64,
-        legacy: bool,
-    ) -> Received {
+    fn receive(&mut self, fleet: &Fleet<'_>, host: &Host, request: &Request, now: u64) -> Received {
         let reply = fleet.remote::<serde_json::Value>(
             host,
             &[
@@ -681,18 +674,17 @@ impl Ingestion {
                     self.failure(Availability::Unsupported, now);
                     return Err(Error::Invalid("unsupported observation version".into()));
                 }
-                if legacy && value.get("version").is_none() {
+                if value.get("version").is_none() {
                     return self.legacy(fleet, host, now);
                 }
                 self.accept(serde_json::from_value(value)?, now)
             }
             Err(error)
-                if legacy
-                    && (matches!(
-                        crate::hosts::Failure::of(&error),
-                        crate::hosts::Failure::RemoteCommandFailed
-                            | crate::hosts::Failure::UnexpectedOutput
-                    ) || matches!(error.root(), Error::Command { .. })) =>
+                if matches!(
+                    crate::hosts::Failure::of(&error),
+                    crate::hosts::Failure::RemoteCommandFailed
+                        | crate::hosts::Failure::UnexpectedOutput
+                ) || matches!(error.root(), Error::Command { .. }) =>
             {
                 self.legacy(fleet, host, now)
             }
@@ -709,18 +701,7 @@ impl Ingestion {
         checks: Vec<Checked>,
         wait: bool,
     ) -> Result<bool> {
-        self.poll(fleet, host, now, checks, (wait, true))
-    }
-
-    /// A release with no channel still serves base exports, never routed reads or follows.
-    pub fn poll_base(
-        &mut self,
-        fleet: &Fleet<'_>,
-        host: &Host,
-        now: u64,
-        checks: Vec<Checked>,
-    ) -> Result<bool> {
-        self.poll(fleet, host, now, checks, (false, false))
+        self.poll(fleet, host, now, checks, wait)
     }
 
     fn poll(
@@ -729,7 +710,7 @@ impl Ingestion {
         host: &Host,
         now: u64,
         checks: Vec<Checked>,
-        (wait, legacy): (bool, bool),
+        wait: bool,
     ) -> Result<bool> {
         let (source, previous) = Self::previous(fleet, host)?;
         let forced = std::mem::take(&mut self.forced);
@@ -754,7 +735,7 @@ impl Ingestion {
             },
             wait,
         };
-        let received = self.receive(fleet, host, &request, now, legacy);
+        let received = self.receive(fleet, host, &request, now);
         self.record(fleet.ledger, host, now, (source, previous), received)
     }
 
