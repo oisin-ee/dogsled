@@ -155,7 +155,10 @@ pub fn navigation_groups(
                 title: agent_title(todo.map(|todo| todo.current.as_str()), agent),
                 host: agent.host.clone(),
                 state: agent.state.clone(),
-                secondary: state_phrase(&agent.state),
+                secondary: agent
+                    .said
+                    .clone()
+                    .unwrap_or_else(|| state_phrase(&agent.state)),
                 autonomous: agent.autonomous.is_some(),
                 unseen: false,
                 lead_id: team.map(|team| team.lead_id.clone()),
@@ -438,12 +441,38 @@ mod shell_tests {
     }
 
     #[test]
+    fn lead_rows_show_the_reply_or_fall_back_to_the_state() -> Result<(), serde_json::Error> {
+        let agents: Vec<AgentView> = serde_json::from_value(json!([
+            {"host":"local", "pane":"a", "state":"working", "said":"Tests passed."},
+            {"host":"peer", "pane":"b", "state":"idle"}
+        ]))?;
+        let navigation = navigation_groups(&board(vec![]), &agents, &[]);
+        let rows: Vec<_> = navigation
+            .repos
+            .iter()
+            .flat_map(|repo| &repo.rows)
+            .map(|row| {
+                (
+                    row.pane.as_deref(),
+                    row.secondary.as_str(),
+                    row.state.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.contains(&(Some("a"), "Tests passed.", "working")));
+        assert!(rows.contains(&(Some("b"), "Idle", "idle")));
+        Ok(())
+    }
+
+    #[test]
     fn a_lead_keeps_its_session_name_and_an_unnamed_lead_uses_task_context() {
         let mut agent = AgentView {
             host: "local".into(),
             pane: "p".to_owned(),
             name: Some("u-0cc2".to_owned()),
             model: None,
+            said: None,
             title: None,
             agent: None,
             state: "idle".to_owned(),

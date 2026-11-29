@@ -25,6 +25,9 @@ pub struct Session {
     /// The latest step, on one line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<String>,
+    /// The agent's final reply, on one line, at most 160 characters
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
 }
 
 impl Session {
@@ -305,6 +308,9 @@ fn transcript(agent: &Agent, old: Option<&Agent>) -> Session {
         (Some(kind), Some(path)) => activity::session_tail(kind, path)
             .map(|(values, reply_id)| Session {
                 reply_id,
+                said: activity::reply(kind, &values)
+                    .as_deref()
+                    .and_then(reply_line),
                 ..session(kind, &values)
             })
             .unwrap_or_default(),
@@ -312,10 +318,97 @@ fn transcript(agent: &Agent, old: Option<&Agent>) -> Session {
     }
 }
 
+fn reply_line(reply: &str) -> Option<String> {
+    const LIMIT: usize = 160;
+    let mut line = reply.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = line.char_indices();
+    if let Some((last, _)) = chars.nth(LIMIT - 1)
+        && chars.next().is_some()
+    {
+        line.truncate(last);
+        line.push('…');
+    }
+    (!line.is_empty()).then_some(line)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::io::Write as _;
+
+    fn check_transcript_replies(
+        kind: &str,
+        records: &[(Value, Option<&str>)],
+    ) -> crate::Result<()> {
+        let dir = crate::temporary::Directory::new()?;
+        let path = dir.path().join("session.jsonl");
+        let mut file = std::fs::File::create(&path)?;
+        let agent: Agent = serde_json::from_value(json!({
+            "pane":"lead", "state":"idle", "agent":kind, "transcript":path
+        }))?;
+        for (record, expected) in records {
+            writeln!(file, "{record}")?;
+            assert_eq!(transcript(&agent, None).said.as_deref(), *expected);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn pi_transcript_says_the_current_turns_reply() -> crate::Result<()> {
+        check_transcript_replies(
+            "pi",
+            &[
+                (
+                    json!({"type":"message","message":{"role":"assistant","content":" \tFirst\n\n reply.  "}}),
+                    Some("First reply."),
+                ),
+                (
+                    json!({"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"call","name":"end_turn","arguments":{"kind":"reply","message":"  Final\u{2003} reply.\t"}}]}}),
+                    Some("First reply."),
+                ),
+                (
+                    json!({"type":"message","message":{"role":"toolResult","toolCallId":"call","toolName":"end_turn","isError":false,"content":"Turn ended."}}),
+                    Some("Final reply."),
+                ),
+                (
+                    json!({"type":"message","message":{"role":"user","content":"Next task."}}),
+                    None,
+                ),
+            ],
+        )
+    }
+
+    #[test]
+    fn claude_transcript_cuts_the_current_turns_reply_by_characters() -> crate::Result<()> {
+        let long = format!("\n {}\t  tail \n", "é".repeat(156));
+        let short = format!("{} ta…", "é".repeat(156));
+        check_transcript_replies(
+            "claude",
+            &[
+                (
+                    json!({"type":"assistant","message":{"id":"first","content":[{"type":"text","text":"Draft."}]}}),
+                    Some("Draft."),
+                ),
+                (
+                    json!({"type":"assistant","message":{"id":"second","content":[{"type":"text","text":long}]}}),
+                    Some(&short),
+                ),
+                (
+                    json!({"type":"assistant","message":{"id":"third","content":[{"type":"tool_use","id":"call","name":"mcp__dogsled__end_turn","input":{"kind":"reply","message":"Claude\n finished."}}]}}),
+                    Some(&short),
+                ),
+                (
+                    json!({"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"call","is_error":false,"content":"Turn ended."}]}}),
+                    Some("Claude finished."),
+                ),
+                (
+                    json!({"type":"user","message":{"role":"user","content":"Next task."}}),
+                    None,
+                ),
+            ],
+        )
+    }
 
     fn newest_first(lines: &[Value]) -> Vec<Value> {
         lines.iter().rev().cloned().collect()
