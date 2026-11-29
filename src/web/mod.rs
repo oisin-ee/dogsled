@@ -6,6 +6,7 @@ pub mod agents;
 pub mod assets;
 mod autonomy;
 pub mod board;
+mod branches;
 pub mod guard;
 pub mod inbox;
 mod live;
@@ -271,6 +272,7 @@ fn router(state: AppState) -> Router {
         .route("/api/board", get(board))
         .route("/api/live", get(live::upgrade))
         .merge(agents::router())
+        .merge(branches::router())
         .merge(activity::router())
         .merge(settings::router())
         .merge(autonomy::router())

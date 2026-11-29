@@ -65,6 +65,14 @@ pub enum PullRequestChecks {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LeadTeam {
     pub lead_id: String,
+    /// Recorded on the host that owns this lead record.
+    #[serde(default)]
+    pub host: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane: Option<String>,
+    /// A current pane whose live terminal matches the record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<AgentAddress>,
     pub members: Vec<TeamMember>,
     pub receipts: Vec<LeadReceipt>,
 }
@@ -121,6 +129,21 @@ pub struct RepositoryDecision {
 pub struct UnledBranch {
     pub host: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
     pub ahead: u64,
     pub pull_request: Option<(u64, PullRequestState)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DropBranchBody {
+    pub host: String,
+    pub item: String,
+    pub branch: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DropBranchReply {
+    pub branch: String,
+    pub discarded: u64,
 }

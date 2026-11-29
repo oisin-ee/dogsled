@@ -451,6 +451,71 @@ fn publication_keeps_closed_and_ended_team_members_in_creation_order() -> Result
     Ok(())
 }
 
+#[test]
+fn lead_team_keeps_receipts_without_members_and_checks_root_terminal() -> Result<()> {
+    let ledger = Ledger::temporary();
+    lead(&ledger, "lead-one");
+    crate::lead_store::update(&ledger, "lead-one", |record| {
+        record.pane = Some("root".into());
+        record.terminal = Some("root-terminal".into());
+        Ok(())
+    })?;
+    crate::store::write(&ledger, |tx| {
+        tx.execute(
+            "INSERT INTO lead_receipts (lead_id, repository, number, member_id, head_ref,
+             workers_closed, jobs_closed, recorded_ms) VALUES
+             ('lead-one','github.com/owner/repo',1,'old-worker','work',1,0,2),
+             ('lead-gone','github.com/owner/repo',2,'old-worker','work',1,0,2)",
+            [],
+        )?;
+        Ok(())
+    })?;
+    let shell = collector_shell();
+    shell.on(
+        "herdr pane list",
+        r#"{"result":{"panes":[{"pane_id":"root"}]}}"#,
+    );
+    let policy = Policy::default();
+    let node = crate::node::Node::new(&shell, &ledger, &policy, "/home");
+    for terminal in ["root-terminal", "reused-terminal"] {
+        shell.on(
+            "herdr agent list",
+            &json!({"result":{"agents":[{
+                "pane_id":"root", "agent":"pi", "agent_status":"idle", "terminal_id":terminal
+            }]}})
+            .to_string(),
+        );
+        let mut collector = Collector::with_scripted_shell();
+        let fleet = Fleet::cold(
+            &shell,
+            &ledger,
+            &policy,
+            "/home".into(),
+            vec![Host::local()],
+        );
+        let mut input = collector.refresh(&node, NOW, false).input;
+        let local = project::Projector::default().inputs(&fleet, &input);
+        project::derive(&local, collector.reports(), &fleet.thresholds(), &mut input)?;
+        let teams: Vec<portal_types::lead_work::LeadTeam> =
+            serde_json::from_value(input.views["portal"]["data"]["lead_teams"].clone())?;
+        assert_eq!(teams.len(), 2);
+        assert_eq!(teams[0].lead_id, "lead-one");
+        assert_eq!(teams[0].host, "local");
+        assert_eq!(teams[0].pane.as_deref(), Some("root"));
+        assert_eq!(teams[0].address.is_some(), terminal == "root-terminal");
+        assert_eq!(
+            teams[0].members,
+            [] as [portal_types::lead_work::TeamMember; 0]
+        );
+        assert_eq!(teams[0].receipts[0].number, 1);
+        assert_eq!(teams[1].lead_id, "lead-gone");
+        assert_eq!(teams[1].pane, None);
+        assert_eq!(teams[1].address, None);
+        assert_eq!(teams[1].receipts[0].number, 2);
+    }
+    Ok(())
+}
+
 #[derive(Debug)]
 struct RecordingGit(Fake);
 impl Shell for RecordingGit {
@@ -511,8 +576,27 @@ fn publishes_unled_branches_from_real_checkout_origins() -> Result<()> {
         "led",
         Some("led-head"),
     );
+    crate::items::record(
+        &ledger,
+        crate::items::Item {
+            id: "unled-worker".into(),
+            kind: "agent".into(),
+            host: "local".into(),
+            pane: "unled-pane".into(),
+            owner_pane: "unled-owner".into(),
+            created_ms: NOW,
+            closed_ms: Some(NOW),
+            branch: Some(crate::done::Branch {
+                repo: checkout.clone(),
+                name: "alpha".into(),
+                ahead: 2,
+                landed: false,
+                gone: None,
+            }),
+            ..Default::default()
+        },
+    )?;
     let marks = [
-        (&checkout, "alpha", 2, None),
         (&checkout, "beta", 4, None),
         (&checkout, "led", 8, Some("worker")),
         (&unknown, "other", 1, None),
@@ -554,31 +638,7 @@ fn publishes_unled_branches_from_real_checkout_origins() -> Result<()> {
             .collect::<Vec<_>>(),
         [(1, None), (2, None), (3, Some("lead-one"))]
     );
-    let mut gaps = Vec::new();
-    let decisions =
-        repository_decisions::merge(std::iter::once(("local", &decisions)), None, &mut gaps)
-            .unwrap();
-    let repo = decisions
-        .iter()
-        .find(|decision| decision.repository == "github.com/owner/repo")
-        .unwrap();
-    assert_eq!(
-        repo.branches
-            .iter()
-            .map(|branch| (branch.name.as_str(), branch.ahead, branch.pull_request))
-            .collect::<Vec<_>>(),
-        [
-            ("alpha", 2, Some((1, State::Open))),
-            ("beta", 4, Some((2, State::Open)))
-        ]
-    );
-    let no_origin = decisions
-        .iter()
-        .find(|decision| decision.repository == unknown)
-        .unwrap();
-    assert_eq!(no_origin.branches[0].pull_request, None);
-    assert_eq!(gaps.len(), 1);
-    assert_eq!(gaps[0].detail, "repository identity unavailable");
+    assert_unled_decisions(&decisions, &unknown);
     cache.refresh(&ledger, NOW + ACTIVE_MS - 1)?;
     let calls = shell.0.calls.lock().unwrap();
     assert_eq!(
@@ -586,6 +646,55 @@ fn publishes_unled_branches_from_real_checkout_origins() -> Result<()> {
         2
     );
     Ok(())
+}
+
+fn assert_unled_decisions(decisions: &repository_decisions::HostDecisions, unknown: &str) {
+    let mut gaps = Vec::new();
+    let decisions = repository_decisions::merge(
+        Some(decisions),
+        std::iter::once(("peer", decisions)),
+        None,
+        &mut gaps,
+    )
+    .unwrap();
+    let repo = decisions
+        .iter()
+        .find(|decision| decision.repository == "github.com/owner/repo")
+        .unwrap();
+    assert_eq!(
+        repo.branches
+            .iter()
+            .map(|branch| (
+                branch.host.as_str(),
+                branch.name.as_str(),
+                branch.item.as_deref(),
+                branch.ahead,
+                branch.pull_request,
+            ))
+            .collect::<Vec<_>>(),
+        [
+            (
+                "local",
+                "alpha",
+                Some("unled-worker"),
+                2,
+                Some((1, State::Open))
+            ),
+            ("local", "beta", None, 4, Some((2, State::Open))),
+            ("peer", "alpha", None, 2, Some((1, State::Open))),
+            ("peer", "beta", None, 4, Some((2, State::Open))),
+        ]
+    );
+    let no_origin = decisions
+        .iter()
+        .find(|decision| decision.repository == unknown)
+        .unwrap();
+    assert_eq!(no_origin.branches[0].pull_request, None);
+    assert_eq!(gaps.len(), 2);
+    assert!(
+        gaps.iter()
+            .all(|gap| gap.detail == "repository identity unavailable")
+    );
 }
 
 #[test]
@@ -683,5 +792,77 @@ fn held_export_distinguishes_older_empty_and_oversized_indexes() {
             .unwrap()
             .iter()
             .all(|call| !call.starts_with("gh "))
+    );
+}
+
+#[test]
+fn decisions_offer_drop_only_for_recorded_agents_and_omit_merged_heads() {
+    use portal_types::lead_work::{PullRequestChecks, PullRequestRow, RepositoryPulls};
+    let row = |state| PullRequestRow {
+        lead_id: None,
+        member_id: Some("worker".into()),
+        number: 7,
+        title: "PR 7".into(),
+        url: "https://github.com/owner/repo/pull/7".into(),
+        state,
+        checks: PullRequestChecks::Success,
+        author: None,
+        head_repository: "owner/repo".into(),
+        head_ref: "feature".into(),
+        head_oid: "head".into(),
+        base_ref: "main".into(),
+        merged_ms: None,
+        merge_oid: None,
+    };
+    let index = |state| PullRequestIndex {
+        repositories: vec![RepositoryPulls {
+            repository: "owner/repo".into(),
+            revision: 1,
+            fetched_ms: Some(NOW),
+            availability: crate::observation::Availability::Available,
+            error: None,
+            pulls: vec![row(state)],
+        }],
+    };
+    let candidate = |droppable, head: Option<&str>| repository_decisions::Candidate {
+        item_id: Some("worker".into()),
+        droppable,
+        branch: crate::done::Branch {
+            repo: "/repo".into(),
+            name: "feature".into(),
+            ahead: 1,
+            landed: false,
+            gone: None,
+        },
+        repository: None,
+        head: head.map(str::to_owned),
+        created_ms: None,
+    };
+    let repo = Some("github.com/owner/repo");
+    let open = candidate(true, Some("head"))
+        .decision(repo, &index(State::Open))
+        .expect("an open pull request leaves a decision");
+    assert_eq!(open.branch.item.as_deref(), Some("worker"));
+    assert_eq!(open.branch.pull_request, Some((7, State::Open)));
+    // An item that expired from the ledger cannot be dropped through the portal route.
+    let expired = candidate(false, Some("head"))
+        .decision(repo, &index(State::Open))
+        .unwrap();
+    assert_eq!(expired.branch.item, None);
+    assert_eq!(expired.item_id.as_deref(), Some("worker"));
+    // The exact head merged: the work landed, so nothing is left to decide.
+    assert!(
+        candidate(true, Some("head"))
+            .decision(repo, &index(State::Merged))
+            .is_none()
+    );
+    // An unknown head cannot prove that the merged pull request holds every commit.
+    assert_eq!(
+        candidate(true, None)
+            .decision(repo, &index(State::Merged))
+            .unwrap()
+            .branch
+            .pull_request,
+        Some((7, State::Merged))
     );
 }

@@ -579,28 +579,23 @@ fn portal_views(
         &mut portal.gaps,
     );
     portal.repository_decisions = repository_decisions::merge(
-        local
-            .repository_decisions
+        local.repository_decisions.as_ref(),
+        reports
             .iter()
-            .map(|decisions| (crate::hosts::LOCAL, decisions))
-            .chain(
-                reports
-                    .iter()
-                    .filter(|report| !report.host.is_local() && report.reachable)
-                    .filter_map(|report| {
-                        let source = input.sources.peers.get(&report.host.id)?;
-                        if source.availability != Availability::Available {
-                            return None;
-                        }
-                        Some((
-                            report.host.label.as_str(),
-                            peer_extensions
-                                .repository_decisions
-                                .get(&report.host.id)?
-                                .as_ref(),
-                        ))
-                    }),
-            ),
+            .filter(|report| !report.host.is_local() && report.reachable)
+            .filter_map(|report| {
+                let source = input.sources.peers.get(&report.host.id)?;
+                if source.availability != Availability::Available {
+                    return None;
+                }
+                Some((
+                    report.host.label.as_str(),
+                    peer_extensions
+                        .repository_decisions
+                        .get(&report.host.id)?
+                        .as_ref(),
+                ))
+            }),
         portal.lead_teams.as_deref(),
         &mut portal.gaps,
     );

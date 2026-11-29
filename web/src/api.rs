@@ -332,6 +332,23 @@ pub async fn decisions(
     read_json(response).await
 }
 
+/// Drop one lead-less branch recorded in this origin's ledger.
+pub(crate) async fn drop_branch(
+    body: &portal_types::lead_work::DropBranchBody,
+) -> Result<portal_types::lead_work::DropBranchReply, String> {
+    let response = Request::post(&format!("{BASE}/api/branches/drop"))
+        .json(body)
+        .map_err(|error| error.to_string())?
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    if response.ok() {
+        response.json().await.map_err(|error| error.to_string())
+    } else {
+        Err(failure(response).await)
+    }
+}
+
 async fn post<T: serde::Serialize>(url: &str, body: &T) -> Result<(), String> {
     let response = Request::post(url)
         .json(body)
