@@ -21,6 +21,7 @@ pub(crate) mod inbox;
 pub(super) mod lead_starts;
 pub(super) mod lead_teams;
 pub(super) mod pull_requests;
+pub(super) mod repository_decisions;
 
 /// Every domain carries its gaps with its data. `None` means no usable input, not empty
 /// success. Retained source values remain useful, but their failures travel with them.
@@ -48,6 +49,7 @@ pub(crate) struct LocalInputs {
     inbox: inbox::OwnerInbox,
     pull_requests: pull_requests::HostPullRequests,
     lead_teams: lead_teams::HostLeadTeams,
+    repository_decisions: Option<repository_decisions::HostDecisions>,
     repos: Option<portal_types::agents::RepoList>,
     models: Option<portal_types::models::ModelCatalogue>,
     gaps: Vec<Gap>,
@@ -221,6 +223,7 @@ impl LocalInputs {
             inbox: inbox::OwnerInbox::Unavailable,
             pull_requests: domain(&input.local, super::pull_requests::DOMAIN).unwrap_or_default(),
             lead_teams: domain(&input.local, lead_teams::DOMAIN).unwrap_or_default(),
+            repository_decisions: domain(&input.local, repository_decisions::DOMAIN).ok(),
             repos,
             models,
             gaps,
@@ -554,20 +557,39 @@ fn portal_views(
         input.published_ms,
     );
     portal.lead_starts = starts;
-    if let lead_teams::HostLeadTeams::Ready {
-        teams,
-        unattributed,
-    } = &local.lead_teams
-    {
-        portal.lead_teams = Some(teams.clone());
-        if *unattributed > 0 {
-            portal.gaps.push(Gap {
-                domain: lead_teams::DOMAIN.into(),
-                availability: Availability::Unavailable,
-                detail: format!("{unattributed} workers or jobs have no provable lead"),
-            });
-        }
-    }
+    portal.lead_teams = lead_teams::merge(
+        &local.lead_teams,
+        reports,
+        &input.sources.peers,
+        &peer_extensions.lead_teams,
+        &mut portal.gaps,
+    );
+    portal.repository_decisions = repository_decisions::merge(
+        local
+            .repository_decisions
+            .iter()
+            .map(|decisions| (crate::hosts::LOCAL, decisions))
+            .chain(
+                reports
+                    .iter()
+                    .filter(|report| !report.host.is_local() && report.reachable)
+                    .filter_map(|report| {
+                        let source = input.sources.peers.get(&report.host.id)?;
+                        if source.availability != Availability::Available {
+                            return None;
+                        }
+                        Some((
+                            report.host.label.as_str(),
+                            peer_extensions
+                                .repository_decisions
+                                .get(&report.host.id)?
+                                .as_ref(),
+                        ))
+                    }),
+            ),
+        portal.lead_teams.as_deref(),
+        &mut portal.gaps,
+    );
     portal.inbox = inbox::merge(
         &local.inbox,
         reports,

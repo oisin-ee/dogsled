@@ -1,5 +1,6 @@
 //! A collector-owned cache. Only bounded background jobs call GitHub.
 
+use super::project::repository_decisions::{self, Candidate, HostDecisions};
 use crate::backoff::Backoff;
 use crate::error::{Error, Result};
 use crate::ledger::Ledger;
@@ -25,10 +26,10 @@ type Branches = BTreeSet<String>;
 
 #[derive(Debug)]
 struct Member {
-    lead_id: String,
-    id: String,
+    lead_id: Option<String>,
+    id: Option<String>,
     head: Option<String>,
-    created_ms: u64,
+    created_ms: Option<u64>,
     live: bool,
 }
 
@@ -40,16 +41,7 @@ fn teams(ledger: &Ledger) -> Result<BTreeMap<String, Team>> {
         for member in crate::lead_history::team(ledger, &lead.id)? {
             // History stores checkout::identity(origin), not a path to a checkout that
             // might have been removed or might never have been on this host.
-            let Some(repository) = member
-                .repository
-                .as_deref()
-                .and_then(|origin| origin.strip_prefix("github.com/"))
-                .filter(|slug| {
-                    slug.split_once('/').is_some_and(|(owner, name)| {
-                        !owner.is_empty() && !name.is_empty() && !name.contains('/')
-                    })
-                })
-            else {
+            let Some(repository) = member.repository.as_deref().and_then(github_slug) else {
                 continue;
             };
             let Some(branch) = member.branch else {
@@ -61,10 +53,10 @@ fn teams(ledger: &Ledger) -> Result<BTreeMap<String, Team>> {
                 .entry(branch)
                 .or_default()
                 .push(Member {
-                    lead_id: lead.id.clone(),
-                    id: member.item_id,
+                    lead_id: Some(lead.id.clone()),
+                    id: Some(member.item_id),
                     head: member.head,
-                    created_ms: member.created_ms,
+                    created_ms: Some(member.created_ms),
                     live: member.closed_ms.is_none()
                         && member.job_ended_ms.is_none()
                         && member.dropped_ms.is_none(),
@@ -74,10 +66,98 @@ fn teams(ledger: &Ledger) -> Result<BTreeMap<String, Team>> {
     Ok(teams)
 }
 
+fn github_slug(identity: &str) -> Option<&str> {
+    let slug = identity.strip_prefix("github.com/")?;
+    let (owner, name) = slug.split_once('/')?;
+    (!owner.is_empty() && !name.is_empty() && !name.contains('/')).then_some(slug)
+}
+
+fn resolve_origin(shell: &dyn Shell, path: &str, timeout: Duration) -> Option<String> {
+    let args = [
+        "-C".into(),
+        path.into(),
+        "remote".into(),
+        "get-url".into(),
+        "origin".into(),
+    ];
+    let result = shell.run_bounded("git", &args, timeout).ok()?;
+    let identity = crate::checkout::identity(result.ok().then(|| result.stdout.trim())?)?;
+    github_slug(&identity)?;
+    Some(identity.to_ascii_lowercase())
+}
+
+type OriginResults = Vec<(String, Option<String>)>;
+
+#[derive(Default, Debug)]
+struct Origins {
+    values: BTreeMap<String, (u64, Option<String>)>,
+    flight: Option<JoinHandle<OriginResults>>,
+}
+
+impl Origins {
+    fn refresh(&mut self, shell: &Arc<dyn Shell>, branches: &[Candidate], now: u64) -> Result<()> {
+        if self.flight.as_ref().is_some_and(JoinHandle::is_finished)
+            && let Some(done) = self.flight.take()
+        {
+            for (path, identity) in done
+                .join()
+                .map_err(|_| Error::Invalid("checkout identity refresh stopped".into()))?
+            {
+                self.values.insert(path, (now, identity));
+            }
+        }
+        let paths: BTreeSet<_> = branches
+            .iter()
+            .filter(|branch| branch.repository.is_none())
+            .map(|branch| branch.branch.repo.as_str())
+            .collect();
+        self.values.retain(|path, _| paths.contains(path.as_str()));
+        if self.flight.is_some() {
+            return Ok(());
+        }
+        let due: Vec<_> = paths
+            .into_iter()
+            .filter(|path| {
+                self.values
+                    .get(*path)
+                    .is_none_or(|(at, _)| now.saturating_sub(*at) >= ACTIVE_MS)
+            })
+            .map(str::to_owned)
+            .collect();
+        if !due.is_empty() {
+            let shell = Arc::clone(shell);
+            let flight = thread::Builder::new()
+                .name("dogsled-pull-origins".into())
+                .spawn(move || {
+                    let started = Instant::now();
+                    due.into_iter()
+                        .map_while(|path| {
+                            let remaining = FETCH_LIMIT.saturating_sub(started.elapsed());
+                            (!remaining.is_zero()).then(|| {
+                                let identity = resolve_origin(shell.as_ref(), &path, remaining);
+                                (path, identity)
+                            })
+                        })
+                        .collect()
+                })?;
+            self.flight = Some(flight);
+        }
+        Ok(())
+    }
+
+    fn repository<'a>(&'a self, branch: &'a Candidate) -> Option<&'a str> {
+        match branch.repository.as_deref() {
+            Some(repository) => github_slug(repository).map(|_| repository),
+            None => self.values.get(&branch.branch.repo)?.1.as_deref(),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct Cache {
     shell: Arc<dyn Shell>,
     repositories: BTreeMap<String, Repository>,
+    origins: Origins,
     rate_limited_until_ms: u64,
 }
 
@@ -86,6 +166,7 @@ impl Default for Cache {
         Self {
             shell: Arc::new(System::default()),
             repositories: BTreeMap::new(),
+            origins: Origins::default(),
             rate_limited_until_ms: 0,
         }
     }
@@ -178,8 +259,50 @@ impl Cache {
         }
     }
 
-    pub(super) fn refresh(&mut self, ledger: &Ledger, now: u64) -> Result<PullRequestIndex> {
-        let teams = teams(ledger)?;
+    pub(super) fn refresh(
+        &mut self,
+        ledger: &Ledger,
+        now: u64,
+    ) -> Result<(PullRequestIndex, HostDecisions)> {
+        let branches = repository_decisions::candidates(ledger, now)?;
+        self.origins.refresh(&self.shell, &branches, now)?;
+        let mut teams = teams(ledger)?;
+        for branch in &branches {
+            let Some(slug) = self.origins.repository(branch).and_then(github_slug) else {
+                continue;
+            };
+            teams
+                .entry(slug.to_ascii_lowercase())
+                .or_default()
+                .entry(branch.branch.name.clone())
+                .or_insert_with(|| {
+                    vec![Member {
+                        lead_id: None,
+                        id: branch.item_id.clone(),
+                        head: branch.head.clone(),
+                        created_ms: branch.created_ms,
+                        live: true,
+                    }]
+                });
+        }
+        let index = self.refresh_repositories(&teams, now);
+        let decisions = HostDecisions {
+            branches: branches
+                .iter()
+                .map(|branch| {
+                    let repository = self.origins.repository(branch).map(str::to_ascii_lowercase);
+                    branch.decision(repository.as_deref(), &index)
+                })
+                .collect(),
+        };
+        Ok((index, decisions))
+    }
+
+    fn refresh_repositories(
+        &mut self,
+        teams: &BTreeMap<String, Team>,
+        now: u64,
+    ) -> PullRequestIndex {
         for (slug, repo) in &mut self.repositories {
             if repo.flight.as_ref().is_some_and(JoinHandle::is_finished)
                 && let Some(handle) = repo.flight.take()
@@ -199,7 +322,7 @@ impl Cache {
         // Hold an in-flight slot even if a branch set temporarily disappears.
         self.repositories
             .retain(|slug, repo| teams.contains_key(slug) || repo.flight.is_some());
-        for (slug, team) in &teams {
+        for (slug, team) in teams {
             let repo = self
                 .repositories
                 .entry(slug.clone())
@@ -223,14 +346,14 @@ impl Cache {
                 Err(error) => repo.failed(now, &Error::Io(error)),
             }
         }
-        Ok(PullRequestIndex {
+        PullRequestIndex {
             repositories: self
                 .repositories
                 .iter()
                 .filter(|(slug, _)| teams.contains_key(*slug))
                 .map(|(_, repo)| repo.view.clone())
                 .collect(),
-        })
+        }
     }
 }
 
@@ -507,9 +630,12 @@ fn attribute(pulls: Vec<Pull>, previous: &RepositoryPulls, team: &Team) -> Vec<P
             None if let [member] = members.as_slice()
                 && member.head.is_none()
                 // Without a saved tip, an older PR might be from a previous use of the ref.
-                && parse_time(&pull.created_at).is_some_and(|at| at >= member.created_ms)
-                && prior.get(&pull.number).is_none_or(|row| row.lead_id.as_deref() == Some(member.lead_id.as_str())
-                    && row.member_id.as_deref() == Some(&member.id)) =>
+                && member.created_ms.is_none_or(|created| {
+                    parse_time(&pull.created_at).is_some_and(|at| at >= created)
+                })
+                && prior.get(&pull.number).is_none_or(|row| {
+                    row.lead_id == member.lead_id && row.member_id == member.id
+                }) =>
             {
                 member
             }
@@ -536,8 +662,8 @@ fn attribute(pulls: Vec<Pull>, previous: &RepositoryPulls, team: &Team) -> Vec<P
             _ => Checks::Unknown,
         };
         rows.push(PullRequestRow {
-            lead_id: Some(member.lead_id.clone()),
-            member_id: Some(member.id.clone()),
+            lead_id: member.lead_id.clone(),
+            member_id: member.id.clone(),
             number: pull.number,
             title: pull.title,
             url: pull.url,

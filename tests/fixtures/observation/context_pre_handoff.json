@@ -127,6 +127,13 @@
       "transfer": 1
     },
     "lead_starts": [],
+    "lead_teams": {
+      "data": {
+        "teams": [],
+        "unattributed": 0
+      },
+      "status": "ready"
+    },
     "models": {
       "error": null,
       "models": [
@@ -155,6 +162,9 @@
     "repos": {
       "error": "gh api user/repos?per_page=100&affiliation=owner,collaborator,organization_member --paginate: exit fake: no scripted response for `gh api user/repos?per_page=100&affiliation=owner,collaborator,organization_member --paginate`",
       "repos": []
+    },
+    "repository_decisions": {
+      "branches": []
     },
     "sidebar_preferences": {},
     "status": {
@@ -358,10 +368,12 @@
       "headroom": 10000,
       "host": 10000,
       "lead_starts": 10000,
+      "lead_teams": 10000,
       "models": 10000,
       "pull_requests": 10000,
       "questions": 10000,
       "repos": 10000,
+      "repository_decisions": 10000,
       "reviews": 10000,
       "sidebar_preferences": 10000,
       "status": 10000,
@@ -1002,6 +1014,7 @@
           "items": []
         },
         "lead_starts": [],
+        "lead_teams": [],
         "published_ms": 10000,
         "pull_requests": {
           "repositories": []
@@ -1010,6 +1023,7 @@
           "error": "gh api user/repos?per_page=100&affiliation=owner,collaborator,organization_member --paginate: exit fake: no scripted response for `gh api user/repos?per_page=100&affiliation=owner,collaborator,organization_member --paginate`",
           "repos": []
         },
+        "repository_decisions": [],
         "revision": 1,
         "version": 2
       },

@@ -175,6 +175,7 @@ fn batches_teams_matches_reused_refs_and_retains_the_complete_result_on_failure(
     assert_eq!(good.pulls[0].state, State::Merged);
     assert_eq!(good.pulls[0].merged_ms, Some(1_796_043_600_000));
     assert_eq!(good.pulls[0].merge_oid.as_deref(), Some("merge-head"));
+    assert_receipt_replay(&ledger, &good);
     assert_eq!(good.pulls[1].checks, Checks::Success);
     assert_eq!(good.pulls[2].state, State::Draft);
     assert_eq!(good.pulls[2].checks, Checks::Unknown);
@@ -222,6 +223,43 @@ fn batches_teams_matches_reused_refs_and_retains_the_complete_result_on_failure(
     assert_eq!(recovered.fetched_ms, Some(reset));
 }
 
+fn assert_receipt_replay(ledger: &Ledger, good: &RepositoryPulls) {
+    let receipts = crate::lead_receipts::list(ledger, "lead-one").unwrap();
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(receipts[0].number, 1);
+    assert_eq!(receipts[0].branch_removed, None);
+    assert_eq!(
+        crate::lead_receipts::refresh(
+            ledger,
+            Some(&PullRequestIndex {
+                repositories: vec![good.clone()]
+            }),
+            NOW + 1
+        )
+        .unwrap(),
+        0
+    );
+    assert_eq!(
+        crate::lead_receipts::list(ledger, "lead-one").unwrap(),
+        receipts
+    );
+    assert_eq!(crate::lead_receipts::list(ledger, "lead-two").unwrap(), []);
+    let mut closed = good.clone();
+    closed.pulls[1].state = State::Closed;
+    assert_eq!(
+        crate::lead_receipts::refresh(
+            ledger,
+            Some(&PullRequestIndex {
+                repositories: vec![closed],
+            }),
+            NOW + 2
+        )
+        .unwrap(),
+        0
+    );
+    assert_eq!(crate::lead_receipts::list(ledger, "lead-two").unwrap(), []);
+}
+
 fn publication(now: u64) -> Publication {
     Publication {
         published_ms: now,
@@ -241,6 +279,236 @@ fn publication(now: u64) -> Publication {
 }
 
 #[test]
+fn publication_keeps_closed_and_ended_team_members_in_creation_order() -> Result<()> {
+    let ledger = Ledger::temporary();
+    lead(&ledger, "lead-one");
+    for (id, kind, time) in [
+        ("live", "agent", 10),
+        ("closed", "agent", 20),
+        ("job", "job", 30),
+        ("unproved", "agent", 40),
+    ] {
+        crate::items::record(
+            &ledger,
+            crate::items::Item {
+                id: id.into(),
+                kind: kind.into(),
+                host: "local".into(),
+                pane: id.into(),
+                name: Some(format!("name-{id}")),
+                owner_pane: "owner".into(),
+                created_ms: time,
+                ..Default::default()
+            },
+        )?;
+    }
+    crate::store::write(&ledger, |tx| {
+        tx.execute(
+            "UPDATE lead_members SET lead_id='lead-one' WHERE item_id <> 'unproved'",
+            [],
+        )?;
+        Ok(())
+    })?;
+    crate::items::close(&ledger, "local", "closed", 80)?;
+    crate::items::job_finished(
+        &ledger,
+        &serde_json::from_value(json!({
+            "id":"job", "cmd":["true"], "cwd":"/repo", "host":"local", "owner":"owner",
+            "pane":"job", "state":"idle", "started_ms":30,"ended_ms":90
+        }))?,
+    )?;
+    let shell = collector_shell();
+    shell.on(
+        "herdr pane list",
+        r#"{"result":{"panes":[{"pane_id":"live"}]}}"#,
+    );
+    let policy = Policy::default();
+    let node = crate::node::Node::new(&shell, &ledger, &policy, "/home");
+    let mut collector = Collector::with_scripted_shell();
+    let mut input = collector.refresh(&node, NOW, false).input;
+    let fleet = Fleet::cold(
+        &shell,
+        &ledger,
+        &policy,
+        "/home".into(),
+        vec![Host::local()],
+    );
+    let local = project::Projector::default().inputs(&fleet, &input);
+    project::derive(&local, collector.reports(), &fleet.thresholds(), &mut input)?;
+    let portal = &input.views["portal"]["data"];
+    let members = portal["lead_teams"][0]["members"].as_array().unwrap();
+    assert_eq!(
+        members
+            .iter()
+            .map(|member| (
+                member["item_id"].as_str().unwrap(),
+                member["state"].as_str().unwrap()
+            ))
+            .collect::<Vec<_>>(),
+        [("live", "working"), ("closed", "closed"), ("job", "ended")]
+    );
+    assert_eq!(members[0]["address"], json!({"host":"local","pane":"live"}));
+    assert_eq!(members[0]["name"], "name-live");
+    assert!(members[1]["address"].is_null());
+    assert_eq!(members[1]["closed_ms"], 80);
+    assert_eq!(members[2]["closed_ms"], 90);
+    assert!(
+        portal["gaps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|gap| gap["detail"] == "1 workers or jobs have no provable lead")
+    );
+    let rows = input.views["board"]["data"]["rows"].as_array().unwrap();
+    assert!(
+        rows.iter()
+            .any(|row| row["id"] == "live" && row["lead_id"] == "lead-one")
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row["id"] == "unproved" && row.get("lead_id").is_none())
+    );
+    Ok(())
+}
+
+#[derive(Debug)]
+struct RecordingGit(Fake);
+impl Shell for RecordingGit {
+    fn run(&self, program: &str, args: &[String]) -> Result<Output> {
+        if program == "git" {
+            self.0
+                .calls
+                .lock()
+                .unwrap()
+                .push(format!("git {}", args.join(" ")));
+            System::default().run(program, args)
+        } else {
+            self.0.run(program, args)
+        }
+    }
+}
+
+fn origin_checkouts(ledger: &Ledger) -> Result<(String, String)> {
+    let checkout = ledger.dir.join("with-origin");
+    let unknown = ledger.dir.join("without-origin");
+    for path in [&checkout, &unknown] {
+        assert!(
+            System::default()
+                .run("git", &["init".into(), path.display().to_string()])?
+                .ok()
+        );
+    }
+    let checkout = checkout.display().to_string();
+    let unknown = unknown.display().to_string();
+    assert!(
+        System::default()
+            .run(
+                "git",
+                &[
+                    "-C".into(),
+                    checkout.clone(),
+                    "remote".into(),
+                    "add".into(),
+                    "origin".into(),
+                    ORIGIN.into()
+                ]
+            )?
+            .ok()
+    );
+    Ok((checkout, unknown))
+}
+
+#[test]
+fn publishes_unled_branches_from_real_checkout_origins() -> Result<()> {
+    let ledger = Ledger::temporary();
+    let (checkout, unknown) = origin_checkouts(&ledger)?;
+    lead(&ledger, "lead-one");
+    member(
+        &ledger,
+        "lead-one",
+        "worker",
+        "agent",
+        "led",
+        Some("led-head"),
+    );
+    let marks = [
+        (&checkout, "alpha", 2, None),
+        (&checkout, "beta", 4, None),
+        (&checkout, "led", 8, Some("worker")),
+        (&unknown, "other", 1, None),
+    ];
+    let marks = marks
+        .into_iter()
+        .map(|(repo, name, ahead, item)| {
+            let mark = serde_json::from_value(json!({"item":item,"pane":name,"marked_ms":NOW,
+            "branch":{"repo":repo,"name":name,"ahead":ahead,"landed":false}}))
+            .unwrap();
+            (name.into(), mark)
+        })
+        .collect();
+    crate::host_store::put_marks(&ledger, &marks)?;
+    let shell = Arc::new(RecordingGit(Fake::new()));
+    shell.0.on(
+        &command(&["led"]),
+        &json!({"data":{"repository":{"b0":{"nodes":[pull(3,"led","led-head")]}}}}).to_string(),
+    );
+    shell.0.on(
+        &command(&["alpha", "beta", "led"]),
+        &json!({"data":{"repository":{
+            "b0":{"nodes":[pull(1,"alpha","a-head"),pull(9,"unrelated","x-head")]},
+            "b1":{"nodes":[pull(2,"beta","b-head")]},"b2":{"nodes":[pull(3,"led","led-head")]}
+        }}})
+        .to_string(),
+    );
+    let mut cache = Cache::with_shell(shell.clone());
+    let (index, decisions) = until(|| {
+        let (index, decisions) = cache.refresh(&ledger, NOW).unwrap();
+        (index.repositories.iter().any(|repo| repo.pulls.len() == 3)).then_some((index, decisions))
+    });
+    assert_eq!(index.repositories[0].repository, "owner/repo");
+    assert_eq!(
+        index.repositories[0]
+            .pulls
+            .iter()
+            .map(|row| (row.number, row.lead_id.as_deref()))
+            .collect::<Vec<_>>(),
+        [(1, None), (2, None), (3, Some("lead-one"))]
+    );
+    let mut gaps = Vec::new();
+    let decisions =
+        repository_decisions::merge(std::iter::once(("local", &decisions)), None, &mut gaps)
+            .unwrap();
+    let repo = decisions
+        .iter()
+        .find(|decision| decision.repository == "github.com/owner/repo")
+        .unwrap();
+    assert_eq!(
+        repo.branches
+            .iter()
+            .map(|branch| (branch.name.as_str(), branch.ahead, branch.pull_request))
+            .collect::<Vec<_>>(),
+        [
+            ("alpha", 2, Some((1, State::Open))),
+            ("beta", 4, Some((2, State::Open)))
+        ]
+    );
+    let no_origin = decisions
+        .iter()
+        .find(|decision| decision.repository == unknown)
+        .unwrap();
+    assert_eq!(no_origin.branches[0].pull_request, None);
+    assert_eq!(gaps.len(), 1);
+    assert_eq!(gaps[0].detail, "repository identity unavailable");
+    cache.refresh(&ledger, NOW + ACTIVE_MS - 1)?;
+    let calls = shell.0.calls.lock().unwrap();
+    assert_eq!(
+        calls.iter().filter(|call| call.starts_with("git ")).count(),
+        2
+    );
+    Ok(())
+}
+
+#[test]
 fn held_export_distinguishes_older_empty_and_oversized_indexes() {
     let ledger = Ledger::temporary();
     let shell = Fake::new();
@@ -254,6 +522,7 @@ fn held_export_distinguishes_older_empty_and_oversized_indexes() {
     let mut publisher = Publisher::new().unwrap();
     let old = peers::Export::of(&publisher.replace(publication(NOW)).unwrap());
     assert!(old.local["host"].get(DOMAIN).is_none());
+    assert!(old.local["host"].get("lead_teams").is_none());
     let mut modern = publication(NOW);
     let empty = HostPullRequests::Ready(PullRequestIndex::default());
     modern
@@ -311,6 +580,15 @@ fn held_export_distinguishes_older_empty_and_oversized_indexes() {
         .unwrap();
         let portal = &input.views["portal"]["data"];
         assert_eq!(portal[DOMAIN], json!({"repositories":[]}));
+        assert!(portal.get("lead_teams").is_none());
+        assert!(
+            portal["gaps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|gap| gap["domain"] == "lead_teams:peer-id"
+                    && gap["availability"] == "unsupported")
+        );
         let gap = portal["gaps"]
             .as_array()
             .unwrap()

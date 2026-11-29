@@ -246,7 +246,7 @@ fn complete_local_facts_include_ownership_todos_capacity_and_diagnostics() {
     let input = collection.input;
     assert_eq!(input.gaps, []);
     assert!(input.views.is_empty(), "fleet projections belong to O6");
-    assert_eq!(input.local.len(), 10);
+    assert_eq!(input.local.len(), 12);
     assert_eq!(input.local["lead_starts"], json!([]));
     assert_eq!(
         input.local["terminals"]["agents"],
@@ -607,7 +607,7 @@ fn cold_collection_failure_is_not_empty_success() {
     let collection = Collector::with_scripted_shell().collect(&fixture.node(), 100);
     assert!(collection.sample.is_err());
     let input = collection.input;
-    assert_eq!(input.local.len(), 6);
+    assert_eq!(input.local.len(), 8);
     assert_eq!(input.local["todos"], json!([]));
     assert_eq!(input.local["sidebar_preferences"], json!({}));
     assert_eq!(
@@ -615,6 +615,8 @@ fn cold_collection_failure_is_not_empty_success() {
         BTreeMap::from([
             ("lead_starts".into(), 100),
             ("pull_requests".into(), 100),
+            ("lead_teams".into(), 100),
+            ("repository_decisions".into(), 100),
             ("todos".into(), 100),
             ("sidebar_preferences".into(), 100),
             ("repos".into(), 100),
@@ -707,7 +709,7 @@ fn failed_host_capture_still_imports_and_publishes_todos() {
     collection.sample.unwrap();
     let mut publisher = Publisher::new().unwrap();
     let frame = publisher.replace(collection.input).unwrap();
-    assert_eq!(frame.local.len(), 7);
+    assert_eq!(frame.local.len(), 9);
     assert_eq!(frame.local["terminals"]["agents"][0]["pane"], "worker");
     assert_eq!(frame.local["todos"][0]["revision"], 7);
     assert_eq!(frame.local["todos"][0]["pane"], "worker");
@@ -716,6 +718,8 @@ fn failed_host_capture_still_imports_and_publishes_todos() {
         BTreeMap::from([
             ("lead_starts".into(), 100),
             ("pull_requests".into(), 100),
+            ("lead_teams".into(), 100),
+            ("repository_decisions".into(), 100),
             ("todos".into(), 100),
             ("terminals".into(), 100),
             ("sidebar_preferences".into(), 100),

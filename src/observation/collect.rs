@@ -6,7 +6,7 @@ mod catalogue;
 #[path = "models.rs"]
 mod models;
 
-use super::project::{lead_teams, pull_requests::HostPullRequests};
+use super::project::{lead_teams, pull_requests::HostPullRequests, repository_decisions};
 use super::pull_requests::{self, Cache};
 use super::timing::{Phases, measure};
 use super::{Availability, Domains, Gap, Publication, Sources};
@@ -369,7 +369,25 @@ impl Collector {
 
     fn refresh_pull_requests(&mut self, ledger: &Ledger, now: u64) {
         const RECEIPTS: &str = "lead_receipts";
-        let index = self.pull_requests.refresh(ledger, now);
+        let index = self
+            .pull_requests
+            .refresh(ledger, now)
+            .map(|(index, decisions)| {
+                self.record(repository_decisions::DOMAIN, now, Ok(decisions));
+                index
+            });
+        if let Err(error) = &index {
+            self.local.remove(repository_decisions::DOMAIN);
+            self.measured.remove(repository_decisions::DOMAIN);
+            self.gaps.insert(
+                repository_decisions::DOMAIN.into(),
+                Gap {
+                    domain: repository_decisions::DOMAIN.into(),
+                    availability: Availability::Failed,
+                    detail: error.to_string(),
+                },
+            );
+        }
         let receipts = crate::lead_receipts::refresh(ledger, index.as_ref().ok(), now);
         match receipts {
             Ok(_) => {

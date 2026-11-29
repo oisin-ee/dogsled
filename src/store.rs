@@ -707,6 +707,28 @@ mod tests {
     }
 
     #[test]
+    fn receipt_revision_upgrades_in_place() -> Result<()> {
+        let ledger = Ledger::temporary();
+        write(&ledger, |tx| sync_items(tx, &[item("keep")]))?;
+        release();
+        let connection = Connection::open(ledger.dir.join("state.db"))?;
+        connection
+            .execute_batch("DROP TABLE lead_receipts; UPDATE store_revision SET revision=12;")?;
+        drop(connection);
+        assert_eq!(items(&ledger)?, json!([item("keep")]));
+        read(&ledger, |tx| {
+            assert_eq!(version(tx)?, 10);
+            assert_eq!(revision(tx)?, 13);
+            assert_eq!(
+                tx.query_row("SELECT count(*) FROM lead_receipts", [], |row| row
+                    .get::<_, i64>(0))?,
+                0
+            );
+            Ok(())
+        })
+    }
+
+    #[test]
     fn a_newer_revision_is_used_and_never_lowered() {
         let ledger = ledger();
         write(&ledger, |tx| sync_items(tx, &[item("keep")])).unwrap();

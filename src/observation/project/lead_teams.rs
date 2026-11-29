@@ -1,5 +1,6 @@
 //! Owner-side team evidence captured from the ledger, then published without I/O.
 
+use super::super::{Availability, Gap, PeerSource};
 use crate::error::Result;
 use crate::hosts::{HostReport, LOCAL};
 use crate::items::Item;
@@ -10,7 +11,7 @@ use portal_types::{
     lead_work::{LeadTeam, TeamMember, TeamMemberKind as Kind, TeamMemberState as State},
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 pub(in crate::observation) const DOMAIN: &str = "lead_teams";
 
@@ -33,6 +34,86 @@ impl HostLeadTeams {
             _ => &[],
         }
     }
+}
+
+pub(super) fn merge(
+    local: &HostLeadTeams,
+    reports: &[HostReport],
+    sources: &BTreeMap<String, PeerSource>,
+    peers: &BTreeMap<String, Arc<HostLeadTeams>>,
+    gaps: &mut Vec<Gap>,
+) -> Option<Vec<LeadTeam>> {
+    let mut merged = None;
+    let mut total_unattributed = 0;
+    let mut append = |value: &HostLeadTeams, host: &str| {
+        if let HostLeadTeams::Ready {
+            teams,
+            unattributed,
+        } = value
+        {
+            total_unattributed += unattributed;
+            let out: &mut Vec<_> = merged.get_or_insert_default();
+            out.extend(teams.iter().cloned().map(|mut team| {
+                for member in &mut team.members {
+                    if let Some(address) = &mut member.address {
+                        if address.host == LOCAL {
+                            address.host = host.into();
+                        } else if let Some(report) = reports.iter().find(|report| {
+                            report.host.id == address.host && live_pane(report, &address.pane)
+                        }) {
+                            address.host.clone_from(&report.host.label);
+                        } else {
+                            member.address = None;
+                        }
+                    }
+                }
+                team
+            }));
+        }
+    };
+    append(local, LOCAL);
+    for report in reports.iter().filter(|report| !report.host.is_local()) {
+        let host = &report.host;
+        let Some(source) = sources.get(&host.id) else {
+            continue;
+        };
+        let (availability, detail) = if !report.reachable {
+            (Availability::Unavailable, "host unreachable".into())
+        } else if source.availability != Availability::Available {
+            (source.availability.clone(), "lead teams unavailable".into())
+        } else {
+            match peers.get(&host.id).map(Arc::as_ref) {
+                Some(ready @ HostLeadTeams::Ready { .. }) => {
+                    append(ready, &host.label);
+                    continue;
+                }
+                Some(HostLeadTeams::TooLarge) => (
+                    Availability::Unavailable,
+                    "lead teams too large to export".into(),
+                ),
+                Some(HostLeadTeams::Unavailable) => {
+                    (Availability::Unavailable, "lead teams unavailable".into())
+                }
+                None => (
+                    Availability::Unsupported,
+                    format!("upgrade {} to show its lead teams", host.label),
+                ),
+            }
+        };
+        gaps.push(Gap {
+            domain: format!("{DOMAIN}:{}", host.id),
+            availability,
+            detail,
+        });
+    }
+    if total_unattributed > 0 {
+        gaps.push(Gap {
+            domain: DOMAIN.into(),
+            availability: Availability::Unavailable,
+            detail: format!("{total_unattributed} workers or jobs have no provable lead"),
+        });
+    }
+    merged
 }
 
 pub(in crate::observation) fn capture(
@@ -83,6 +164,15 @@ pub(in crate::observation) fn capture(
     })
 }
 
+fn live_pane(report: &HostReport, pane: &str) -> bool {
+    report.reachable
+        && report.service == "up"
+        && report
+            .probe
+            .as_ref()
+            .is_some_and(|probe| probe.panes.iter().any(|row| row.pane_id == pane))
+}
+
 fn member(row: Member, item: Option<&Item>, hosts: &[HostReport]) -> TeamMember {
     let state = if row.dropped_ms.is_some() {
         State::Dropped
@@ -98,22 +188,15 @@ fn member(row: Member, item: Option<&Item>, hosts: &[HostReport]) -> TeamMember 
     let address = item
         .filter(|item| item.closed_ms.is_none() && item.dropped_ms.is_none())
         .and_then(|item| {
-            let report = hosts.iter().find(|report| {
-                report.host.id == item.host && report.service == "up" && report.reachable
-            })?;
-            let probe = report.probe.as_ref()?;
-            probe
-                .panes
-                .iter()
-                .any(|pane| pane.pane_id == item.pane)
-                .then(|| AgentAddress {
-                    host: if report.host.is_local() {
-                        LOCAL.into()
-                    } else {
-                        report.host.label.clone()
-                    },
-                    pane: item.pane.clone(),
-                })
+            // Foreign addresses still require the execution host's live pane in compose.
+            (item.host != LOCAL
+                || hosts
+                    .iter()
+                    .any(|report| report.host.is_local() && live_pane(report, &item.pane)))
+            .then(|| AgentAddress {
+                host: item.host.clone(),
+                pane: item.pane.clone(),
+            })
         });
     TeamMember {
         item_id: row.item_id,

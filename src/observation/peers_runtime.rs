@@ -23,6 +23,8 @@ pub(super) struct State {
     ownership: peers::Ownership,
     inbox: Option<Arc<super::project::inbox::OwnerInbox>>,
     pull_requests: Option<Arc<HostPullRequests>>,
+    lead_teams: Option<Arc<super::project::lead_teams::HostLeadTeams>>,
+    repository_decisions: Option<Arc<super::project::repository_decisions::HostDecisions>>,
 }
 
 pub(super) fn receipt(
@@ -205,6 +207,14 @@ impl Observers {
             }
             if let Some(pulls) = state.pull_requests {
                 extensions.pull_requests.insert(host.id.clone(), pulls);
+            }
+            if let Some(teams) = state.lead_teams {
+                extensions.lead_teams.insert(host.id.clone(), teams);
+            }
+            if let Some(decisions) = state.repository_decisions {
+                extensions
+                    .repository_decisions
+                    .insert(host.id.clone(), decisions);
             }
             peer_gaps(host, &report, source, &state.gaps, input, now);
             reports.push(report);
@@ -450,6 +460,12 @@ impl Driver<'_> {
         state.inbox.clone_from(&ingestion.inbox);
         let pulls_changed = state.pull_requests != ingestion.pull_requests;
         state.pull_requests.clone_from(&ingestion.pull_requests);
+        let lead_work_changed = state.lead_teams != ingestion.lead_teams
+            || state.repository_decisions != ingestion.repository_decisions;
+        state.lead_teams.clone_from(&ingestion.lead_teams);
+        state
+            .repository_decisions
+            .clone_from(&ingestion.repository_decisions);
         let gaps = ingestion.gaps();
         let gaps_changed = state.gaps != gaps;
         state.gaps = gaps;
@@ -462,6 +478,7 @@ impl Driver<'_> {
             || ownership_changed
             || inbox_changed
             || pulls_changed
+            || lead_work_changed
             || local_changes != 0
         {
             self.dirty.mark(PEERS | local_changes);
