@@ -1,0 +1,3847 @@
+{
+ "app": "squig",
+ "version": 1,
+ "fileName": "lead-work",
+ "look": {
+  "theme": "graphite",
+  "paper": "subtle",
+  "font": "sans",
+  "grid": false
+ },
+ "nodes": {
+  "title": {
+   "id": "title",
+   "type": "text",
+   "text": "S6 lead work: every row belongs to a lead",
+   "fontSize": 30,
+   "x": 0,
+   "y": -150,
+   "w": 643.6,
+   "h": 39.0,
+   "bold": true,
+   "seed": 724990059,
+   "groupIds": [
+    "lead-work"
+   ]
+  },
+  "subtitle": {
+   "id": "subtitle",
+   "type": "text",
+   "text": "From the north-star book, screens F and G and decisions 3 and 4. Plan: plans/lead-work.md. Desktop frames are 1440 × 900; the narrow frame is under the 1400 px breakpoint.",
+   "fontSize": 16,
+   "x": 0,
+   "y": -100,
+   "w": 1600,
+   "h": 20.8,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 1367709617,
+   "groupIds": [
+    "lead-work"
+   ]
+  },
+  "a-frame": {
+   "id": "a-frame",
+   "type": "component",
+   "kind": "frame",
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "props": {
+    "label": "Lead work / desktop / working lead, PRs tab / 1440 × 900",
+    "preset": "free",
+    "statusBar": false
+   },
+   "seed": 2017805591,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-side": {
+   "id": "a-side",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "light",
+   "x": 0,
+   "y": 0,
+   "w": 280,
+   "h": 900,
+   "seed": 1241403968,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-side-new": {
+   "id": "a-side-new",
+   "type": "text",
+   "text": "+ New conversation",
+   "fontSize": 14,
+   "x": 16,
+   "y": 14,
+   "w": 135.04,
+   "h": 18.2,
+   "bold": true,
+   "seed": 380478028,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-side-needs": {
+   "id": "a-side-needs",
+   "type": "text",
+   "text": "Needs you  1",
+   "fontSize": 12,
+   "x": 16,
+   "y": 50,
+   "w": 78.88,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 1928511396,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-side-repo0": {
+   "id": "a-side-repo0",
+   "type": "text",
+   "text": "rondo",
+   "fontSize": 12,
+   "x": 16,
+   "y": 76,
+   "w": 35.2,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 1093561693,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-row0-0-sel": {
+   "id": "a-row0-0-sel",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "strong",
+   "x": 8,
+   "y": 96,
+   "w": 264,
+   "h": 48,
+   "seed": 952680390,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-row0-0-n": {
+   "id": "a-row0-0-n",
+   "type": "text",
+   "text": "Tactic editor",
+   "fontSize": 14,
+   "x": 20,
+   "y": 100,
+   "w": 98.64,
+   "h": 18.2,
+   "bold": true,
+   "seed": 1989134609,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-row0-0-t": {
+   "id": "a-row0-0-t",
+   "type": "text",
+   "text": "2m",
+   "fontSize": 12,
+   "x": 232,
+   "y": 100,
+   "w": 16.48,
+   "h": 15.6,
+   "ink": "faint",
+   "seed": 200093803,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-row0-0-l": {
+   "id": "a-row0-0-l",
+   "type": "text",
+   "text": "Writing the reorder test for the outline.",
+   "fontSize": 12,
+   "x": 20,
+   "y": 120,
+   "w": 240,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 411150397,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-row0-1-n": {
+   "id": "a-row0-1-n",
+   "type": "text",
+   "text": "Squad sections",
+   "fontSize": 14,
+   "x": 20,
+   "y": 154,
+   "w": 105.92,
+   "h": 18.2,
+   "bold": true,
+   "seed": 2001576742,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-row0-1-t": {
+   "id": "a-row0-1-t",
+   "type": "text",
+   "text": "6m",
+   "fontSize": 12,
+   "x": 232,
+   "y": 154,
+   "w": 16.48,
+   "h": 15.6,
+   "ink": "faint",
+   "seed": 170875484,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-row0-1-l": {
+   "id": "a-row0-1-l",
+   "type": "text",
+   "text": "Landed in main. Pull request 2368 merged.",
+   "fontSize": 12,
+   "x": 20,
+   "y": 174,
+   "w": 240,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 423870986,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-side-repo1": {
+   "id": "a-side-repo1",
+   "type": "text",
+   "text": "dogsled",
+   "fontSize": 12,
+   "x": 16,
+   "y": 216,
+   "w": 47.68,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 908680651,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-row1-0-n": {
+   "id": "a-row1-0-n",
+   "type": "text",
+   "text": "Portal speed",
+   "fontSize": 14,
+   "x": 20,
+   "y": 240,
+   "w": 91.36,
+   "h": 18.2,
+   "bold": true,
+   "seed": 1274011809,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-row1-0-t": {
+   "id": "a-row1-0-t",
+   "type": "text",
+   "text": "1m",
+   "fontSize": 12,
+   "x": 232,
+   "y": 240,
+   "w": 16.48,
+   "h": 15.6,
+   "ink": "faint",
+   "seed": 915216859,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-row1-0-l": {
+   "id": "a-row1-0-l",
+   "type": "text",
+   "text": "S5 channel brief is with a writer.",
+   "fontSize": 12,
+   "x": 20,
+   "y": 260,
+   "w": 240,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 635535757,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-side-repo2": {
+   "id": "a-side-repo2",
+   "type": "text",
+   "text": "zoomies",
+   "fontSize": 12,
+   "x": 16,
+   "y": 302,
+   "w": 47.68,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 790629489,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-row2-0-n": {
+   "id": "a-row2-0-n",
+   "type": "text",
+   "text": "Ride import",
+   "fontSize": 14,
+   "x": 20,
+   "y": 326,
+   "w": 84.08,
+   "h": 18.2,
+   "bold": true,
+   "seed": 206543473,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-row2-0-t": {
+   "id": "a-row2-0-t",
+   "type": "text",
+   "text": "now",
+   "fontSize": 12,
+   "x": 232,
+   "y": 326,
+   "w": 22.72,
+   "h": 15.6,
+   "ink": "faint",
+   "seed": 1898799883,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-row2-0-l": {
+   "id": "a-row2-0-l",
+   "type": "text",
+   "text": "Which GPX field holds the heart rate?",
+   "fontSize": 12,
+   "x": 20,
+   "y": 346,
+   "w": 240,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 1648491357,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-side-cap": {
+   "id": "a-side-cap",
+   "type": "text",
+   "text": "Capacity · 22 of 35 cores free",
+   "fontSize": 12,
+   "x": 16,
+   "y": 866,
+   "w": 191.20000000000002,
+   "h": 15.6,
+   "ink": "faint",
+   "seed": 1685938616,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-hdr": {
+   "id": "a-hdr",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "none",
+   "x": 280,
+   "y": 0,
+   "w": 720,
+   "h": 72,
+   "seed": 1232534056,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-hdr-repo": {
+   "id": "a-hdr-repo",
+   "type": "text",
+   "text": "rondo",
+   "fontSize": 12,
+   "x": 304,
+   "y": 10,
+   "w": 35.2,
+   "h": 15.6,
+   "ink": "muted",
+   "seed": 1346736808,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-hdr-title": {
+   "id": "a-hdr-title",
+   "type": "text",
+   "text": "Tactic editor",
+   "fontSize": 22,
+   "x": 304,
+   "y": 28,
+   "w": 152.72,
+   "h": 28.6,
+   "bold": true,
+   "seed": 1588962581,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-hdr-herdr": {
+   "id": "a-hdr-herdr",
+   "type": "component",
+   "kind": "button",
+   "x": 640,
+   "y": 20,
+   "w": 190,
+   "h": 34,
+   "props": {
+    "label": "Herdr · this Mac ↗",
+    "variant": "outline",
+    "size": "sm"
+   },
+   "seed": 2129924947,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-hdr-status": {
+   "id": "a-hdr-status",
+   "type": "component",
+   "kind": "badge",
+   "x": 844,
+   "y": 25,
+   "w": 132,
+   "h": 24,
+   "props": {
+    "label": "Working · 4m"
+   },
+   "seed": 1279834874,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-m1-who": {
+   "id": "a-m1-who",
+   "type": "text",
+   "text": "11:58  You",
+   "fontSize": 12,
+   "x": 304,
+   "y": 96,
+   "w": 66.4,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 216874738,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-m1-t": {
+   "id": "a-m1-t",
+   "type": "text",
+   "text": "Let a coach drag a tactic step to reorder it, on web and iOS.",
+   "fontSize": 15,
+   "x": 304,
+   "y": 116,
+   "w": 672,
+   "h": 19.5,
+   "fixedW": true,
+   "seed": 1352456538,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-m2-who": {
+   "id": "a-m2-who",
+   "type": "text",
+   "text": "12:01  Tactic editor",
+   "fontSize": 12,
+   "x": 304,
+   "y": 154,
+   "w": 128.8,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 1263354914,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-m2-t": {
+   "id": "a-m2-t",
+   "type": "text",
+   "text": "The core reorder is in a worker. The web drag handle is in a second worker. I will land both as one pull request.",
+   "fontSize": 15,
+   "x": 304,
+   "y": 174,
+   "w": 672,
+   "h": 19.5,
+   "fixedW": true,
+   "seed": 1390044931,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-live": {
+   "id": "a-live",
+   "type": "text",
+   "text": "● Writing the reorder test",
+   "fontSize": 13,
+   "x": 304,
+   "y": 232,
+   "w": 179.76000000000002,
+   "h": 16.9,
+   "ink": "muted",
+   "seed": 963667290,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-comp": {
+   "id": "a-comp",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "paper",
+   "x": 304,
+   "y": 812,
+   "w": 672,
+   "h": 64,
+   "seed": 561325775,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-comp-t": {
+   "id": "a-comp-t",
+   "type": "text",
+   "text": "Message Tactic editor…",
+   "fontSize": 14,
+   "x": 320,
+   "y": 834,
+   "w": 164.16,
+   "h": 18.2,
+   "ink": "faint",
+   "seed": 687084092,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-comp-send": {
+   "id": "a-comp-send",
+   "type": "component",
+   "kind": "icon-button",
+   "x": 924,
+   "y": 824,
+   "w": 40,
+   "h": 40,
+   "props": {
+    "icon": "arrow-up",
+    "variant": "filled"
+   },
+   "seed": 1920881026,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-insp": {
+   "id": "a-insp",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "light",
+   "x": 1000,
+   "y": 0,
+   "w": 440,
+   "h": 900,
+   "seed": 457937731,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-insp-now-h": {
+   "id": "a-insp-now-h",
+   "type": "text",
+   "text": "Now",
+   "fontSize": 12,
+   "x": 1016,
+   "y": 14,
+   "w": 22.72,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 1044832973,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-insp-now": {
+   "id": "a-insp-now",
+   "type": "text",
+   "text": "Working",
+   "fontSize": 15,
+   "x": 1016,
+   "y": 34,
+   "w": 58.6,
+   "h": 19.5,
+   "bold": true,
+   "seed": 1917678458,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-insp-now-d": {
+   "id": "a-insp-now-d",
+   "type": "text",
+   "text": "Writing the reorder test. 2 workers, 1 job.",
+   "fontSize": 12,
+   "x": 1016,
+   "y": 56,
+   "w": 408,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 938520294,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-insp-tabs": {
+   "id": "a-insp-tabs",
+   "type": "component",
+   "kind": "tabs",
+   "x": 1012,
+   "y": 92,
+   "w": 416,
+   "h": 36,
+   "props": {
+    "labels": "Todos 3/5, Team 3, PRs 2, Files 6, Decisions 0",
+    "active": 3
+   },
+   "seed": 698574527,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-pr1": {
+   "id": "a-pr1",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "none",
+   "x": 1012,
+   "y": 144,
+   "w": 416,
+   "h": 78,
+   "seed": 672050461,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-pr1-n": {
+   "id": "a-pr1-n",
+   "type": "text",
+   "text": "#2371",
+   "fontSize": 13,
+   "x": 1024,
+   "y": 154,
+   "w": 37.800000000000004,
+   "h": 16.9,
+   "bold": true,
+   "ink": "muted",
+   "seed": 485662472,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-pr1-t": {
+   "id": "a-pr1-t",
+   "type": "text",
+   "text": "Reorder tactic steps",
+   "fontSize": 14,
+   "x": 1076,
+   "y": 154,
+   "w": 246,
+   "h": 18.2,
+   "fixedW": true,
+   "bold": true,
+   "seed": 1636853362,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-pr1-s": {
+   "id": "a-pr1-s",
+   "type": "component",
+   "kind": "badge",
+   "x": 1332,
+   "y": 154,
+   "w": 84,
+   "h": 22,
+   "props": {
+    "label": "Draft"
+   },
+   "seed": 2146759633,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-pr1-d": {
+   "id": "a-pr1-d",
+   "type": "text",
+   "text": "the lead · checks running 3 of 7 · feat/tactic-reorder",
+   "fontSize": 12,
+   "x": 1076,
+   "y": 194,
+   "w": 336,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 2082960918,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-pr2": {
+   "id": "a-pr2",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "none",
+   "x": 1012,
+   "y": 232,
+   "w": 416,
+   "h": 78,
+   "seed": 822607015,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-pr2-n": {
+   "id": "a-pr2-n",
+   "type": "text",
+   "text": "#2370",
+   "fontSize": 13,
+   "x": 1024,
+   "y": 242,
+   "w": 37.800000000000004,
+   "h": 16.9,
+   "bold": true,
+   "ink": "muted",
+   "seed": 515121489,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-pr2-t": {
+   "id": "a-pr2-t",
+   "type": "text",
+   "text": "Core: step order in the tactic model",
+   "fontSize": 14,
+   "x": 1076,
+   "y": 242,
+   "w": 246,
+   "h": 18.2,
+   "fixedW": true,
+   "bold": true,
+   "seed": 1675024427,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-pr2-s": {
+   "id": "a-pr2-s",
+   "type": "component",
+   "kind": "badge",
+   "x": 1332,
+   "y": 242,
+   "w": 84,
+   "h": 22,
+   "props": {
+    "label": "Open"
+   },
+   "seed": 2108837256,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-pr2-d": {
+   "id": "a-pr2-d",
+   "type": "text",
+   "text": "worker “Outline in the core” · checks pass",
+   "fontSize": 12,
+   "x": 1076,
+   "y": 282,
+   "w": 336,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 2120337487,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "a-pr-note": {
+   "id": "a-pr-note",
+   "type": "text",
+   "text": "Each row opens the pull request on GitHub.\nNewest first. A lead's own pull request is first.",
+   "fontSize": 12,
+   "x": 1016,
+   "y": 326,
+   "w": 408,
+   "h": 31.2,
+   "fixedW": true,
+   "ink": "faint",
+   "seed": 843596946,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "a-working"
+   ]
+  },
+  "b-frame": {
+   "id": "b-frame",
+   "type": "component",
+   "kind": "frame",
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "props": {
+    "label": "Lead work / desktop / finished lead, Landed receipt and one decision / 1440 × 900",
+    "preset": "free",
+    "statusBar": false
+   },
+   "seed": 1236098954,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-side": {
+   "id": "b-side",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "light",
+   "x": 1520,
+   "y": 0,
+   "w": 280,
+   "h": 900,
+   "seed": 1332355310,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-side-new": {
+   "id": "b-side-new",
+   "type": "text",
+   "text": "+ New conversation",
+   "fontSize": 14,
+   "x": 1536,
+   "y": 14,
+   "w": 135.04,
+   "h": 18.2,
+   "bold": true,
+   "seed": 2107251023,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-side-needs": {
+   "id": "b-side-needs",
+   "type": "text",
+   "text": "Needs you  1",
+   "fontSize": 12,
+   "x": 1536,
+   "y": 50,
+   "w": 78.88,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 90991956,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-side-repo0": {
+   "id": "b-side-repo0",
+   "type": "text",
+   "text": "rondo",
+   "fontSize": 12,
+   "x": 1536,
+   "y": 76,
+   "w": 35.2,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 917553069,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-row0-0-n": {
+   "id": "b-row0-0-n",
+   "type": "text",
+   "text": "Tactic editor",
+   "fontSize": 14,
+   "x": 1540,
+   "y": 100,
+   "w": 98.64,
+   "h": 18.2,
+   "bold": true,
+   "seed": 498627090,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-row0-0-t": {
+   "id": "b-row0-0-t",
+   "type": "text",
+   "text": "2m",
+   "fontSize": 12,
+   "x": 1752,
+   "y": 100,
+   "w": 16.48,
+   "h": 15.6,
+   "ink": "faint",
+   "seed": 1624935272,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-row0-0-l": {
+   "id": "b-row0-0-l",
+   "type": "text",
+   "text": "Writing the reorder test for the outline.",
+   "fontSize": 12,
+   "x": 1540,
+   "y": 120,
+   "w": 240,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 1941312318,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-row0-1-sel": {
+   "id": "b-row0-1-sel",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "strong",
+   "x": 1528,
+   "y": 150,
+   "w": 264,
+   "h": 48,
+   "seed": 1916159110,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-row0-1-n": {
+   "id": "b-row0-1-n",
+   "type": "text",
+   "text": "Squad sections",
+   "fontSize": 14,
+   "x": 1540,
+   "y": 154,
+   "w": 105.92,
+   "h": 18.2,
+   "bold": true,
+   "seed": 477763621,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-row0-1-t": {
+   "id": "b-row0-1-t",
+   "type": "text",
+   "text": "6m",
+   "fontSize": 12,
+   "x": 1752,
+   "y": 154,
+   "w": 16.48,
+   "h": 15.6,
+   "ink": "faint",
+   "seed": 1629020511,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-row0-1-l": {
+   "id": "b-row0-1-l",
+   "type": "text",
+   "text": "Landed in main. Pull request 2368 merged.",
+   "fontSize": 12,
+   "x": 1540,
+   "y": 174,
+   "w": 240,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 1920235785,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-side-repo1": {
+   "id": "b-side-repo1",
+   "type": "text",
+   "text": "dogsled",
+   "fontSize": 12,
+   "x": 1536,
+   "y": 216,
+   "w": 47.68,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 1102548795,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-row1-0-n": {
+   "id": "b-row1-0-n",
+   "type": "text",
+   "text": "Portal speed",
+   "fontSize": 14,
+   "x": 1540,
+   "y": 240,
+   "w": 91.36,
+   "h": 18.2,
+   "bold": true,
+   "seed": 551050146,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-row1-0-t": {
+   "id": "b-row1-0-t",
+   "type": "text",
+   "text": "1m",
+   "fontSize": 12,
+   "x": 1752,
+   "y": 240,
+   "w": 16.48,
+   "h": 15.6,
+   "ink": "faint",
+   "seed": 1572512472,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-row1-0-l": {
+   "id": "b-row1-0-l",
+   "type": "text",
+   "text": "S5 channel brief is with a writer.",
+   "fontSize": 12,
+   "x": 1540,
+   "y": 260,
+   "w": 240,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 1322662542,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-side-repo2": {
+   "id": "b-side-repo2",
+   "type": "text",
+   "text": "zoomies",
+   "fontSize": 12,
+   "x": 1536,
+   "y": 302,
+   "w": 47.68,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 1488903809,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-row2-0-n": {
+   "id": "b-row2-0-n",
+   "type": "text",
+   "text": "Ride import",
+   "fontSize": 14,
+   "x": 1540,
+   "y": 326,
+   "w": 84.08,
+   "h": 18.2,
+   "bold": true,
+   "seed": 1735926130,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-row2-0-t": {
+   "id": "b-row2-0-t",
+   "type": "text",
+   "text": "now",
+   "fontSize": 12,
+   "x": 1752,
+   "y": 326,
+   "w": 22.72,
+   "h": 15.6,
+   "ink": "faint",
+   "seed": 437966856,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-row2-0-l": {
+   "id": "b-row2-0-l",
+   "type": "text",
+   "text": "Which GPX field holds the heart rate?",
+   "fontSize": 12,
+   "x": 1540,
+   "y": 346,
+   "w": 240,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 158744670,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-side-cap": {
+   "id": "b-side-cap",
+   "type": "text",
+   "text": "Capacity · 22 of 35 cores free",
+   "fontSize": 12,
+   "x": 1536,
+   "y": 866,
+   "w": 191.20000000000002,
+   "h": 15.6,
+   "ink": "faint",
+   "seed": 256563899,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-hdr": {
+   "id": "b-hdr",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "none",
+   "x": 1800,
+   "y": 0,
+   "w": 720,
+   "h": 72,
+   "seed": 248938744,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-hdr-repo": {
+   "id": "b-hdr-repo",
+   "type": "text",
+   "text": "rondo",
+   "fontSize": 12,
+   "x": 1824,
+   "y": 10,
+   "w": 35.2,
+   "h": 15.6,
+   "ink": "muted",
+   "seed": 997337515,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-hdr-title": {
+   "id": "b-hdr-title",
+   "type": "text",
+   "text": "Squad sections",
+   "fontSize": 22,
+   "x": 1824,
+   "y": 28,
+   "w": 164.16,
+   "h": 28.6,
+   "bold": true,
+   "seed": 1196933908,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-hdr-herdr": {
+   "id": "b-hdr-herdr",
+   "type": "component",
+   "kind": "button",
+   "x": 2160,
+   "y": 20,
+   "w": 190,
+   "h": 34,
+   "props": {
+    "label": "Herdr · momokaya-2 ↗",
+    "variant": "outline",
+    "size": "sm"
+   },
+   "seed": 1729525074,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-hdr-status": {
+   "id": "b-hdr-status",
+   "type": "component",
+   "kind": "badge",
+   "x": 2364,
+   "y": 25,
+   "w": 132,
+   "h": 24,
+   "props": {
+    "label": "Finished"
+   },
+   "seed": 1003907082,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-earlier": {
+   "id": "b-earlier",
+   "type": "text",
+   "text": "↑ Earlier in this thread",
+   "fontSize": 12,
+   "x": 1824,
+   "y": 96,
+   "w": 153.76,
+   "h": 15.6,
+   "ink": "faint",
+   "seed": 2142040575,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-m1-who": {
+   "id": "b-m1-who",
+   "type": "text",
+   "text": "12:02  Squad sections",
+   "fontSize": 12,
+   "x": 1824,
+   "y": 126,
+   "w": 135.04,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 39991569,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-m1-t": {
+   "id": "b-m1-t",
+   "type": "text",
+   "text": "The squad page now groups players by section, and a coach can move a player between sections. All checks pass.",
+   "fontSize": 15,
+   "x": 1824,
+   "y": 146,
+   "w": 672,
+   "h": 19.5,
+   "fixedW": true,
+   "seed": 1443408884,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-receipt": {
+   "id": "b-receipt",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "light",
+   "x": 1824,
+   "y": 204,
+   "w": 672,
+   "h": 64,
+   "seed": 941269808,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-receipt-h": {
+   "id": "b-receipt-h",
+   "type": "text",
+   "text": "✓ Landed in main",
+   "fontSize": 15,
+   "x": 1840,
+   "y": 214,
+   "w": 128.8,
+   "h": 19.5,
+   "bold": true,
+   "seed": 839081409,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-receipt-d": {
+   "id": "b-receipt-d",
+   "type": "text",
+   "text": "Pull request 2368 merged · branch removed · 3 workers and 2 jobs closed",
+   "fontSize": 13,
+   "x": 1840,
+   "y": 240,
+   "w": 640,
+   "h": 16.9,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 1001722346,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-receipt-tag": {
+   "id": "b-receipt-tag",
+   "type": "text",
+   "text": "service receipt, not agent prose",
+   "fontSize": 11,
+   "x": 2250,
+   "y": 216,
+   "w": 187.04000000000002,
+   "h": 14.3,
+   "ink": "faint",
+   "seed": 1022271411,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-m2-who": {
+   "id": "b-m2-who",
+   "type": "text",
+   "text": "12:04  Squad sections",
+   "fontSize": 12,
+   "x": 1824,
+   "y": 290,
+   "w": 135.04,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 1170359233,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-m2-t": {
+   "id": "b-m2-t",
+   "type": "text",
+   "text": "Two older branches in rondo have commits and no lead. I did not start them, so I left them.",
+   "fontSize": 15,
+   "x": 1824,
+   "y": 310,
+   "w": 672,
+   "h": 19.5,
+   "fixedW": true,
+   "seed": 1414403501,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-dec": {
+   "id": "b-dec",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "none",
+   "x": 1824,
+   "y": 368,
+   "w": 672,
+   "h": 176,
+   "stroke": "heavy",
+   "seed": 1952933935,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-dec-h": {
+   "id": "b-dec-h",
+   "type": "text",
+   "text": "Decision · rondo",
+   "fontSize": 12,
+   "x": 1840,
+   "y": 380,
+   "w": 103.84,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 1945076762,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-dec-t": {
+   "id": "b-dec-t",
+   "type": "text",
+   "text": "2 branches have commits and no lead",
+   "fontSize": 16,
+   "x": 1840,
+   "y": 400,
+   "w": 295.2,
+   "h": 20.8,
+   "bold": true,
+   "seed": 1743706197,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-dec-1": {
+   "id": "b-dec-1",
+   "type": "text",
+   "text": "feat/calendar-timetable-ios · 4 commits · pull request closed",
+   "fontSize": 13,
+   "x": 1840,
+   "y": 430,
+   "w": 416.36,
+   "h": 16.9,
+   "ink": "muted",
+   "seed": 1633185098,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-dec-2": {
+   "id": "b-dec-2",
+   "type": "text",
+   "text": "feat/calendar-timetable-web · 3 commits · pull request closed",
+   "fontSize": 13,
+   "x": 1840,
+   "y": 452,
+   "w": 416.36,
+   "h": 16.9,
+   "ink": "muted",
+   "seed": 2018589936,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-dec-land": {
+   "id": "b-dec-land",
+   "type": "component",
+   "kind": "button",
+   "x": 1840,
+   "y": 488,
+   "w": 190,
+   "h": 38,
+   "props": {
+    "label": "Have a lead land them",
+    "variant": "filled"
+   },
+   "seed": 1987872841,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-dec-drop": {
+   "id": "b-dec-drop",
+   "type": "component",
+   "kind": "button",
+   "x": 2044,
+   "y": 488,
+   "w": 120,
+   "h": 38,
+   "props": {
+    "label": "Drop both",
+    "variant": "outline"
+   },
+   "seed": 778655923,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-comp": {
+   "id": "b-comp",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "paper",
+   "x": 1824,
+   "y": 812,
+   "w": 672,
+   "h": 64,
+   "seed": 669078625,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-comp-t": {
+   "id": "b-comp-t",
+   "type": "text",
+   "text": "Message Squad sections…",
+   "fontSize": 14,
+   "x": 1840,
+   "y": 834,
+   "w": 171.44,
+   "h": 18.2,
+   "ink": "faint",
+   "seed": 645600735,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-comp-send": {
+   "id": "b-comp-send",
+   "type": "component",
+   "kind": "icon-button",
+   "x": 2444,
+   "y": 824,
+   "w": 40,
+   "h": 40,
+   "props": {
+    "icon": "arrow-up",
+    "variant": "filled"
+   },
+   "seed": 1805399939,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-insp": {
+   "id": "b-insp",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "light",
+   "x": 2520,
+   "y": 0,
+   "w": 440,
+   "h": 900,
+   "seed": 501211629,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-insp-now-h": {
+   "id": "b-insp-now-h",
+   "type": "text",
+   "text": "Now",
+   "fontSize": 12,
+   "x": 2536,
+   "y": 14,
+   "w": 22.72,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 1238904893,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-insp-now": {
+   "id": "b-insp-now",
+   "type": "text",
+   "text": "Finished",
+   "fontSize": 15,
+   "x": 2536,
+   "y": 34,
+   "w": 66.4,
+   "h": 19.5,
+   "bold": true,
+   "seed": 427477113,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-insp-now-d": {
+   "id": "b-insp-now-d",
+   "type": "text",
+   "text": "Nothing is left open. This thread leaves the list when you close it.",
+   "fontSize": 12,
+   "x": 2536,
+   "y": 56,
+   "w": 408,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 1080982550,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-insp-tabs": {
+   "id": "b-insp-tabs",
+   "type": "component",
+   "kind": "tabs",
+   "x": 2532,
+   "y": 92,
+   "w": 416,
+   "h": 36,
+   "props": {
+    "labels": "Todos 6/6, Team 0, PRs 3, Files 0, Decisions 0",
+    "active": 3
+   },
+   "seed": 809566398,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-pr1": {
+   "id": "b-pr1",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "none",
+   "x": 2532,
+   "y": 144,
+   "w": 416,
+   "h": 78,
+   "seed": 1873729485,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-pr1-n": {
+   "id": "b-pr1-n",
+   "type": "text",
+   "text": "#2368",
+   "fontSize": 13,
+   "x": 2544,
+   "y": 154,
+   "w": 37.800000000000004,
+   "h": 16.9,
+   "bold": true,
+   "ink": "muted",
+   "seed": 756712853,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-pr1-t": {
+   "id": "b-pr1-t",
+   "type": "text",
+   "text": "Group the squad by section",
+   "fontSize": 14,
+   "x": 2596,
+   "y": 154,
+   "w": 246,
+   "h": 18.2,
+   "fixedW": true,
+   "bold": true,
+   "seed": 1350073583,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-pr1-s": {
+   "id": "b-pr1-s",
+   "type": "component",
+   "kind": "badge",
+   "x": 2852,
+   "y": 154,
+   "w": 84,
+   "h": 22,
+   "props": {
+    "label": "Merged"
+   },
+   "seed": 1310517580,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-pr1-d": {
+   "id": "b-pr1-d",
+   "type": "text",
+   "text": "the lead · merged 12:01",
+   "fontSize": 12,
+   "x": 2596,
+   "y": 194,
+   "w": 336,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 1305439371,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-pr2": {
+   "id": "b-pr2",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "none",
+   "x": 2532,
+   "y": 232,
+   "w": 416,
+   "h": 78,
+   "seed": 1990690423,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-pr2-n": {
+   "id": "b-pr2-n",
+   "type": "text",
+   "text": "#2364",
+   "fontSize": 13,
+   "x": 2544,
+   "y": 242,
+   "w": 37.800000000000004,
+   "h": 16.9,
+   "bold": true,
+   "ink": "muted",
+   "seed": 794573772,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-pr2-t": {
+   "id": "b-pr2-t",
+   "type": "text",
+   "text": "iOS: section headers in the squad",
+   "fontSize": 14,
+   "x": 2596,
+   "y": 242,
+   "w": 246,
+   "h": 18.2,
+   "fixedW": true,
+   "bold": true,
+   "seed": 1379844790,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-pr2-s": {
+   "id": "b-pr2-s",
+   "type": "component",
+   "kind": "badge",
+   "x": 2852,
+   "y": 242,
+   "w": 84,
+   "h": 22,
+   "props": {
+    "label": "Merged"
+   },
+   "seed": 1280988949,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-pr2-d": {
+   "id": "b-pr2-d",
+   "type": "text",
+   "text": "worker “iOS squad” · merged 11:52",
+   "fontSize": 12,
+   "x": 2596,
+   "y": 282,
+   "w": 336,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 1334432466,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-pr3": {
+   "id": "b-pr3",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "none",
+   "x": 2532,
+   "y": 320,
+   "w": 416,
+   "h": 78,
+   "seed": 27309793,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-pr3-n": {
+   "id": "b-pr3-n",
+   "type": "text",
+   "text": "#2361",
+   "fontSize": 13,
+   "x": 2544,
+   "y": 330,
+   "w": 37.800000000000004,
+   "h": 16.9,
+   "bold": true,
+   "ink": "muted",
+   "seed": 782127611,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-pr3-t": {
+   "id": "b-pr3-t",
+   "type": "text",
+   "text": "Core: sections in the squad model",
+   "fontSize": 14,
+   "x": 2596,
+   "y": 330,
+   "w": 246,
+   "h": 18.2,
+   "fixedW": true,
+   "bold": true,
+   "seed": 1409067137,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-pr3-s": {
+   "id": "b-pr3-s",
+   "type": "component",
+   "kind": "badge",
+   "x": 2852,
+   "y": 330,
+   "w": 84,
+   "h": 22,
+   "props": {
+    "label": "Merged"
+   },
+   "seed": 1301822754,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "b-pr3-d": {
+   "id": "b-pr3-d",
+   "type": "text",
+   "text": "worker “Core sections” · merged 11:40",
+   "fontSize": 12,
+   "x": 2596,
+   "y": 370,
+   "w": 336,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 1313585381,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "b-finished"
+   ]
+  },
+  "c-frame": {
+   "id": "c-frame",
+   "type": "component",
+   "kind": "frame",
+   "x": 0,
+   "y": 1000,
+   "w": 1280,
+   "h": 800,
+   "props": {
+    "label": "Lead work / narrow (under 1400 px) / PRs as a tab / 1280 × 800",
+    "preset": "free",
+    "statusBar": false
+   },
+   "seed": 1876579390,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-side": {
+   "id": "c-side",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "light",
+   "x": 0,
+   "y": 1000,
+   "w": 280,
+   "h": 800,
+   "seed": 70710091,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-side-new": {
+   "id": "c-side-new",
+   "type": "text",
+   "text": "+ New conversation",
+   "fontSize": 14,
+   "x": 16,
+   "y": 1014,
+   "w": 135.04,
+   "h": 18.2,
+   "bold": true,
+   "seed": 307786353,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-side-needs": {
+   "id": "c-side-needs",
+   "type": "text",
+   "text": "Needs you  1",
+   "fontSize": 12,
+   "x": 16,
+   "y": 1050,
+   "w": 78.88,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 516497723,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-side-repo0": {
+   "id": "c-side-repo0",
+   "type": "text",
+   "text": "rondo",
+   "fontSize": 12,
+   "x": 16,
+   "y": 1076,
+   "w": 35.2,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 756413378,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-row0-0-sel": {
+   "id": "c-row0-0-sel",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "strong",
+   "x": 8,
+   "y": 1096,
+   "w": 264,
+   "h": 48,
+   "seed": 1425219929,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-row0-0-n": {
+   "id": "c-row0-0-n",
+   "type": "text",
+   "text": "Tactic editor",
+   "fontSize": 14,
+   "x": 20,
+   "y": 1100,
+   "w": 98.64,
+   "h": 18.2,
+   "bold": true,
+   "seed": 1920604460,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-row0-0-t": {
+   "id": "c-row0-0-t",
+   "type": "text",
+   "text": "2m",
+   "fontSize": 12,
+   "x": 232,
+   "y": 1100,
+   "w": 16.48,
+   "h": 15.6,
+   "ink": "faint",
+   "seed": 253288534,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-row0-0-l": {
+   "id": "c-row0-0-l",
+   "type": "text",
+   "text": "Writing the reorder test for the outline.",
+   "fontSize": 12,
+   "x": 20,
+   "y": 1120,
+   "w": 240,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 477394944,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-row0-1-n": {
+   "id": "c-row0-1-n",
+   "type": "text",
+   "text": "Squad sections",
+   "fontSize": 14,
+   "x": 20,
+   "y": 1154,
+   "w": 105.92,
+   "h": 18.2,
+   "bold": true,
+   "seed": 1941467931,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-row0-1-t": {
+   "id": "c-row0-1-t",
+   "type": "text",
+   "text": "6m",
+   "fontSize": 12,
+   "x": 232,
+   "y": 1154,
+   "w": 16.48,
+   "h": 15.6,
+   "ink": "faint",
+   "seed": 249203297,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-row0-1-l": {
+   "id": "c-row0-1-l",
+   "type": "text",
+   "text": "Landed in main. Pull request 2368 merged.",
+   "fontSize": 12,
+   "x": 20,
+   "y": 1174,
+   "w": 240,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 498471479,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-side-repo1": {
+   "id": "c-side-repo1",
+   "type": "text",
+   "text": "dogsled",
+   "fontSize": 12,
+   "x": 16,
+   "y": 1216,
+   "w": 47.68,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 1511179092,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-row1-0-n": {
+   "id": "c-row1-0-n",
+   "type": "text",
+   "text": "Portal speed",
+   "fontSize": 14,
+   "x": 20,
+   "y": 1240,
+   "w": 91.36,
+   "h": 18.2,
+   "bold": true,
+   "seed": 1327116444,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-row1-0-t": {
+   "id": "c-row1-0-t",
+   "type": "text",
+   "text": "1m",
+   "fontSize": 12,
+   "x": 232,
+   "y": 1240,
+   "w": 16.48,
+   "h": 15.6,
+   "ink": "faint",
+   "seed": 846776806,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-row1-0-l": {
+   "id": "c-row1-0-l",
+   "type": "text",
+   "text": "S5 channel brief is with a writer.",
+   "fontSize": 12,
+   "x": 20,
+   "y": 1260,
+   "w": 240,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 554979760,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-side-repo2": {
+   "id": "c-side-repo2",
+   "type": "text",
+   "text": "zoomies",
+   "fontSize": 12,
+   "x": 16,
+   "y": 1302,
+   "w": 47.68,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 1125880558,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-row2-0-n": {
+   "id": "c-row2-0-n",
+   "type": "text",
+   "text": "Ride import",
+   "fontSize": 14,
+   "x": 20,
+   "y": 1326,
+   "w": 84.08,
+   "h": 18.2,
+   "bold": true,
+   "seed": 146426444,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-row2-0-t": {
+   "id": "c-row2-0-t",
+   "type": "text",
+   "text": "now",
+   "fontSize": 12,
+   "x": 232,
+   "y": 1326,
+   "w": 22.72,
+   "h": 15.6,
+   "ink": "faint",
+   "seed": 1977135926,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-row2-0-l": {
+   "id": "c-row2-0-l",
+   "type": "text",
+   "text": "Which GPX field holds the heart rate?",
+   "fontSize": 12,
+   "x": 20,
+   "y": 1346,
+   "w": 240,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 1723083616,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-side-cap": {
+   "id": "c-side-cap",
+   "type": "text",
+   "text": "Capacity · 22 of 35 cores free",
+   "fontSize": 12,
+   "x": 16,
+   "y": 1766,
+   "w": 191.20000000000002,
+   "h": 15.6,
+   "ink": "faint",
+   "seed": 1619571077,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-hdr": {
+   "id": "c-hdr",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "none",
+   "x": 280,
+   "y": 1000,
+   "w": 1000,
+   "h": 72,
+   "seed": 867608904,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-hdr-repo": {
+   "id": "c-hdr-repo",
+   "type": "text",
+   "text": "rondo",
+   "fontSize": 12,
+   "x": 304,
+   "y": 1010,
+   "w": 35.2,
+   "h": 15.6,
+   "ink": "muted",
+   "seed": 1420837525,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-hdr-title": {
+   "id": "c-hdr-title",
+   "type": "text",
+   "text": "Tactic editor",
+   "fontSize": 22,
+   "x": 304,
+   "y": 1028,
+   "w": 152.72,
+   "h": 28.6,
+   "bold": true,
+   "seed": 114891988,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-hdr-herdr": {
+   "id": "c-hdr-herdr",
+   "type": "component",
+   "kind": "button",
+   "x": 920,
+   "y": 1020,
+   "w": 190,
+   "h": 34,
+   "props": {
+    "label": "Herdr · this Mac ↗",
+    "variant": "outline",
+    "size": "sm"
+   },
+   "seed": 647539346,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-hdr-status": {
+   "id": "c-hdr-status",
+   "type": "component",
+   "kind": "badge",
+   "x": 1124,
+   "y": 1025,
+   "w": 132,
+   "h": 24,
+   "props": {
+    "label": "Working · 4m"
+   },
+   "seed": 544416869,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-hdr-tabs": {
+   "id": "c-hdr-tabs",
+   "type": "component",
+   "kind": "tabs",
+   "x": 304,
+   "y": 1076,
+   "w": 952,
+   "h": 36,
+   "props": {
+    "labels": "Chat, Todos 3/5, Team 3, PRs 2, Files 6, Decisions 0",
+    "active": 4
+   },
+   "seed": 438802697,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-pr1": {
+   "id": "c-pr1",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "none",
+   "x": 304,
+   "y": 1136,
+   "w": 952,
+   "h": 78,
+   "seed": 1389297277,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-pr1-n": {
+   "id": "c-pr1-n",
+   "type": "text",
+   "text": "#2371",
+   "fontSize": 13,
+   "x": 316,
+   "y": 1146,
+   "w": 37.800000000000004,
+   "h": 16.9,
+   "bold": true,
+   "ink": "muted",
+   "seed": 191729185,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-pr1-t": {
+   "id": "c-pr1-t",
+   "type": "text",
+   "text": "Reorder tactic steps",
+   "fontSize": 14,
+   "x": 368,
+   "y": 1146,
+   "w": 782,
+   "h": 18.2,
+   "fixedW": true,
+   "bold": true,
+   "seed": 1980725083,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-pr1-s": {
+   "id": "c-pr1-s",
+   "type": "component",
+   "kind": "badge",
+   "x": 1160,
+   "y": 1146,
+   "w": 84,
+   "h": 22,
+   "props": {
+    "label": "Draft"
+   },
+   "seed": 1751900920,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-pr1-d": {
+   "id": "c-pr1-d",
+   "type": "text",
+   "text": "the lead · checks running 3 of 7 · feat/tactic-reorder",
+   "fontSize": 12,
+   "x": 368,
+   "y": 1186,
+   "w": 872,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 1807247167,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-pr2": {
+   "id": "c-pr2",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "none",
+   "x": 304,
+   "y": 1224,
+   "w": 952,
+   "h": 78,
+   "seed": 1271377863,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-pr2-n": {
+   "id": "c-pr2-n",
+   "type": "text",
+   "text": "#2370",
+   "fontSize": 13,
+   "x": 316,
+   "y": 1234,
+   "w": 37.800000000000004,
+   "h": 16.9,
+   "bold": true,
+   "ink": "muted",
+   "seed": 153825400,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-pr2-t": {
+   "id": "c-pr2-t",
+   "type": "text",
+   "text": "Core: step order in the tactic model",
+   "fontSize": 14,
+   "x": 368,
+   "y": 1234,
+   "w": 782,
+   "h": 18.2,
+   "fixedW": true,
+   "bold": true,
+   "seed": 1950992642,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-pr2-s": {
+   "id": "c-pr2-s",
+   "type": "component",
+   "kind": "badge",
+   "x": 1160,
+   "y": 1234,
+   "w": 84,
+   "h": 22,
+   "props": {
+    "label": "Open"
+   },
+   "seed": 1781357729,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-pr2-d": {
+   "id": "c-pr2-d",
+   "type": "text",
+   "text": "worker “Outline in the core” · checks pass",
+   "fontSize": 12,
+   "x": 368,
+   "y": 1274,
+   "w": 872,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 1778309478,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "c-note": {
+   "id": "c-note",
+   "type": "text",
+   "text": "Below 1400 px the right panel's tabs join Chat in the header, as today. PRs is one more tab.",
+   "fontSize": 12,
+   "x": 304,
+   "y": 1318,
+   "w": 952,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "faint",
+   "seed": 1745490666,
+   "groupIds": [
+    "lead-work",
+    "narrow",
+    "c-narrow"
+   ]
+  },
+  "d-title": {
+   "id": "d-title",
+   "type": "text",
+   "text": "Sidebar: every row is a lead",
+   "fontSize": 20,
+   "x": 1520,
+   "y": 1020,
+   "w": 295.2,
+   "h": 26.0,
+   "bold": true,
+   "seed": 884157974,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-before": {
+   "id": "d-before",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "light",
+   "x": 1520,
+   "y": 1060,
+   "w": 300,
+   "h": 640,
+   "dashed": true,
+   "seed": 1980814713,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-before-h": {
+   "id": "d-before-h",
+   "type": "text",
+   "text": "Today (removed)",
+   "fontSize": 13,
+   "x": 1536,
+   "y": 1072,
+   "w": 105.4,
+   "h": 16.9,
+   "bold": true,
+   "ink": "muted",
+   "seed": 719238030,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-b0": {
+   "id": "d-b0",
+   "type": "text",
+   "text": "Repository unknown",
+   "fontSize": 13,
+   "x": 1536,
+   "y": 1104,
+   "w": 125.68,
+   "h": 16.9,
+   "bold": true,
+   "seed": 1418154866,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-b1": {
+   "id": "d-b1",
+   "type": "text",
+   "text": "  w1D1:p7 · job · owner unavailable",
+   "fontSize": 13,
+   "x": 1536,
+   "y": 1134,
+   "w": 240.6,
+   "h": 16.9,
+   "ink": "muted",
+   "seed": 595616740,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-b2": {
+   "id": "d-b2",
+   "type": "text",
+   "text": "  r-17957… · resource hold",
+   "fontSize": 13,
+   "x": 1536,
+   "y": 1164,
+   "w": 179.76000000000002,
+   "h": 16.9,
+   "ink": "muted",
+   "seed": 982069854,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-b3": {
+   "id": "d-b3",
+   "type": "text",
+   "text": "Branches to review  13",
+   "fontSize": 13,
+   "x": 1536,
+   "y": 1194,
+   "w": 152.72,
+   "h": 16.9,
+   "bold": true,
+   "seed": 1301152456,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-b4": {
+   "id": "d-b4",
+   "type": "text",
+   "text": "  fix/review",
+   "fontSize": 13,
+   "x": 1536,
+   "y": 1224,
+   "w": 85.12,
+   "h": 16.9,
+   "ink": "muted",
+   "seed": 1407883115,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-b5": {
+   "id": "d-b5",
+   "type": "text",
+   "text": "  feat/calendar-timetable-ios",
+   "fontSize": 13,
+   "x": 1536,
+   "y": 1254,
+   "w": 200.04000000000002,
+   "h": 16.9,
+   "ink": "muted",
+   "seed": 619554813,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-b6": {
+   "id": "d-b6",
+   "type": "text",
+   "text": "  perf/live-socket",
+   "fontSize": 13,
+   "x": 1536,
+   "y": 1284,
+   "w": 125.68,
+   "h": 16.9,
+   "ink": "muted",
+   "seed": 1038415431,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-b7": {
+   "id": "d-b7",
+   "type": "text",
+   "text": "rondo",
+   "fontSize": 13,
+   "x": 1536,
+   "y": 1314,
+   "w": 37.800000000000004,
+   "h": 16.9,
+   "bold": true,
+   "seed": 1256441553,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-b8": {
+   "id": "d-b8",
+   "type": "text",
+   "text": "  Tactic editor · 3/5 · opus · local",
+   "fontSize": 13,
+   "x": 1536,
+   "y": 1344,
+   "w": 247.36,
+   "h": 16.9,
+   "ink": "muted",
+   "seed": 1516034880,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-b9": {
+   "id": "d-b9",
+   "type": "text",
+   "text": "  Job · owner unavailable",
+   "fontSize": 13,
+   "x": 1536,
+   "y": 1374,
+   "w": 173.0,
+   "h": 16.9,
+   "ink": "muted",
+   "seed": 760998870,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-after": {
+   "id": "d-after",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "light",
+   "x": 1880,
+   "y": 1060,
+   "w": 300,
+   "h": 640,
+   "seed": 381753404,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-after-h": {
+   "id": "d-after-h",
+   "type": "text",
+   "text": "End state",
+   "fontSize": 13,
+   "x": 1896,
+   "y": 1072,
+   "w": 64.84,
+   "h": 16.9,
+   "bold": true,
+   "ink": "muted",
+   "seed": 1107645970,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-a-r0": {
+   "id": "d-a-r0",
+   "type": "text",
+   "text": "rondo",
+   "fontSize": 12,
+   "x": 1896,
+   "y": 1104,
+   "w": 35.2,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 321481047,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-a0-0-n": {
+   "id": "d-a0-0-n",
+   "type": "text",
+   "text": "Tactic editor",
+   "fontSize": 14,
+   "x": 1896,
+   "y": 1128,
+   "w": 98.64,
+   "h": 18.2,
+   "bold": true,
+   "seed": 24365518,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-a0-0-l": {
+   "id": "d-a0-0-l",
+   "type": "text",
+   "text": "Writing the reorder test for the outline.",
+   "fontSize": 12,
+   "x": 1896,
+   "y": 1148,
+   "w": 268,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 1870506210,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-a0-1-n": {
+   "id": "d-a0-1-n",
+   "type": "text",
+   "text": "Squad sections",
+   "fontSize": 14,
+   "x": 1896,
+   "y": 1182,
+   "w": 105.92,
+   "h": 18.2,
+   "bold": true,
+   "seed": 11641849,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-a0-1-l": {
+   "id": "d-a0-1-l",
+   "type": "text",
+   "text": "Landed in main. Pull request 2368 merged.",
+   "fontSize": 12,
+   "x": 1896,
+   "y": 1202,
+   "w": 268,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 1858061013,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-a-r1": {
+   "id": "d-a-r1",
+   "type": "text",
+   "text": "dogsled",
+   "fontSize": 12,
+   "x": 1896,
+   "y": 1236,
+   "w": 47.68,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 1680759233,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-a1-0-n": {
+   "id": "d-a1-0-n",
+   "type": "text",
+   "text": "Portal speed",
+   "fontSize": 14,
+   "x": 1896,
+   "y": 1260,
+   "w": 91.36,
+   "h": 18.2,
+   "bold": true,
+   "seed": 1007935614,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-a1-0-l": {
+   "id": "d-a1-0-l",
+   "type": "text",
+   "text": "S5 channel brief is with a writer.",
+   "fontSize": 12,
+   "x": 1896,
+   "y": 1280,
+   "w": 268,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 1377665362,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-a-r2": {
+   "id": "d-a-r2",
+   "type": "text",
+   "text": "zoomies",
+   "fontSize": 12,
+   "x": 1896,
+   "y": 1314,
+   "w": 47.68,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 2099710075,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-a2-0-n": {
+   "id": "d-a2-0-n",
+   "type": "text",
+   "text": "Ride import",
+   "fontSize": 14,
+   "x": 1896,
+   "y": 1338,
+   "w": 84.08,
+   "h": 18.2,
+   "bold": true,
+   "seed": 2075368110,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-a2-0-l": {
+   "id": "d-a2-0-l",
+   "type": "text",
+   "text": "Which GPX field holds the heart rate?",
+   "fontSize": 12,
+   "x": 1896,
+   "y": 1358,
+   "w": 268,
+   "h": 15.6,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 364772226,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "d-rules": {
+   "id": "d-rules",
+   "type": "text",
+   "text": "Rules\n1. A row is a lead: its name and the last thing it said.\n2. Workers and jobs live in the lead's Team tab, never as rows.\n3. A worker that asks shows under its lead's row as Needs you.\n4. No 'Repository unknown': the service removes a record with no lead\n   and no checkout. A lead with no repository groups under 'Other'.\n5. No 'Branches to review': a lead ends with a Landed receipt;\n   a branch with commits and no lead is one decision per repository.\n6. A hold of finished work is a diagnostic in dogsled status, not a row.",
+   "fontSize": 14,
+   "x": 2240,
+   "y": 1060,
+   "w": 620,
+   "h": 163.8,
+   "fixedW": true,
+   "seed": 371183425,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "d-sidebar"
+   ]
+  },
+  "e-title": {
+   "id": "e-title",
+   "type": "text",
+   "text": "PRs tab: states",
+   "fontSize": 20,
+   "x": 0,
+   "y": 1900,
+   "w": 160.0,
+   "h": 26.0,
+   "bold": true,
+   "seed": 314844578,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "e-pr-states"
+   ]
+  },
+  "e1-box": {
+   "id": "e1-box",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "light",
+   "x": 0,
+   "y": 1940,
+   "w": 380,
+   "h": 200,
+   "seed": 1342851255,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "e-pr-states"
+   ]
+  },
+  "e1-h": {
+   "id": "e1-h",
+   "type": "text",
+   "text": "First read, nothing known yet",
+   "fontSize": 13,
+   "x": 16,
+   "y": 1954,
+   "w": 200.04000000000002,
+   "h": 16.9,
+   "bold": true,
+   "seed": 1800856591,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "e-pr-states"
+   ]
+  },
+  "e1-l0": {
+   "id": "e1-l0",
+   "type": "text",
+   "text": "Reading pull requests from GitHub…",
+   "fontSize": 13,
+   "x": 16,
+   "y": 1988,
+   "w": 348,
+   "h": 16.9,
+   "fixedW": true,
+   "ink": "faint",
+   "seed": 6508880,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "e-pr-states"
+   ]
+  },
+  "e2-box": {
+   "id": "e2-box",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "light",
+   "x": 400,
+   "y": 1940,
+   "w": 380,
+   "h": 200,
+   "seed": 397029991,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "e-pr-states"
+   ]
+  },
+  "e2-h": {
+   "id": "e2-h",
+   "type": "text",
+   "text": "Known, refresh failed",
+   "fontSize": 13,
+   "x": 416,
+   "y": 1954,
+   "w": 145.96,
+   "h": 16.9,
+   "bold": true,
+   "seed": 1762679382,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "e-pr-states"
+   ]
+  },
+  "e2-l0": {
+   "id": "e2-l0",
+   "type": "text",
+   "text": "#2371 Reorder tactic steps · Draft",
+   "fontSize": 13,
+   "x": 416,
+   "y": 1988,
+   "w": 348,
+   "h": 16.9,
+   "fixedW": true,
+   "seed": 316079806,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "e-pr-states"
+   ]
+  },
+  "e2-l1": {
+   "id": "e2-l1",
+   "type": "text",
+   "text": "Last read 4m ago. GitHub did not answer; retrying.",
+   "fontSize": 13,
+   "x": 416,
+   "y": 2032,
+   "w": 348,
+   "h": 16.9,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 1708248616,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "e-pr-states"
+   ]
+  },
+  "e3-box": {
+   "id": "e3-box",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "light",
+   "x": 800,
+   "y": 1940,
+   "w": 380,
+   "h": 200,
+   "seed": 717888471,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "e-pr-states"
+   ]
+  },
+  "e3-h": {
+   "id": "e3-h",
+   "type": "text",
+   "text": "None yet",
+   "fontSize": 13,
+   "x": 816,
+   "y": 1954,
+   "w": 58.08,
+   "h": 16.9,
+   "bold": true,
+   "seed": 1758605409,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "e-pr-states"
+   ]
+  },
+  "e3-l0": {
+   "id": "e3-l0",
+   "type": "text",
+   "text": "No pull requests yet. The lead opens one when its work is ready.",
+   "fontSize": 13,
+   "x": 816,
+   "y": 1988,
+   "w": 348,
+   "h": 16.9,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 711629275,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "e-pr-states"
+   ]
+  },
+  "e4-box": {
+   "id": "e4-box",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "light",
+   "x": 1200,
+   "y": 1940,
+   "w": 380,
+   "h": 200,
+   "seed": 418039751,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "e-pr-states"
+   ]
+  },
+  "e4-h": {
+   "id": "e4-h",
+   "type": "text",
+   "text": "Merged and branch reused",
+   "fontSize": 13,
+   "x": 1216,
+   "y": 1954,
+   "w": 166.24,
+   "h": 16.9,
+   "bold": true,
+   "seed": 1839015652,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "e-pr-states"
+   ]
+  },
+  "e4-l0": {
+   "id": "e4-l0",
+   "type": "text",
+   "text": "#2368 Group the squad by section · Merged",
+   "fontSize": 13,
+   "x": 1216,
+   "y": 1988,
+   "w": 348,
+   "h": 16.9,
+   "fixedW": true,
+   "seed": 935174498,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "e-pr-states"
+   ]
+  },
+  "e4-l1": {
+   "id": "e4-l1",
+   "type": "text",
+   "text": "A new branch with the same name is a new row; history keeps its own.",
+   "fontSize": 13,
+   "x": 1216,
+   "y": 2032,
+   "w": 348,
+   "h": 16.9,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 1085968884,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "e-pr-states"
+   ]
+  },
+  "e-rule": {
+   "id": "e-rule",
+   "type": "text",
+   "text": "Unavailable is never an empty list. Last known pull requests stay on screen with their age.",
+   "fontSize": 13,
+   "x": 0,
+   "y": 2160,
+   "w": 1580,
+   "h": 16.9,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 926328623,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "e-pr-states"
+   ]
+  },
+  "f-title": {
+   "id": "f-title",
+   "type": "text",
+   "text": "Worker header: the Herdr control names the worker's own machine",
+   "fontSize": 20,
+   "x": 0,
+   "y": 2280,
+   "w": 659.2,
+   "h": 26.0,
+   "bold": true,
+   "seed": 590102335,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "f-worker"
+   ]
+  },
+  "f-before": {
+   "id": "f-before",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "light",
+   "x": 0,
+   "y": 2320,
+   "w": 760,
+   "h": 96,
+   "dashed": true,
+   "seed": 875942404,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "f-worker"
+   ]
+  },
+  "f-before-h": {
+   "id": "f-before-h",
+   "type": "text",
+   "text": "Today",
+   "fontSize": 12,
+   "x": 16,
+   "y": 2328,
+   "w": 35.2,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 774595507,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "f-worker"
+   ]
+  },
+  "f-before-t": {
+   "id": "f-before-t",
+   "type": "text",
+   "text": "← Tactic editor / Outline in the core · pi        Lead host: mac        [↗] [■] [×]",
+   "fontSize": 14,
+   "x": 16,
+   "y": 2360,
+   "w": 728,
+   "h": 18.2,
+   "fixedW": true,
+   "seed": 975847420,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "f-worker"
+   ]
+  },
+  "f-after": {
+   "id": "f-after",
+   "type": "shape",
+   "shape": "rect",
+   "fill": "none",
+   "x": 800,
+   "y": 2320,
+   "w": 760,
+   "h": 96,
+   "seed": 22939925,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "f-worker"
+   ]
+  },
+  "f-after-h": {
+   "id": "f-after-h",
+   "type": "text",
+   "text": "End state",
+   "fontSize": 12,
+   "x": 816,
+   "y": 2328,
+   "w": 60.160000000000004,
+   "h": 15.6,
+   "bold": true,
+   "ink": "muted",
+   "seed": 1827896980,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "f-worker"
+   ]
+  },
+  "f-after-t": {
+   "id": "f-after-t",
+   "type": "text",
+   "text": "← Tactic editor / Outline in the core",
+   "fontSize": 14,
+   "x": 816,
+   "y": 2360,
+   "w": 273.36,
+   "h": 18.2,
+   "bold": true,
+   "seed": 2029134555,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "f-worker"
+   ]
+  },
+  "f-after-herdr": {
+   "id": "f-after-herdr",
+   "type": "component",
+   "kind": "button",
+   "x": 1220,
+   "y": 2352,
+   "w": 190,
+   "h": 34,
+   "props": {
+    "label": "Herdr · netcup ↗",
+    "variant": "outline",
+    "size": "sm"
+   },
+   "seed": 1384871428,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "f-worker"
+   ]
+  },
+  "f-after-icons": {
+   "id": "f-after-icons",
+   "type": "text",
+   "text": "[■] [×]",
+   "fontSize": 14,
+   "x": 1440,
+   "y": 2360,
+   "w": 54.96,
+   "h": 18.2,
+   "seed": 1402398807,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "f-worker"
+   ]
+  },
+  "f-rule": {
+   "id": "f-rule",
+   "type": "text",
+   "text": "The label is the hostname of the selected pane's machine (HostView.hostname), or 'this Mac' when it is the portal service's own machine and that machine is macOS. 'Lead host: …' goes away.",
+   "fontSize": 13,
+   "x": 0,
+   "y": 2436,
+   "w": 1560,
+   "h": 16.9,
+   "fixedW": true,
+   "ink": "muted",
+   "seed": 832755073,
+   "groupIds": [
+    "lead-work",
+    "desktop",
+    "f-worker"
+   ]
+  }
+ },
+ "order": [
+  "title",
+  "subtitle",
+  "a-frame",
+  "a-side",
+  "a-side-new",
+  "a-side-needs",
+  "a-side-repo0",
+  "a-row0-0-sel",
+  "a-row0-0-n",
+  "a-row0-0-t",
+  "a-row0-0-l",
+  "a-row0-1-n",
+  "a-row0-1-t",
+  "a-row0-1-l",
+  "a-side-repo1",
+  "a-row1-0-n",
+  "a-row1-0-t",
+  "a-row1-0-l",
+  "a-side-repo2",
+  "a-row2-0-n",
+  "a-row2-0-t",
+  "a-row2-0-l",
+  "a-side-cap",
+  "a-hdr",
+  "a-hdr-repo",
+  "a-hdr-title",
+  "a-hdr-herdr",
+  "a-hdr-status",
+  "a-m1-who",
+  "a-m1-t",
+  "a-m2-who",
+  "a-m2-t",
+  "a-live",
+  "a-comp",
+  "a-comp-t",
+  "a-comp-send",
+  "a-insp",
+  "a-insp-now-h",
+  "a-insp-now",
+  "a-insp-now-d",
+  "a-insp-tabs",
+  "a-pr1",
+  "a-pr1-n",
+  "a-pr1-t",
+  "a-pr1-s",
+  "a-pr1-d",
+  "a-pr2",
+  "a-pr2-n",
+  "a-pr2-t",
+  "a-pr2-s",
+  "a-pr2-d",
+  "a-pr-note",
+  "b-frame",
+  "b-side",
+  "b-side-new",
+  "b-side-needs",
+  "b-side-repo0",
+  "b-row0-0-n",
+  "b-row0-0-t",
+  "b-row0-0-l",
+  "b-row0-1-sel",
+  "b-row0-1-n",
+  "b-row0-1-t",
+  "b-row0-1-l",
+  "b-side-repo1",
+  "b-row1-0-n",
+  "b-row1-0-t",
+  "b-row1-0-l",
+  "b-side-repo2",
+  "b-row2-0-n",
+  "b-row2-0-t",
+  "b-row2-0-l",
+  "b-side-cap",
+  "b-hdr",
+  "b-hdr-repo",
+  "b-hdr-title",
+  "b-hdr-herdr",
+  "b-hdr-status",
+  "b-earlier",
+  "b-m1-who",
+  "b-m1-t",
+  "b-receipt",
+  "b-receipt-h",
+  "b-receipt-d",
+  "b-receipt-tag",
+  "b-m2-who",
+  "b-m2-t",
+  "b-dec",
+  "b-dec-h",
+  "b-dec-t",
+  "b-dec-1",
+  "b-dec-2",
+  "b-dec-land",
+  "b-dec-drop",
+  "b-comp",
+  "b-comp-t",
+  "b-comp-send",
+  "b-insp",
+  "b-insp-now-h",
+  "b-insp-now",
+  "b-insp-now-d",
+  "b-insp-tabs",
+  "b-pr1",
+  "b-pr1-n",
+  "b-pr1-t",
+  "b-pr1-s",
+  "b-pr1-d",
+  "b-pr2",
+  "b-pr2-n",
+  "b-pr2-t",
+  "b-pr2-s",
+  "b-pr2-d",
+  "b-pr3",
+  "b-pr3-n",
+  "b-pr3-t",
+  "b-pr3-s",
+  "b-pr3-d",
+  "c-frame",
+  "c-side",
+  "c-side-new",
+  "c-side-needs",
+  "c-side-repo0",
+  "c-row0-0-sel",
+  "c-row0-0-n",
+  "c-row0-0-t",
+  "c-row0-0-l",
+  "c-row0-1-n",
+  "c-row0-1-t",
+  "c-row0-1-l",
+  "c-side-repo1",
+  "c-row1-0-n",
+  "c-row1-0-t",
+  "c-row1-0-l",
+  "c-side-repo2",
+  "c-row2-0-n",
+  "c-row2-0-t",
+  "c-row2-0-l",
+  "c-side-cap",
+  "c-hdr",
+  "c-hdr-repo",
+  "c-hdr-title",
+  "c-hdr-herdr",
+  "c-hdr-status",
+  "c-hdr-tabs",
+  "c-pr1",
+  "c-pr1-n",
+  "c-pr1-t",
+  "c-pr1-s",
+  "c-pr1-d",
+  "c-pr2",
+  "c-pr2-n",
+  "c-pr2-t",
+  "c-pr2-s",
+  "c-pr2-d",
+  "c-note",
+  "d-title",
+  "d-before",
+  "d-before-h",
+  "d-b0",
+  "d-b1",
+  "d-b2",
+  "d-b3",
+  "d-b4",
+  "d-b5",
+  "d-b6",
+  "d-b7",
+  "d-b8",
+  "d-b9",
+  "d-after",
+  "d-after-h",
+  "d-a-r0",
+  "d-a0-0-n",
+  "d-a0-0-l",
+  "d-a0-1-n",
+  "d-a0-1-l",
+  "d-a-r1",
+  "d-a1-0-n",
+  "d-a1-0-l",
+  "d-a-r2",
+  "d-a2-0-n",
+  "d-a2-0-l",
+  "d-rules",
+  "e-title",
+  "e1-box",
+  "e1-h",
+  "e1-l0",
+  "e2-box",
+  "e2-h",
+  "e2-l0",
+  "e2-l1",
+  "e3-box",
+  "e3-h",
+  "e3-l0",
+  "e4-box",
+  "e4-h",
+  "e4-l0",
+  "e4-l1",
+  "e-rule",
+  "f-title",
+  "f-before",
+  "f-before-h",
+  "f-before-t",
+  "f-after",
+  "f-after-h",
+  "f-after-t",
+  "f-after-herdr",
+  "f-after-icons",
+  "f-rule"
+ ]
+}

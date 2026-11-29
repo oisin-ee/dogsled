@@ -21,18 +21,18 @@ Success: in one glance the owner sees what waits for them, acts on it in place, 
 The first screen serves five jobs:
 
 1. Answer what needs the owner: agent questions (`interview`), plan reviews (`submit_plan`), and blocked agents (key prompts).
-2. See branches still to land. Agents land their own branches (owner, 2026-11-02), so these are not inbox items. The agents list shows a count per repository.
+2. See what landed. Leads land their own work (owner, 2026-11-02), and a finished lead ends with a "Landed in main" receipt in its thread. A branch with commits and no lead is one decision per repository, not a row (owner, 2026-11-27; `plans/lead-work.md`).
 3. Watch and steer running agents: read the conversation and send a message.
 4. Follow each lead's todo progress per repository.
-5. Check host capacity on `local`, `netcup` and `momokaya-2`.
+5. Check capacity. Machines are capacity, not places: a machine name appears only in the capacity panel and on a thread's "Herdr · <machine> ↗" control (owner, 2026-11-27).
 
-Dogsled exists to remove cruft. A closed agent whose branch sits in "to land" for days is a Dogsled failure, not history to keep. The portal never files these rows away in an archive section. It shows each one as a decision with its cause (merged but `main` not pushed, or never merged) and the action that clears it (push, land, or prune). The owning fix is Dogsled's land and prune lifecycle, so these rows stop existing; the portal only makes the debt visible and actionable.
+Dogsled exists to remove cruft. A closed agent whose branch sits unlanded for days is a Dogsled failure, not history to keep. The portal never files these away in an archive section. The service removes records whose branch is gone, and the few real leftovers become one decision per repository with two actions: have a lead land them, or drop them. A hold of finished work is a diagnostic in `dogsled status`, never "needs you".
 
 ## Capabilities and Constraints
 
 - Local only: binds `127.0.0.1`, rejects foreign `Host` and `Origin`. Remote, phone, SSO and push are deferred.
 - The UI is Rust only: a Dioxus 0.7 web client compiled to WASM, embedded in `dogsled`. No terminal emulator; conversations come from transcripts.
-- Board data: `GET /api/board` and the `/api/stream` SSE (rows grouped `to_land`, `attention`, `running`, `waiting`; todos keyed by pane; host load). Agents: `/api/agents`, conversation, screen, prompt, keys, focus. Reviews and questions have their own APIs and a one-shot fallback page when the service is down.
+- Board data: `GET /api/board` and the `/api/live` WebSocket, one per tab (rows grouped `to_land`, `attention`, `running`, `waiting`; todos keyed by pane; host load). Agents: `/api/agents`, conversation, screen, prompt, keys, focus. Reviews and questions have their own APIs and a one-shot fallback page when the service is down.
 - Herdr can be unavailable (`herdr socket is not available`). The board still works from the ledger; agent detail and messaging do not.
 - Board rows carry unit IDs as names (`u-8234e2c…`); the task title lives in the todo for the same pane.
 
@@ -55,4 +55,4 @@ Dogsled exists to remove cruft. A closed agent whose branch sits in "to land" fo
 4. Degrade visibly: when Herdr or a stream is down, say what still works and disable what does not.
 5. No cruft. Finished work is landed or removed; the screen never normalises leftovers with archive or "older" buckets.
 6. A blocked agent's request is that agent's screen. A plan review (Plannotator style) or an interview (pi-interview style) fills the agent's main area while it waits; the conversation becomes a tab. The inbox is always on screen: it lists every waiting item, and selecting one opens its agent with the item in front.
-7. The owner works with leads, not their workers. Workers sit in a Workers tab on their lead's page, not in the agents sidebar. The sidebar shows a compact worker summary for each lead. Yellow marks a worker that waits on the owner. Jobs appear separately under the agent that started them. A command job shows status, not a chat. A worker or job with no known owner stays in the sidebar without counting as a lead.
+7. The owner works with leads, not their workers. Every sidebar row is a lead: its name and the last thing it said. Workers and jobs sit in the Team tab of the lead that started them, and pull requests of the lead and its workers sit in its PRs tab. A worker that waits on the owner shows as Needs you under its lead. A command job shows status, not a chat. There is no "Repository unknown" group and no row for a worker or job without a lead (`plans/lead-work.md`).
