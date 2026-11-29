@@ -341,6 +341,8 @@ fn input(socket: &Client, ledger: &Ledger) -> Publication {
         inbox: Some(inbox),
         repos: None,
         pull_requests: None,
+        lead_teams: None,
+        repository_decisions: None,
         autonomy: None,
         lead_starts: None,
         gaps: vec![],

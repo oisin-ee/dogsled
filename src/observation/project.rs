@@ -19,7 +19,9 @@ use std::sync::Arc;
 mod autonomy;
 pub(crate) mod inbox;
 pub(super) mod lead_starts;
+pub(super) mod lead_teams;
 pub(super) mod pull_requests;
+pub(super) mod repository_decisions;
 
 /// Every domain carries its gaps with its data. `None` means no usable input, not empty
 /// success. Retained source values remain useful, but their failures travel with them.
@@ -46,6 +48,8 @@ pub(crate) struct LocalInputs {
     reviews: Option<Vec<Review>>,
     inbox: inbox::OwnerInbox,
     pull_requests: pull_requests::HostPullRequests,
+    lead_teams: lead_teams::HostLeadTeams,
+    repository_decisions: Option<repository_decisions::HostDecisions>,
     repos: Option<portal_types::agents::RepoList>,
     models: Option<portal_types::models::ModelCatalogue>,
     gaps: Vec<Gap>,
@@ -218,6 +222,8 @@ impl LocalInputs {
             reviews,
             inbox: inbox::OwnerInbox::Unavailable,
             pull_requests: domain(&input.local, super::pull_requests::DOMAIN).unwrap_or_default(),
+            lead_teams: domain(&input.local, lead_teams::DOMAIN).unwrap_or_default(),
+            repository_decisions: domain(&input.local, repository_decisions::DOMAIN).ok(),
             repos,
             models,
             gaps,
@@ -364,6 +370,7 @@ fn owners<'a>(status: &'a Status, todos: &'a [TodoSections]) -> BTreeSet<&'a str
 
 fn enriched(status: &Status, owner: Option<&str>, local: &LocalInputs) -> Option<Board> {
     let mut board = board::build(status, owner, local.now);
+    board::resolve_leads(&mut board, local.lead_teams.teams());
     board::enrich_captured(
         &mut board,
         status,
@@ -550,6 +557,39 @@ fn portal_views(
         input.published_ms,
     );
     portal.lead_starts = starts;
+    portal.lead_teams = lead_teams::merge(
+        &local.lead_teams,
+        reports,
+        &input.sources.peers,
+        &peer_extensions.lead_teams,
+        &mut portal.gaps,
+    );
+    portal.repository_decisions = repository_decisions::merge(
+        local
+            .repository_decisions
+            .iter()
+            .map(|decisions| (crate::hosts::LOCAL, decisions))
+            .chain(
+                reports
+                    .iter()
+                    .filter(|report| !report.host.is_local() && report.reachable)
+                    .filter_map(|report| {
+                        let source = input.sources.peers.get(&report.host.id)?;
+                        if source.availability != Availability::Available {
+                            return None;
+                        }
+                        Some((
+                            report.host.label.as_str(),
+                            peer_extensions
+                                .repository_decisions
+                                .get(&report.host.id)?
+                                .as_ref(),
+                        ))
+                    }),
+            ),
+        portal.lead_teams.as_deref(),
+        &mut portal.gaps,
+    );
     portal.inbox = inbox::merge(
         &local.inbox,
         reports,
@@ -651,6 +691,7 @@ fn sidebar_views(
             .map(|owner| {
                 let data = local.enrichment.as_ref().map(|enrichment| {
                     let mut board = board::build(status, Some(owner), local.now);
+                    board::resolve_leads(&mut board, local.lead_teams.teams());
                     board::enrich_captured(
                         &mut board,
                         status,
@@ -842,6 +883,8 @@ fn portal(
         inbox: None,
         repos: local.repos.clone(),
         pull_requests: None,
+        lead_teams: None,
+        repository_decisions: None,
         autonomy,
         lead_starts: None,
         gaps: gaps.to_vec(),

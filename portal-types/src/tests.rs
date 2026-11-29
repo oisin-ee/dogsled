@@ -16,6 +16,8 @@ fn snapshot() -> PortalSnapshot {
         inbox: Some(inbox::InboxView::default()),
         repos: Some(agents::RepoList::default()),
         pull_requests: Some(lead_work::PullRequestIndex::default()),
+        lead_teams: Some(Vec::new()),
+        repository_decisions: Some(Vec::new()),
         autonomy: Some(autonomy::AutonomyView {
             fleet: vec!["netcup".to_owned()],
             unsupported: vec![],

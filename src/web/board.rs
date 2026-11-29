@@ -244,6 +244,7 @@ mod tests {
             group: board::Group::Running,
             kind: "agent".into(),
             id: format!("r-{name}"),
+            lead_id: None,
             name: name.into(),
             what: "pi".into(),
             host: "local".into(),
