@@ -463,7 +463,7 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// What the owner must do about a row, in display order.
+/// Work and diagnostic groups, in display order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Group {
@@ -474,6 +474,8 @@ pub enum Group {
     Running,
     /// Queued until a host has room.
     Waiting,
+    /// Retained evidence of finished work. Diagnostic only; the owner has nothing to do.
+    Held,
 }
 
 impl Group {
@@ -483,6 +485,7 @@ impl Group {
             Self::Attention => "NEEDS YOU",
             Self::Running => "WORKING",
             Self::Waiting => "QUEUED",
+            Self::Held => "HELD",
         }
     }
 }
@@ -977,7 +980,7 @@ fn resource_rows(status: &Status, rows: &mut Vec<Row>, owner: Option<&str>) {
             .filter(|hold| owner.is_none_or(|o| hold.owner_pane.as_deref() == Some(o)))
             .map(|hold| Row {
                 holds: Vec::new(),
-                group: Group::Attention,
+                group: Group::Held,
                 kind: "hold".into(),
                 id: format!("hold:{}:{}:{}", hold.host, hold.code, hold.resource),
                 name: hold.resource.clone(),
@@ -1240,9 +1243,6 @@ impl Board {
     /// The owner's own lines for prompt context, before the fleet's: what it started, by
     /// group, and the children with work to land. Empty when the owner started nothing.
     pub fn owner_lines(&self) -> String {
-        if self.rows.is_empty() {
-            return String::new();
-        }
         let mut counts = std::collections::BTreeMap::new();
         for row in &self.rows {
             let label = match row.group {
@@ -1250,8 +1250,12 @@ impl Board {
                 Group::Attention => (1, "needs you"),
                 Group::Running => (2, "working"),
                 Group::Waiting => (3, "queued"),
+                Group::Held => continue,
             };
             *counts.entry(label).or_insert(0) += 1;
+        }
+        if counts.is_empty() {
+            return String::new();
         }
         let summary = counts
             .iter()
@@ -1278,6 +1282,9 @@ impl Board {
         for row in &self.rows {
             if group != Some(row.group) {
                 out.push_str(row.group.title());
+                if row.group == Group::Held {
+                    out.push_str(" (NO OWNER ACTION)");
+                }
                 out.push('\n');
                 group = Some(row.group);
             }
@@ -2004,6 +2011,58 @@ mod tests {
         let mut all = shown(None);
         all.sort();
         assert_eq!(all, ["mine", "theirs", "unowned"]);
+    }
+
+    #[test]
+    fn closed_request_holds_are_diagnostics_not_owner_work() {
+        let hold = |request: &str, code: &str| crate::holds::Hold {
+            host: "8103".into(),
+            resource: format!("{code}/{request}"),
+            owner: "w1:p1".into(),
+            owner_pane: Some("w1:p1".into()),
+            code: code.into(),
+            reason: "retained evidence".into(),
+            next_command: "dogsled doctor".into(),
+            command_host: "8103".into(),
+            command_argv: Vec::new(),
+            request_id: Some(request.into()),
+        };
+        let owner = Some("w1:p1");
+        let mut status = Status {
+            holds: vec![
+                hold("closed", "validity"),
+                hold("closed", "launch_reference"),
+            ],
+            ..status(
+                vec![host(
+                    "8103",
+                    "netcup",
+                    vec![agent("w2:p2", "pi", "blocked")],
+                )],
+                vec![Item {
+                    closed_ms: Some(NOW - 1),
+                    ..item("closed", "8103", "w2:p1")
+                }],
+            )
+        };
+        let board = build(&status, owner, NOW);
+        assert_eq!(board.rows.len(), 2);
+        assert!(board.rows.iter().all(|row| row.group == Group::Held));
+        assert_eq!(board.owner_lines(), "");
+        assert_eq!(board.summary(), "2 held");
+        assert!(board.render().contains("HELD (NO OWNER ACTION)"));
+
+        status.items.push(item("blocked", "8103", "w2:p2"));
+        let attached = hold("blocked", "validity");
+        status.holds.push(attached.clone());
+        let board = build(&status, owner, NOW);
+        assert_eq!(
+            board.rows.iter().map(|row| row.group).collect::<Vec<_>>(),
+            [Group::Attention, Group::Held, Group::Held]
+        );
+        assert_eq!(board.rows[0].holds, [attached]);
+        assert_eq!(board.owner_lines(), "Your children and jobs: 1 needs you\n");
+        assert_eq!(board.summary(), "1 needs you · 2 held");
     }
 
     #[test]

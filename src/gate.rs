@@ -332,6 +332,7 @@ mod tests {
                 Group::Running => "working",
                 Group::Attention => "blocked",
                 Group::Waiting => "queued",
+                Group::Held => "held",
             }
             .into(),
             activity: String::new(),

@@ -126,6 +126,7 @@ impl From<board::Group> for GroupView {
             board::Group::Attention => Self::Attention,
             board::Group::Running => Self::Running,
             board::Group::Waiting => Self::Waiting,
+            board::Group::Held => Self::Held,
         }
     }
 }
