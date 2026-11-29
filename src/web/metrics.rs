@@ -6,8 +6,10 @@ use axum::routing::get;
 use portal_types::metrics::{HostCoverage, MetricsReport};
 
 use super::AppState;
+use super::agents::PeerOperation;
 use crate::error::{Error, Result};
 use crate::metrics::Options;
+use crate::observation::{ipc, read};
 
 pub(super) fn router() -> Router<AppState> {
     Router::new().route("/api/metrics", get(metrics))
@@ -23,30 +25,17 @@ async fn metrics(State(state): State<AppState>, Query(options): Query<Options>) 
 
 fn fleet(state: &AppState, options: &Options) -> Result<MetricsReport> {
     let mut report = crate::metrics::local(&state.web, options)?;
-    let launch = state
-        .leads
-        .as_ref()
-        .ok_or_else(|| Error::Invalid("peer transport unavailable".into()))?;
-    let policy = crate::config::load(&launch.config_path)?;
-    let fleet = crate::hosts::ActionFleet::current(
-        launch.shell.as_ref(),
-        &state.web,
-        &policy,
-        launch.home.clone(),
-    )?;
-    let args = options.argv()?;
+    let client = ipc::Client::at(&state.web.dir);
+    let published = client.current(&ipc::Select::views(["hosts"]))?;
+    let hosts: Vec<crate::hosts::HostReport> = read::view(&published, "hosts")?;
     let replies = std::thread::scope(|scope| {
-        let handles: Vec<_> = fleet
-            .hosts
+        let handles: Vec<_> = hosts
             .iter()
-            .filter(|host| !host.is_local())
-            .map(|host| {
-                let fleet = &fleet;
-                let args = &args;
-                (
-                    host,
-                    scope.spawn(move || fleet.remote::<MetricsReport>(host, args)),
-                )
+            .filter(|report| !report.host.is_local())
+            .map(|report| {
+                let host = &report.host;
+                let client = &client;
+                (host, scope.spawn(move || peer(client, &host.id, options)))
             })
             .collect();
         handles
@@ -73,4 +62,17 @@ fn fleet(state: &AppState, options: &Options) -> Result<MetricsReport> {
         }
     }
     Ok(report)
+}
+
+fn peer(client: &ipc::Client, host: &str, options: &Options) -> Result<MetricsReport> {
+    let reply = client.peer_read(host, "", PeerOperation::Metrics(options.clone()))?;
+    if reply.status != 200 {
+        return Err(Error::Invalid(
+            reply.body["error"]
+                .as_str()
+                .unwrap_or("peer metrics unavailable")
+                .into(),
+        ));
+    }
+    Ok(serde_json::from_value(reply.body)?)
 }

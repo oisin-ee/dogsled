@@ -5,18 +5,29 @@ import { DELTA_ENTRY } from "./state.ts";
 const one = 1;
 
 describe("delta provider persistence", () => {
-  it("claims and settles without moving revision origins", { timeout: 20_000 }, async () => {
-    expect.hasAssertions();
-    const scenario = await claimScenario();
-    expect(scenario.actual).toMatchObject({
-      claimEntry: { customType: DELTA_ENTRY },
-      evidence: one,
-      origin: scenario.origin,
-      settleEntry: { customType: DELTA_ENTRY },
-      settled: { ok: true, value: { applied: true } },
-      task: { status: "in_progress" },
-    });
-  });
+  it(
+    "round-trips release markers without moving revision origins",
+    { timeout: 20_000 },
+    async () => {
+      expect.hasAssertions();
+      const scenario = await claimScenario();
+      expect(scenario.actual).toMatchObject({
+        claimEntry: { customType: DELTA_ENTRY },
+        evidence: one,
+        origin: scenario.origin,
+        release: {
+          acknowledged: true,
+          acknowledgementEntry: { customType: DELTA_ENTRY },
+          markers: [{ acknowledged: false, disposition: "returned" }],
+          pending: [],
+          replayedMarkers: [{ acknowledged: true, disposition: "returned" }],
+        },
+        settleEntry: { customType: DELTA_ENTRY },
+        settled: { ok: true, value: { applied: true } },
+        task: { status: "in_progress" },
+      });
+    },
+  );
 });
 
 describe("delta import protection", () => {

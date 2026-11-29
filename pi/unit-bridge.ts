@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionContext, ToolCallEvent, ToolCallEventResult, SessionStartEvent } from "@earendil-works/pi-coding-agent";
-import { type TaskProvider, acknowledgement, decodeDelivery, execution, prepared, record, reference, repositoryIdentity, sameExecution, sameRef, settlementExecution, settlementOrigin, unitInput, unwrap, type Execution, type Prepared, type UnitRef } from "./unit-protocol.ts";
+import { type TaskProvider, acknowledgement, decodeDelivery, execution, prepared, record, reference, releaseAcknowledged, releaseInput, repositoryIdentity, sameExecution, sameRef, settlementExecution, settlementOrigin, unitInput, unwrap, type Execution, type Prepared, type UnitRef } from "./unit-protocol.ts";
 import { UnitWorker, type UnitExec } from "./unit-worker.ts";
 
 interface Invocation { origin: UnitRef; execution?: Execution; cwd: string; prepared?: Prepared; ended: boolean }
@@ -12,6 +12,8 @@ export class UnitBridge {
 	private draining: Promise<void> | undefined;
 	private recovery: Promise<void> | undefined;
 	private recovered = false;
+	private releasing = Promise.resolve();
+	private warnedOldBinary = false;
 	private readonly worker: UnitWorker;
 	private readonly exec: UnitExec;
 	private readonly pi: Pick<ExtensionAPI, "exec" | "getFlag" | "registerFlag">;
@@ -26,7 +28,14 @@ export class UnitBridge {
 		};
 		this.worker = new UnitWorker(pi, this.exec, tasks);
 	}
-	start(reason: SessionStartEvent["reason"] = "startup"): void { this.epoch++; this.recovered = false; this.worker.start(reason); }
+	start(reason: SessionStartEvent["reason"] = "startup", ctx?: ExtensionContext): Promise<void> | undefined {
+		this.epoch++;
+		this.recovered = false;
+		this.releasing = Promise.resolve();
+		this.warnedOldBinary = false;
+		this.worker.start(reason);
+		return ctx ? this.release(ctx) : undefined;
+	}
 	stop(): void { this.epoch++; }
 	guard(ctx: ExtensionContext): boolean { return this.worker.guard(ctx); }
 
@@ -107,8 +116,11 @@ export class UnitBridge {
 		}
 	}
 
+	private isCurrent(epoch: number, session: string, ctx: ExtensionContext): boolean {
+		return epoch === this.epoch && session === ctx.sessionManager.getSessionId() && !ctx.signal?.aborted;
+	}
 	private current(epoch: number, session: string, ctx: ExtensionContext): void {
-		if (epoch !== this.epoch || session !== ctx.sessionManager.getSessionId() || ctx.signal?.aborted) throw new Error("STALE_ORIGIN: session changed or invocation aborted during handoff");
+		if (!this.isCurrent(epoch, session, ctx)) throw new Error("STALE_ORIGIN: session changed or invocation aborted during handoff");
 	}
 	async ended(id: string, ctx: ExtensionContext): Promise<void> {
 		const invocation = this.calls.get(id);
@@ -143,6 +155,46 @@ export class UnitBridge {
 		}
 	}
 
+	/** Serialize passes so a close that happens during delivery gets a fresh provider read. */
+	release(ctx: ExtensionContext): Promise<void> {
+		const epoch = this.epoch, session = ctx.sessionManager.getSessionId();
+		const current = () => this.isCurrent(epoch, session, ctx);
+		const report = (error: unknown) => { if (current()) ctx.ui.notify(`Dogsled unit release pending: ${String(error)}`, "warning"); };
+		this.releasing = this.releasing.then(async () => {
+			if (!current()) return;
+			const provider = this.tasks();
+			if (!provider) return;
+			const markers = provider.releasable();
+			if (!markers.ok) throw new Error(markers.error.message);
+			for (const marker of markers.value) {
+				if (!current()) return;
+				let acknowledged: boolean;
+				try {
+					acknowledged = releaseAcknowledged(await this.exec(["unit", "release", "--input", releaseInput(marker)], ctx.cwd));
+				} catch (error) {
+					if (!current()) return;
+					if (error instanceof Error && /^dogsled unit release failed: error: unrecognized subcommand 'release'(?:\r?\n|$)/.test(error.message)) {
+						if (!this.warnedOldBinary) {
+							this.warnedOldBinary = true;
+							ctx.ui.notify("dogsled is older than the provider; upgrade it to release finished units", "warning");
+						}
+						return;
+					}
+					report(error);
+					continue;
+				}
+				if (!current()) return;
+				if (acknowledged) {
+					const owner = this.tasks();
+					if (!owner) return;
+					const result = owner.acknowledgeRelease(marker.execution, marker.binding);
+					if (!result.ok) report(result.error.message);
+				}
+			}
+		}).catch(report);
+		return this.releasing;
+	}
+
 	/** Provider settlement acknowledgements are independent of inbox text acknowledgements. */
 	drain(ctx: ExtensionContext): Promise<void> {
 		if (this.draining) return this.draining;
@@ -174,7 +226,13 @@ export class UnitBridge {
 				this.current(epoch, session, ctx);
 				await this.exec(["unit", "ack-settlement", "--input", JSON.stringify(acknowledgement(owner, settlement.eventId, delivery.custody))], ctx.cwd);
 			}
-		})().finally(() => { this.draining = undefined; });
+		})().finally(async () => {
+			try {
+				if (this.isCurrent(epoch, session, ctx)) await this.release(ctx);
+			} finally {
+				this.draining = undefined;
+			}
+		});
 		return this.draining;
 	}
 	async settled(ctx: ExtensionContext): Promise<void> {

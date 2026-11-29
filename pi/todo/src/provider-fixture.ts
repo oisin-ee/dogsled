@@ -1,6 +1,6 @@
 import type { ClaimResult, UnitContract } from "./wasm.ts";
 import { contract, firstId } from "./contract-fixture.ts";
-import type { Result } from "./provider.ts";
+import type { Result } from "./provider-contract.ts";
 import type { RuntimeFixture } from "./runtime-fixture.ts";
 import { branchSnapshot } from "./state.ts";
 import { runtimeFixture } from "./runtime-fixture.ts";

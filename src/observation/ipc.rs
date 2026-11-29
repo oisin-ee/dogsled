@@ -1206,7 +1206,6 @@ impl Client {
         Ok(socket)
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "S5-C migrates the web callers"))]
     pub fn peer_read(&self, host: &str, pane: &str, operation: PeerOperation) -> Result<PeerReply> {
         let socket = self.route(
             host,
@@ -1220,7 +1219,6 @@ impl Client {
         read_paged(&mut BufReader::new(socket))
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "S5-C migrates the web callers"))]
     pub fn peer_follow(
         &self,
         host: &str,
@@ -1241,7 +1239,6 @@ impl Client {
         })
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "S5-C migrates the web callers"))]
     fn route(
         &self,
         host: &str,
@@ -1621,7 +1618,6 @@ fn unavailable(error: &std::io::Error) -> Error {
 }
 
 /// Ordered replies. Dropping the reader releases this client's interest.
-#[cfg_attr(not(test), expect(dead_code, reason = "S5-C migrates the web callers"))]
 #[derive(Debug)]
 pub(crate) struct PeerFollow {
     reader: BufReader<UnixStream>,
@@ -1636,9 +1632,21 @@ impl PeerFollow {
             .unwrap();
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "S5-C migrates the web callers"))]
+    /// Interrupt a blocked receive and release this client's follow on drop.
+    pub fn cancel_on_drop(&self) -> Result<PeerFollowCancel> {
+        Ok(PeerFollowCancel(self.reader.get_ref().try_clone()?))
+    }
+
     pub fn recv(&mut self) -> Result<PeerReply> {
         read_paged(&mut self.reader)
+    }
+}
+
+pub(crate) struct PeerFollowCancel(UnixStream);
+
+impl Drop for PeerFollowCancel {
+    fn drop(&mut self) {
+        let _ = self.0.shutdown(std::net::Shutdown::Both);
     }
 }
 

@@ -8,7 +8,7 @@ use axum::{Json, Router};
 use portal_types::agents::{ActivityCode, ActivityError, PublishActivity, RegisterProducer};
 
 use super::AppState;
-use super::agents::{PeerOperation, peer_response};
+use super::agents::{PeerOperation, peer_read_response, peer_response};
 use crate::observation::live_activity::{self, Command};
 
 /// Host-qualified activity routes. Pi's unqualified producer paths are in `producer`.
@@ -49,7 +49,7 @@ async fn current(
         return failure(error);
     }
     if host != crate::hosts::LOCAL {
-        return peer_response(state, host, pane, PeerOperation::Activity).await;
+        return peer_read_response(state, host, pane, PeerOperation::Activity).await;
     }
     super::producer::current_activity(state.web.dir.clone(), pane).await
 }
