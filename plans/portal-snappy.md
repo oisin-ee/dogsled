@@ -6,7 +6,7 @@ Related: the north-star design book (`docs/design/north-star/`, branch `design/n
 
 ## Progress
 
-Updated 2026-11-27.
+Updated 2026-11-29.
 
 | Unit | Merged | What it does |
 | --- | --- | --- |
@@ -15,19 +15,26 @@ Updated 2026-11-27.
 | S4a Herdr socket | #457 (`b10ed7c`) | `serve` reads Herdr over its socket, with no command fallback |
 | S3b Conversation updates | #460 (`bc9f1aa`), #461 (`a21662d`), #462 (`2a73cfb`) | The socket sends only the changed turns. A selected agent on this machine holds one detail subscription |
 | S2 Lead start (owner's option B) | #464 (`dc14f17`), #465 (`1bc998d`) | `POST /api/leads` answers `202` once the request is saved. The service runs the start, and the publication carries its progress (`lead_starts`). Send opens the thread at once |
+| S5-A Host channel | #476 (`5135419`) | `serve` holds one SSH session per machine (`dogsled host channel`) for exports, reads and follows |
+| S5-B, S5-C Reads on the channel | #482 (`916bcb2`) | Each machine's inbox rides its export. Conversation, screen, files, activity, settings, interactive reads and metrics of another machine go through the channel. No portal read starts an SSH command |
+| S6-L1 Held | #474 (`61af363`) | A hold of finished work is "held", never "needs you" |
+| S6-L2 Release decision | #475 (`d16ea91`) | One release decision per request, on the origin and the execution host |
+| S6-P1 Lead history | #477 (`011b66a`) | Each machine keeps a lead's team past item expiry |
+| Provider release R1 to R3 | #479 (`1a1a153`), #481 (`aa5f395`), #484 (`1c346b0`) | A finished seeded unit's provider records a release marker, the Pi bridge delivers it, and `dogsled unit release` accepts it, so its holds can be released |
+| Repairs | #483 (`285538d`) | A replayed item registration is accepted again (broken by #477). `serve` reads a peer release with no channel again (broken by #476; 28 CLI tests failed) |
 
-Release check: `proto run moon -- run :check` on netcup passed at `2a73cfb` (9 tasks; tests 6 m 50 s). The first run at `a21662d` found the double subscription that #462 fixed.
+Release check: `proto run moon -- run :check` on netcup passed at `eca5b3a` (Linux only). 0.44.0 (`beed4f1`) is released and installed; it holds S1 to S4a and S2, not S5, S6 or R1 to R3. Since then, each merge was checked at its exact head on netcup; #483 and #484 ran the full `cargo test --test cli` (782 and 784 passed).
 
-Not measured yet: every row of the table below. A browser measurement of a candidate build is not possible beside the live service. On 2026-11-27, a candidate `dogsled web` of `2a73cfb` upgraded the live `state.db` from schema 8 to 9 in place, and the installed 0.43.3 service exited until the database was set back to 8 from a backup. The rows are measured on the release build.
+Not measured yet: every row of the table below. The rows are measured on a release build, never beside the live service: any newer `dogsled` upgrades `state.db` in place and locks out the installed service.
 
 Correction to C2: one `herdr` call costs about 5 ms through the binary and 72 ms through the mise shim, and less than 1 ms over the socket. The 0.4 s per call was measured under load.
 
 Added to S6 by this work:
 - Any `dogsled` command of a newer release upgrades `state.db` in place and locks out the installed service. An upgrade must belong to the service that is installed.
-- `DOGSLED_STATE` does not move the temporary root (`src/temporary.rs:30`), so a second setup on one machine shares the sweep with the live one.
-- "observation unavailable: closed or oversized frame" refused a job launch twice, not diagnosed.
+- `DOGSLED_STATE` does not move the temporary root (`src/temporary.rs:30`). Checked 2026-11-29: safe. `temporary::sweep` removes only entries whose owner process is gone and whose lease is not locked, so two setups on one machine never remove each other's live directories.
+- "observation unavailable: closed or oversized frame": diagnosed and fixed in #469 (`c3f910e`); the error now says which case happened.
 
-Next: S4b (sub-phase timings, from the release build), then S5, then S6.
+Next: the release checks on Linux and macOS, then the browser rows on that release, then S4b (sub-phase timings from the release build), S6-L3, S6-P2 and S6-P3.
 
 ## Measured now
 
