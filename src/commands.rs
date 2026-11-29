@@ -6,7 +6,7 @@ use crate::plan;
 use crate::prepare::Prepared;
 use serde::Serialize;
 
-#[derive(Debug, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Status {
     pub hosts: Vec<HostReport>,
     pub items: Vec<crate::items::Item>,

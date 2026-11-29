@@ -2349,7 +2349,7 @@ fn delete_branch(shell: &dyn Shell, tree: &Tree) -> Result<Outcome> {
 }
 
 /// A failed action keeps its target identity for recipient routing.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Failure {
     pub entry: Entry,
     pub detail: String,
@@ -2358,7 +2358,7 @@ pub struct Failure {
 /// What prune did. Each entry is independent, so one failure does not stop the others.
 /// `skipped` lists entries whose apply-time recheck refused them because their state changed
 /// after the plan; they stay, and they are not failures.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Applied {
     pub results: Vec<String>,
     pub failures: Vec<String>,
