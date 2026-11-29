@@ -1696,6 +1696,91 @@ fn a_record_that_embeds_another_job_is_never_its_own_claim() {
     std::fs::remove_dir_all(ledger.dir).unwrap();
 }
 
+pub(crate) fn assert_a_job_launched_by_a_local_lead_joins_its_team() -> crate::error::Result<()> {
+    let ledger = Ledger::temporary();
+    let _service = service(&ledger);
+    let shell = Fake::new();
+    let policy = Policy {
+        memory_reserve_bytes: 0,
+        ..Policy::default()
+    };
+    let fleet = Fleet::cold(&shell, &ledger, &policy, "/".into(), vec![Host::local()]);
+    let now = crate::ledger::now_ms();
+    let mut snapshot = snapshot(now);
+    snapshot.probe.agent_panes[0].agent_session = Some("lead-session".into());
+    crate::host_store::put_snapshot(&ledger, &snapshot)?;
+    crate::lead_store::insert(
+        &ledger,
+        &serde_json::from_value(json!({
+            "id":"lead-one", "name":"lead-one", "pane":"owner", "terminal":"term_owner",
+            "repository":{"path":"/repo","origin":"git@github.com:org/repo.git","relative":"repo","working_root":"/repo"},
+            "prompt":"task", "validity":{"version":1,"created_ms":now},
+            "phase":"ready", "created_ms":now, "updated_ms":now
+        }))?,
+    )?;
+    let mut request = pinned(&ledger, "lead-job", "local");
+    request.workspace = Some("w1".into());
+    request.owner_host = Some(crate::inbox::hostname());
+    request.action = Action::Job {
+        cmd: vec!["true".into()],
+        timeout_ms: None,
+        idle_timeout_ms: None,
+        validity: None,
+    };
+    for probe in [
+        "--show-toplevel",
+        "--path-format=absolute --git-common-dir --git-dir --show-toplevel",
+        "--path-format=absolute --git-common-dir --git-dir --show-toplevel HEAD --abbrev-ref HEAD",
+    ] {
+        shell.on_output(
+            &format!("git -C / rev-parse {probe}"),
+            crate::shell::Output {
+                status: 128,
+                stdout: String::new(),
+                stderr: "not a git repository".into(),
+            },
+        );
+    }
+    shell
+        .on(
+            "herdr tab create --workspace w1 --cwd / --no-focus",
+            r#"{"result":{"root_pane":{"pane_id":"child","terminal_id":"term_job"}}}"#,
+        )
+        .on(
+            "herdr agent list",
+            r#"{"result":{"agents":[{"pane_id":"owner","terminal_id":"term_owner","agent_session":{"kind":"pi","value":"lead-session"}}]}}"#,
+        )
+        .on(
+            &format!(
+                "herdr pane run child DOGSLED_STATE={} {} exec --job-validity {} lead-job -- true",
+                crate::shell::quote(&ledger.dir.display().to_string()),
+                crate::shell::quote(&std::env::current_exe()?.display().to_string()),
+                crate::jobs::VALIDITY_PROTOCOL_VERSION,
+            ),
+            "{}",
+        );
+
+    assert_eq!(
+        work::perform(&actions(&fleet, now), &request, now)?.unwrap()["pane"],
+        "child"
+    );
+    let items = items::list(&ledger)?;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].kind, "job");
+    assert_eq!(items[0].owner_session.as_deref(), Some("lead-session"));
+    let team = crate::lead_history::team(&ledger, "lead-one")?;
+    assert_eq!(team.len(), 1);
+    assert_eq!(team[0].item_id, request.id);
+    assert_eq!(team[0].kind, "job");
+    assert_eq!(crate::lead_history::unattributed(&ledger)?, []);
+    assert!(crate::custody::get(&ledger, &request.id)?.is_none());
+    crate::preparation_retirement::assert_session_does_not_authorize_job_retirement(
+        &ledger, &items[0],
+    )?;
+    std::fs::remove_dir_all(ledger.dir)?;
+    Ok(())
+}
+
 /// A job launch receipt keeps the request it dispatched. The receipt alone carries a replay,
 /// so the prune of the job record does not break it, and a receipt for another command or a
 /// receipt without the evidence fails closed.

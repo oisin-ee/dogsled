@@ -132,7 +132,11 @@ fn authority(
         .into_iter()
         .find(|item| item.id == id)
         .ok_or_else(|| conflict("missing owner provenance; use explicit CLI cleanup authority"))?;
-    if item.owner_pane != pane || item.owner_session.as_deref() != Some(session) {
+    // A job records its owner session for attribution, not retirement authority.
+    if item.kind != "agent"
+        || item.owner_pane != pane
+        || item.owner_session.as_deref() != Some(session)
+    {
         return Err(conflict("retirement caller is not the recorded owner"));
     }
     let admission = crate::admissions::get_as::<Value>(ledger, id)?
@@ -143,6 +147,31 @@ fn authority(
     Ok(Authority::Owner {
         item: serde_json::to_value(item)?,
     })
+}
+
+#[cfg(test)]
+pub(crate) fn assert_session_does_not_authorize_job_retirement(
+    ledger: &Ledger,
+    job: &crate::items::Item,
+) -> Result<()> {
+    let actor = Actor {
+        host: crate::inbox::hostname(),
+        user: nix::unistd::geteuid().to_string(),
+        pane: Some(job.owner_pane.clone()),
+        session: job.owner_session.clone(),
+    };
+    let error = authority(ledger, &job.id, &actor, false, None).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("retirement caller is not the recorded owner"),
+        "{error}"
+    );
+    assert_eq!(
+        authority(ledger, &job.id, &actor, true, None)?,
+        Authority::Cleanup
+    );
+    Ok(())
 }
 
 /// The origin intent, not a terminal ticket, fences every new caller dispatch.

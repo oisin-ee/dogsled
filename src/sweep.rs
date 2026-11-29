@@ -799,6 +799,51 @@ mod liveness_tests {
     }
 
     #[test]
+    fn jobs_do_not_enter_the_child_sweep_when_the_owner_session_ends() -> Result<()> {
+        let ledger = Ledger::temporary();
+        let shell = Fake::new();
+        let policy = crate::config::Policy::default();
+        let fleet = Fleet::cold(&shell, &ledger, &policy, "/".into(), vec![Host::local()]);
+        shell
+            .on(
+                "herdr pane list",
+                r#"{"result":{"panes":[{"pane_id":"owner"},{"pane_id":"job-pane"}]}}"#,
+            )
+            .on(
+                "herdr agent list",
+                r#"{"result":{"agents":[{"pane_id":"owner","agent":"pi","agent_session":{"kind":"pi","value":"replacement"}}]}}"#,
+            );
+        let item = Item {
+            id: "job".into(),
+            kind: "job".into(),
+            host: crate::hosts::LOCAL.into(),
+            pane: "job-pane".into(),
+            owner_pane: "owner".into(),
+            owner_session: Some("ended".into()),
+            ..Item::default()
+        };
+        crate::items::record(&ledger, item)?;
+        let now = 1000;
+        children(&crate::observation::captured_actions(&fleet, now)?, now)?;
+
+        assert_eq!(list(&ledger)?, []);
+        assert!(crate::custody::get(&ledger, "job")?.is_none());
+        let items = crate::items::list(&ledger)?;
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].closed_ms, None);
+        assert!(
+            !shell
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|call| call.starts_with("herdr pane close "))
+        );
+        std::fs::remove_dir_all(ledger.dir)?;
+        Ok(())
+    }
+
+    #[test]
     fn old_running_snapshot_closes_done_child_but_free_service_lock_skips_it() {
         let ledger = crate::ledger::Ledger::temporary();
         let shell = Fake::new();
