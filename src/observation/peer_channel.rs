@@ -1,6 +1,9 @@
 //! A read-only duplex SSH session. The service owns admission and shared follows; the
 //! remote command serves them from its local observation socket, not from native state.
 
+#[cfg(test)]
+pub(crate) mod fixture;
+
 use super::{details, ipc, pages, peers};
 use crate::drop::Checked;
 use crate::error::{Error, Result};
@@ -21,7 +24,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 const VERSION: u32 = 1;
-const CAPABILITIES: [&str; 3] = ["export", "read", "follow"];
+const CAPABILITIES: [&str; 4] = ["export", "read", "follow", "metrics"];
 const IN_FLIGHT: usize = 16;
 const FOLLOW_QUEUE: usize = 4;
 const START_TIMEOUT: Duration = Duration::from_secs(5);
@@ -84,6 +87,7 @@ fn read_name(operation: &PeerOperation) -> Option<&'static str> {
         PeerOperation::Activity => "activity",
         PeerOperation::Settings => "settings",
         PeerOperation::Inbox => "inbox",
+        PeerOperation::Metrics(_) => "metrics",
         PeerOperation::Interactive(operation) => match operation {
             Interactive::Questions => "questions",
             Interactive::Reviews => "reviews",
@@ -680,7 +684,13 @@ impl Registry {
     ) -> Routed<PeerReply> {
         let name = read_name(&operation)
             .ok_or_else(|| Problem::new(Cause::Invalid, "peer operation is not a read"))?;
-        let link = self.find(host, name, "read")?;
+        // A channel from before the metrics variant cannot decode that request.
+        let capability = if matches!(operation, PeerOperation::Metrics(_)) {
+            "metrics"
+        } else {
+            "read"
+        };
+        let link = self.find(host, name, capability)?;
         link.read(pane, operation).await
     }
 

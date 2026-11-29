@@ -20,6 +20,7 @@ pub(super) struct State {
     gaps: Vec<Gap>,
     cached: Option<crate::hosts::Cached>,
     ownership: peers::Ownership,
+    inbox: Option<Arc<super::project::inbox::OwnerInbox>>,
 }
 
 pub(super) fn receipt(
@@ -173,6 +174,7 @@ impl Observers {
     ) -> Result<()> {
         let local = self.projector.inputs(fleet, input);
         let mut ownership = BTreeMap::new();
+        let mut inboxes = BTreeMap::new();
         for host in self.hosts.iter().filter(|host| !host.is_local()) {
             let state = self
                 .workers
@@ -196,15 +198,19 @@ impl Observers {
             let mut owned = state.ownership;
             owned.current &= source.availability == Availability::Available && report.fresh(now);
             ownership.insert(host.id.clone(), owned);
+            if let Some(inbox) = state.inbox {
+                inboxes.insert(host.id.clone(), inbox);
+            }
             peer_gaps(host, &report, source, &state.gaps, input, now);
             reports.push(report);
         }
-        super::project::derive_with_ownership(
+        super::project::compose(
             &local,
             reports,
             &fleet.policy.into(),
             input,
             ownership,
+            &inboxes,
         )
     }
 }
@@ -434,6 +440,8 @@ impl Driver<'_> {
         state.cached.clone_from(&ingestion.cached);
         let ownership_changed = state.ownership != ingestion.ownership;
         state.ownership.clone_from(&ingestion.ownership);
+        let inbox_changed = state.inbox != ingestion.inbox;
+        state.inbox.clone_from(&ingestion.inbox);
         let gaps = ingestion.gaps();
         let gaps_changed = state.gaps != gaps;
         state.gaps = gaps;
@@ -444,6 +452,7 @@ impl Driver<'_> {
             || previous.as_ref() != ingestion.source.as_ref()
             || gaps_changed
             || ownership_changed
+            || inbox_changed
             || local_changes != 0
         {
             self.dirty.mark(PEERS | local_changes);

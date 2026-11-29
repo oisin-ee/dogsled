@@ -8,12 +8,12 @@ mod store;
 mod tests;
 
 use portal_types::metrics::{MetricsReport, RunGroup, ToolGroup, Window};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
 use crate::ledger::Ledger;
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Options {
     pub window: Window,
@@ -32,29 +32,6 @@ impl Options {
         Ok(serde_json::from_value(
             serde_json::json!({"window":window,"group":group,"run_group":run_group,"tool":tool}),
         )?)
-    }
-
-    pub(crate) fn argv(&self) -> Result<Vec<String>> {
-        let name = |value: serde_json::Value| {
-            value
-                .as_str()
-                .map(str::to_owned)
-                .ok_or_else(|| crate::error::Error::Invalid("invalid metrics option".into()))
-        };
-        let mut args = vec![
-            "metrics".into(),
-            "--json".into(),
-            "--window".into(),
-            name(serde_json::to_value(self.window)?)?,
-            "--group".into(),
-            name(serde_json::to_value(self.group)?)?,
-            "--run-group".into(),
-            name(serde_json::to_value(self.run_group)?)?,
-        ];
-        if let Some(tool) = &self.tool {
-            args.extend(["--tool".into(), tool.clone()]);
-        }
-        Ok(args)
     }
 }
 
