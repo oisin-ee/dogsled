@@ -7,7 +7,8 @@
 use crate::board::{Board, Group};
 use crate::error::Result;
 use crate::ledger::Ledger;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
 /// A cleanup reminder has its own history, independent of the owner's open children.
 #[derive(Debug)]
@@ -55,57 +56,100 @@ fn findings(
             .and_then(|agent| agent.agent_session),
         Err(_) => None,
     };
-    Ok(findings_from(
-        owner,
-        report,
+    Ok(findings_by_owner(
+        [(owner, session.as_deref())],
+        Some(report),
         &items,
         &panes,
         &launches,
         &custody,
-        session.as_deref(),
-    ))
+    )
+    .remove(owner)
+    .unwrap_or_default())
 }
 
-pub(crate) fn findings_from(
-    owner: &str,
-    report: &crate::sweep::Report,
+type Owners<'a> = HashMap<&'a str, (Option<&'a str>, Findings)>;
+
+/// Route each entry once, then give it only to the owners that hold its items or launches.
+pub(crate) fn findings_by_owner<'a>(
+    owners: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
+    report: Option<&crate::sweep::Report>,
     items: &[crate::items::Item],
     panes: &[crate::probe::Pane],
     launches: &[crate::work::Launch],
     custody: &[crate::custody::Custody],
-    session: Option<&str>,
-) -> Findings {
-    let applied = &report.applied;
-    let holder = Holder {
-        pane: owner,
-        session,
-        records: custody,
-    };
-    let recipient = |entry: &crate::cleanup::Entry| created(entry, &holder, items, panes, launches);
-    let failures = applied
-        .failures
-        .iter()
-        .filter(|detail| {
-            applied
-                .failure_entries
-                .iter()
-                .any(|failure| &failure.detail == *detail && recipient(&failure.entry))
-        })
-        .cloned()
+) -> BTreeMap<String, Findings> {
+    let mut owners: Owners<'_> = owners
+        .into_iter()
+        .map(|(pane, session)| (pane, (session, Findings::default())))
         .collect();
-    let landed_dirty = applied
+    if let Some(report) = report
+        && !owners.is_empty()
+    {
+        route_findings(
+            &report.applied,
+            items,
+            panes,
+            launches,
+            custody,
+            &mut owners,
+        );
+    }
+    owners
+        .into_iter()
+        .map(|(pane, (_, findings))| (pane.to_owned(), findings))
+        .collect()
+}
+
+fn route_findings(
+    applied: &crate::cleanup::Applied,
+    items: &[crate::items::Item],
+    panes: &[crate::probe::Pane],
+    launches: &[crate::work::Launch],
+    custody: &[crate::custody::Custody],
+    owners: &mut Owners<'_>,
+) {
+    let failures: HashSet<_> = applied.failures.iter().map(String::as_str).collect();
+    let targeted = applied
+        .failure_entries
+        .iter()
+        .filter(|failure| failures.contains(failure.detail.as_str()));
+    let landed = applied
         .landed_dirty
         .iter()
-        .filter(|entry| recipient(entry))
-        .filter_map(|entry| {
-            let tree = entry.tree.as_ref()?;
-            Some(format!("{} (branch {}): its commits are already in the default branch. Dirty paths ({} total): {}", tree.path, tree.branch, entry.dirty_count.unwrap_or(entry.dirty_paths.len()), entry.dirty_paths.join(", ")))
-        })
-        .collect();
-    Findings {
-        failures,
-        holds: entries(&applied.unlinked, &recipient),
-        landed_dirty,
+        .filter_map(|entry| Some((entry, entry.tree.as_ref()?)));
+    let entries = targeted
+        .clone()
+        .map(|failure| &failure.entry)
+        .chain(&applied.unlinked)
+        .chain(landed.clone().map(|(entry, _)| entry));
+    if entries.clone().next().is_none() {
+        return;
+    }
+    let paths = resolved_paths(entries, panes, launches);
+    let recipients = EntryRecipients::new(items, panes, launches, custody, &paths);
+    for failure in targeted {
+        recipients.route(&failure.entry, owners, |findings| {
+            findings.failures.insert(failure.detail.clone());
+        });
+    }
+    for entry in &applied.unlinked {
+        let detail = format!("{}: {}", entry.id, entry.detail);
+        recipients.route(entry, owners, |findings| {
+            findings.holds.insert(detail.clone());
+        });
+    }
+    for (entry, tree) in landed {
+        let detail = format!(
+            "{} (branch {}): its commits are already in the default branch. Dirty paths ({} total): {}",
+            tree.path,
+            tree.branch,
+            entry.dirty_count.unwrap_or(entry.dirty_paths.len()),
+            entry.dirty_paths.join(", ")
+        );
+        recipients.route(entry, owners, |findings| {
+            findings.landed_dirty.insert(detail.clone());
+        });
     }
 }
 
@@ -154,93 +198,163 @@ pub fn notices(
     Ok(notices)
 }
 
-/// The entries addressed to this recipient, as `id: detail` lines.
-fn entries(
-    entries: &[crate::cleanup::Entry],
-    recipient: &impl Fn(&crate::cleanup::Entry) -> bool,
-) -> BTreeSet<String> {
-    entries
-        .iter()
-        .filter(|entry| recipient(entry))
-        .map(|e| format!("{}: {}", e.id, e.detail))
-        .collect()
-}
-
-/// The agent that asks, and the custody records that say who answers for each item.
-struct Holder<'a> {
-    pane: &'a str,
-    session: Option<&'a str>,
-    records: &'a [crate::custody::Custody],
-}
-
-impl Holder<'_> {
-    /// The agent answers for `item` now. The current custodian does, found by pane and by
-    /// session, so a reused pane id never inherits the custody. A custody that names a
-    /// session needs a live session that is readable and equal: a session nobody can read
-    /// proves nothing, so the custody is not held then. An item with no custody record is
-    /// still held by its origin owner.
-    fn answers_for(&self, item: &crate::items::Item) -> bool {
-        let custodian = crate::inbox::custodian_of(self.records, item);
-        crate::inbox::holds(&custodian, self.pane, self.session)
-    }
-
-    /// The agent answers for the launch. The launch names the child it started, and the
-    /// child's current custodian answers for it. A launch with no child record keeps its
-    /// own owner.
-    fn answers_for_launch(
-        &self,
-        launch: &crate::work::Launch,
-        items: &[crate::items::Item],
-    ) -> bool {
-        match items.iter().find(|item| item.id == launch.id) {
-            Some(item) => self.answers_for(item),
-            None => launch.owner == self.pane,
-        }
-    }
-}
-
-/// An entry concerns only the agent that created its work: the custodian of a live local item
-/// whose pane holds the entry, or the requester of a launch into the entry's worktree.
-/// An agent that created nothing there hears nothing, whether Dogsled launched it or not.
-fn created(
-    entry: &crate::cleanup::Entry,
-    holder: &Holder<'_>,
-    items: &[crate::items::Item],
-    panes: &[crate::probe::Pane],
-    launches: &[crate::work::Launch],
-) -> bool {
-    let tree = entry
+fn tree_path(entry: &crate::cleanup::Entry) -> Option<&str> {
+    entry
         .tree
         .as_ref()
         .map(|tree| tree.path.as_str())
         .or_else(|| (entry.class == "worktrees").then_some(entry.id.as_str()))
-        .filter(|path| !path.is_empty());
-    let holders: Vec<_> = match entry.class.as_str() {
-        "panes" => panes
-            .iter()
-            .filter(|pane| pane.pane_id == entry.id)
-            .collect(),
-        "workspaces" => panes
-            .iter()
-            .filter(|pane| pane.workspace_id.as_deref() == Some(entry.id.as_str()))
-            .collect(),
-        _ => tree
-            .map(|path| crate::worktree::holders(panes, path, None))
-            .unwrap_or_default(),
-    };
-    let holds = items
+        .filter(|path| !path.is_empty())
+}
+
+fn local_launches(launches: &[crate::work::Launch]) -> impl Iterator<Item = &crate::work::Launch> {
+    launches
         .iter()
-        .filter(|item| item.closed_ms.is_none() && item.host == crate::hosts::LOCAL)
-        .filter(|item| holder.answers_for(item))
-        .any(|item| holders.iter().any(|pane| pane.pane_id == item.pane));
-    let requested = tree.is_some_and(|path| {
-        launches
+        .filter(|launch| launch.host == crate::hosts::LOCAL)
+}
+
+fn resolved_paths<'a>(
+    entries: impl Iterator<Item = &'a crate::cleanup::Entry>,
+    panes: &'a [crate::probe::Pane],
+    launches: &'a [crate::work::Launch],
+) -> HashMap<&'a str, PathBuf> {
+    let pane_paths = panes
+        .iter()
+        .flat_map(|pane| [pane.cwd.as_deref(), pane.foreground_cwd.as_deref()])
+        .flatten();
+    let launch_paths = local_launches(launches).map(|launch| launch.cwd.as_str());
+    let mut paths = HashMap::new();
+    for path in entries
+        .filter_map(tree_path)
+        .chain(pane_paths)
+        .chain(launch_paths)
+    {
+        paths
+            .entry(path)
+            .or_insert_with(|| crate::worktree::resolved(Path::new(path)));
+    }
+    paths
+}
+
+struct PanePaths<'a> {
+    pane: &'a crate::probe::Pane,
+    cwds: [Option<&'a Path>; 2],
+}
+
+impl PanePaths<'_> {
+    fn holds(&self, entry: &crate::cleanup::Entry, tree: Option<&Path>) -> bool {
+        match entry.class.as_str() {
+            "panes" => self.pane.pane_id == entry.id,
+            "workspaces" => self.pane.workspace_id.as_deref() == Some(entry.id.as_str()),
+            _ => {
+                tree.is_some_and(|tree| self.cwds.iter().flatten().any(|cwd| cwd.starts_with(tree)))
+            }
+        }
+    }
+}
+
+/// Facts shared by every owner, built from scratch for this findings capture.
+struct EntryRecipients<'a> {
+    paths: &'a HashMap<&'a str, PathBuf>,
+    panes: Vec<PanePaths<'a>>,
+    live_items: HashMap<&'a str, Vec<crate::inbox::Custodian>>,
+    launches: HashMap<&'a Path, Vec<crate::inbox::Custodian>>,
+}
+
+impl<'a> EntryRecipients<'a> {
+    fn new(
+        items: &'a [crate::items::Item],
+        panes: &'a [crate::probe::Pane],
+        launches: &[crate::work::Launch],
+        custody: &[crate::custody::Custody],
+        paths: &'a HashMap<&'a str, PathBuf>,
+    ) -> Self {
+        // Preserve the first match of both former linear lookups.
+        let mut custody_by_item = HashMap::new();
+        for record in custody {
+            custody_by_item
+                .entry(record.item.as_str())
+                .or_insert(record);
+        }
+        let custodian = |item: &crate::items::Item| {
+            let records = custody_by_item
+                .get(item.id.as_str())
+                .copied()
+                .map(std::slice::from_ref)
+                .unwrap_or_default();
+            crate::inbox::custodian_of(records, item)
+        };
+        let mut items_by_id = HashMap::new();
+        let mut live_items: HashMap<_, Vec<_>> = HashMap::new();
+        for item in items {
+            items_by_id.entry(item.id.as_str()).or_insert(item);
+            if item.closed_ms.is_none() && item.host == crate::hosts::LOCAL {
+                live_items
+                    .entry(item.pane.as_str())
+                    .or_default()
+                    .push(custodian(item));
+            }
+        }
+        let panes = panes
             .iter()
-            .filter(|launch| launch.host == crate::hosts::LOCAL)
-            .filter(|launch| holder.answers_for_launch(launch, items))
-            .any(|launch| crate::worktree::same(&launch.cwd, path))
-    });
-    holds || requested
+            .map(|pane| PanePaths {
+                pane,
+                cwds: [pane.cwd.as_deref(), pane.foreground_cwd.as_deref()]
+                    .map(|cwd| cwd.and_then(|cwd| paths.get(cwd).map(PathBuf::as_path))),
+            })
+            .collect();
+        let mut launches_by_tree: HashMap<_, Vec<_>> = HashMap::new();
+        for launch in local_launches(launches) {
+            if let Some(path) = paths.get(launch.cwd.as_str()) {
+                let recipient = items_by_id.get(launch.id.as_str()).map_or_else(
+                    || crate::inbox::Custodian {
+                        pane: launch.owner.clone(),
+                        session: None,
+                    },
+                    |item| custodian(item),
+                );
+                launches_by_tree
+                    .entry(path.as_path())
+                    .or_default()
+                    .push(recipient);
+            }
+        }
+        Self {
+            paths,
+            panes,
+            live_items,
+            launches: launches_by_tree,
+        }
+    }
+
+    fn route(
+        &self,
+        entry: &crate::cleanup::Entry,
+        owners: &mut Owners<'_>,
+        mut add: impl FnMut(&mut Findings),
+    ) {
+        let tree = tree_path(entry).and_then(|path| self.paths.get(path).map(PathBuf::as_path));
+        let holders = self
+            .panes
+            .iter()
+            .filter(|pane| pane.holds(entry, tree))
+            .filter_map(|pane| self.live_items.get(pane.pane.pane_id.as_str()))
+            .flatten();
+        // Like worktree::same: identical spellings share one resolution, and different
+        // spellings match when they resolve to the same path, even for missing worktrees.
+        let requested = tree
+            .and_then(|tree| self.launches.get(tree))
+            .into_iter()
+            .flatten();
+        for custodian in holders.chain(requested) {
+            let pane = custodian.pane.as_str();
+            if let Some((session, findings)) = owners.get_mut(pane)
+                && crate::inbox::holds(custodian, pane, *session)
+            {
+                add(findings);
+            }
+        }
+    }
 }
 
 /// The children to land, as one comparable value: each item with its commits and dirt.
@@ -572,6 +686,118 @@ mod tests {
             "a reused pane id must not inherit the custody"
         );
         std::fs::remove_dir_all(&ledger.dir).unwrap();
+    }
+
+    fn launch(id: &str, cwd: &Path, owner: &str) -> crate::work::Launch {
+        crate::work::Launch {
+            id: id.into(),
+            cwd: cwd.display().to_string(),
+            owner: owner.into(),
+            host: crate::hosts::LOCAL.into(),
+            action: crate::work::Action::Place,
+            validity: None,
+            preparation_protocol: None,
+            preparation: None,
+            unit: None,
+            pane: None,
+            terminal: None,
+            workspace: None,
+            workspace_name: None,
+            owner_host: None,
+        }
+    }
+
+    #[test]
+    fn cleanup_findings_route_paths_and_custody_to_the_right_owners() {
+        use crate::cleanup::{Applied, Failure};
+        use serde_json::{json, to_value};
+        use std::fs::{create_dir_all, remove_dir};
+
+        let temp = crate::temporary::Directory::new().unwrap();
+        let root = temp.path();
+        let real = root.join("real");
+        create_dir_all(&real).unwrap();
+        let alias = root.join("alias");
+        std::os::unix::fs::symlink(&real, &alias).unwrap();
+        let dirty = real.join("dirty");
+        create_dir_all(dirty.join("subdir")).unwrap();
+        let removed = real.join("removed");
+        create_dir_all(&removed).unwrap();
+        remove_dir(&removed).unwrap();
+        let failed = real.join("failed");
+        create_dir_all(&failed).unwrap();
+
+        let entry = |path: &std::path::Path| {
+            let mut entry = worktree_entry();
+            entry.id = path.display().to_string();
+            entry.tree.as_mut().unwrap().path.clone_from(&entry.id);
+            entry
+        };
+        let mut landed_dirty = entry(&dirty);
+        landed_dirty.dirty_paths = vec!["notes.txt".into()];
+        landed_dirty.dirty_count = Some(2);
+        let mut unlinked = entry(&alias.join("removed"));
+        unlinked.tree = None;
+        unlinked.detail = "directory held".into();
+        let report = crate::sweep::Report {
+            ts_ms: 1,
+            started_ms: 1,
+            finished_ms: 2,
+            applied: Applied {
+                failures: vec!["remove failed".into(), "host warning".into()],
+                failure_entries: vec![Failure {
+                    entry: entry(&failed),
+                    detail: "remove failed".into(),
+                }],
+                landed_dirty: vec![landed_dirty],
+                unlinked: vec![unlinked],
+                ..Applied::default()
+            },
+        };
+        let panes = [crate::probe::Pane {
+            pane_id: "w1:p3".into(),
+            cwd: Some(root.display().to_string()),
+            foreground_cwd: Some(alias.join("dirty/subdir").display().to_string()),
+            ..Default::default()
+        }];
+        let live = item("live", "gamma");
+        let stale = item("stale", "gamma");
+        let mut closed = item("closed", "alpha");
+        closed.closed_ms = Some(1);
+        let custody = [
+            custody(&live, "alpha", Some("live-session")),
+            custody(&live, "gamma", None), // First custody wins.
+            custody(&stale, "beta", Some("old-session")),
+            custody(&closed, "beta", None),
+        ];
+        let items = [live, stale, closed];
+        let launches = [
+            launch("no-child", &removed, "gamma"),
+            launch("closed", &alias.join("failed"), "alpha"),
+        ];
+        let owners = [
+            ("alpha", Some("live-session")),
+            ("beta", Some("new-session")),
+            ("gamma", None),
+        ];
+        let findings =
+            findings_by_owner(owners, Some(&report), &items, &panes, &launches, &custody);
+        assert_eq!(
+            to_value(findings).unwrap(),
+            json!({
+                "alpha": {
+                    "failures": [],
+                    "holds": [],
+                    "landed_dirty": [format!("{} (branch feat/x): its commits are already in the default branch. Dirty paths (2 total): notes.txt", dirty.display())],
+                },
+                "beta": {"failures": ["remove failed"], "holds": [], "landed_dirty": []},
+                "gamma": {
+                    "failures": [],
+                    "holds": [format!("{}: directory held", alias.join("removed").display())],
+                    "landed_dirty": [],
+                },
+            })
+        );
     }
 
     #[test]
