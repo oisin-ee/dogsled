@@ -797,6 +797,14 @@ mod tests {
                 reason: Some("connection refused".into()),
                 retry_ms: None,
             });
+        // `serve` merges the inbox and publishes the unreachable host's gap.
+        publication.snapshot.as_mut().unwrap().inbox = Some(portal_types::inbox::InboxView {
+            gaps: vec![portal_types::inbox::HostGap {
+                host: "offline-host".into(),
+                error: "connection refused".into(),
+            }],
+            ..Default::default()
+        });
         let state = super::super::AppState::new(
             tokio::sync::watch::channel(publication).1,
             port,
