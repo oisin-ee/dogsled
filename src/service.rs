@@ -457,6 +457,8 @@ impl Observation {
     fn new(node: &Node<'_>, interval: Duration, dirty: &wake::Dirty) -> Result<Self> {
         let mut publisher = crate::observation::Publisher::new()?;
         let mut server = crate::observation::ipc::Server::new(&node.ledger.dir)?;
+        let channels = crate::observation::peer_channel::Registry::default();
+        server.peers(channels.clone());
         let interests = crate::observation::peers::Interests::default();
         server.branches(interests.clone(), dirty.clone());
         let (commands, feed, activity) = crate::observation::live_activity::Authority::spawn(
@@ -484,7 +486,7 @@ impl Observation {
             autonomy: None,
             collector,
             exchange: Exchange {
-                peers: crate::observation::peers_runtime::Observers::default(),
+                peers: crate::observation::peers_runtime::Observers::new(channels),
                 branches: crate::observation::peers::Branches::default(),
                 interests,
                 diagnostics: crate::observation::diagnostics::Diagnostics::default(),

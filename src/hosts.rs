@@ -576,6 +576,12 @@ impl<'a> Fleet<'a> {
         Node::new(self.shell, self.ledger, self.policy, &self.home)
     }
 
+    pub(crate) fn channel_command(&self, host: &Host) -> std::process::Command {
+        let mut command = crate::shell::command("ssh");
+        command.args(self.remote_argv(host, &["channel".into()]));
+        command
+    }
+
     pub fn remote_argv(&self, host: &Host, args: &[String]) -> Vec<String> {
         let words: Vec<_> = self
             .policy

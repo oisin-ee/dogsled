@@ -10,6 +10,7 @@ pub(crate) mod ipc;
 pub(crate) mod live_activity;
 pub(crate) mod owned_work;
 mod pages;
+pub(crate) mod peer_channel;
 pub(crate) mod peers;
 pub(crate) mod peers_runtime;
 pub(crate) mod project;
