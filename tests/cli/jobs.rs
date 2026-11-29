@@ -222,6 +222,22 @@ fn job_repository_lock(repo: &Path) -> fs::File {
     lock
 }
 
+/// Take and release `gate` once the wrapper has dropped it, or fail on the bound.
+fn released_while_running(gate: &fs::File, what: &str) {
+    let deadline = Instant::now() + PROCESS_DEADLINE;
+    loop {
+        match gate.try_lock() {
+            Ok(()) => return gate.unlock().unwrap(),
+            Err(fs::TryLockError::WouldBlock) => assert!(
+                Instant::now() < deadline,
+                "{what} stayed held while the command ran"
+            ),
+            Err(fs::TryLockError::Error(error)) => panic!("{what}: {error}"),
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 fn job_git_barrier(rig: &Rig) -> Fifo {
     let ready = Fifo::new(&rig.dir, "startup-git-ready");
     let actual = isolated("sh")
@@ -466,15 +482,16 @@ fn exec_waits_for_repository_gate_before_starting() {
     let mut wrapper = rig.spawn_recorded(&rig.dir.join("startup-wrapper"), "running wrapper");
     read_fifo(running.path(), "running command");
     let _command = Owned::adopt(read_pid(&rig.dir.join("runtime-pid"), "running command"));
-    lock.try_lock().unwrap();
-    lock.unlock().unwrap();
+    // Validation and spawn happen under both gates, so the command can report ready a
+    // moment before the wrapper drops them. The command stays blocked on `go`, so a
+    // gate held for the command's lifetime still fails here.
+    released_while_running(&lock, "repository lifecycle gate");
     let preparation = fs::OpenOptions::new()
         .read(true)
         .write(true)
         .open(rig.dir.join("state/preparation-receipts/runtime.lock"))
         .unwrap();
-    preparation.try_lock().unwrap();
-    preparation.unlock().unwrap();
+    released_while_running(&preparation, "preparation gate");
     let job = rig.job("runtime");
     let mut duplicate = rig.start(&[
         "--budget-ms",
