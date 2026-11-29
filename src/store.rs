@@ -1,13 +1,32 @@
 //! Per-host transactional storage: the connection, the schema version, and transactions.
 //! Each table's typed rows belong to its module.
 
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior};
 
 use crate::error::{Error, Result};
 use crate::ledger::Ledger;
 
-/// Versions 6 and later upgrade in place. Earlier versions retain their reset policy.
-const VERSION: i64 = 11;
+/// `user_version`: the layout that every release of this version can use. Versions 6 and
+/// later upgrade in place. Earlier versions retain their reset policy. Raise it only for a
+/// change that an older release of this version cannot use: a dropped or renamed table or
+/// column, a new column that is `NOT NULL` with no default, or a changed meaning. A raise
+/// locks every older release out of the store, so it must be greater than `REVISION`.
+const VERSION: i64 = 10;
+
+/// Additive revisions since `VERSION`: new tables and indexes, and new columns that are
+/// nullable or have a default. They leave `user_version` alone, so an older release of the
+/// same version keeps using an upgraded store and ignores what it does not know. A store
+/// with no revision record is at revision `VERSION`. A higher revision, from a newer
+/// release, is used as it is and never lowered.
+const REVISION: i64 = 11;
+
+/// The store's additive revision. It is not in `user_version`, which older releases check.
+pub(crate) const REVISION_SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS store_revision (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    revision INTEGER NOT NULL CHECK (revision >= 0)
+) STRICT;
+";
 
 /// The whole `state.db` schema.
 pub(crate) fn schema() -> String {
@@ -26,13 +45,17 @@ pub(crate) fn schema() -> String {
         crate::host_store::SCHEMA,
         crate::host_store::PEER_SCHEMA,
         crate::node::SAMPLES_SCHEMA,
+        REVISION_SCHEMA,
     ]
     .concat()
 }
 
-/// The script that creates a fresh store: the schema, then its version.
+/// The script that creates a fresh store: the schema, then its revision and version.
 pub(crate) fn creation() -> String {
-    format!("{}PRAGMA user_version = {VERSION};", schema())
+    format!(
+        "{}INSERT INTO store_revision (id, revision) VALUES (1, {REVISION});\nPRAGMA user_version = {VERSION};",
+        schema()
+    )
 }
 
 fn create(connection: &Connection) -> Result<()> {
@@ -48,6 +71,43 @@ fn version(connection: &Connection) -> Result<i64> {
         )));
     }
     Ok(version)
+}
+
+fn revision(connection: &Connection) -> Result<i64> {
+    // SQLite resolves every table when it prepares a statement, so test for it first.
+    let recorded: bool = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'store_revision')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !recorded {
+        return Ok(VERSION);
+    }
+    let revision = connection
+        .query_row(
+            "SELECT revision FROM store_revision WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(revision.unwrap_or(VERSION))
+}
+
+/// Apply the additive revisions above `from`, in one transaction.
+fn revise(connection: &mut Connection, from: i64) -> Result<()> {
+    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if from < 11 {
+        tx.execute_batch(crate::lead_history::SCHEMA)?;
+        crate::lead_history::backfill(&tx, crate::ledger::now_ms())?;
+    }
+    tx.execute_batch(REVISION_SCHEMA)?;
+    tx.execute(
+        "INSERT INTO store_revision (id, revision) VALUES (1, ?1)
+         ON CONFLICT (id) DO UPDATE SET revision = excluded.revision",
+        [REVISION],
+    )?;
+    tx.commit()?;
+    Ok(())
 }
 
 /// The database path, refused when SQLite could not open its WAL file there.
@@ -72,7 +132,7 @@ fn open(ledger: &Ledger) -> Result<Connection> {
     // Refuse a newer schema before changing persistent connection settings.
     let current = version(&connection)?;
     connection.execute_batch("PRAGMA synchronous=FULL;")?;
-    if current < VERSION {
+    if current < VERSION || revision(&connection)? < REVISION {
         // Two fresh openers deadlock upgrading SHARED to EXCLUSIVE for WAL; SQLite returns BUSY without calling the busy handler.
         ledger.with_lock("state-db", || {
             let current = version(&connection)?;
@@ -98,12 +158,9 @@ fn open(ledger: &Ledger) -> Result<Connection> {
                 if current < 10 {
                     tx.execute_batch(crate::leads::requests::SCHEMA)?;
                 }
-                if current < 11 {
-                    tx.execute_batch(crate::lead_history::SCHEMA)?;
-                    crate::lead_history::backfill(&tx, crate::ledger::now_ms())?;
-                }
                 tx.pragma_update(None, "user_version", VERSION)?;
                 tx.commit()?;
+                connection.pragma_update(None, "foreign_keys", true)?;
             } else if current < VERSION {
                 // An older store starts again empty. Nothing reads or converts it.
                 let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -119,6 +176,10 @@ fn open(ledger: &Ledger) -> Result<Connection> {
                 }
                 create(&tx)?;
                 tx.commit()?;
+            }
+            let from = revision(&connection)?;
+            if from < REVISION {
+                revise(&mut connection, from)?;
             }
             Ok(())
         })?;
@@ -179,6 +240,12 @@ fn open_read_only(ledger: &Ledger) -> Result<Connection> {
     if current != VERSION {
         return Err(Error::Invalid(format!(
             "read-only state.db schema version {current} does not match {VERSION}"
+        )));
+    }
+    let revised = revision(&connection)?;
+    if revised < REVISION {
+        return Err(Error::Invalid(format!(
+            "read-only state.db revision {revised} is older than {REVISION}"
         )));
     }
     connection.execute_batch("PRAGMA query_only=ON;")?;
@@ -574,7 +641,7 @@ mod tests {
         write(&ledger, |tx| sync_items(tx, &[item("keep")])).unwrap();
         release();
         let conn = Connection::open(ledger.dir.join("state.db")).unwrap();
-        conn.execute_batch("ALTER TABLE host_snapshot_probe_agent_panes DROP COLUMN session_reply_id; ALTER TABLE host_marks_entries DROP COLUMN end_turn_message; DROP TABLE autonomy_fleet; DROP TABLE autonomy_agents; DROP TABLE autonomy_decisions; DROP TABLE lead_requests; DROP TABLE lead_members; PRAGMA user_version=6;").unwrap();
+        conn.execute_batch("ALTER TABLE host_snapshot_probe_agent_panes DROP COLUMN session_reply_id; ALTER TABLE host_marks_entries DROP COLUMN end_turn_message; DROP TABLE autonomy_fleet; DROP TABLE autonomy_agents; DROP TABLE autonomy_decisions; DROP TABLE lead_requests; DROP TABLE lead_members; DROP TABLE store_revision; PRAGMA user_version=6;").unwrap();
         drop(conn);
         assert_eq!(items(&ledger).unwrap(), json!([item("keep")]));
         std::fs::remove_dir_all(ledger.dir).unwrap();
@@ -587,7 +654,7 @@ mod tests {
         release();
         let conn = Connection::open(ledger.dir.join("state.db")).unwrap();
         conn.execute_batch(
-            "DROP TABLE lead_requests; DROP TABLE lead_members; PRAGMA user_version=9;",
+            "DROP TABLE lead_requests; DROP TABLE lead_members; DROP TABLE store_revision; PRAGMA user_version=9;",
         )
         .unwrap();
         drop(conn);
@@ -605,6 +672,57 @@ mod tests {
             Ok(())
         })
         .unwrap();
+    }
+
+    /// The store as the previous release (version 10, no revision record) left it.
+    fn previous_release(ledger: &Ledger) {
+        write(ledger, |tx| sync_items(tx, &[item("keep")])).unwrap();
+        release();
+        let conn = Connection::open(ledger.dir.join("state.db")).unwrap();
+        conn.execute_batch("DROP TABLE lead_members; DROP TABLE store_revision;")
+            .unwrap();
+    }
+
+    #[test]
+    fn an_additive_revision_keeps_the_version_that_older_releases_check() {
+        let ledger = ledger();
+        previous_release(&ledger);
+        assert_eq!(items(&ledger).unwrap(), json!([item("keep")]));
+        read(&ledger, |tx| {
+            assert_eq!(version(tx)?, 10);
+            assert_eq!(revision(tx)?, REVISION);
+            assert_eq!(
+                tx.query_row("SELECT item_id FROM lead_members", [], |row| row
+                    .get::<_, String>(0))?,
+                "keep"
+            );
+            Ok(())
+        })
+        .unwrap();
+        std::fs::remove_dir_all(ledger.dir).unwrap();
+    }
+
+    #[test]
+    fn a_newer_revision_is_used_and_never_lowered() {
+        let ledger = ledger();
+        write(&ledger, |tx| sync_items(tx, &[item("keep")])).unwrap();
+        release();
+        let conn = Connection::open(ledger.dir.join("state.db")).unwrap();
+        conn.execute_batch(&format!(
+            "CREATE TABLE later (value TEXT); UPDATE store_revision SET revision = {};",
+            REVISION + 1
+        ))
+        .unwrap();
+        drop(conn);
+        write(&ledger, |tx| sync_items(tx, &[item("keep"), item("next")])).unwrap();
+        assert_eq!(items(&ledger).unwrap(), json!([item("keep"), item("next")]));
+        read(&ledger, |tx| {
+            assert_eq!(version(tx)?, VERSION);
+            assert_eq!(revision(tx)?, REVISION + 1);
+            Ok(())
+        })
+        .unwrap();
+        std::fs::remove_dir_all(ledger.dir).unwrap();
     }
 
     #[test]
@@ -675,7 +793,8 @@ mod tests {
         write(&ledger, |tx| {
             let version: i64 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
             assert_eq!(version, VERSION);
-            assert_eq!(version, 11);
+            assert_eq!(version, 10);
+            assert_eq!(revision(tx)?, REVISION);
             assert!(!crate::lead_store::exists_in(tx, "absent")?);
             let columns: Vec<String> = tx
                 .prepare("PRAGMA table_info(leads)")?
