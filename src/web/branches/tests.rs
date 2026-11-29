@@ -137,7 +137,10 @@ fn verify_refusals(address: SocketAddr, repo: &Path, body: &DropBranchBody, ledg
     );
     stale.item.clone_from(&body.item);
     stale.branch = "different".into();
-    request(address, &origin, &stale, 409);
+    assert_eq!(
+        request(address, &origin, &stale, 409),
+        json!({"error": "child no longer has branch different on host local"})
+    );
     assert_eq!(
         request(address, &origin, body, 409),
         json!({"error": "only owner w1:p1 can drop child while it holds the child"})

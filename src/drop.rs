@@ -1,7 +1,7 @@
 //! Explicit disposal of retained child branches and bounded missing-mark reconciliation.
 
 use crate::done::Branch;
-use crate::error::{Error, Result};
+use crate::error::{Error, Refusal, Result};
 use crate::hosts::{Fleet, Host};
 use crate::items::{self, Item};
 use crate::ledger::{Ledger, now_ms};
@@ -47,13 +47,21 @@ pub fn drop(fleet: &Fleet<'_>, id: &str, host: Option<&str>) -> Result<Dropped> 
         .into_iter()
         .find(|i| i.id == id)
         .ok_or_else(|| Error::Invalid(format!("unknown item {id}")))?;
-    drop_item(fleet, &item, Caller::Pane(host))
+    drop_item(fleet, &item, Caller::Pane(host)).map_err(|error| match error {
+        Error::Refused {
+            code: Refusal::DropHeld,
+            detail,
+        } => Error::Invalid(detail),
+        error => error,
+    })
 }
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum RecordedDropError {
     #[error("unknown item {0}")]
     UnknownItem(String),
+    #[error("{id} no longer has branch {branch} on host {}", crate::hosts::LOCAL)]
+    BranchMismatch { id: String, branch: String },
     #[error(transparent)]
     Resolve(Error),
     #[error(transparent)]
@@ -63,7 +71,17 @@ pub(crate) enum RecordedDropError {
 impl From<RecordedDropError> for Error {
     fn from(error: RecordedDropError) -> Self {
         match error {
-            RecordedDropError::UnknownItem(_) => Self::Invalid(error.to_string()),
+            RecordedDropError::UnknownItem(_) | RecordedDropError::BranchMismatch { .. } => {
+                Self::Refused {
+                    code: Refusal::DropStale,
+                    detail: error.to_string(),
+                }
+            }
+            RecordedDropError::Resolve(Self::Invalid(detail))
+            | RecordedDropError::Drop(Self::Invalid(detail)) => Self::Refused {
+                code: Refusal::DropRefused,
+                detail,
+            },
             RecordedDropError::Resolve(error) | RecordedDropError::Drop(error) => error,
         }
     }
@@ -72,7 +90,11 @@ impl From<RecordedDropError> for Error {
 /// Drop using only the recording host's ledger. A closed orphan has no writer, so there
 /// is no exact-tip recheck. Git refuses a checked-out branch, and the reply reports the
 /// number of discarded commits.
-pub(crate) fn drop_recorded(
+pub(crate) fn drop_recorded(fleet: &Fleet<'_>, id: &str, branch: &str) -> Result<Dropped> {
+    drop_from_ledger(fleet, id, branch).map_err(Into::into)
+}
+
+pub(crate) fn drop_from_ledger(
     fleet: &Fleet<'_>,
     id: &str,
     branch: &str,
@@ -80,11 +102,10 @@ pub(crate) fn drop_recorded(
     let item = crate::store::read(fleet.ledger, |tx| crate::tables::item(tx, id))?
         .ok_or_else(|| RecordedDropError::UnknownItem(id.into()))?;
     if item.branch.as_ref().map(|branch| branch.name.as_str()) != Some(branch) {
-        return Err(Error::Invalid(format!(
-            "{id} no longer has branch {branch} on host {}",
-            crate::hosts::LOCAL
-        ))
-        .into());
+        return Err(RecordedDropError::BranchMismatch {
+            id: id.into(),
+            branch: branch.into(),
+        });
     }
     let target =
         crate::hosts::command_host(fleet, &item.host).map_err(RecordedDropError::Resolve)?;
@@ -109,10 +130,13 @@ fn drop_item(fleet: &Fleet<'_>, item: &Item, caller: Caller<'_>) -> Result<Dropp
     };
     let id = &item.id;
     if !owner && !orphaned(fleet, item)? {
-        return Err(Error::Invalid(format!(
-            "only owner {} can drop {id} while it holds the child",
-            item.owner_pane
-        )));
+        return Err(Error::Refused {
+            code: Refusal::DropHeld,
+            detail: format!(
+                "only owner {} can drop {id} while it holds the child",
+                item.owner_pane
+            ),
+        });
     }
     let target = match caller {
         Caller::Pane(host) => crate::hosts::command_host(fleet, host.unwrap_or(&item.host))?,

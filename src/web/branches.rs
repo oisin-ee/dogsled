@@ -8,8 +8,8 @@ use portal_types::lead_work::{DropBranchBody, DropBranchReply};
 use serde_json::json;
 
 use super::AppState;
-use crate::drop::{Dropped, RecordedDropError, drop_recorded};
-use crate::error::Error;
+use crate::drop::{Dropped, RecordedDropError, drop_from_ledger};
+use crate::error::{Error, Refusal};
 use crate::hosts::{ActionFleet, Fleet, Host, LOCAL};
 
 pub(super) fn router() -> Router<AppState> {
@@ -40,11 +40,18 @@ fn apply(state: &AppState, body: &DropBranchBody) -> Result<DropBranchReply, (St
             launch.home.clone(),
             vec![Host::local()],
         );
-        drop_recorded(&fleet, &body.item, &body.branch).map_err(|error| {
+        drop_from_ledger(&fleet, &body.item, &body.branch).map_err(|error| {
             let status = match error {
                 RecordedDropError::UnknownItem(_) => StatusCode::NOT_FOUND,
-                RecordedDropError::Resolve(Error::UnknownMachine(_))
-                | RecordedDropError::Drop(Error::Invalid(_)) => StatusCode::CONFLICT,
+                RecordedDropError::BranchMismatch { .. }
+                | RecordedDropError::Resolve(Error::UnknownMachine(_))
+                | RecordedDropError::Drop(
+                    Error::Invalid(_)
+                    | Error::Refused {
+                        code: Refusal::DropHeld,
+                        ..
+                    },
+                ) => StatusCode::CONFLICT,
                 _ => StatusCode::BAD_GATEWAY,
             };
             (status, error.to_string())
@@ -60,7 +67,6 @@ fn apply(state: &AppState, body: &DropBranchBody) -> Result<DropBranchReply, (St
         let target = fleet
             .find(&body.host)
             .map_err(|error| (StatusCode::CONFLICT, error.to_string()))?;
-        // SSH does not expose a structured drop refusal or the peer's raw error text.
         fleet
             .remote(
                 target,
@@ -72,12 +78,33 @@ fn apply(state: &AppState, body: &DropBranchBody) -> Result<DropBranchReply, (St
                     body.branch.clone(),
                 ],
             )
-            .map_err(|error| (StatusCode::BAD_GATEWAY, error.to_string()))?
+            .map_err(|error| remote_drop_error(&error))?
     };
     Ok(DropBranchReply {
         branch: dropped.branch,
         discarded: dropped.discarded,
     })
+}
+
+fn remote_drop_error(error: &Error) -> (StatusCode, String) {
+    if let Error::Ssh {
+        target,
+        refusal:
+            Some(
+                code @ (Refusal::DropStale
+                | Refusal::DropHeld
+                | Refusal::DropRefused
+                | Refusal::DropUnsupported),
+            ),
+        ..
+    } = error.root()
+    {
+        return (
+            StatusCode::CONFLICT,
+            format!("{target}: {}", code.message()),
+        );
+    }
+    (StatusCode::BAD_GATEWAY, error.to_string())
 }
 
 fn drop_error(error: &Error) -> (StatusCode, String) {

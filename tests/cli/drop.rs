@@ -209,15 +209,21 @@ fn drop_recorded_host_command_requires_a_matching_orphan() {
         }]}}),
     );
     let drop = |branch| rig.json(&["host", "drop-recorded", "--item", "i1", "--branch", branch]);
-    for (branch, message) in [
-        ("wrong", "i1 no longer has branch wrong on host local"),
+    for (branch, refusal, message) in [
+        (
+            "wrong",
+            "DROP_STALE",
+            "i1 no longer has branch wrong on host local",
+        ),
         (
             "feat/x",
+            "DROP_HELD",
             "only owner w1:p1 can drop i1 while it holds the child",
         ),
     ] {
         let (code, refused) = drop(branch);
-        assert_ne!(code, 0, "{refused}");
+        assert_eq!(code, 2, "{refused}");
+        assert_eq!(refused["code"], refusal);
         assert_eq!(refused["error"], message);
         assert_ne!(git(&repo, &["branch", "--list", "feat/x"]), "");
         assert!(rig.items()[0]["dropped_ms"].is_null());
@@ -386,7 +392,15 @@ fn drop_recorded_portal_routes_to_the_peers_own_ledger() {
     items[0]["id"] = json!("peer-item");
     items[0]["host"] = json!("local");
     items[0]["owner_pane"] = json!("w9:p9");
+    items[0]["owner_session"] = json!("peer-owner-session");
     peer.put_items(&items);
+    live_owner(&peer, "w9:p9");
+    peer.put(
+        "agents.json",
+        &json!({"result":{"agents":[{
+            "pane_id":"w9:p9", "agent_session":{"kind":"test","value":"peer-owner-session"}
+        }]}}),
+    );
     let _origin_observer = origin.serve();
     wait_publication(&origin, |frame| {
         frame["views"]["hosts"]["data"]
@@ -436,11 +450,20 @@ fn drop_recorded_portal_routes_to_the_peers_own_ledger() {
         json!({"error":"unknown host unknown; see `dogsled status`"})
     );
     assert_eq!(
-        request("netcup", "wrong", 502),
-        json!({"error":"ssh netcup: remote command failed"})
+        request("netcup", "wrong", 409),
+        json!({"error":"netcup: the item is unknown or no longer has that branch"})
+    );
+    assert_eq!(
+        request("netcup", "feat/x", 409),
+        json!({"error":"netcup: a live custodian still holds the child"})
     );
     assert_ne!(git(&repo, &["branch", "--list", "feat/x"]), "");
+    assert_ne!(
+        git(&repo, &["ls-remote", "origin", "refs/heads/feat/x"]),
+        ""
+    );
     assert!(peer.items()[0]["dropped_ms"].is_null());
+    peer.put("panes.json", &json!({"result":{"panes":[]}}));
     assert_eq!(
         request("8103", "feat/x", 200),
         json!({"branch":"feat/x","discarded":1})
