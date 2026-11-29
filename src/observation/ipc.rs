@@ -1466,16 +1466,7 @@ fn read_value<T: Wire>(reader: &mut BufReader<UnixStream>) -> Result<T> {
         let value = super::pages::read(reader, T::MAX_BYTES)?;
         return accept(serde_json::from_value(value)?);
     }
-    let mut bytes = Vec::new();
-    reader
-        .take(T::MAX_BYTES as u64 + 1)
-        .read_until(b'\n', &mut bytes)
-        .map_err(|error| unavailable(&error))?;
-    if bytes.is_empty() || bytes.last() != Some(&b'\n') || bytes.len() > T::MAX_BYTES {
-        return Err(Error::Invalid(
-            "observation unavailable: closed or oversized frame".into(),
-        ));
-    }
+    let bytes = super::pages::frame(reader, T::MAX_BYTES)?;
     accept(super::details::Codec::decode::<Reply<T>>(
         &bytes,
         T::MAX_BYTES,
