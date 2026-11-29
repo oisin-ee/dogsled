@@ -84,6 +84,19 @@ pub(crate) enum Interactive {
 }
 
 /// Maximum JSON expansion of a 10 MiB image, including the command envelope.
+impl Interactive {
+    pub(crate) fn is_read(&self) -> bool {
+        matches!(
+            self,
+            Self::Questions
+                | Self::Reviews
+                | Self::Show { .. }
+                | Self::Diff { .. }
+                | Self::Attachment { .. }
+        )
+    }
+}
+
 pub(crate) const INTERACTIVE_LIMIT: usize = 40 * 1024 * 1024 + 64 * 1024;
 
 /// One lifetime owner for producer HTTP and owner IPC, including long-poll waiters.
@@ -290,8 +303,14 @@ async fn owner_execute(
     tokio::task::spawn_blocking(move || {
         if host == crate::hosts::LOCAL {
             ipc::Client::at(&state.web.dir).interactive(command)
+        } else if command.is_read() {
+            ipc::Client::at(&state.web.dir).peer_read(
+                &host,
+                "",
+                super::agents::PeerOperation::Interactive(command),
+            )
         } else {
-            super::agents::peer_call(
+            super::agents::send_peer_command(
                 &state,
                 &host,
                 "",

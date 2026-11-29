@@ -14,9 +14,10 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
-use super::agents::{PeerAgentEvent, PeerOperation, agent_event, peer_conversation};
+use super::agents::{PeerAgentEvent, agent_event, peer_conversation};
 use super::{AppState, PortalState};
 use crate::observation::details::{Content, DetailFrame};
+use crate::observation::peer_channel::Stream;
 use crate::observation::{ipc, live_activity};
 
 pub(super) async fn upgrade(
@@ -162,7 +163,7 @@ impl Selection {
                 state.clone(),
                 address.clone(),
                 sender.clone(),
-                PeerOperation::Event,
+                Stream::Detail,
                 |client, pane| client.detail(pane).map_err(|error| error.to_string()),
                 |publication, pane| agent_event(publication, pane),
                 move |result| match result {
@@ -184,7 +185,7 @@ impl Selection {
             state.clone(),
             address.clone(),
             sender,
-            PeerOperation::Activity,
+            Stream::Activity,
             |client, pane| client.activity_subscribe(pane).map_err(|error| error.error),
             |view: &Arc<ActivityView>, _| Ok((**view).clone()),
             move |result| match result {
@@ -397,9 +398,9 @@ async fn follow_remote_conversation(
         // A new follow must not reuse their cursor after a possible service restart.
         let follow_epoch = crate::ledger::new_id();
         let mut requested = None;
-        let error = match PeerUpdates::open(&state, &address, &PeerOperation::Event).await {
+        let error = match PeerUpdates::open(&state, &address, Stream::Detail).await {
             Ok(mut updates) => loop {
-                match updates.next::<PeerAgentEvent>().await {
+                match updates.next_reply().await {
                     Ok(publication) => {
                         connected = true;
                         match remote_conversation(
@@ -465,10 +466,11 @@ async fn remote_conversation(
     address: &AgentAddress,
     interest: &mut ConversationInterest,
     requested: &mut Option<ConversationCursor>,
-    publication: PeerAgentEvent,
+    publication: Arc<super::peer_stream::Update>,
     follow_epoch: &str,
 ) -> Update<bool> {
-    let event = publication.event;
+    let PeerAgentEvent { epoch, event } = serde::Deserialize::deserialize(&publication.reply.body)
+        .map_err(|error| error.to_string())?;
     if event.pending.is_some_and(|parts| parts.conversation) {
         return Ok(true);
     }
@@ -485,20 +487,26 @@ async fn remote_conversation(
     let cursor = cursor(
         &address.host,
         &session,
-        publication.epoch.as_deref().unwrap_or(follow_epoch),
+        epoch.as_deref().unwrap_or(follow_epoch),
         parts.conversation,
     );
     if requested.as_ref() == Some(&cursor) {
         return Ok(true);
     }
-    let snapshot =
-        peer_conversation(state.clone(), address.host.clone(), address.pane.clone()).await?;
+    let Some(conversation) = &publication.conversation else {
+        return Ok(true);
+    };
+    let snapshot = conversation
+        .get_or_try_init(|| {
+            peer_conversation(state.clone(), address.host.clone(), address.pane.clone())
+        })
+        .await?;
     if snapshot.session != session || snapshot.pane != address.pane {
         // The session changed between the event and the read; the next event names it.
         return Ok(true);
     }
     *requested = Some(cursor.clone());
-    Ok(interest.available(cursor, &snapshot).await)
+    Ok(interest.available(cursor, snapshot).await)
 }
 
 /// The wait before one failed interest is tried again: 1 s, doubling to 30 s, and 1 s again
@@ -527,7 +535,7 @@ async fn follow<T, W>(
     state: AppState,
     address: AgentAddress,
     sender: mpsc::Sender<ServerFrame>,
-    operation: PeerOperation,
+    stream: Stream,
     open: fn(ipc::Client, &str) -> Update<ipc::Subscription<W>>,
     project: fn(&Arc<W>, &str) -> crate::error::Result<T>,
     frame: impl Fn(Update<T>) -> ServerFrame + Send + Sync,
@@ -556,7 +564,7 @@ async fn follow<T, W>(
                 }
             }
         } else {
-            match PeerUpdates::open(&state, &address, &operation).await {
+            match PeerUpdates::open(&state, &address, stream).await {
                 Ok(mut updates) => loop {
                     match updates.next::<T>().await {
                         Ok(value) => {
@@ -658,16 +666,12 @@ struct PeerUpdates {
 }
 
 impl PeerUpdates {
-    async fn open(
-        state: &AppState,
-        address: &AgentAddress,
-        operation: &PeerOperation,
-    ) -> Update<Self> {
+    async fn open(state: &AppState, address: &AgentAddress, stream: Stream) -> Update<Self> {
         let unavailable = || format!("host {}: agent stream unavailable", address.host);
-        let mut lines = state
-            .followers
-            .subscribe(state, address.host.clone(), address.pane.clone(), operation)
-            .map_err(|_| unavailable())?;
+        let mut lines =
+            state
+                .followers
+                .subscribe(state, address.host.clone(), address.pane.clone(), stream);
         let Ok(Some(first)) =
             tokio::time::timeout(crate::budget::CALL_LIMIT, current(&mut lines)).await
         else {
@@ -681,6 +685,12 @@ impl PeerUpdates {
     }
 
     async fn next<T: serde::de::DeserializeOwned>(&mut self) -> Update<T> {
+        let publication = self.next_reply().await?;
+        T::deserialize(&publication.reply.body)
+            .map_err(|_| format!("host {}: agent stream unavailable", self.host))
+    }
+
+    async fn next_reply(&mut self) -> Update<Arc<super::peer_stream::Update>> {
         let unavailable = || format!("host {}: agent stream unavailable", self.host);
         let line = if let Some(first) = self.first.take() {
             first
@@ -691,10 +701,10 @@ impl PeerUpdates {
                 .clone()
                 .ok_or_else(unavailable)?
         };
-        let reply = line?;
-        match reply.status {
-            200 => serde_json::from_value(reply.body).map_err(|_| unavailable()),
-            ..500 => Err(reply.body["error"]
+        let publication = line?;
+        match publication.reply.status {
+            200 => Ok(publication),
+            ..500 => Err(publication.reply.body["error"]
                 .as_str()
                 .map_or_else(unavailable, |error| format!("host {}: {error}", self.host))),
             _ => Err(unavailable()),

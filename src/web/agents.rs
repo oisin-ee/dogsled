@@ -79,6 +79,7 @@ pub(crate) enum PeerOperation {
     SetAgentAutonomy(portal_types::autonomy::SwitchBody),
     Interactive(super::producer::Interactive),
     Inbox,
+    Metrics(crate::metrics::Options),
     Register(portal_types::agents::RegisterProducer),
     Publish(portal_types::agents::PublishActivity),
 }
@@ -254,6 +255,9 @@ pub(crate) async fn peer_read(
                 .map_err(|error| crate::error::Error::Invalid(error.to_string()))?;
         }
         PeerOperation::Inbox => Json(super::inbox::published(client).await?).into_response(),
+        PeerOperation::Metrics(options) => {
+            Json(crate::metrics::local(&state.web, &options)?).into_response()
+        }
         PeerOperation::Conversation => {
             detail_response(
                 state,
@@ -348,7 +352,40 @@ fn activity_command(
     }
 }
 
+// S5-B removes the last caller in inbox.rs.
 pub(super) fn peer_call(
+    state: &AppState,
+    host: &str,
+    pane: &str,
+    operation: &PeerOperation,
+) -> crate::error::Result<PeerReply> {
+    send_agent_detail(state, host, pane, operation)
+}
+
+pub(super) fn send_peer_command(
+    state: &AppState,
+    host: &str,
+    pane: &str,
+    operation: &PeerOperation,
+) -> crate::error::Result<PeerReply> {
+    let write = match operation {
+        PeerOperation::ChangeSettings(_)
+        | PeerOperation::SetFleetAutonomy(_)
+        | PeerOperation::SetAgentAutonomy(_)
+        | PeerOperation::Register(_)
+        | PeerOperation::Publish(_) => true,
+        PeerOperation::Interactive(command) => !command.is_read(),
+        _ => false,
+    };
+    if !write {
+        return Err(crate::error::Error::Invalid(
+            "peer operation is not a command".into(),
+        ));
+    }
+    send_agent_detail(state, host, pane, operation)
+}
+
+fn send_agent_detail(
     state: &AppState,
     host: &str,
     pane: &str,
@@ -366,11 +403,10 @@ pub(super) fn peer_call(
         launch.home.clone(),
     )?;
     let target = fleet.find(host)?;
-    let started = Instant::now();
     let input = serde_json::to_vec(operation)?;
     // Linux limits each argv entry to 128 KiB. Images and large annotations use
     // the same bounded stdin transport as other host commands.
-    let mut reply: PeerReply = if input.len() <= 64 * 1024 {
+    if input.len() <= 64 * 1024 {
         fleet.remote(
             target,
             &[
@@ -380,7 +416,7 @@ pub(super) fn peer_call(
                 String::from_utf8(input)
                     .map_err(|error| crate::error::Error::Invalid(error.to_string()))?,
             ],
-        )?
+        )
     } else {
         let args = [
             "agent-detail".into(),
@@ -403,20 +439,8 @@ pub(super) fn peer_call(
                 "host {host}: peer command failed"
             )));
         }
-        serde_json::from_str(&output.stdout)?
-    };
-    if reply.status == 200 && matches!(operation, PeerOperation::Activity) {
-        let mut view: portal_types::agents::ActivityView =
-            serde_json::from_value(reply.body.clone())?;
-        if let portal_types::agents::ActivityDetail::Available { valid_for_ms, .. } =
-            &mut view.detail
-        {
-            *valid_for_ms = valid_for_ms
-                .saturating_sub(u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX));
-        }
-        reply.body = serde_json::to_value(view)?;
+        Ok(serde_json::from_str(&output.stdout)?)
     }
-    Ok(reply)
 }
 
 /// The held peer event adds its epoch without changing the browser's `AgentEvent`.
@@ -433,13 +457,9 @@ pub(super) async fn peer_conversation(
     pane: String,
 ) -> std::result::Result<portal_types::agents::Conversation, String> {
     let unavailable = format!("host {host}: agent detail unavailable");
-    let reply = tokio::task::spawn_blocking(move || {
-        peer_call(&state, &host, &pane, &PeerOperation::Conversation)
-    })
-    .await
-    .ok()
-    .and_then(std::result::Result::ok)
-    .ok_or_else(|| unavailable.clone())?;
+    let reply = read_peer(state, host, pane, PeerOperation::Conversation)
+        .await
+        .map_err(|error| error.to_string())?;
     match reply.status {
         200 => serde_json::from_value(reply.body).map_err(|_| unavailable),
         400..=499 => Err(reply.body["error"]
@@ -453,6 +473,35 @@ fn peer_error(host: &str, error: &crate::error::Error) -> Response {
     (StatusCode::BAD_GATEWAY, Json(json!({"error": format!("host {host}: {}", crate::hosts::unreachable(crate::hosts::Failure::of(error)))}))).into_response()
 }
 
+async fn read_peer(
+    state: AppState,
+    host: String,
+    pane: String,
+    operation: PeerOperation,
+) -> crate::error::Result<PeerReply> {
+    tokio::task::spawn_blocking(move || {
+        ipc::Client::at(&state.web.dir).peer_read(&host, &pane, operation)
+    })
+    .await
+    .map_err(|error| crate::error::Error::Invalid(format!("peer read unavailable: {error}")))?
+}
+
+pub(super) async fn peer_read_response(
+    state: AppState,
+    host: String,
+    pane: String,
+    operation: PeerOperation,
+) -> Response {
+    match read_peer(state, host.clone(), pane, operation).await {
+        Ok(reply) => peer_reply_response(&host, reply),
+        Err(error) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({"error": error.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
 pub(super) async fn peer_response(
     state: AppState,
     host: String,
@@ -462,13 +511,14 @@ pub(super) async fn peer_response(
     use crate::error::Refusal;
     let label = host.clone();
     let unsupported = match &operation {
-        PeerOperation::Files => Some(Refusal::AgentFilesUnsupported),
         PeerOperation::SetFleetAutonomy(_) | PeerOperation::SetAgentAutonomy(_) => {
             Some(Refusal::AutonomyUnsupported)
         }
         _ => None,
     };
-    match tokio::task::spawn_blocking(move || peer_call(&state, &host, &pane, &operation)).await {
+    match tokio::task::spawn_blocking(move || send_peer_command(&state, &host, &pane, &operation))
+        .await
+    {
         Ok(Ok(reply)) => peer_reply_response(&label, reply),
         Ok(Err(error)) => {
             if let crate::error::Error::Ssh {
@@ -776,7 +826,7 @@ async fn conversation(
     Path((host, pane)): Path<(String, String)>,
 ) -> Response {
     if host != crate::hosts::LOCAL {
-        return peer_response(state, host, pane, PeerOperation::Conversation).await;
+        return peer_read_response(state, host, pane, PeerOperation::Conversation).await;
     }
     detail_response(
         state,
@@ -793,7 +843,7 @@ async fn screen(
     Path((host, pane)): Path<(String, String)>,
 ) -> Response {
     if host != crate::hosts::LOCAL {
-        return peer_response(state, host, pane, PeerOperation::Screen).await;
+        return peer_read_response(state, host, pane, PeerOperation::Screen).await;
     }
     detail_response(
         state,
@@ -810,7 +860,7 @@ async fn files(
     Path((host, pane)): Path<(String, String)>,
 ) -> Response {
     if host != crate::hosts::LOCAL {
-        return peer_response(state, host, pane, PeerOperation::Files).await;
+        return peer_read_response(state, host, pane, PeerOperation::Files).await;
     }
     detail_response(
         state,
@@ -1470,12 +1520,15 @@ mod tests {
     struct PeerFixture {
         state: AppState,
         shell: Arc<crate::shell::Fake>,
-        _publisher: crate::observation::Publisher,
-        server: Option<ipc::Server>,
+        channel: Option<crate::observation::peer_channel::fixture::Fixture>,
     }
 
     impl PeerFixture {
         fn new() -> Self {
+            Self::with_channel(None, false)
+        }
+
+        fn with_channel(remote: Option<&crate::ledger::Ledger>, older: bool) -> Self {
             let mut state = state(None);
             let shell = Arc::new(crate::shell::Fake::new());
             let config_path = state.web.dir.join("config.toml");
@@ -1490,24 +1543,12 @@ mod tests {
                 home: "/home/test".into(),
                 shell: shell.clone(),
             });
-            let mut publisher = crate::observation::Publisher::new().unwrap();
-            publisher.replace(crate::observation::Publication {
-                published_ms: 1,
-                sources: crate::observation::Sources::default(),
-                local: crate::observation::Domains::new(),
-                views: crate::observation::Domains::from([("hosts".into(), json!({"data": [{
-                    "id":"peer-id", "label":"netcup", "target":"netcup-dev", "service":"up", "reachable":true,
-                    "sampled_ms":1, "probe":null, "headroom":null, "error":null, "jobs":[]
-                }], "gaps": []}))]),
-                gaps: vec![],
-            }).unwrap();
-            let mut server = ipc::Server::new(&state.web.dir).unwrap();
-            server.bind(publisher.subscribe()).unwrap();
+            let channel =
+                crate::observation::peer_channel::fixture::Fixture::new(&state.web, remote, older);
             Self {
                 state,
                 shell,
-                _publisher: publisher,
-                server: Some(server),
+                channel: Some(channel),
             }
         }
 
@@ -1545,30 +1586,21 @@ mod tests {
     impl Drop for PeerFixture {
         fn drop(&mut self) {
             self.state.stop.cancel();
-            self.server.take();
+            self.channel.take();
             std::fs::remove_dir_all(&self.state.web.dir).unwrap();
         }
     }
 
     #[tokio::test]
-    async fn remote_conversation_and_actions_target_the_named_peer() {
+    async fn remote_actions_target_the_named_peer() {
         let fixture = PeerFixture::new();
         fixture.shell.on(
             "herdr --machine netcup agent get w1:p1",
             r#"{"result":{"agent":{"agent_status":"working"}}}"#,
         );
-        fixture.shell.on(&fixture.command("w1:p1", &PeerOperation::Conversation),
-            &json!({"status":200,"body":{"pane":"w1:p1","session":"peer-session","turns":[],"truncated":false}}).to_string());
         let local = agent_server();
         let mut state = fixture.state.clone();
         state.agents = Arc::new(std::sync::OnceLock::from(Some(Arc::new(local.client()))));
-        let response = call(
-            state.clone(),
-            request(Method::GET, "/api/agents/netcup/w1:p1/conversation", None),
-        )
-        .await;
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(body_json(response).await["session"], "peer-session");
         for (route, body, command) in [
             (
                 "prompt",
@@ -1750,118 +1782,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn remote_files_sends_the_files_operation_and_relays_its_reply() {
-        let fixture = PeerFixture::new();
-        assert_eq!(
-            serde_json::to_value(PeerOperation::Files).unwrap(),
-            json!({"operation":"files"})
-        );
-        let body = json!({"current":{"root":"/peer/checkout","head":{"branch":"main"},"entries":[],"captured_ms":123}});
-        let command = fixture.command("w1:p1", &PeerOperation::Files);
-        fixture
-            .shell
-            .on(&command, &json!({"status":200,"body":body}).to_string());
-        let response = call(
-            fixture.state.clone(),
-            request(Method::GET, "/api/agents/netcup/w1:p1/files", None),
-        )
-        .await;
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(response.headers()["cache-control"], "no-store");
-        assert_eq!(body_json(response).await, body);
-        assert_eq!(*fixture.shell.calls.lock().unwrap(), [command]);
-    }
-
-    #[tokio::test]
-    async fn older_peer_files_is_unsupported_without_a_fallback() {
-        let fixture = PeerFixture::new();
-        let command = fixture.command("w1:p1", &PeerOperation::Files);
-        fixture.shell.on_output(&command, crate::shell::Output {
-            status: 2,
-            stdout: json!({"error":"JSON: unknown variant `files`, expected one of `conversation`, `screen`, `event`, `activity`, `register`, `publish` at line 1 column 20"}).to_string(),
-            stderr: String::new(),
-        });
-        let response = call(
-            fixture.state.clone(),
-            request(Method::GET, "/api/agents/netcup/w1:p1/files", None),
-        )
-        .await;
-        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
-        assert_eq!(
-            body_json(response).await,
-            json!({"error":"host netcup: files unsupported"})
-        );
-        assert_eq!(*fixture.shell.calls.lock().unwrap(), [command]);
-    }
-
-    #[tokio::test]
-    async fn current_peer_files_failure_is_not_reported_as_unsupported() {
-        let fixture = PeerFixture::new();
-        let command = fixture.command("w1:p1", &PeerOperation::Files);
-        for (status, category) in [(1, "unexpected output"), (2, "remote command failed")] {
-            fixture.shell.on_output(
-                &command,
-                crate::shell::Output {
-                    status,
-                    stdout: json!({"error":"ledger missing"}).to_string(),
-                    stderr: String::new(),
-                },
-            );
-            let response = call(
-                fixture.state.clone(),
-                request(Method::GET, "/api/agents/netcup/w1:p1/files", None),
-            )
-            .await;
-            assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
-            assert_eq!(
-                body_json(response).await,
-                json!({"error":format!("host netcup: unreachable: {category}")})
-            );
-        }
-        fixture.shell.on_output(
-            &command,
-            crate::shell::Output {
-                status: 2,
-                stdout: json!({"error":"serve failed","diagnostic":{"version":1}}).to_string(),
-                stderr: String::new(),
-            },
-        );
-        let response = call(
-            fixture.state.clone(),
-            request(Method::GET, "/api/agents/netcup/w1:p1/files", None),
-        )
-        .await;
-        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
-        assert_eq!(
-            body_json(response).await,
-            json!({"error":"host netcup: unreachable: other"})
-        );
-    }
-
-    #[tokio::test]
-    async fn files_transport_failure_keeps_its_transport_category() {
-        let fixture = PeerFixture::new();
-        fixture.shell.on_output(
-            &fixture.command("w1:p1", &PeerOperation::Files),
-            crate::shell::Output {
-                status: 255,
-                stdout: String::new(),
-                stderr: "Connection refused".into(),
-            },
-        );
-        let response = call(
-            fixture.state.clone(),
-            request(Method::GET, "/api/agents/netcup/w1:p1/files", None),
-        )
-        .await;
-        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
-        assert_eq!(
-            body_json(response).await,
-            json!({"error":"host netcup: unreachable: connection refused"})
-        );
-    }
-
-    #[tokio::test]
     async fn a_remote_blocked_agent_only_receives_a_reply() {
         let fixture = PeerFixture::new();
         let get = "herdr --machine netcup agent get w1:p1";
@@ -1930,191 +1850,261 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn remote_screen_activity_and_streams_forward_peer_publications() {
-        let mut fixture = PeerFixture::new();
-        fixture.state.followers = super::super::peer_stream::Followers::with_launcher("sh", vec![
-            "-c".into(),
-            r#"case "$*" in
-                *activity*) printf '%s
-' '{"status":200,"body":{"version":1,"pane":"w1:p1","epoch":"peer-serve","revision":2,"session":"peer-session","coarse_state":"working","producer":{"generation":1,"id":"producer"},"detail":{"availability":"unavailable","reason":"expired"}}}' ;;
-                *) printf '%s
-' '{"status":200,"body":{"kind":"pane.agent_status_changed","pane":"w1:p1","session":{"availability":"available","key":"peer-session"}}}' ;;
-            esac; cat >/dev/null"#.into(),
-        ]);
-        let activity = json!({"version":1,"pane":"w1:p1","epoch":"peer-serve","revision":2,
-            "session":"peer-session","coarse_state":"working","producer":{"generation":1,"id":"producer"},
-            "detail":{"availability":"available","sequence":1,"received_at_ms":1,"valid_for_ms":5000,
-                "state":{"phase":"thinking","active_tools":[]}}});
-        for (operation, body) in [
-            (
-                PeerOperation::Screen,
-                json!({"pane":"w1:p1","session":"peer-session","text":"remote screen","revision":3}),
-            ),
-            (PeerOperation::Activity, activity),
-            (
-                PeerOperation::Event,
-                json!({"kind":"pane.agent_status_changed","pane":"w1:p1","state":"working",
-                "session":{"availability":"available","key":"peer-session"}}),
-            ),
-        ] {
-            fixture.shell.on(
-                &fixture.command("w1:p1", &operation),
-                &json!({"status":200,"body":body}).to_string(),
-            );
-        }
-        let response = call(
-            fixture.state.clone(),
-            request(Method::GET, "/api/agents/netcup/w1:p1/screen", None),
-        )
-        .await;
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(body_json(response).await["text"], "remote screen");
-        let response = call(
-            fixture.state.clone(),
-            request(Method::GET, "/api/agents/netcup/w1:p1/activity", None),
-        )
-        .await;
-        assert_eq!(response.status(), StatusCode::OK);
-        let payload = body_json(response).await;
-        assert_eq!(payload["session"], "peer-session");
-        assert!(payload["detail"]["valid_for_ms"].as_u64().unwrap() <= 5000);
-        fixture.shell.calls.lock().unwrap().clear();
-        assert_peer_updates_on_live_socket(&mut fixture).await;
+    fn peer_detail_routes() -> [&'static str; 10] {
+        [
+            "/api/agents/netcup/w1:p1/conversation",
+            "/api/agents/netcup/w1:p1/screen",
+            "/api/agents/netcup/w1:p1/files",
+            "/api/agents/netcup/w1:p1/activity",
+            "/api/agents/netcup/w1:p1/settings",
+            "/api/hosts/netcup/questions",
+            "/api/hosts/netcup/reviews",
+            "/api/hosts/netcup/reviews/missing",
+            "/api/hosts/netcup/reviews/missing/diff?from=1&to=2",
+            "/api/hosts/netcup/attachments/missing.png",
+        ]
     }
 
     #[tokio::test]
-    async fn live_socket_reads_a_peer_conversation_once_per_revision() {
-        let fixture = PeerFixture::new();
-        let mut state = fixture.state.clone();
-        state.followers = super::super::peer_stream::Followers::with_launcher("sh", vec![
-            "-c".into(),
-            r#"printf '%s
-' '{"status":200,"body":{"epoch":"peer-serve","revisions":{"conversation":4,"screen":1,"files":1},"pending":{"conversation":false,"screen":false,"files":false},"kind":"pane.agent_status_changed","pane":"w1:p1","session":{"availability":"available","key":"peer-session"}}}'; cat >/dev/null"#.into(),
-        ]);
-        let read = fixture.command("w1:p1", &PeerOperation::Conversation);
-        fixture.shell.on(
-            &read,
-            &json!({"status":200,"body":{"pane":"w1:p1","session":"peer-session","truncated":false,
-                "turns":[{"id":"one","role":"user","text":"first turn","source":{"kind":"harness","harness":"pi"}}]}})
-            .to_string(),
-        );
-        let server = live::Server::start(&state).await;
-        let mut stream = server.connect().await;
+    async fn older_and_disconnected_peers_fail_without_an_ssh_fallback() {
+        for (older, message) in [(true, "upgrade it"), (false, "unavailable")] {
+            let ledger = crate::ledger::Ledger::temporary();
+            let fixture = PeerFixture::with_channel(older.then_some(&ledger), older);
+            for path in peer_detail_routes() {
+                let response = call(fixture.state.clone(), request(Method::GET, path, None)).await;
+                assert_eq!(response.status(), StatusCode::BAD_GATEWAY, "{path}");
+                let body = body_json(response).await;
+                assert!(
+                    body["error"].as_str().unwrap().contains(message),
+                    "{path}: {body}"
+                );
+            }
+            let response = call(
+                fixture.state.clone(),
+                request(Method::GET, "/api/metrics", None),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = body_json(response).await;
+            let error = body["hosts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|host| host["host"] == "netcup")
+                .unwrap()["error"]
+                .as_str()
+                .unwrap();
+            assert!(error.contains(message), "{error}");
+            assert!(fixture.shell.calls.lock().unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn portal_peer_reads_and_two_tabs_share_the_held_channel() {
+        use crate::observation::details::fixture::{Fixture, Repository};
+        use portal_types::live::ConversationUpdate;
+        use std::io::Write as _;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        let remote = crate::ledger::Ledger::temporary();
+        std::fs::create_dir_all(&remote.dir).unwrap();
+        let repo = Repository::new();
+        let path = remote.dir.join("session.jsonl");
+        let line =
+            |id: &str| json!({"type":"message","id":id,"message":{"role":"user","content":id}});
+        std::fs::write(&path, format!("{}\n", line("one"))).unwrap();
+        let transcript = path.clone();
+        let cwd = repo.0.clone();
+        let screen = Arc::new(AtomicU64::new(1));
+        let revision = screen.clone();
+        let native = fake::Server::start(move |method, _| match method {
+            "agent.list" => json!({"result":{"agents":[{
+                "pane_id":"w1:p1","agent":"pi","agent_status":"working","cwd":cwd,
+                "agent_session":{"kind":"path","value":transcript}
+            }]}}),
+            "pane.read" => {
+                let rev = revision.load(Ordering::Relaxed);
+                json!({"result":{"read":{"text":format!("screen {rev}"),"revision":rev}}})
+            }
+            other => panic!("unexpected method {other}"),
+        });
+        let details = Fixture::at(native.client(), remote.clone());
+        let mut fixture = PeerFixture::with_channel(Some(&remote), false);
+        let server = live::Server::start(&fixture.state).await;
+        let mut first = server.connect().await;
+        let mut second = server.connect().await;
         let address = AgentAddress {
             host: "netcup".into(),
             pane: "w1:p1".into(),
         };
-        live::select(&mut stream, 1, Some(address)).await;
-        let update = live::next(&mut stream, |frame| match frame {
-            ServerFrame::Conversation { id: 1, update } => Some(*update),
+        live::select(&mut first, 1, Some(address.clone())).await;
+        live::select(&mut second, 2, Some(address)).await;
+        let mut initial = 0;
+        for (socket, id) in [(&mut first, 1), (&mut second, 2)] {
+            let ConversationUpdate::Reset { turns, cursor, .. } =
+                peer_conversation_frame(socket, id).await
+            else {
+                panic!("expected the initial conversation");
+            };
+            assert_eq!(turns[0].id, "one");
+            initial = cursor.revision;
+        }
+        let channel = fixture.channel.as_ref().unwrap();
+        assert_eq!(channel.detail_subscribers(), Some(1));
+        assert_peer_gets(&fixture.state, &remote).await;
+        let screen_before = details
+            .client
+            .detail("w1:p1")
+            .unwrap()
+            .current()
+            .publication
+            .parts
+            .as_ref()
+            .unwrap()
+            .screen;
+
+        writeln!(
+            std::fs::OpenOptions::new().append(true).open(path).unwrap(),
+            "{}",
+            line("two")
+        )
+        .unwrap();
+        assert!(details.tick("w1:p1"));
+        for (socket, id) in [(&mut first, 1), (&mut second, 2)] {
+            let ConversationUpdate::Splice {
+                turns,
+                cursor,
+                base,
+                ..
+            } = peer_conversation_frame(socket, id).await
+            else {
+                panic!("expected a conversation splice");
+            };
+            assert_eq!(turns[0].id, "two");
+            assert_eq!(base.revision, initial);
+            assert!(cursor.revision > initial);
+        }
+        screen.store(2, Ordering::Relaxed);
+        assert!(details.tick("w1:p1"));
+        assert_peer_screen_change(&mut first, screen_before).await;
+        assert_peer_screen_change(&mut second, screen_before).await;
+        assert!(
+            fixture.shell.calls.lock().unwrap().is_empty(),
+            "no read may use the command transport"
+        );
+        assert_peer_follow_released(channel, first, second).await;
+        fixture.channel.as_mut().unwrap().disconnect();
+        let failure = call(
+            fixture.state.clone(),
+            request(Method::GET, peer_detail_routes()[0], None),
+        )
+        .await;
+        assert_eq!(failure.status(), StatusCode::BAD_GATEWAY);
+    }
+
+    async fn peer_conversation_frame(
+        socket: &mut live::Socket,
+        selection: u64,
+    ) -> portal_types::live::ConversationUpdate {
+        live::next(socket, |frame| match frame {
+            ServerFrame::Conversation { id, update } if id == selection => Some(*update),
+            _ => None,
+        })
+        .await
+    }
+
+    async fn assert_peer_follow_released(
+        channel: &crate::observation::peer_channel::fixture::Fixture,
+        first: live::Socket,
+        second: live::Socket,
+    ) {
+        drop(first);
+        assert_eq!(channel.detail_subscribers(), Some(1));
+        drop(second);
+        tokio::time::timeout(crate::test_support::WAIT_DEADLINE, async {
+            while channel.detail_subscribers().is_some() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    async fn assert_peer_screen_change(socket: &mut live::Socket, screen_before: u64) {
+        live::next(socket, |frame| match frame {
+            ServerFrame::Agent { event, .. }
+                if event
+                    .revisions
+                    .as_ref()
+                    .is_some_and(|parts| parts.screen > screen_before) =>
+            {
+                Some(())
+            }
+            ServerFrame::Conversation { update, .. } => {
+                panic!("screen change sent a conversation update: {update:?}")
+            }
             _ => None,
         })
         .await;
-        let portal_types::live::ConversationUpdate::Reset {
-            cursor,
-            session,
-            turns,
-            truncated,
-        } = update
-        else {
-            panic!("expected a conversation reset, got {update:?}");
-        };
-        assert_eq!(cursor.revision, 4);
-        assert_eq!(session, "peer-session");
-        assert!(!truncated);
-        assert_eq!(turns.len(), 1);
-        assert_eq!(turns[0].text, "first turn");
-        let reads = fixture
-            .shell
-            .calls
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|call| **call == read)
-            .count();
-        assert_eq!(reads, 1);
     }
 
-    async fn assert_peer_updates_on_live_socket(fixture: &mut PeerFixture) {
-        let (publications, portal) = watch::channel(fixture.state.portal.borrow().clone());
-        fixture.state.portal = portal;
-        let server = live::Server::start(&fixture.state).await;
-        let mut stream = server.connect().await;
-        live::select(
-            &mut stream,
-            1,
-            Some(AgentAddress {
-                host: "netcup".into(),
-                pane: "w1:p1".into(),
-            }),
-        )
-        .await;
-        let mut agent = false;
-        let mut activity = false;
-        while !(agent && activity) {
-            let frame = live::next(&mut stream, |frame| match frame {
-                frame @ (ServerFrame::Agent { .. } | ServerFrame::Activity { .. }) => Some(frame),
-                _ => None,
-            })
-            .await;
-            match frame {
-                ServerFrame::Agent { id: 1, event } => {
-                    assert_eq!(
-                        event.session,
-                        portal_types::agents::DetailSession::Available("peer-session".into())
-                    );
-                    agent = true;
-                }
-                ServerFrame::Activity { id: 1, view } => {
-                    assert_eq!(view.session.as_deref(), Some("peer-session"));
-                    activity = true;
-                }
-                other => panic!("unexpected {other:?}"),
+    async fn assert_peer_gets(state: &AppState, remote: &crate::ledger::Ledger) {
+        let paths = peer_detail_routes();
+        for _ in 0..2 {
+            for path in &paths[..3] {
+                let response = call(state.clone(), request(Method::GET, path, None)).await;
+                assert_eq!(response.status(), StatusCode::OK, "{path}");
+                assert_eq!(response.headers()["cache-control"], "no-store");
+                let body = body_json(response).await;
+                assert!(body.is_object(), "{path}: {body}");
             }
         }
-        publications.send_replace(super::super::PortalState::default());
+        let png = vec![137, 80, 78, 71, 13, 10, 26, 10];
+        let upload = ipc::Client::at(&remote.dir)
+            .interactive(super::super::producer::Interactive::Upload { bytes: png.clone() })
+            .unwrap();
+        assert_eq!(upload.status, 200);
+        let name = upload.body["path"]
+            .as_str()
+            .unwrap()
+            .rsplit('/')
+            .next()
+            .unwrap();
+        let attachment = format!("/api/hosts/netcup/attachments/{name}");
+        for (path, status) in paths[5..9]
+            .iter()
+            .copied()
+            .zip([200, 200, 404, 404])
+            .chain([(&*attachment, 200)])
+        {
+            let response = call(state.clone(), request(Method::GET, path, None)).await;
+            assert_eq!(response.status().as_u16(), status, "{path}");
+            if path == attachment {
+                assert_eq!(response.headers()["content-type"], "image/png");
+                assert_eq!(
+                    &*axum::body::to_bytes(response.into_body(), 1024)
+                        .await
+                        .unwrap(),
+                    png
+                );
+            }
+        }
+        let response = call(state.clone(), request(Method::GET, "/api/metrics", None)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let report = body_json(response).await;
         assert!(
-            tokio::time::timeout(Duration::from_millis(100), live::agent(&mut stream))
-                .await
-                .is_err()
-        );
-        assert!(
-            fixture
-                .shell
-                .calls
-                .lock()
+            report["hosts"]
+                .as_array()
                 .unwrap()
                 .iter()
-                .all(|call| !call.contains("agent-detail"))
+                .any(|host| host["host"] == "netcup" && host["error"].is_null()),
+            "{report}"
         );
-        let calls = fixture.state.followers.calls();
-        assert_eq!(calls.len(), 2);
-        for operation in [PeerOperation::Event, PeerOperation::Activity] {
-            let expected =
-                fixture
-                    .command("w1:p1", &operation)
-                    .replacen(" --input", " --follow --input", 1);
-            assert!(
-                calls
-                    .iter()
-                    .any(|argv| format!("ssh {}", argv.join(" ")) == expected)
-            );
-        }
     }
 
     #[tokio::test]
     async fn live_peer_failure_does_not_close_the_portal() {
         let mut fixture = PeerFixture::new();
-        fixture.state.followers = super::super::peer_stream::Followers::with_launcher(
-            "sh",
-            vec![
-                "-c".into(),
-                r#"printf '%s
-' '{"status":503,"body":{"error":"secret peer detail"}}'"#
-                    .into(),
-            ],
-        );
         let (publications, portal) = watch::channel(fixture.state.portal.borrow().clone());
         fixture.state.portal = portal;
         let server = live::Server::start(&fixture.state).await;
@@ -2133,7 +2123,7 @@ mod tests {
             _ => None,
         })
         .await;
-        assert_eq!(error, "host netcup: agent stream unavailable");
+        assert!(error.contains("peer agent detail unavailable"), "{error}");
         publications.send_replace(super::super::PortalState {
             snapshot: None,
             error: Some("new portal status".into()),
@@ -2148,36 +2138,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn remote_settings_routes_read_and_apply_on_the_named_host() {
+    async fn remote_settings_applies_on_the_named_host() {
         let fixture = PeerFixture::new();
         let settings = crate::observation::settings::tests::selection();
         let change = portal_types::models::SettingsChange {
             model: None,
             thinking: Some(portal_types::models::ThinkingLevel::Low),
         };
-        for (method, body, operation) in [
-            (Method::GET, None, PeerOperation::Settings),
-            (
+        let body = serde_json::to_string(&change).unwrap();
+        fixture.shell.on(
+            &fixture.command("w1:p1", &PeerOperation::ChangeSettings(change)),
+            &json!({"status":200,"body":settings}).to_string(),
+        );
+        let response = call(
+            fixture.state.clone(),
+            request(
                 Method::POST,
-                Some(serde_json::to_string(&change).unwrap()),
-                PeerOperation::ChangeSettings(change),
+                "/api/agents/netcup/w1:p1/settings",
+                Some(&body),
             ),
-        ] {
-            fixture.shell.on(
-                &fixture.command("w1:p1", &operation),
-                &json!({"status":200,"body":settings}).to_string(),
-            );
-            let response = call(
-                fixture.state.clone(),
-                request(method, "/api/agents/netcup/w1:p1/settings", body.as_deref()),
-            )
-            .await;
-            assert_eq!(response.status(), StatusCode::OK);
-            assert_eq!(
-                body_json(response).await,
-                serde_json::to_value(&settings).unwrap()
-            );
-        }
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            body_json(response).await,
+            serde_json::to_value(&settings).unwrap()
+        );
         let operation = PeerOperation::ChangeSettings(portal_types::models::SettingsChange {
             model: None,
             thinking: Some(portal_types::models::ThinkingLevel::High),
@@ -2258,10 +2244,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unreachable_peer_errors_name_the_host_without_ssh_text() {
+    async fn unreachable_peer_command_errors_name_the_host_without_ssh_text() {
         let fixture = PeerFixture::new();
+        let body = r#"{"thinking":"low"}"#;
+        let change = PeerOperation::ChangeSettings(serde_json::from_str(body).unwrap());
         fixture.shell.on_output(
-            &fixture.command("w1:p1", &PeerOperation::Conversation),
+            &fixture.command("w1:p1", &change),
             crate::shell::Output {
                 status: 255,
                 stdout: String::new(),
@@ -2270,7 +2258,11 @@ mod tests {
         );
         let response = call(
             fixture.state.clone(),
-            request(Method::GET, "/api/agents/netcup/w1:p1/conversation", None),
+            request(
+                Method::POST,
+                "/api/agents/netcup/w1:p1/settings",
+                Some(body),
+            ),
         )
         .await;
         assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
@@ -2280,7 +2272,11 @@ mod tests {
         );
         let response = call(
             fixture.state.clone(),
-            request(Method::GET, "/api/agents/unknown/w1:p1/conversation", None),
+            request(
+                Method::POST,
+                "/api/agents/unknown/w1:p1/settings",
+                Some(body),
+            ),
         )
         .await;
         assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
