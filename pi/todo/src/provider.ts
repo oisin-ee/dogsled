@@ -1,37 +1,25 @@
-import type {
-  ActiveUnit,
-  ClaimResult,
-  ImportReceipt,
-  SettlementResult,
-  TodoList,
-  UnitContract,
-  UnitRef,
-} from "./wasm.ts";
+import type { Change, TodoList, UnitRef } from "./wasm.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ImportAcknowledgement, Result, TaskProviderV1 } from "./provider-contract.ts";
 import type { TodoParams, TodoResult, TodoSession } from "./tool.ts";
-import { active, claim, importUnit, imported, inspect, parse, protect, settle } from "./wasm.ts";
+import {
+  acknowledgeRelease,
+  active,
+  claim,
+  importUnit,
+  imported,
+  inspect,
+  parse,
+  protect,
+  releasable,
+  settle,
+} from "./wasm.ts";
 import { branchSnapshot, entryTasks, saveState } from "./state.ts";
 import type { TodoDelta } from "./state.ts";
 import { ownsTodo } from "./lifecycle.ts";
 import { repositoryIdentity } from "./repository.ts";
 import { runTodo } from "./tool.ts";
 
-/** Stable extension-only result envelope. */
-type Result<Value> =
-  | { readonly ok: true; readonly value: Value }
-  | { readonly ok: false; readonly error: { readonly code: string; readonly message: string } };
-/** Wire acknowledgements use explicit null for an unsealed import. */
-type ImportAcknowledgement = Omit<ImportReceipt, "seal"> & {
-  readonly seal: ImportReceipt["seal"] | null;
-};
-/** Capability acquisition does not expose a model-facing tool. */
-interface TaskProviderV1 {
-  readonly inspect: (id: string) => Result<UnitContract>;
-  readonly claim: (input: unknown) => Result<ClaimResult>;
-  readonly settle: (input: unknown) => Result<SettlementResult>;
-  readonly active: () => Result<ActiveUnit | null>;
-  readonly imported: () => Result<ImportAcknowledgement | null>;
-}
 interface ProviderHost {
   readonly appendEntry: ExtensionAPI["appendEntry"];
   readonly getAllTools: ExtensionAPI["getAllTools"];
@@ -144,14 +132,9 @@ class TaskProvider {
    */
   public import(source: string, origin: string, ctx: ExtensionContext): void {
     this.context(ctx);
-    this.#mutation(() => {
-      const session = this.#session(),
-        before = branchSnapshot(session.branch()),
-        change = importUnit(before, source, session.sessionId, repositoryIdentity(origin));
-      if (change.persist) {
-        saveState(before, change.list, session);
-      }
-    });
+    this.#save((before, sessionId) =>
+      importUnit(before, source, sessionId, repositoryIdentity(origin)),
+    );
   }
 
   /**
@@ -163,38 +146,45 @@ class TaskProvider {
       respond = <Value>(operation: () => Value): Result<Value> =>
         this.#respond(generation, operation);
     return {
+      acknowledgeRelease: (execution, binding) =>
+        respond(
+          () => this.#save((before) => acknowledgeRelease(before, execution, binding)).persist,
+        ),
       active: () =>
         respond(() => {
           const session = this.#session();
           return active(branchSnapshot(session.branch()), session.sessionId) ?? null;
         }),
       claim: (input) =>
-        respond(() =>
-          this.#mutation(() => {
-            const session = this.#session(),
-              before = branchSnapshot(session.branch()),
-              change = claim(before, JSON.stringify(input), session.sessionId);
-            if (change.persist) {
-              saveState(before, change.list, session);
-            }
-            return change.value;
-          }),
+        respond(
+          () =>
+            this.#save((before, sessionId) => claim(before, JSON.stringify(input), sessionId))
+              .value,
         ),
       imported: () => respond(() => this.#imported()),
       inspect: (id) => respond(() => inspect(branchSnapshot(this.#session().branch()), id)),
+      releasable: () => respond(() => releasable(branchSnapshot(this.#session().branch()))),
       settle: (input) =>
-        respond(() =>
-          this.#mutation(() => {
-            const session = this.#session(),
-              before = branchSnapshot(session.branch()),
-              change = settle(before, JSON.stringify(input), session.sessionId);
-            if (change.persist) {
-              saveState(before, change.list, session);
-            }
-            return change.value;
-          }),
+        respond(
+          () =>
+            this.#save((before, sessionId) => settle(before, JSON.stringify(input), sessionId))
+              .value,
         ),
     };
+  }
+
+  #save<Changed extends Readonly<Change>>(
+    apply: (before: TodoList, sessionId: string) => Changed,
+  ): Changed {
+    return this.#mutation(() => {
+      const session = this.#session(),
+        before = branchSnapshot(session.branch()),
+        change = apply(before, session.sessionId);
+      if (change.persist) {
+        saveState(before, change.list, session);
+      }
+      return change;
+    });
   }
 
   #imported(): ImportAcknowledgement | null {
@@ -287,4 +277,3 @@ class TaskProvider {
 }
 
 export { TaskProvider };
-export type { Result, TaskProviderV1 };

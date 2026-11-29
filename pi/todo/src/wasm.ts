@@ -14,6 +14,7 @@ initSync({
 });
 
 export {
+  acknowledge_release as acknowledgeRelease,
   active,
   apply,
   claim,
@@ -21,6 +22,7 @@ export {
   import_unit as importUnit,
   imported,
   protect,
+  releasable,
   settle,
   completion_reminder as completionReminder,
   init,
@@ -34,9 +36,11 @@ export type {
   Acceptance,
   ActiveUnit,
   Assignment,
+  Change,
   ClaimInput,
   ClaimResult,
   ImportReceipt,
+  ReleaseMarker,
   Seed,
   EvidenceRef,
   ExecutionRef,

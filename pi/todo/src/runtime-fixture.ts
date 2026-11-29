@@ -15,7 +15,7 @@ import {
   fauxToolCall,
 } from "@earendil-works/pi-ai";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import type { TaskProviderV1 } from "./provider.ts";
+import type { TaskProviderV1 } from "./provider-contract.ts";
 import type { TodoParams } from "./tool.ts";
 import type { TodoParts } from "./index.ts";
 import { Type } from "typebox";
