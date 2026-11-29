@@ -352,14 +352,22 @@ fn apply(root: &mut Value, op: Op) -> Result<()> {
     Ok(())
 }
 
-fn frame(reader: &mut impl BufRead, limit: usize) -> Result<Vec<u8>> {
+/// Read one newline-terminated frame of at most `limit` bytes. A reply that the
+/// sender cut short and a frame that is too large are different failures.
+pub(crate) fn frame(reader: &mut impl BufRead, limit: usize) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     reader
         .take(limit as u64 + 1)
         .read_until(b'\n', &mut bytes)
         .map_err(|error| invalid(&error.to_string()))?;
-    if bytes.is_empty() || bytes.last() != Some(&b'\n') || bytes.len() > limit {
-        return Err(invalid("closed or oversized frame"));
+    if bytes.len() > limit {
+        return Err(invalid(&format!("frame exceeds {limit} bytes")));
+    }
+    if bytes.is_empty() {
+        return Err(invalid("reply closed before any data"));
+    }
+    if bytes.last() != Some(&b'\n') {
+        return Err(invalid(&format!("reply ended after {} bytes", bytes.len())));
     }
     Ok(bytes)
 }
@@ -499,7 +507,7 @@ mod tests {
             read(&mut std::io::BufReader::new(bytes.as_slice()), LIMIT)
         };
         let error = read_all(&lines[..lines.len() - 1]).unwrap_err().to_string();
-        assert!(error.contains("closed or oversized frame"), "{error}");
+        assert!(error.contains("reply closed before any data"), "{error}");
         let mut swapped = lines.clone();
         swapped.swap(1, 2);
         let error = read_all(&swapped).unwrap_err().to_string();
@@ -507,7 +515,11 @@ mod tests {
         let mut cut = lines[..2].to_vec();
         let half = cut[1].len() / 2;
         cut[1].truncate(half);
-        assert!(read_all(&cut).is_err());
+        let error = read_all(&cut).unwrap_err().to_string();
+        assert!(
+            error.contains(&format!("reply ended after {half} bytes")),
+            "{error}"
+        );
     }
 
     #[test]
@@ -517,7 +529,10 @@ mod tests {
         let error = read(&mut std::io::BufReader::new(bytes.as_slice()), LIMIT)
             .unwrap_err()
             .to_string();
-        assert!(error.contains("closed or oversized frame"), "{error}");
+        assert!(
+            error.contains(&format!("frame exceeds {LIMIT} bytes")),
+            "{error}"
+        );
     }
 
     #[test]
