@@ -286,7 +286,7 @@ pub(crate) struct Branches {
     stale: bool,
 }
 
-fn cached_fresh(cached: &Cached, now: u64) -> bool {
+pub(crate) fn cached_fresh(cached: &Cached, now: u64) -> bool {
     cached.available
         && cached.reachable
         && cached.running.unwrap_or(true)
@@ -404,11 +404,14 @@ impl Branches {
             let result = sampled.entry(key).or_insert_with(|| {
                 let mut branch = check.branch.clone();
                 crate::done::refresh_branch(node.shell, &mut branch)
-                    .map(|()| branch)
+                    .map(|found| found.then_some(branch))
                     .map_err(|error| error.to_string())
             });
             match result {
-                Ok(branch) => {
+                Ok(None) => {
+                    self.failures.remove(&check.item);
+                }
+                Ok(Some(branch)) => {
                     self.failures.remove(&check.item);
                     check.branch.clone_from(branch);
                     let observation = BranchObservation {

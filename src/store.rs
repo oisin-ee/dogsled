@@ -18,7 +18,7 @@ const VERSION: i64 = 10;
 /// same version keeps using an upgraded store and ignores what it does not know. A store
 /// with no revision record is at revision `VERSION`. A higher revision, from a newer
 /// release, is used as it is and never lowered.
-const REVISION: i64 = 11;
+const REVISION: i64 = 12;
 
 /// The store's additive revision. It is not in `user_version`, which older releases check.
 pub(crate) const REVISION_SCHEMA: &str = "
@@ -44,6 +44,7 @@ pub(crate) fn schema() -> String {
         crate::preparation_store::SCHEMA,
         crate::host_store::SCHEMA,
         crate::host_store::PEER_SCHEMA,
+        crate::host_store::BRANCH_PROBE_SCHEMA,
         crate::node::SAMPLES_SCHEMA,
         REVISION_SCHEMA,
     ]
@@ -98,6 +99,17 @@ fn revise(connection: &mut Connection, from: i64) -> Result<()> {
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     if from < 11 {
         tx.execute_batch(crate::lead_history::SCHEMA)?;
+    }
+    if from < 12 {
+        tx.execute_batch(
+            "ALTER TABLE host_marks_entries ADD COLUMN branch_gone INTEGER CHECK (branch_gone >= 0);
+             ALTER TABLE host_peer_handoffs ADD COLUMN branch_gone INTEGER CHECK (branch_gone >= 0);
+             ALTER TABLE items ADD COLUMN branch_retired TEXT;",
+        )?;
+        tx.execute_batch(crate::host_store::BRANCH_PROBE_SCHEMA)?;
+    }
+    if from < 11 {
+        // Backfill uses the current item reader, including the revision 12 column.
         crate::lead_history::backfill(&tx, crate::ledger::now_ms())?;
     }
     tx.execute_batch(REVISION_SCHEMA)?;
@@ -594,6 +606,7 @@ mod tests {
             name: "feat/x".into(),
             ahead: 2,
             landed: false,
+            gone: None,
         });
         full.recovery = Some(crate::preservation::Recovery {
             host: "local".into(),
@@ -641,6 +654,7 @@ mod tests {
         write(&ledger, |tx| sync_items(tx, &[item("keep")])).unwrap();
         release();
         let conn = Connection::open(ledger.dir.join("state.db")).unwrap();
+        remove_revision_12(&conn);
         conn.execute_batch("ALTER TABLE host_snapshot_probe_agent_panes DROP COLUMN session_reply_id; ALTER TABLE host_marks_entries DROP COLUMN end_turn_message; DROP TABLE autonomy_fleet; DROP TABLE autonomy_agents; DROP TABLE autonomy_decisions; DROP TABLE lead_requests; DROP TABLE lead_members; DROP TABLE store_revision; PRAGMA user_version=6;").unwrap();
         drop(conn);
         assert_eq!(items(&ledger).unwrap(), json!([item("keep")]));
@@ -653,6 +667,7 @@ mod tests {
         write(&ledger, |tx| sync_items(tx, &[item("keep")])).unwrap();
         release();
         let conn = Connection::open(ledger.dir.join("state.db")).unwrap();
+        remove_revision_12(&conn);
         conn.execute_batch(
             "DROP TABLE lead_requests; DROP TABLE lead_members; DROP TABLE store_revision; PRAGMA user_version=9;",
         )
@@ -679,6 +694,7 @@ mod tests {
         write(ledger, |tx| sync_items(tx, &[item("keep")])).unwrap();
         release();
         let conn = Connection::open(ledger.dir.join("state.db")).unwrap();
+        remove_revision_12(&conn);
         conn.execute_batch("DROP TABLE lead_members; DROP TABLE store_revision;")
             .unwrap();
     }
@@ -696,6 +712,42 @@ mod tests {
                     .get::<_, String>(0))?,
                 "keep"
             );
+            Ok(())
+        })
+        .unwrap();
+        std::fs::remove_dir_all(ledger.dir).unwrap();
+    }
+
+    fn remove_revision_12(conn: &Connection) {
+        conn.execute_batch(
+            "ALTER TABLE items DROP COLUMN branch_retired;
+             ALTER TABLE host_marks_entries DROP COLUMN branch_gone;
+             ALTER TABLE host_peer_handoffs DROP COLUMN branch_gone;
+             DROP TABLE retained_branch_probes;
+             UPDATE store_revision SET revision = 11;",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn branch_retention_upgrades_revision_11_in_place() {
+        let ledger = ledger();
+        write(&ledger, |tx| sync_items(tx, &[item("keep")])).unwrap();
+        release();
+        let conn = Connection::open(ledger.dir.join("state.db")).unwrap();
+        remove_revision_12(&conn);
+        assert_eq!(version(&conn).unwrap(), 10);
+        drop(conn);
+
+        assert_eq!(items(&ledger).unwrap(), json!([item("keep")]));
+        assert!(
+            crate::host_store::reserve_branch_probe(&ledger, "/repo/.git", "feature", 1, 3600)
+                .unwrap()
+        );
+        read(&ledger, |tx| {
+            assert_eq!(version(tx)?, 10);
+            assert_eq!(revision(tx)?, 12);
+            assert!(crate::tables::items(tx)?[0].branch_retired.is_none());
             Ok(())
         })
         .unwrap();

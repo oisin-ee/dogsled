@@ -62,6 +62,9 @@ pub struct Item {
     /// Retained branch on the child's host, observed without a live pane or checkout.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<crate::done::Branch>,
+    /// Prevent an older handoff from restoring this item's retired branch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_retired: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery: Option<crate::preservation::Recovery>,
 }
@@ -227,7 +230,9 @@ pub fn orphan_closed(
         if let Some(item) = items.iter_mut().find(|item| item.id == id) {
             item.closed_ms.get_or_insert(now);
             item.signal = None;
-            if let Some(branch) = branch {
+            if let Some(branch) = branch
+                && item.branch_retired.as_ref() != Some(&branch.name)
+            {
                 item.branch = Some(branch);
             }
             if resource_only {
@@ -298,6 +303,88 @@ pub(crate) fn retained(ledger: &Ledger, id: &str, now: u64) -> Result<bool> {
         }
     }
     Ok(false)
+}
+
+/// Retire only the branch record. The item still owns its reply, closure, and recovery.
+pub(crate) fn retire_gone_branches(
+    ledger: &Ledger,
+    now: u64,
+    local: Option<&crate::done::Branch>,
+) -> Result<()> {
+    let candidate = |item: &Item| {
+        item.closed_ms.is_some()
+            && item.dropped_ms.is_none()
+            && item.branch.as_ref().is_some_and(|branch| match local {
+                None => item.host != crate::hosts::LOCAL,
+                Some(proven) => {
+                    item.host == crate::hosts::LOCAL
+                        && proven.repo == branch.repo
+                        && proven.name == branch.name
+                }
+            })
+    };
+    if !list(ledger)?.iter().any(candidate) {
+        return Ok(());
+    }
+    ledger.with_lock("custody", || {
+        update_in(ledger, |tx, items| {
+            let mut sources = std::collections::BTreeMap::new();
+            if local.is_some() {
+                sources.insert(
+                    crate::hosts::LOCAL.to_owned(),
+                    crate::host_store::marks_rows(tx)?
+                        .into_values()
+                        .collect::<Vec<_>>(),
+                );
+            }
+            let mut changed = false;
+            for item in items.iter_mut().filter(|item| candidate(item)) {
+                let Some(branch) = &item.branch else { continue };
+                if let std::collections::btree_map::Entry::Vacant(entry) =
+                    sources.entry(item.host.clone())
+                {
+                    let marks = crate::host_store::peer_row(tx, &item.host)?
+                        .filter(|peer| crate::observation::peers::cached_fresh(peer, now))
+                        .map_or_else(Vec::new, |peer| peer.handoffs);
+                    entry.insert(marks);
+                }
+                let mut matching = sources[&item.host].iter().filter(|mark| {
+                    mark.item.as_deref() == Some(item.id.as_str())
+                        && mark.pane == item.pane
+                        && mark
+                            .session
+                            .as_ref()
+                            .is_some_and(|session| !session.is_empty())
+                });
+                let Some(mark) = matching.next() else {
+                    continue;
+                };
+                if matching.next().is_some()
+                    || mark.dropped_ms.is_some()
+                    || !mark.closed_ms.zip(mark.branch.as_ref()).is_some_and(
+                        |(closed, observed)| {
+                            observed.repo == branch.repo
+                                && observed.name == branch.name
+                                && observed.gone.is_some_and(|at| {
+                                    at >= closed
+                                        && now
+                                            .checked_sub(at)
+                                            .is_some_and(|age| age <= crate::node::STALE_MS)
+                                })
+                        },
+                    )
+                    || !crate::work::references_released(ledger, &item.id)?
+                    || crate::launch::retained_execution(ledger, &item.id)?
+                {
+                    continue;
+                }
+                item.branch_retired = Some(branch.name.clone());
+                item.branch = None;
+                changed = true;
+            }
+            Ok(((), changed))
+        })
+    })
 }
 
 /// Custody and child notification share this lock order. Re-read after locking.
@@ -425,7 +512,9 @@ pub(crate) fn saved_close_with(
                 item.recovery = Some(recovery.clone());
             }
             item.resource_close_reason = None;
-            if let Some(branch) = &closed.retained_branch {
+            if let Some(branch) = &closed.retained_branch
+                && item.branch_retired.as_ref() != Some(&branch.name)
+            {
                 item.branch = Some(branch.clone());
             }
         }
@@ -523,7 +612,8 @@ pub fn checked(
                 && item.branch_checked_ms.is_none_or(|t| t <= now)
             {
                 changed |= *branch != check.branch || item.branch_checked_ms != Some(now);
-                branch.clone_from(&check.branch);
+                branch.ahead = check.branch.ahead;
+                branch.landed = check.branch.landed;
                 item.branch_checked_ms = Some(now);
             }
         }
@@ -605,8 +695,14 @@ pub fn merge_handoffs(items: &mut [Item], hosts: &[HostReport]) {
         if let Some(dropped) = mark.dropped_ms {
             item.dropped_ms.get_or_insert(dropped);
         }
-        if item.dropped_ms.is_none() && mark.branch.is_some() {
-            item.branch.clone_from(&mark.branch);
+        if let Some(branch) = &mark.branch
+            && item.dropped_ms.is_none()
+            && item.branch_retired.as_ref() != Some(&branch.name)
+        {
+            let mut retained = branch.clone();
+            // Only retention consumes the proof. Ordinary import keeps the branch facts.
+            retained.gone = None;
+            item.branch = Some(retained);
         }
     }
 }
@@ -749,6 +845,80 @@ mod tests {
         merge_handoffs(std::slice::from_mut(&mut item), &[host]);
         assert_eq!(item.reply.unwrap().reported_ms, Some(3));
         assert!(item.branch.unwrap().landed);
+    }
+
+    #[test]
+    fn remote_gone_proof_requires_a_current_matching_handoff() -> Result<()> {
+        let ledger = Ledger::temporary();
+        let now = 60_000;
+        let wire = |pane: &str, sampled: u64| -> crate::node::SnapshotReport {
+            serde_json::from_value(serde_json::json!({
+                "running":true,"sampled_ms":sampled,"probe":{
+                    "host":"remote","label":"remote","load1":0.0,"cores":1,
+                    "memory":{"used_bytes":1,"total_bytes":2},"disk_free_percent":50.0,
+                    "panes":[],"agents":{"total":0,"by_status":{}},"agent_panes":[],"reservations":[]
+                },
+                "handoffs":[{
+                    "item":"launch","pane":pane,"session":"session","marked_ms":1,
+                    "closed_ms":2,"branch":{"repo":"/repo","name":"feature","ahead":3,"landed":false,"gone":now}
+                }]
+            })).unwrap()
+        };
+        let report = wire("w2:p1", now);
+        let mut branch = report.handoffs[0].branch.clone().unwrap();
+        branch.gone = None;
+        record(
+            &ledger,
+            Item {
+                id: "launch".into(),
+                kind: "agent".into(),
+                host: "remote".into(),
+                pane: "w2:p1".into(),
+                created_ms: 1,
+                closed_ms: Some(2),
+                branch: Some(branch.clone()),
+                ..Item::default()
+            },
+        )?;
+        let cache = |report: crate::node::SnapshotReport, reachable| {
+            crate::host_store::put_peer(
+                &ledger,
+                "remote",
+                &crate::hosts::Cached {
+                    available: true,
+                    reachable,
+                    running: report.running,
+                    snapshot: report.snapshot,
+                    handoffs: report.handoffs,
+                    ..Default::default()
+                },
+            )
+        };
+        for (pane, time, reachable) in [
+            ("w2:p1", 1, true),
+            ("w2:p1", now, false),
+            ("another", now, true),
+        ] {
+            cache(wire(pane, time), reachable)?;
+            retire_gone_branches(&ledger, now, None)?;
+            assert_eq!(list(&ledger)?[0].branch.as_ref(), Some(&branch));
+        }
+        cache(report, true)?;
+        retire_gone_branches(&ledger, now, None)?;
+        assert!(list(&ledger)?[0].branch.is_none());
+        assert_eq!(list(&ledger)?[0].branch_retired.as_deref(), Some("feature"));
+        let old = serde_json::from_value(serde_json::json!({
+            "id":"remote","label":"remote","target":"remote-dev",
+            "service":"up","reachable":true,"sampled_ms":now,"probe":null,
+            "headroom":null,"error":null,"jobs":[],"handoffs":[{
+                "item":"launch","pane":"w2:p1","session":"session","marked_ms":1,
+                "closed_ms":2,"branch":branch
+            }]
+        }))
+        .unwrap();
+        handoffs(&ledger, &[old])?;
+        assert!(list(&ledger)?[0].branch.is_none());
+        Ok(())
     }
 
     /// A record from before the owner session existed has none. The session-ended rule

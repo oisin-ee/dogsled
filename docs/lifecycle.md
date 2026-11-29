@@ -389,9 +389,11 @@ Rollback must retain receipts, fences, and recovery refs.
 
 ## In progress
 
-These parts of the approved plan remain pending in the source:
+Service retention expires eligible finished records after 30 days. It keeps records with unresolved references.
 
-- **R1, part 2:** Expire finished records in the other stores after 30 days, while unresolved or live references remain protected.
+A retained branch is **gone** only if its execution host finds no local head and the configured origin confirms that the same head name is absent. A **landed** branch has merge evidence. A missing mark, stale report, or failed remote read does not prove that a branch is gone.
+
+The retention pass retires only the matching branch record. It does not delete Git refs, worktrees, or recovery snapshots, and does not record a merge.
 
 The plan also requires explicit prune to use the service retention windows. That alignment is not yet implemented.
 R1, part 2 also includes the reader message `result unavailable: expired or unknown`.

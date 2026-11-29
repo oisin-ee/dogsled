@@ -922,6 +922,7 @@ impl BranchRepo {
             name: "feature".into(),
             ahead: 7,
             landed: false,
+            gone: None,
         });
         put(ledger, mark);
     }
@@ -931,6 +932,74 @@ impl Drop for BranchRepo {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.path);
     }
+}
+
+#[test]
+fn retention_only_proves_a_gone_branch_with_two_absent_heads() -> Result<()> {
+    let repo = BranchRepo::new();
+    let origin = repo.path.join("origin.git");
+    repo.git(&["init", "--bare", origin.to_str().unwrap()]);
+    repo.git(&["remote", "add", "origin", origin.to_str().unwrap()]);
+    repo.git(&["push", "origin", "main", "main:refs/heads/remote-only"]);
+    repo.git(&["branch", "local-only"]);
+    let ledger = ledger();
+    repo.mark(&ledger);
+    let mut marks = crate::host_store::marks(&ledger)?;
+    let original = marks.values().next().unwrap().clone();
+    for name in ["remote-only", "local-only"] {
+        let mut mark = original.clone();
+        mark.item = Some(name.into());
+        mark.branch.as_mut().unwrap().name = name.into();
+        marks.insert(key(&mark), mark);
+    }
+    crate::host_store::put_marks(&ledger, &marks)?;
+    crate::items::record(
+        &ledger,
+        crate::items::Item {
+            id: "launch".into(),
+            kind: "agent".into(),
+            host: "local".into(),
+            pane: original.pane,
+            created_ms: 1,
+            closed_ms: Some(2),
+            branch: original.branch,
+            ..Default::default()
+        },
+    )?;
+
+    let mut probes = BranchProbes::default();
+    let now = 10;
+    probes.run(&ledger, &repo, now)?;
+    let observed = list(&ledger)?;
+    for mark in &observed {
+        let branch = mark.branch.as_ref().unwrap();
+        assert_eq!(branch.gone, (branch.name == "feature").then_some(now));
+        assert!(!branch.landed);
+        assert_eq!(branch.ahead, 7);
+    }
+    let item = crate::items::list(&ledger)?.pop().unwrap();
+    assert!(item.branch.is_none());
+    assert_eq!(item.branch_retired.as_deref(), Some("feature"));
+    repo.git(&["show-ref", "--verify", "refs/heads/local-only"]);
+    repo.git_in(&origin, &["show-ref", "--verify", "refs/heads/remote-only"]);
+
+    let probes_count = || {
+        repo.calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|call| call.contains(" ls-remote "))
+            .count()
+    };
+    assert_eq!(probes_count(), 2);
+    BranchProbes::default().run(&ledger, &repo, now + BRANCH_PROBE_INTERVAL_MS - 1)?;
+    assert_eq!(probes_count(), 2);
+
+    repo.git(&["remote", "set-url", "origin", "./missing.git"]);
+    probes.run(&ledger, &repo, now + BRANCH_PROBE_INTERVAL_MS)?;
+    assert_eq!(probes_count(), 4);
+    assert_eq!(list(&ledger)?, observed);
+    Ok(())
 }
 
 #[test]
@@ -1077,7 +1146,7 @@ fn closed_handoff_pushed_only_branch_still_has_one_commit_to_land() {
 }
 
 #[test]
-fn closed_handoff_missing_both_refs_settles_and_leaves_the_board() {
+fn closed_handoff_without_cached_refs_remains_unsettled() {
     let ledger = ledger();
     let repo = BranchRepo::new();
     repo.mark(&ledger);
@@ -1104,7 +1173,7 @@ fn closed_handoff_missing_both_refs_settles_and_leaves_the_board() {
     crate::observation::peers::import(&origin, "execution", &observations.results()).unwrap();
     assert_eq!(
         crate::items::list(&origin).unwrap()[0].branch_checked_ms,
-        Some(3)
+        None
     );
     repo.calls.lock().unwrap().clear();
     handoff(&ledger, &repo, 3).unwrap();
@@ -1119,8 +1188,9 @@ fn closed_handoff_missing_both_refs_settles_and_leaves_the_board() {
     );
     let mark = list(&ledger).unwrap().remove(0);
     let branch = mark.branch.as_ref().unwrap();
-    assert!(branch.landed);
-    assert_eq!(branch.ahead, 0);
+    assert!(!branch.landed);
+    assert_eq!(branch.ahead, 7);
+    assert_eq!(branch.gone, None);
 
     let status = crate::commands::Status {
         hosts: vec![],
@@ -1131,7 +1201,7 @@ fn closed_handoff_missing_both_refs_settles_and_leaves_the_board() {
         stopped_activity: std::collections::BTreeMap::new(),
         holds: Vec::new(),
     };
-    assert_eq!(crate::board::build(&status, None, 3).rows, []);
+    assert_eq!(crate::board::build(&status, None, 3).rows.len(), 1);
     repo.calls.lock().unwrap().clear();
     handoff(&ledger, &repo, 4).unwrap();
     assert_eq!(*repo.calls.lock().unwrap(), ["herdr agent list"]);

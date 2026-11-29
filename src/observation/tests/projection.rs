@@ -350,6 +350,7 @@ fn closed_branch_has_no_cli_pane_but_keeps_portal_identity() {
         name: "feat/retained".into(),
         ahead: 2,
         landed: false,
+        gone: None,
     });
     let mut items = crate::items::list(&fixture.ledger).unwrap();
     let previous = items.iter_mut().find(|item| item.id == closed.id).unwrap();
@@ -568,6 +569,7 @@ fn closed_owner_requests_leave_publication_but_keep_durable_history() {
         name: "feat/retained".into(),
         ahead: 2,
         landed: false,
+        gone: None,
     });
     crate::store::put_items(&fixture.ledger, &items).unwrap();
     fixture.local.probe.as_mut().unwrap().agent_panes.clear();

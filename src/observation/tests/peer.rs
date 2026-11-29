@@ -179,6 +179,7 @@ fn check() -> Checked {
             name: "retained".into(),
             ahead: 3,
             landed: false,
+            gone: None,
         },
     }
 }
