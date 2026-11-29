@@ -17,9 +17,7 @@ use portal_types::{BoardView, PortalEvent};
 
 use crate::agent_view::{AgentView, Composers};
 use crate::api;
-use crate::board::{
-    RepoGroup, WaitingAgent, WorkerSummary, navigation_groups, repository_name, take_waiting,
-};
+use crate::board::{RepoGroup, WaitingAgent, navigation_groups, owner_id, take_waiting};
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::progress::Progress;
@@ -241,7 +239,8 @@ fn font_faces() -> String {
 pub enum LeadPanel {
     Chat,
     Todos,
-    Workers,
+    Team,
+    Prs,
     Files,
     Decisions,
 }
@@ -251,7 +250,8 @@ impl LeadPanel {
         match self {
             Self::Chat => "chat",
             Self::Todos => "todos",
-            Self::Workers => "workers",
+            Self::Team => "team",
+            Self::Prs => "prs",
             Self::Files => "files",
             Self::Decisions => "decisions",
         }
@@ -451,6 +451,7 @@ pub(crate) struct PortalState {
     paused: bool,
     autonomy: Option<AutonomyView>,
     lead_starts: Vec<portal_types::agents::LeadStartView>,
+    lead_work: crate::lead_work::LeadWork,
     /// The Dogsled release of the service that serves this portal.
     dogsled: Option<String>,
 }
@@ -480,6 +481,7 @@ impl PortalState {
         });
         match result {
             Ok(snapshot) => {
+                self.lead_work = crate::lead_work::LeadWork::from(snapshot.as_ref());
                 self.autonomy = snapshot.autonomy;
                 self.lead_starts = snapshot.lead_starts.unwrap_or_default();
                 if !snapshot.dogsled.is_empty() {
@@ -666,6 +668,10 @@ pub fn App() -> Element {
             recorded_review.set(None);
         }
     });
+    let lead_work = use_context_provider(|| {
+        crate::lead_work::LeadWorkPortal(use_memo(move || publication.read().lead_work.clone()))
+    })
+    .0;
     let starts = use_memo(move || publication.read().lead_starts.clone());
     use_effect(move || {
         if selected.peek().is_none()
@@ -767,19 +773,16 @@ pub fn App() -> Element {
     let items = inbox();
     let state = publication.read().inbox.clone();
     let elapsed_ms = now().saturating_sub(state.received_ms);
-    let mut groups = view.as_ref().map(|view| navigation_groups(view, &agents()));
+    let work = lead_work();
+    let teams = work.teams.as_deref().unwrap_or_default();
+    let mut groups = view
+        .as_ref()
+        .map(|view| navigation_groups(view, &agents(), teams));
     let agent_count = groups.as_ref().map_or(0, |groups| {
         groups
             .repos
             .iter()
             .map(|repo| repo.agent_count())
-            .sum::<usize>()
-    });
-    let to_land = groups.as_ref().map_or(0, |groups| {
-        groups
-            .repos
-            .iter()
-            .map(|repo| repo.to_land.len())
             .sum::<usize>()
     });
     let working = agents()
@@ -793,34 +796,22 @@ pub fn App() -> Element {
 
     let lead = groups.as_ref().and_then(|groups| {
         let address = selected()?;
-        let roots = || groups.repos.iter().flat_map(|repo| &repo.rows);
-        let owner = view
-            .as_ref()?
+        let owner = owner_id(view.as_ref()?, teams, &address)?;
+        groups
             .repos
             .iter()
             .flat_map(|repo| &repo.rows)
-            .find(|row| row.host == address.host && row.pane.as_ref() == Some(&address.pane))
-            .and_then(|row| {
-                Some((
-                    row.owner_host.as_deref().unwrap_or(&row.host),
-                    row.owner_pane.as_ref()?,
-                ))
-            });
-        if let Some((host, pane)) = owner {
-            roots()
-                .flat_map(|row| std::iter::once(row).chain(&row.workers))
-                .find(|row| row.host == host && row.pane.as_ref() == Some(pane))
-                .cloned()
-        } else {
-            roots()
-                .find(|row| {
-                    !row.worker
-                        && row.host == address.host
-                        && row.pane.as_ref() == Some(&address.pane)
-                })
-                .cloned()
-        }
+            .find(|row| row.lead_id.as_deref() == Some(owner))
+            .cloned()
     });
+    let start_decision = move |(key, body)| {
+        selected.set(None);
+        selection.set(None);
+        metrics_open.set(false);
+        recorded_review.set(None);
+        panel.set(LeadPanel::Chat);
+        conversation.send(key, body);
+    };
     // The New page lists every lead of its repository, waiting ones too.
     let running = groups
         .as_ref()
@@ -831,7 +822,7 @@ pub fn App() -> Element {
     let waiting = groups
         .as_mut()
         .zip(view.as_ref())
-        .map(|(groups, board)| take_waiting(groups, &items, &board.hosts, &agents()))
+        .map(|(groups, board)| take_waiting(groups, &items, board, teams))
         .unwrap_or_default();
 
     let unavailable =
@@ -845,8 +836,8 @@ pub fn App() -> Element {
             Sidebar { class: "console-agents", collapsible: SidebarCollapsible::None, aria_label: "Repositories and agents",
                 ScrollArea { class: "console-scroll", direction: ScrollDirection::Vertical,
                     NeedsYou { count: state.count(), error: link_error().or(state.error.clone()), waiting,
-                        inbox: items.clone(), elapsed_ms, agents: agents(), reachable: agent_error().is_none() }
-                    h2 { class: "sidebar-section", "Agents" span { "{agent_count}" } }
+                        elapsed_ms, agents: agents(), reachable: agent_error().is_none() }
+                    h2 { class: "sidebar-section", "Leads" span { "{agent_count}" } }
                     if let Some(message) = board_error() { Alert { "Board updates unavailable: {message}" } }
                     // The agent list comes from the observation, not from Herdr. Show its own
                     // error, once when the board has the same one.
@@ -854,7 +845,7 @@ pub fn App() -> Element {
                     match groups {
                         Some(groups) => rsx! {
                             for (index, group) in groups.repos.into_iter().enumerate() {
-                                RepoGroup { key: "{index}:{group.repository:?}", group, inbox: items.clone() }
+                                RepoGroup { key: "{index}:{group.repository:?}", group, active_lead: lead.as_ref().and_then(|row| row.lead_id.clone()) }
                             }
                         },
                         None => rsx! { Skeleton { role: "status", aria_label: "Loading agents" } },
@@ -876,7 +867,8 @@ pub fn App() -> Element {
             on_value_change: move |value: String| {
                 let next = match value.as_str() {
                     "todos" => LeadPanel::Todos,
-                    "workers" => LeadPanel::Workers,
+                    "team" => LeadPanel::Team,
+                    "prs" => LeadPanel::Prs,
                     "files" => LeadPanel::Files,
                     "decisions" => LeadPanel::Decisions,
                     _ => LeadPanel::Chat,
@@ -924,7 +916,6 @@ pub fn App() -> Element {
                     }
                     span { class: "tally-working", b { "{working}" } " working" }
                     span { b { "{idle}" } " idle" }
-                    if to_land > 0 { span { b { "{to_land}" } " to land" } }
                 }
                 if stream_paused() { Status { "Live updates paused, retrying" } }
                 div { class: "console-hosts", aria_label: "Host load",
@@ -960,7 +951,7 @@ pub fn App() -> Element {
                         let pick = |kind| picked.as_ref().filter(|item| item.kind == kind).map(|item| item.id.clone());
                         let review = pick(InboxKind::Review);
                         let question = pick(InboxKind::Question);
-                        rsx! { AgentView { key: "{pane.host}:{pane.pane}", host: pane.host, pane: pane.pane, review, question, lead: lead.clone(), inbox: items.clone() } }
+                        rsx! { AgentView { key: "{pane.host}:{pane.pane}", host: pane.host, pane: pane.pane, review, question, lead: lead.clone(), inbox: items.clone(), on_start_decision: start_decision } }
                     }
                     None if metrics_open() => rsx! { crate::metrics::Metrics {} },
                     None if starting.read().is_some() => rsx! {
@@ -977,7 +968,8 @@ pub fn App() -> Element {
                                 Plus { size: 16, attributes: dioxus_primitives::dioxus_attributes::attributes!(svg { "aria-hidden": "true" }) }
                                 "New"
                             }
-                        } else { h1 { "Select an agent" } p { "Choose an agent or a waiting item to open its work." } }
+                        } else { h1 { "Select a lead" } p { "Choose a lead or a waiting item to open its work." } }
+                        crate::lead_work::RepositoryCards { repository: None, work: work.clone(), on_start: start_decision }
                     } } } },
                 } }
             }
@@ -993,7 +985,6 @@ pub(crate) fn NeedsYou(
     count: Option<usize>,
     error: Option<String>,
     waiting: Vec<WaitingAgent>,
-    inbox: Vec<InboxItem>,
     elapsed_ms: u64,
     agents: Vec<Agent>,
     reachable: bool,
@@ -1022,31 +1013,28 @@ pub(crate) fn NeedsYou(
                             let kind = item.selection.kind;
                             let more = agent.items.len() - 1;
                             let address = portal_types::agents::AgentAddress { host: item.selection.host.clone(), pane: item.selection.pane.clone() };
-                            let is_selected = selected().as_ref() == Some(&address);
+                            let is_selected = selected().as_ref() == Some(&address) || selected() == agent.row.address();
                             let open = selection().as_ref().is_some_and(|picked| agent.items.iter().any(|item| &item.selection == picked));
                             let age = age(item.age_ms.saturating_add(elapsed_ms));
-                            let repository = agent.repository.as_deref().map(repository_name);
-                            let summary = format!("{}{} · {}: {}", agent.row.title,
-                                repository.map(|name| format!(" · {name}")).unwrap_or_default(), kind.label(), item.title);
-                            let place = repository.map_or_else(|| agent.row.title.clone(), str::to_owned);
+                            let owner = agent.row.address();
+                            let prompt_address = address.clone();
+                            let is_lead = owner.as_ref() == Some(&address);
                             let options = agents.iter().find(|agent| agent.host == address.host && agent.pane == address.pane)
                                 .and_then(|agent| agent.blocked.as_ref()).map(|prompt| prompt.options.clone()).unwrap_or_default();
-                            let workers = !agent.row.worker && !agent.row.workers.is_empty();
-                            let lead = agent.row.clone();
+                            let summary = format!("{} · {}: {}", agent.row.title, kind.label(), item.title);
                             let body = rsx! {
+                                span { class: "agent-title", "{agent.row.title}" }
                                 span { class: "inbox-kind",
-                                    span { class: "inbox-place", "{kind.label()} · {place}" }
+                                    span { class: "inbox-place", if !is_lead { "Worker · " } "{kind.label()}" }
                                     if agent.row.autonomous { crate::board::AutoBadge {} }
                                     if more > 0 { span { class: "inbox-more", "+{more}" } }
                                     span { class: "inbox-age", "{age}" }
                                     crate::unread::UnreadDot { host: address.host.clone(), pane: address.pane.clone() }
                                 }
                                 span { class: "inbox-title", "{item.title}" }
-                                if repository.is_some() { span { class: "agent-title", "{agent.row.title}" } }
-                                crate::board::RuntimeChips { runtime: agent.row.runtime.clone() }
                             };
                             rsx! {
-                                SidebarMenuItem { key: "{address.host}:{address.pane}", class: "waiting-agent", "data-open": open,
+                                SidebarMenuItem { key: "{agent.row.host}:{agent.row.pane:?}", class: "waiting-agent", "data-open": open,
                                     SidebarMenuButton { is_active: is_selected, size: SidebarMenuButtonSize::Lg, title: "{summary}",
                                         r#as: move |attributes: Vec<Attribute>| {
                                             let body = body.clone();
@@ -1069,7 +1057,7 @@ pub(crate) fn NeedsYou(
                                         div { class: "inbox-keys",
                                             for option in options {
                                                 {
-                                                    let pane = portal_types::agents::AgentAddress { host: lead.host.clone(), pane: lead.pane.clone().unwrap_or_default() };
+                                                    let pane = prompt_address.clone();
                                                     let send_key = option.key.clone();
                                                     rsx! {
                                                         Button { key: "{option.key}", variant: ButtonVariant::Secondary, r#type: "button",
@@ -1090,7 +1078,15 @@ pub(crate) fn NeedsYou(
                                             }
                                         }
                                     }
-                                    if workers { WorkerSummary { lead, inbox: inbox.clone() } }
+                                    for extra in agent.items.iter().skip(1) {
+                                        {
+                                            let picked = extra.selection.clone();
+                                            rsx! { Button { key: "{picked.host}:{picked.pane}:{picked.id}", r#type: "button", variant: ButtonVariant::Ghost,
+                                                onclick: move |_| { selected.set(Some(AgentAddress { host: picked.host.clone(), pane: picked.pane.clone() })); selection.set(Some(picked.clone())); panel.set(LeadPanel::Chat); },
+                                                "{extra.title}"
+                                            } }
+                                        }
+                                    }
                                 }
                             }
                         }

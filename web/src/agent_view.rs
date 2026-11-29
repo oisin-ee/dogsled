@@ -7,7 +7,7 @@ use std::time::Duration;
 use dioxus::html::{FileData, HasFileData, geometry::PixelsVector2D};
 use dioxus::prelude::*;
 use dioxus::web::WebEventExt;
-use dioxus_icons::lucide::{ArrowUp, ExternalLink, Paperclip, Square, X};
+use dioxus_icons::lucide::{ArrowUp, Paperclip, Square, X};
 use dioxus_primitives::dioxus_attributes::attributes;
 use dioxus_primitives::scroll_area::ScrollDirection;
 use dioxus_sdk_time::use_interval;
@@ -353,10 +353,11 @@ pub fn AgentView(
     #[props(default)] question: Option<String>,
     lead: Option<crate::board::NavigationRow>,
     inbox: Vec<crate::app::InboxItem>,
+    on_start_decision: EventHandler<crate::lead_work::LeadRequest>,
 ) -> Element {
     // Every session hook reads its own agent, so another agent mounts a fresh session.
     crate::keyed(rsx! {
-        AgentSession { key: "{host}:{pane}", host, pane, review, question, lead, inbox }
+        AgentSession { key: "{host}:{pane}", host, pane, review, question, lead, inbox, on_start_decision }
     })
 }
 
@@ -429,6 +430,7 @@ fn AgentSession(
     question: Option<String>,
     lead: Option<crate::board::NavigationRow>,
     inbox: Vec<crate::app::InboxItem>,
+    on_start_decision: EventHandler<crate::lead_work::LeadRequest>,
 ) -> Element {
     let address = wire::AgentAddress {
         host: host.clone(),
@@ -846,19 +848,42 @@ fn AgentSession(
             .cloned()
             .collect()
     });
-    let worker_rows = crate::workers::owned_rows(board_view.as_ref(), Some(&address));
-    let workers: Vec<(String, String)> = worker_rows
-        .iter()
-        .filter(|row| row.kind == "agent")
-        .map(|row| (row.id.clone(), format!("{} · {}", row.what, row.host)))
+    let work = use_context::<crate::lead_work::LeadWorkPortal>().0();
+    let root = work.root(
+        &address,
+        !matches!(&*metadata.read(), AgentMetadata::Missing),
+    );
+    let team = root.or_else(|| work.team(lead.as_ref()?.lead_id.as_deref()?));
+    let repo = current
+        .as_ref()
+        .and_then(|agent| agent.repository.as_deref());
+    let pulls = work.prs(team, repo, now_ms());
+    let pull_count = pulls.rows.len();
+    let team_rows: Vec<_> = team
+        .into_iter()
+        .flat_map(|team| {
+            board_view
+                .iter()
+                .flat_map(|board| &board.repos)
+                .flat_map(|repo| &repo.rows)
+                .filter(|row| row.lead_id.as_deref() == Some(&team.lead_id))
+                .cloned()
+        })
         .collect();
+    let team_count = team.map_or(0, |team| team.members.len());
+    let team_gap = work.gap("lead_teams");
+    let workers = team
+        .into_iter()
+        .flat_map(|team| &team.members)
+        .filter(|member| member.kind == portal_types::lead_work::TeamMemberKind::Agent)
+        .map(|member| (member.item_id.clone(), member.name.clone()))
+        .collect::<Vec<_>>();
+    let receipts = root.map_or_else(Vec::new, |team| team.receipts.clone());
     let autonomy_cause = current.as_ref().and_then(|agent| agent.autonomous);
     let decision_mark = current.as_ref().and_then(|agent| agent.decisions);
     let decision_count = decision_mark.map_or(0, |mark| mark.count);
     let files_count = crate::files::path_count(files.read().as_ref())
         .map_or_else(String::new, |paths| paths.to_string());
-    let worker_count = crate::workers::active_count(&worker_rows);
-    let working_count = crate::workers::working_count(&worker_rows);
     let todo_count: usize = todos
         .iter()
         .flat_map(|todo| &todo.sections)
@@ -937,7 +962,7 @@ fn AgentSession(
     }));
     let width = use_context::<crate::app::ConsoleWidth>().0;
     let mut detail = use_context::<crate::app::LeadDetail>().0;
-    let worker_view = row.is_some() || lead.is_some();
+    let worker_view = root.is_none() && (row.is_some() || lead.is_some());
     let switch_pane = address.clone();
     let switch_disabled = !matches!(&*metadata.read(), AgentMetadata::Present(_)) || switch_busy();
     let placeholder = worker_view.then(|| "Message the worker…".to_owned());
@@ -947,17 +972,11 @@ fn AgentSession(
         .filter(|section| section.status == TodoStatusView::Completed)
         .map(|section| section.count)
         .sum();
-    let role = if row.is_some() { "worker" } else { "lead" };
-    let lead_hostname = board_view
+    let role = if worker_view { "worker" } else { "lead" };
+    let hosts = board_view
         .as_ref()
-        .and_then(|board| {
-            crate::board::lead_hostname(
-                board,
-                portal.agents.read().as_deref().unwrap_or_default(),
-                &address,
-            )
-        })
-        .unwrap_or("unavailable");
+        .map_or(&[][..], |board| board.hosts.as_slice());
+    let machine = crate::board::herdr_machine(hosts, &host).to_owned();
     let assistant = current
         .as_ref()
         .and_then(|agent| agent.name.as_deref())
@@ -1066,6 +1085,12 @@ fn AgentSession(
                     ScrollArea { class: "conversation-scroll", direction: ScrollDirection::Vertical, attributes: tracking,
                         Conversation { snapshot: retained.clone(), loading: transcript_loading, assistant,
                             live, coarse: coarse.clone(), unsent: unsent.clone(), read_edge: read_edge.clone() }
+                        if !receipts.is_empty() || (!worker_view && repo.is_some()) {
+                            div { class: "conversation-turns", div { class: "conversation-column",
+                                for receipt in receipts.iter().cloned() { crate::lead_work::LandingReceipt { key: "{receipt.repository}:{receipt.number}", receipt } }
+                                if !worker_view && repo.is_some() { crate::lead_work::RepositoryCards { repository: repo.map(str::to_owned), work: work.clone(), on_start: on_start_decision } }
+                            } }
+                        }
                     }
                 }
             if tab == Tab::Conversation {
@@ -1086,7 +1111,7 @@ fn AgentSession(
                 if worker_view && lead.is_some() {
                     if let Some(lead) = &lead {
                         crate::workers::WorkerHeading { title: title.clone(), lead: lead.clone(),
-                            what: harness.unwrap_or("agent").to_owned(), host: address.host.clone() }
+                            what: harness.unwrap_or("agent").to_owned() }
                     }
                 } else {
                     div { class: "lead-heading", h1 { "{title}" }
@@ -1107,9 +1132,10 @@ fn AgentSession(
                         TabList { aria_label: "Lead view",
                             TabTrigger { value: "chat", index: 0usize, "Chat" }
                             TabTrigger { value: "todos", index: 1usize, "Todos {completed}/{todo_count}" }
-                            TabTrigger { value: "workers", index: 2usize, "Workers {worker_count}" }
-                            TabTrigger { value: "files", index: 3usize, "Files {files_count}" }
-                            TabTrigger { value: "decisions", index: 4usize, "Decisions {decision_count}" }
+                            TabTrigger { value: "team", index: 2usize, "Team {team_count}" }
+                            TabTrigger { value: "prs", index: 3usize, "PRs {pull_count}" }
+                            TabTrigger { value: "files", index: 4usize, "Files {files_count}" }
+                            TabTrigger { value: "decisions", index: 5usize, "Decisions {decision_count}" }
                         }
                     }
                 }
@@ -1126,7 +1152,6 @@ fn AgentSession(
                     },
                 }
                 div { class: "lead-actions",
-                    if worker_view { span { class: "lead-meta", "Lead host: {lead_hostname}" } }
                     if tab == Tab::Pending {
                         Button { class: "icon-button", variant: ButtonVariant::Ghost, r#type: "button",
                             aria_label: if plan_open { "Close plan review" } else { "Show conversation" },
@@ -1140,9 +1165,8 @@ fn AgentSession(
                             Square { size: 16, attributes: attributes!(svg { "aria-hidden": "true" }) }
                         }
                     }
-                    Button { class: "icon-button", variant: ButtonVariant::Outline, r#type: "button", disabled,
-                        aria_label: "Open in Herdr", title: "Open in Herdr",
-                        onclick: move |_| {
+                    HerdrControl { machine, disabled,
+                        on_focus: move |_| {
                             let pane = focus_pane.clone();
                             async move {
                                 if busy() || !reachable() { return; }
@@ -1150,7 +1174,7 @@ fn AgentSession(
                                 action_error.set(api::focus_agent(&pane).await.err());
                                 busy.set(false);
                             }
-                        }, ExternalLink { size: 16, attributes: attributes!(svg { "aria-hidden": "true" }) }
+                        },
                     }
                     Button { class: "icon-button", variant: ButtonVariant::Outline, r#type: "button", disabled: close_unavailable,
                         aria_label: "Close session", title: "Close session",
@@ -1209,7 +1233,8 @@ fn AgentSession(
                         Tabs { class: "lead-detail", horizontal: true, value: Some(detail().value().to_owned()),
                             on_value_change: move |value: String| {
                                 let next = match value.as_str() {
-                                    "workers" => crate::app::LeadPanel::Workers,
+                                    "team" => crate::app::LeadPanel::Team,
+                                    "prs" => crate::app::LeadPanel::Prs,
                                     "files" => crate::app::LeadPanel::Files,
                                     "decisions" => crate::app::LeadPanel::Decisions,
                                     _ => crate::app::LeadPanel::Todos,
@@ -1220,20 +1245,23 @@ fn AgentSession(
                             header { class: "console-column-header detail-header",
                                 div { class: "lead-tabs detail-tabs", TabList { aria_label: "Lead detail",
                                     TabTrigger { value: "todos", index: 0usize, "Todos {completed}/{todo_count}" }
-                                    TabTrigger { value: "workers", index: 1usize, "Workers {worker_count}" }
-                                    TabTrigger { value: "files", index: 2usize, "Files {files_count}" }
-                                    TabTrigger { value: "decisions", index: 3usize, "Decisions {decision_count}" }
+                                    TabTrigger { value: "team", index: 1usize, "Team {team_count}" }
+                                    TabTrigger { value: "prs", index: 2usize, "PRs {pull_count}" }
+                                    TabTrigger { value: "files", index: 3usize, "Files {files_count}" }
+                                    TabTrigger { value: "decisions", index: 4usize, "Decisions {decision_count}" }
                                 } }
-                                if detail() == crate::app::LeadPanel::Workers { span { "{working_count} working" } }
                             }
                             TabContent { class: "detail-content", value: "todos", index: 0usize, Todos { todos: todos.clone(), workers: workers.clone() } }
-                            TabContent { class: "detail-content", value: "workers", index: 1usize,
-                                crate::workers::Workers { rows: worker_rows.clone(), inbox: inbox.clone(), header: false }
+                            TabContent { class: "detail-content", value: "team", index: 1usize,
+                                crate::workers::Team { team: team.cloned(), inbox: inbox.clone(), gap: team_gap.clone(), rows: team_rows.clone() }
                             }
-                            TabContent { class: "detail-content", value: "files", index: 2usize,
+                            TabContent { class: "detail-content", value: "prs", index: 2usize,
+                                crate::lead_work::PullRequests { pulls: pulls.clone(), team: team.cloned() }
+                            }
+                            TabContent { class: "detail-content", value: "files", index: 3usize,
                                 crate::files::Files { state: files() }
                             }
-                            TabContent { class: "detail-content", value: "decisions", index: 3usize,
+                            TabContent { class: "detail-content", value: "decisions", index: 4usize,
                                 if decisions_open { Decisions { address: address.clone(), autonomous: autonomy_cause.is_some(), result: decision_result.clone() } }
                             }
                         }
@@ -1245,19 +1273,33 @@ fn AgentSession(
                         Composer { draft, images, uploading, disabled, busy: busy(), placeholder: placeholder.clone(), history, on_error: move |message| action_error.set(Some(message)),
                             model_picker: picker.clone(), on_send: move |_| conversation_send(false) }
                     }
-                    TabContent { class: "workers-tab", value: "workers", index: 2usize,
-                        crate::workers::Workers { rows: worker_rows.clone(), inbox: inbox.clone() }
+                    TabContent { class: "team-tab", value: "team", index: 2usize,
+                        crate::workers::Team { team: team.cloned(), inbox: inbox.clone(), gap: team_gap, rows: team_rows }
                     }
-                    TabContent { class: "files-tab", value: "files", index: 3usize,
+                    TabContent { class: "prs-tab", value: "prs", index: 3usize,
+                        crate::lead_work::PullRequests { pulls, team: team.cloned() }
+                    }
+                    TabContent { class: "files-tab", value: "files", index: 4usize,
                         crate::files::Files { state: files() }
                     }
-                    TabContent { class: "decisions-tab", value: "decisions", index: 4usize,
+                    TabContent { class: "decisions-tab", value: "decisions", index: 5usize,
                         if decisions_open { Decisions { address: address.clone(), autonomous: autonomy_cause.is_some(), result: decision_result } }
                     }
                 }
             }
         }
     }
+}
+
+#[component]
+pub(crate) fn HerdrControl(
+    machine: String,
+    disabled: bool,
+    on_focus: EventHandler<MouseEvent>,
+) -> Element {
+    rsx! { Button { class: "herdr-control", variant: ButtonVariant::Outline, r#type: "button", disabled,
+        onclick: on_focus, "Herdr · {machine} ↗"
+    } }
 }
 
 #[derive(Debug, PartialEq, Eq)]

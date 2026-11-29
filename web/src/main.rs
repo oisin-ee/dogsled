@@ -13,6 +13,7 @@ mod conversations;
 mod decisions;
 mod files;
 mod highlight;
+mod lead_work;
 mod metrics;
 mod model_picker;
 mod new_lead;
