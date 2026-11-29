@@ -579,6 +579,7 @@ mod tests {
             .replace(SCHEMA, "")
             .replace(crate::leads::requests::SCHEMA, "")
             .replace(crate::lead_history::SCHEMA, "")
+            .replace(store::REVISION_SCHEMA, "")
             .replace(
                 "'pending','answered','rejected','released'",
                 "'pending','answered','rejected'",
@@ -635,7 +636,7 @@ mod tests {
         store::read(&ledger, |tx| {
             let version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
             // Version 8 upgrades through 9 to the current schema.
-            assert_eq!(version, 11);
+            assert_eq!(version, 10);
             assert_eq!(
                 questions::pending(tx)?,
                 std::slice::from_ref(&pending.pending)

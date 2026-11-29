@@ -604,7 +604,9 @@ mod tests {
         )?;
         store::release();
         let old = rusqlite::Connection::open(ledger.dir.join("state.db"))?;
-        old.execute_batch("DROP TABLE lead_members; PRAGMA user_version=10;")?;
+        old.execute_batch(
+            "DROP TABLE lead_members; DROP TABLE store_revision; PRAGMA user_version=10;",
+        )?;
         drop(old);
         let saved = team(&ledger, "lead-one")?;
         assert_eq!(saved.len(), 1);
