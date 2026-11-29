@@ -224,6 +224,34 @@ fn repository_decision_lists_branches_and_uses_the_lead_start_request()
     Ok(())
 }
 
+#[test]
+fn repository_decision_offers_drop_only_when_every_branch_has_an_origin_item()
+-> Result<(), serde_json::Error> {
+    let decision: RepositoryDecision =
+        serde_json::from_value(json!({"repository":"github.com/owner/repo","branches":[
+            {"host":"local","name":"feature/web","item":"web-item","ahead":3,"pull_request":null},
+            {"host":"local","name":"feature/ios","item":"ios-item","ahead":1,"pull_request":null}
+        ]}))?;
+    let bodies = super::drop_bodies(&decision).expect("both branches have items");
+    assert_eq!(
+        bodies
+            .iter()
+            .map(|body| (body.host.as_str(), body.item.as_str(), body.branch.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("local", "web-item", "feature/web"),
+            ("local", "ios-item", "feature/ios")
+        ]
+    );
+    let html = render(decision_root, decision.clone());
+    assert!(html.contains("Drop both"), "{html}");
+    let mut partial = decision;
+    partial.branches[1].item = None;
+    assert!(super::drop_bodies(&partial).is_none());
+    assert!(!render(decision_root, partial).contains("Drop both"));
+    Ok(())
+}
+
 fn control_root((hosts, selected): (Vec<portal_types::HostView>, String)) -> Element {
     let machine = crate::board::herdr_machine(&hosts, &selected).to_owned();
     rsx! { crate::agent_view::HerdrControl { machine, disabled: false, on_focus: |_| {} } }

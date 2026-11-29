@@ -7,8 +7,8 @@ use dioxus::prelude::*;
 use dioxus_primitives::scroll_area::ScrollDirection;
 use portal_types::agents::{AgentAddress, CreateLeadBody};
 use portal_types::lead_work::{
-    LeadReceipt, LeadTeam, PullRequestChecks, PullRequestIndex, PullRequestRow, PullRequestState,
-    RepositoryDecision,
+    DropBranchBody, LeadReceipt, LeadTeam, PullRequestChecks, PullRequestIndex, PullRequestRow,
+    PullRequestState, RepositoryDecision,
 };
 use portal_types::{ObservationAvailability as Availability, ObservationGap, PortalSnapshot};
 
@@ -319,6 +319,32 @@ pub(crate) fn decision_body(decision: &RepositoryDecision) -> Option<CreateLeadB
     Some(crate::api::create_lead_body(slug, &prompt, None, None))
 }
 
+/// Every branch of the card must be recorded in this origin's ledger, or none is offered.
+pub(crate) fn drop_bodies(decision: &RepositoryDecision) -> Option<Vec<DropBranchBody>> {
+    if decision.branches.is_empty() {
+        return None;
+    }
+    decision
+        .branches
+        .iter()
+        .map(|branch| {
+            Some(DropBranchBody {
+                host: branch.host.clone(),
+                item: branch.item.clone()?,
+                branch: branch.name.clone(),
+            })
+        })
+        .collect()
+}
+
+fn drop_label(count: usize) -> String {
+    match count {
+        1 => "Drop it".into(),
+        2 => "Drop both".into(),
+        count => format!("Drop all {count}"),
+    }
+}
+
 fn commit_count(ahead: u64) -> String {
     format!("{ahead} {}", if ahead == 1 { "commit" } else { "commits" })
 }
@@ -329,7 +355,9 @@ pub(crate) fn RepositoryCard(
     on_start: EventHandler<LeadRequest>,
 ) -> Element {
     let mut error = use_signal(|| None::<String>);
+    let mut dropping = use_signal(|| false);
     let body = decision_body(&decision);
+    let drops = drop_bodies(&decision);
     let repository = crate::board::repository_name(&decision.repository);
     let branches = decision.branches.len();
     let caption = if branches == 1 {
@@ -360,6 +388,22 @@ pub(crate) fn RepositoryCard(
                 }, "Have a lead land them" }
             } else {
                 Status { "The GitHub repository is unavailable. Dogsled cannot start a lead for these branches." }
+            }
+            if let Some(drops) = drops {
+                Button { variant: ButtonVariant::Ghost, r#type: "button", disabled: dropping(), onclick: move |_| {
+                    let drops = drops.clone();
+                    dropping.set(true);
+                    error.set(None);
+                    spawn(async move {
+                        for body in &drops {
+                            if let Err(message) = crate::api::drop_branch(body).await {
+                                error.set(Some(format!("{}: {message}", body.branch)));
+                                break;
+                            }
+                        }
+                        dropping.set(false);
+                    });
+                }, if dropping() { "Dropping…" } else { "{drop_label(branches)}" } }
             }
             if let Some(message) = error() { Alert { "{message}" } }
         }

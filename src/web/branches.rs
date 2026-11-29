@@ -50,7 +50,18 @@ fn apply(state: &AppState, body: &DropBranchBody) -> Result<DropBranchReply, (St
         launch.home.clone(),
         vec![Host::local()],
     );
-    let target = crate::hosts::command_host(&fleet, &body.host).map_err(|error| {
+    // A decision row names the ledger that recorded it, and only this origin's ledger can
+    // authorize a drop here. The item record names the machine that holds the branch.
+    if body.host != crate::hosts::LOCAL {
+        return Err((
+            StatusCode::CONFLICT,
+            format!(
+                "{} is recorded on {}, not on this machine",
+                body.item, body.host
+            ),
+        ));
+    }
+    let target = crate::hosts::command_host(&fleet, &item.host).map_err(|error| {
         // The resolver can represent unavailable observation transport as Invalid.
         let status = if matches!(error, Error::UnknownMachine(_)) {
             StatusCode::CONFLICT

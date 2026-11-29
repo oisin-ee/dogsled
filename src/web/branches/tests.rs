@@ -120,34 +120,6 @@ fn request(
     }
 }
 
-fn publish_host(
-    ledger: &Ledger,
-) -> (
-    crate::observation::Publisher,
-    crate::observation::ipc::Server,
-) {
-    use crate::observation::{Domains, Publication, Publisher, Sources, ipc};
-    let mut publisher = Publisher::new().unwrap();
-    publisher
-        .replace(Publication {
-            published_ms: 1,
-            sources: Sources::default(),
-            local: Domains::new(),
-            views: Domains::from([(
-                "hosts".into(),
-                json!({"data": [{
-                    "id": "peer-id", "label": "peer-label", "target": "peer-ssh",
-                    "service": "up", "reachable": true, "jobs": [],
-                }], "gaps": []}),
-            )]),
-            gaps: vec![],
-        })
-        .unwrap();
-    let mut server = ipc::Server::new(&ledger.dir).unwrap();
-    server.bind(publisher.subscribe()).unwrap();
-    (publisher, server)
-}
-
 fn verify_refusals(address: SocketAddr, repo: &Path, body: &DropBranchBody, ledger: &Ledger) {
     let origin = format!("Origin: http://{address}\r\n");
     request(address, "", body, 403);
@@ -179,16 +151,9 @@ fn verify_drop(address: SocketAddr, repo: &Path, body: &DropBranchBody, ledger: 
     let origin = format!("Origin: http://{address}\r\n");
     let mut stale = body.clone();
     stale.host = "peer-label".into();
-    let error = request(address, &origin, &stale, 502);
-    assert!(
-        error["error"]
-            .as_str()
-            .is_some_and(|detail| !detail.is_empty())
-    );
-    let _hosts = publish_host(ledger);
     assert_eq!(
         request(address, &origin, &stale, 409),
-        json!({"error": "child belongs to host local"})
+        json!({"error": "child is recorded on peer-label, not on this machine"})
     );
     assert_ne!(git(repo, &["branch", "--list", BRANCH]), "");
     assert_ne!(git(repo, &["ls-remote", "origin", REF]), "");
