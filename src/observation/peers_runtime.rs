@@ -403,8 +403,9 @@ impl Driver<'_> {
                     ingestion.reset();
                 }
                 let now = now_ms();
+                // A release with no channel serves base exports, never routed reads or follows.
                 let result = crate::store::observing(|| {
-                    ingestion.poll_base(self.fleet, self.host, now, self.interests(now)?)
+                    ingestion.refresh(self.fleet, self.host, now, self.interests(now)?, false)
                 });
                 let connection = if ingestion
                     .cached
