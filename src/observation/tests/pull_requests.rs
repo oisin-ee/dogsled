@@ -451,6 +451,71 @@ fn publication_keeps_closed_and_ended_team_members_in_creation_order() -> Result
     Ok(())
 }
 
+#[test]
+fn lead_team_keeps_receipts_without_members_and_checks_root_terminal() -> Result<()> {
+    let ledger = Ledger::temporary();
+    lead(&ledger, "lead-one");
+    crate::lead_store::update(&ledger, "lead-one", |record| {
+        record.pane = Some("root".into());
+        record.terminal = Some("root-terminal".into());
+        Ok(())
+    })?;
+    crate::store::write(&ledger, |tx| {
+        tx.execute(
+            "INSERT INTO lead_receipts (lead_id, repository, number, member_id, head_ref,
+             workers_closed, jobs_closed, recorded_ms) VALUES
+             ('lead-one','github.com/owner/repo',1,'old-worker','work',1,0,2),
+             ('lead-gone','github.com/owner/repo',2,'old-worker','work',1,0,2)",
+            [],
+        )?;
+        Ok(())
+    })?;
+    let shell = collector_shell();
+    shell.on(
+        "herdr pane list",
+        r#"{"result":{"panes":[{"pane_id":"root"}]}}"#,
+    );
+    let policy = Policy::default();
+    let node = crate::node::Node::new(&shell, &ledger, &policy, "/home");
+    for terminal in ["root-terminal", "reused-terminal"] {
+        shell.on(
+            "herdr agent list",
+            &json!({"result":{"agents":[{
+                "pane_id":"root", "agent":"pi", "agent_status":"idle", "terminal_id":terminal
+            }]}})
+            .to_string(),
+        );
+        let mut collector = Collector::with_scripted_shell();
+        let fleet = Fleet::cold(
+            &shell,
+            &ledger,
+            &policy,
+            "/home".into(),
+            vec![Host::local()],
+        );
+        let mut input = collector.refresh(&node, NOW, false).input;
+        let local = project::Projector::default().inputs(&fleet, &input);
+        project::derive(&local, collector.reports(), &fleet.thresholds(), &mut input)?;
+        let teams: Vec<portal_types::lead_work::LeadTeam> =
+            serde_json::from_value(input.views["portal"]["data"]["lead_teams"].clone())?;
+        assert_eq!(teams.len(), 2);
+        assert_eq!(teams[0].lead_id, "lead-one");
+        assert_eq!(teams[0].host, "local");
+        assert_eq!(teams[0].pane.as_deref(), Some("root"));
+        assert_eq!(teams[0].address.is_some(), terminal == "root-terminal");
+        assert_eq!(
+            teams[0].members,
+            [] as [portal_types::lead_work::TeamMember; 0]
+        );
+        assert_eq!(teams[0].receipts[0].number, 1);
+        assert_eq!(teams[1].lead_id, "lead-gone");
+        assert_eq!(teams[1].pane, None);
+        assert_eq!(teams[1].address, None);
+        assert_eq!(teams[1].receipts[0].number, 2);
+    }
+    Ok(())
+}
+
 #[derive(Debug)]
 struct RecordingGit(Fake);
 impl Shell for RecordingGit {

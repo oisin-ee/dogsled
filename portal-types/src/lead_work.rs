@@ -65,6 +65,14 @@ pub enum PullRequestChecks {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LeadTeam {
     pub lead_id: String,
+    /// Recorded on the host that owns this lead record.
+    #[serde(default)]
+    pub host: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane: Option<String>,
+    /// A current pane whose live terminal matches the record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<AgentAddress>,
     pub members: Vec<TeamMember>,
     pub receipts: Vec<LeadReceipt>,
 }

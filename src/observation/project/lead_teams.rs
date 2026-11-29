@@ -54,6 +54,10 @@ pub(super) fn merge(
             total_unattributed += unattributed;
             let out: &mut Vec<_> = merged.get_or_insert_default();
             out.extend(teams.iter().cloned().map(|mut team| {
+                team.host = host.into();
+                if let Some(address) = &mut team.address {
+                    address.host = host.into();
+                }
                 for member in &mut team.members {
                     if let Some(address) = &mut member.address {
                         if address.host == LOCAL {
@@ -136,6 +140,11 @@ pub(in crate::observation) fn capture(
             unattributed += 1;
         }
     }
+    let agents = hosts
+        .iter()
+        .find(|report| report.host.is_local() && report.reachable && report.service == "up")
+        .and_then(|report| report.probe.as_ref())
+        .map_or(&[][..], |probe| probe.agent_panes.as_slice());
     for lead in crate::lead_store::list(ledger)? {
         let mut rows = lead_history::team(ledger, &lead.id)?;
         if let Some(current) = currently_attributed.remove(&lead.id) {
@@ -144,7 +153,14 @@ pub(in crate::observation) fn capture(
                 (a.created_ms, &a.item_id, &a.kind).cmp(&(b.created_ms, &b.item_id, &b.kind))
             });
         }
+        let address = agents
+            .iter()
+            .find(|agent| crate::leads::matches_agent(&lead, agent))
+            .map(|agent| AgentAddress::local(agent.pane.clone()));
         teams.push(LeadTeam {
+            host: LOCAL.into(),
+            pane: lead.pane,
+            address,
             receipts: crate::lead_receipts::list(ledger, &lead.id)?,
             lead_id: lead.id,
             members: rows
@@ -156,6 +172,28 @@ pub(in crate::observation) fn capture(
                     member(row, item, hosts)
                 })
                 .collect(),
+        });
+    }
+    // Receipts can outlive their original root record. Keep them visible as facts,
+    // but do not invent a pane to route to when the record is absent.
+    let receipt_only = crate::store::read(ledger, |tx| {
+        let mut query = tx.prepare_cached(
+            "SELECT receipt.lead_id FROM lead_receipts AS receipt
+             WHERE NOT EXISTS (SELECT 1 FROM leads WHERE id = receipt.lead_id)
+             GROUP BY receipt.lead_id ORDER BY max(receipt.recorded_ms) DESC, receipt.lead_id",
+        )?;
+        Ok(query
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?)
+    })?;
+    for lead_id in receipt_only {
+        teams.push(LeadTeam {
+            host: LOCAL.into(),
+            pane: None,
+            address: None,
+            members: Vec::new(),
+            receipts: crate::lead_receipts::list(ledger, &lead_id)?,
+            lead_id,
         });
     }
     Ok(HostLeadTeams::Ready {
