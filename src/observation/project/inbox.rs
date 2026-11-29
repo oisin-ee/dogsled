@@ -58,7 +58,7 @@ pub(super) fn merge(
     let mut view = InboxView::default();
     if let OwnerInbox::Ready(items) = local {
         extend(&mut view, items, LOCAL, now);
-    } else if reports.iter().all(|report| report.host.is_local()) {
+    } else if sources.is_empty() {
         return None;
     } else {
         view.gaps.push(HostGap {
@@ -68,15 +68,15 @@ pub(super) fn merge(
     }
     for report in reports.iter().filter(|report| !report.host.is_local()) {
         let host = &report.host;
+        let Some(source) = sources.get(&host.id) else {
+            continue;
+        };
         let error = if !report.reachable {
             report
                 .error
                 .clone()
                 .unwrap_or_else(|| "host unreachable".into())
-        } else if sources
-            .get(&host.id)
-            .is_none_or(|source| source.availability != Availability::Available)
-        {
+        } else if source.availability != Availability::Available {
             "inbox unavailable".into()
         } else {
             match peers.get(&host.id).map(Arc::as_ref) {
