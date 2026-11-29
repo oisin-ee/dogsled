@@ -323,13 +323,15 @@ fn lead_partial_failures_keep_phase_and_cause_without_retrying() {
     let busy = "  'agent start'*) echo '{\"error\":{\"code\":\"agent_pane_busy\",\"message\":\"not an available shell\"}}' >&2; exit 1 ;;";
     let refused = "  'agent start'*) echo '{\"error\":{\"code\":\"agent_start_failed\",\"message\":\"pi exited\"}}' >&2; exit 1 ;;\n  'pane read'*) printf 'pi: missing model\\n' ;;";
     let replaced = "  'agent start'*) sed 's/term_child/term_other/' \"$RIG/panes.json\" > \"$RIG/p\" && mv \"$RIG/p\" \"$RIG/panes.json\"; echo '{\"error\":{\"code\":\"agent_pane_busy\",\"message\":\"not an available shell\"}}' >&2; exit 1 ;;";
-    for (name, script, expected) in [
-        ("lead-busy", busy, "still not an available shell"),
-        ("lead-refused", refused, "pi: missing model"),
+    for (name, script, expected, busy_window_ms) in [
+        ("lead-busy", busy, "still not an available shell", "300"),
+        ("lead-refused", refused, "pi: missing model", "300"),
+        // Leave time for a slow first refusal; the retry stops at terminal revalidation.
         (
             "lead-replaced",
             replaced,
             "launch terminal could not be revalidated",
+            "60000",
         ),
     ] {
         let rig = Rig::short(name);
@@ -343,7 +345,7 @@ fn lead_partial_failures_keep_phase_and_cause_without_retrying() {
         let output = rig
             .cmd(&["--json", "lead", SLUG, "go"])
             .env("HERDR_SOCKET_PATH", &socket.path)
-            .env("DOGSLED_TEST_BUSY_WINDOW_MS", "300")
+            .env("DOGSLED_TEST_BUSY_WINDOW_MS", busy_window_ms)
             .output()
             .unwrap();
         let error = String::from_utf8_lossy(&output.stdout);
