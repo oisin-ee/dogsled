@@ -135,6 +135,23 @@ test("settlement sends the persisted release, and startup retries identical byte
 	}
 });
 
+test("once per start, the first drain adopts only this session's bindings awaiting release", async () => {
+	const r = rig(), own = r.prepared.binding;
+	const foreign = { ...own, contract: { ...own.contract, sessionId: "other-lead" } };
+	r.awaiting.push(own, foreign, "not a binding");
+	await r.bridge.start("startup", r.ctx);
+	assert.deepEqual(r.adopted, [], "session start claims the inbox before any owner query");
+	await r.bridge.drain(r.ctx);
+	assert.deepEqual(r.adopted, [own]);
+	await r.bridge.drain(r.ctx);
+	assert.deepEqual(r.adopted, [own], "a later drain in the same start does not ask again");
+	assert.equal(r.calls.filter(args => args[2] === "awaiting-release").length, 1);
+	r.bridge.start("reload");
+	await r.bridge.drain(r.ctx);
+	assert.deepEqual(r.adopted, [own, own], "a new start asks again; the provider ignores a replay");
+	assert.deepEqual(r.notices, []);
+});
+
 test("settlement stays pending on the wrong branch and duplicate success is acknowledged without a model turn", async () => {
 	const r = rig(); r.settlements.push({ version: 1, eventId: "returned", binding: r.prepared.binding, result: { kind: "returned" } });
 	r.settleOK(false); await r.bridge.drain(r.ctx); assert.equal(r.state().acks, 0);

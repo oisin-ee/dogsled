@@ -1057,6 +1057,20 @@ pub fn settlements(fleet: &Fleet) -> Result<Value> {
     Ok(json!(pending))
 }
 
+/// The owner's committed bindings without a saved release certificate. A provider whose
+/// state no longer holds one of these bindings released it before release markers existed,
+/// and can record that release. This read changes nothing and proves nothing by itself:
+/// `unit release` still requires terminal evidence.
+fn awaiting_release(ledger: &crate::ledger::Ledger, owner: &str) -> Result<Value> {
+    let bindings: Vec<_> = admissions::owned(ledger, owner)?
+        .into_iter()
+        .filter_map(|attempt| attempt.unit)
+        .filter(|unit| unit.reference_release.is_none())
+        .filter_map(|unit| unit.committed.map(|committed| committed.binding))
+        .collect();
+    Ok(serde_json::to_value(bindings)?)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProviderRelease {
@@ -1544,6 +1558,7 @@ fn dispatch(fleet: &Fleet, command: crate::cli::UnitCommand) -> Result<Value> {
             retry_reference_releases(fleet, Scope::Owner(&owner()?))
         }
         UnitCommand::Settlements => settlements(fleet),
+        UnitCommand::AwaitingRelease => awaiting_release(fleet.ledger, &owner()?),
         UnitCommand::AckSettlement { input } => ack_settlement(fleet, &decode(&input)?),
         UnitCommand::AbandonPrepared { input } => Ok(serde_json::to_value(abandon(
             fleet.ledger,

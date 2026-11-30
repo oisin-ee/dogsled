@@ -13,12 +13,13 @@ export function fixture() {
 }
 export function rig() {
 	const data = fixture(), calls: string[][] = [], notices: string[] = [], settlements: unknown[] = [];
-	const pending: unknown[] = [];
+	const pending: unknown[] = [], awaiting: unknown[] = [], adopted: unknown[] = [];
 	let phase = "prepared", session = "lead", imported: Receipt | null = null, settleOK = true, claims = 0, abandons = 0, acks = 0, aborted = false;
 	let prepareFault: "reject" | "malformed" | undefined;
 	let missing = false, claimFailure = false, observeFailure = false, onPrepare: (() => void) | undefined;
 	const provider: TaskProvider = {
 		acknowledgeRelease: () => ({ ok: true, value: false }),
+		adoptRelease: (binding) => { adopted.push(binding); return { ok: true, value: true }; },
 		releasable: () => ({ ok: true, value: [] }),
 		active: () => ({ ok: true, value: null }),
 		inspect() { return { ok: true, value: data.contract }; },
@@ -46,6 +47,7 @@ export function rig() {
 				case "observe": if (observeFailure) throw new Error("offline"); value = { execution: data.execution, phase }; break;
 				case "abandon-prepared": if (phase !== "prepared" && phase !== "not_started") throw new Error("already committed"); phase = "not_started"; abandons++; settlements.push({ version: 1, eventId: "abandoned", origin: data.ref, execution: data.execution, result: { kind: "not_started", reason: "abandoned" } }); break;
 				case "settlements": value = settlements; break;
+				case "awaiting-release": value = awaiting; break;
 				case "ack-settlement": acks++; settlements.length = 0; break;
 			}
 			return { code: 0, stdout: JSON.stringify(value), stderr: "", killed: false };
@@ -53,7 +55,7 @@ export function rig() {
 	};
 	const ctx = { cwd: "/checkout", signal: undefined, sessionManager: { getSessionId: () => session, getLeafId: () => "leaf", getEntries: () => [] }, abort() { aborted = true; }, ui: { notify(text: string) { notices.push(text); } } } as unknown as ExtensionContext;
 	const bridge = new UnitBridge(api, "dogsled", tasks); bridge.start();
-	return { ...data, api, tasks, bridge, ctx, calls, notices, provider, settlements, pending,
+	return { ...data, api, tasks, bridge, ctx, calls, notices, provider, settlements, pending, awaiting, adopted,
 		state: () => ({ phase, claims, abandons, acks, aborted }),
 		phase: (value: string) => { phase = value; },
 		prepareFault: (value: "reject" | "malformed") => { prepareFault = value; },

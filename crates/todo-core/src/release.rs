@@ -86,3 +86,50 @@ pub fn acknowledge_release(
     }
     Ok(false)
 }
+
+/// Records a binding this provider gave up before release markers existed.
+///
+/// The provider's own state is the proof: the unit no longer holds this exact binding.
+/// Returns false when the unit still holds it or the marker is already recorded.
+///
+/// # Errors
+/// Refuses a unit this list does not contain.
+pub fn adopt_release(state: &mut TodoList, binding: &TaskBinding) -> Result<bool, TodoError> {
+    let contract = &binding.contract;
+    let unit = state
+        .tasks
+        .iter_mut()
+        .flat_map(|task| {
+            let status = task.status;
+            task.unit.iter_mut().map(move |unit| (unit, status)).chain(
+                task.subtasks.iter_mut().filter_map(|child| {
+                    let status = child.status;
+                    child.unit.as_mut().map(|unit| (unit, status))
+                }),
+            )
+        })
+        .find(|(unit, _)| {
+            unit.reference.session_id == contract.session_id
+                && unit.reference.unit_id == contract.unit_id
+        });
+    let Some((unit, status)) = unit else {
+        return Err(error(
+            "UNIT_NOT_FOUND: release names a unit this list does not hold",
+        ));
+    };
+    if unit.binding.as_ref() == Some(binding)
+        || unit
+            .release_markers
+            .iter()
+            .any(|marker| &marker.binding == binding)
+    {
+        return Ok(false);
+    }
+    let disposition = match status {
+        crate::Status::Completed => ReleaseDisposition::Done,
+        crate::Status::Abandoned => ReleaseDisposition::Dropped,
+        crate::Status::Pending | crate::Status::InProgress => ReleaseDisposition::Returned,
+    };
+    record(unit, binding.clone(), disposition);
+    Ok(true)
+}

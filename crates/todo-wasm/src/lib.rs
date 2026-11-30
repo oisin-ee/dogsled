@@ -174,6 +174,21 @@ pub fn acknowledge_release(
     Ok(Change { list, persist }.into_ts()?)
 }
 
+/// Records the release of a binding the provider gave up before release markers existed,
+/// and returns the snapshot to persist.
+///
+/// # Errors
+/// Rejects malformed inputs or a unit this list does not hold.
+#[wasm_bindgen]
+pub fn adopt_release(
+    list: &Ts<TodoList>,
+    binding: &Ts<todo_core::TaskBinding>,
+) -> Result<Ts<Change>, JsError> {
+    let mut list = list.to_rust()?;
+    let persist = todo_core::adopt_release(&mut list, &binding.to_rust()?)?;
+    Ok(Change { list, persist }.into_ts()?)
+}
+
 /// Prevents mutations of revisions with an in-flight tool call.
 ///
 /// # Errors

@@ -161,3 +161,59 @@ fn old_snapshot_without_release_markers_loads_without_inventing_one() {
     let old: TodoList = serde_json::from_value(old).unwrap();
     assert_eq!(releasable(&old), []);
 }
+
+#[test]
+fn a_binding_the_old_provider_gave_up_is_adopted_once() {
+    // An old snapshot: the binding was cleared before markers existed.
+    let ClaimChange { list, value, .. } = claimed("first");
+    let binding = value.binding;
+    let held = list.clone();
+    let list = settle(list, &returned(binding.clone()), "session")
+        .unwrap()
+        .list;
+    let mut old = serde_json::to_value(list).unwrap();
+    old["tasks"][0]["unit"]
+        .as_object_mut()
+        .unwrap()
+        .remove("releaseMarkers")
+        .unwrap();
+    let mut old: TodoList = serde_json::from_value(old).unwrap();
+    assert!(adopt_release(&mut old, &binding).unwrap());
+    assert_eq!(
+        releasable(&old),
+        [marker(&binding, ReleaseDisposition::Returned)]
+    );
+    // A replay records nothing.
+    let adopted = old.clone();
+    assert!(!adopt_release(&mut old, &binding).unwrap());
+    assert_eq!(old, adopted);
+
+    // The unit still holds the binding: the provider has not given it up.
+    let mut still = held;
+    assert!(!adopt_release(&mut still, &binding).unwrap());
+    assert_eq!(releasable(&still), []);
+
+    // A unit the list does not hold proves nothing.
+    let mut other = binding.clone();
+    other.contract.unit_id = "missing".to_owned();
+    assert!(adopt_release(&mut old, &other).is_err());
+    assert_eq!(old, adopted);
+}
+
+#[test]
+fn an_adopted_release_takes_the_disposition_of_the_closed_unit() {
+    for (op, disposition) in [
+        (Operation::Done, ReleaseDisposition::Done),
+        (Operation::Drop, ReleaseDisposition::Dropped),
+    ] {
+        let ClaimChange { list, value, .. } = claimed("first");
+        let close = Request {
+            evidence: matches!(op, Operation::Done).then(|| "reviewed".to_owned()),
+            ..request(op, &value.binding.contract.unit_id)
+        };
+        let mut list = apply(list, close, &context()).unwrap().list;
+        list.tasks[0].unit.as_mut().unwrap().release_markers.clear();
+        assert!(adopt_release(&mut list, &value.binding).unwrap());
+        assert_eq!(releasable(&list), [marker(&value.binding, disposition)]);
+    }
+}

@@ -13,6 +13,7 @@ export class UnitBridge {
 	private recovery: Promise<void> | undefined;
 	private recovered = false;
 	private releasing = Promise.resolve();
+	private adoptedEpoch = -1;
 	private warnedOldBinary = false;
 	private readonly worker: UnitWorker;
 	private readonly exec: UnitExec;
@@ -156,7 +157,7 @@ export class UnitBridge {
 	}
 
 	/** Serialize passes so a close that happens during delivery gets a fresh provider read. */
-	release(ctx: ExtensionContext): Promise<void> {
+	release(ctx: ExtensionContext, adopt = false): Promise<void> {
 		const epoch = this.epoch, session = ctx.sessionManager.getSessionId();
 		const current = () => this.isCurrent(epoch, session, ctx);
 		const report = (error: unknown) => { if (current()) ctx.ui.notify(`Dogsled unit release pending: ${String(error)}`, "warning"); };
@@ -164,6 +165,7 @@ export class UnitBridge {
 			if (!current()) return;
 			const provider = this.tasks();
 			if (!provider) return;
+			if (adopt && this.adoptedEpoch !== epoch && !(await this.adopt(provider, session, ctx, current, report))) return;
 			const markers = provider.releasable();
 			if (!markers.ok) throw new Error(markers.error.message);
 			for (const marker of markers.value) {
@@ -193,6 +195,34 @@ export class UnitBridge {
 			}
 		}).catch(report);
 		return this.releasing;
+	}
+
+	/**
+	 * Bindings this session gave up before release markers existed have no marker. Once per
+	 * start, after the owner's first settlement drain, ask Dogsled which of this owner's
+	 * bindings still await release; the provider records a marker only for a unit that no
+	 * longer holds that exact binding.
+	 */
+	private async adopt(provider: TaskProvider, session: string, ctx: ExtensionContext, current: () => boolean, report: (error: unknown) => void): Promise<boolean> {
+		let awaiting: unknown;
+		try {
+			awaiting = await this.exec(["unit", "awaiting-release"], ctx.cwd);
+		} catch (error) {
+			if (!current()) return false;
+			// An older dogsled has no such query; release markers still flow.
+			if (!(error instanceof Error && /^dogsled unit awaiting-release failed: error: unrecognized subcommand/.test(error.message))) report(error);
+			this.adoptedEpoch = this.epoch;
+			return true;
+		}
+		if (!current()) return false;
+		this.adoptedEpoch = this.epoch;
+		if (!Array.isArray(awaiting)) return true;
+		for (const binding of awaiting) {
+			if (!record(binding) || !record(binding.contract) || binding.contract.sessionId !== session) continue; // Another session owns it.
+			const result = provider.adoptRelease(binding as Parameters<TaskProvider["adoptRelease"]>[0]);
+			if (!result.ok && !result.error.message.startsWith("UNIT_NOT_FOUND")) report(result.error.message);
+		}
+		return true;
 	}
 
 	/** Provider settlement acknowledgements are independent of inbox text acknowledgements. */
@@ -228,7 +258,7 @@ export class UnitBridge {
 			}
 		})().finally(async () => {
 			try {
-				if (this.isCurrent(epoch, session, ctx)) await this.release(ctx);
+				if (this.isCurrent(epoch, session, ctx)) await this.release(ctx, true);
 			} finally {
 				this.draining = undefined;
 			}

@@ -28,6 +28,8 @@ interface TaskProviderV1 {
     execution: Readonly<ExecutionRef>,
     binding: Immutable<TaskBinding>,
   ) => Result<boolean>;
+  /** Records a binding this provider gave up before release markers existed. */
+  readonly adoptRelease: (binding: Immutable<TaskBinding>) => Result<boolean>;
   readonly active: () => Result<ActiveUnit | null>;
   readonly imported: () => Result<ImportAcknowledgement | null>;
 }
