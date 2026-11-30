@@ -658,11 +658,14 @@ fn close_publication_workload_preserves_settlement_and_holds() {
     let mut previous = None;
     for sample in 0..3 {
         let start = std::time::Instant::now();
+        // The publication decides every request from one batch read, as holds::local does.
+        let mut batch = work::settlements(&ledger, ids.iter().map(String::as_str), 2000).unwrap();
         let results: Vec<_> = ids
             .iter()
             .enumerate()
             .map(|(n, id)| {
-                let result = work::settled(&ledger, id, 2000).unwrap();
+                let decision = batch.decisions.remove(id.as_str()).unwrap().unwrap();
+                let result = matches!(decision, work::Settlement::Settled);
                 let active = n < 506 && matches!(states[n % states.len()], "pending" | "admitting");
                 assert_eq!(result, (156..757).contains(&n) && !active, "{id}");
                 result
