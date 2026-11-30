@@ -154,37 +154,6 @@ fn recorded_root_can_show_a_receipt_without_a_live_pane_but_never_on_a_reused_pa
     assert!(work.root(&peer_pane, false).is_none());
 }
 
-fn receipt_root(receipt: LeadReceipt) -> Element {
-    rsx! { LandingReceipt { receipt } }
-}
-
-#[test]
-fn landed_receipt_reports_only_proven_branch_removal() -> Result<(), serde_json::Error> {
-    let mut receipt: LeadReceipt = serde_json::from_value(
-        json!({"repository":"github.com/owner/repo","number":14,
-      "head_ref":"topic","merge_oid":"abc123","workers_closed":3,"jobs_closed":2,"recorded_ms":4}),
-    )?;
-    for (removed, label) in [
-        (Some(true), "branch removed"),
-        (None, "branch not yet confirmed removed"),
-        (Some(false), "branch still present"),
-    ] {
-        receipt.branch_removed = removed;
-        let html = render(receipt_root, receipt.clone());
-        for expected in [
-            "Landed in main",
-            "Pull request #14 merged",
-            label,
-            "3 workers and 2 jobs closed",
-            "abc123",
-        ] {
-            assert!(html.contains(expected), "{html}");
-        }
-        assert_eq!(html.contains("branch removed"), removed == Some(true));
-    }
-    Ok(())
-}
-
 fn decision_root(decision: RepositoryDecision) -> Element {
     rsx! { RepositoryCard { decision, on_start: |_| {} } }
 }

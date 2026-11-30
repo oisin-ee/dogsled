@@ -353,11 +353,10 @@ pub fn AgentView(
     #[props(default)] question: Option<String>,
     lead: Option<crate::board::NavigationRow>,
     inbox: Vec<crate::app::InboxItem>,
-    on_start_decision: EventHandler<crate::lead_work::LeadRequest>,
 ) -> Element {
     // Every session hook reads its own agent, so another agent mounts a fresh session.
     crate::keyed(rsx! {
-        AgentSession { key: "{host}:{pane}", host, pane, review, question, lead, inbox, on_start_decision }
+        AgentSession { key: "{host}:{pane}", host, pane, review, question, lead, inbox }
     })
 }
 
@@ -430,7 +429,6 @@ fn AgentSession(
     question: Option<String>,
     lead: Option<crate::board::NavigationRow>,
     inbox: Vec<crate::app::InboxItem>,
-    on_start_decision: EventHandler<crate::lead_work::LeadRequest>,
 ) -> Element {
     let address = wire::AgentAddress {
         host: host.clone(),
@@ -878,7 +876,6 @@ fn AgentSession(
         .filter(|member| member.kind == portal_types::lead_work::TeamMemberKind::Agent)
         .map(|member| (member.item_id.clone(), member.name.clone()))
         .collect::<Vec<_>>();
-    let receipts = root.map_or_else(Vec::new, |team| team.receipts.clone());
     let autonomy_cause = current.as_ref().and_then(|agent| agent.autonomous);
     let decision_mark = current.as_ref().and_then(|agent| agent.decisions);
     let decision_count = decision_mark.map_or(0, |mark| mark.count);
@@ -1085,12 +1082,6 @@ fn AgentSession(
                     ScrollArea { class: "conversation-scroll", direction: ScrollDirection::Vertical, attributes: tracking,
                         Conversation { snapshot: retained.clone(), loading: transcript_loading, assistant,
                             live, coarse: coarse.clone(), unsent: unsent.clone(), read_edge: read_edge.clone() }
-                        if !receipts.is_empty() || (!worker_view && repo.is_some()) {
-                            div { class: "conversation-turns", div { class: "conversation-column",
-                                for receipt in receipts.iter().cloned() { crate::lead_work::LandingReceipt { key: "{receipt.repository}:{receipt.number}", receipt } }
-                                if !worker_view && repo.is_some() { crate::lead_work::RepositoryCards { repository: repo.map(str::to_owned), work: work.clone(), on_start: on_start_decision } }
-                            } }
-                        }
                     }
                 }
             if tab == Tab::Conversation {
