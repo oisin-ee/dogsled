@@ -17,7 +17,7 @@ use portal_types::{BoardView, PortalEvent};
 
 use crate::agent_view::{AgentView, Composers};
 use crate::api;
-use crate::board::{RepoGroup, WaitingAgent, navigation_groups, owner_id, take_waiting};
+use crate::board::{RepoGroup, WaitingAgent, navigation_groups, owner_id, waiting_agents};
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::progress::Progress;
@@ -774,7 +774,7 @@ pub fn App() -> Element {
     let elapsed_ms = now().saturating_sub(state.received_ms);
     let work = lead_work();
     let teams = work.teams.as_deref().unwrap_or_default();
-    let mut groups = view
+    let groups = view
         .as_ref()
         .map(|view| navigation_groups(view, &agents(), teams));
     let agent_count = groups.as_ref().map_or(0, |groups| {
@@ -817,11 +817,10 @@ pub fn App() -> Element {
         .filter(|_| composing())
         .map(|groups| groups.repos.clone())
         .unwrap_or_default();
-    // Leads are counted before waiting agents leave their repository groups.
     let waiting = groups
-        .as_mut()
+        .as_ref()
         .zip(view.as_ref())
-        .map(|(groups, board)| take_waiting(groups, &items, board, teams))
+        .map(|(groups, board)| waiting_agents(groups, &items, board, teams))
         .unwrap_or_default();
 
     let unavailable =
