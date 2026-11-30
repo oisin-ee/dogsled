@@ -2076,3 +2076,61 @@ fn retire_pane_closes_only_on_proven_terminal_identity() {
         assert!(!closed(&shell), "{what} must not close the pane");
     }
 }
+
+#[test]
+fn a_lead_started_on_another_host_settles_at_its_origin() {
+    use crate::work::Settlement::{Pending, Settled};
+    let ledger = Ledger::temporary();
+    let record = |id: &str, host: &str, state: &str| {
+        crate::store::write(&ledger, |tx| {
+            crate::jobs::issue_unowned_validity_in(tx, id, 0)?;
+            crate::job_store::put_selection_in(tx, id, Some(host))?;
+            tx.execute(
+                "INSERT INTO lead_requests (id, key, delivery, state, revision, host, pane, created_ms, updated_ms)
+                 VALUES (?1, ?1, '{}', ?2, 1, ?3, 'w1:p1', 1, 1)",
+                rusqlite::params![id, state, host],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    };
+    record("r-remote-ready", "netcup", "ready");
+    record("r-remote-dispatching", "netcup", "dispatching");
+    record("r-remote-uncertain", "netcup", "uncertain");
+    record("r-local-ready", crate::hosts::LOCAL, "ready");
+    let now = crate::ledger::now_ms();
+    let ids = [
+        "r-remote-ready",
+        "r-remote-dispatching",
+        "r-remote-uncertain",
+        "r-local-ready",
+    ];
+    let mut batch = work::settlements(&ledger, ids, now).unwrap();
+    let mut decision = |id| match batch.decisions.remove(id).unwrap().unwrap() {
+        Settled => None,
+        Pending(reason) => Some(reason),
+    };
+    // The receiving host owns the started lead and reports its validity there.
+    assert_eq!(decision("r-remote-ready"), None);
+    // Until the start is known, the origin's record is still the only evidence.
+    let unproven = Some("missing completion or ordinary release proof");
+    assert_eq!(decision("r-remote-dispatching"), unproven);
+    assert_eq!(decision("r-remote-uncertain"), unproven);
+    // A local lead's validity is the lead's own and stays with it.
+    assert_eq!(decision("r-local-ready"), unproven);
+    // The status report names no hold for the started remote lead.
+    let held: Vec<_> = crate::holds::local(&ledger, crate::hosts::LOCAL, now, 60_000)
+        .unwrap()
+        .into_iter()
+        .filter_map(|hold| {
+            hold.resource
+                .strip_prefix("job-validity/")
+                .map(str::to_owned)
+        })
+        .collect();
+    assert!(!held.iter().any(|id| id == "r-remote-ready"), "{held:?}");
+    assert!(
+        held.iter().any(|id| id == "r-remote-dispatching"),
+        "{held:?}"
+    );
+}

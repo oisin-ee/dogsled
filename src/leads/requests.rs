@@ -145,6 +145,23 @@ pub(crate) fn accept(
     })?
 }
 
+/// Leads that started on another host, by request id, with the lead's pane there and that
+/// host. The receiving host records the lead with the same validity and owns it; the
+/// origin keeps this row only to answer replays.
+pub(crate) fn delivered_elsewhere(
+    tx: &Transaction<'_>,
+) -> Result<std::collections::BTreeMap<String, (Option<String>, String)>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT id, pane, host FROM lead_requests WHERE state = 'ready' AND host <> ?1",
+    )?;
+    statement
+        .query_map([crate::hosts::LOCAL], |row| {
+            Ok((row.get(0)?, (row.get(1)?, row.get(2)?)))
+        })?
+        .map(|row| row.map_err(Error::from))
+        .collect()
+}
+
 fn insert(tx: &Transaction<'_>, key: &str, delivery: &routing::Delivery) -> Result<()> {
     let now = rows::integer(now_ms())?;
     tx.execute(
