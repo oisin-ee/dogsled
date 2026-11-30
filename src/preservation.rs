@@ -176,6 +176,9 @@ pub enum Stage {
 /// The blocker prefix of a teardown that ran and exited with a failure.
 pub const TEARDOWN_FAILED: &str = "failed teardown: ";
 
+/// The blocker prefix of an interrupted teardown that the owner asked to run again.
+const TEARDOWN_RERUN: &str = "teardown rerun requested: ";
+
 /// Kept by this store, not item retention. Incomplete operations must never expire.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Operation {
@@ -379,13 +382,28 @@ impl Operation {
         }
     }
 
-    /// The entered teardown ran and exited with a failure, so its outcome is known.
-    pub fn teardown_failed(&self) -> bool {
+    /// The entered teardown can run again: it exited with a failure, so its outcome is
+    /// known, or the owner asked to run it again after an unknown outcome.
+    fn teardown_rerunnable(&self) -> bool {
         self.stage == Stage::TeardownEntered
-            && self
-                .blocker
-                .as_deref()
-                .is_some_and(|blocker| blocker.starts_with(TEARDOWN_FAILED))
+            && self.blocker.as_deref().is_some_and(|blocker| {
+                blocker.starts_with(TEARDOWN_FAILED) || blocker.starts_with(TEARDOWN_RERUN)
+            })
+    }
+
+    /// The owner inspected the checkout after an interrupted teardown and asks close to
+    /// run it again. Close still runs it only when the checkout matches its initial capture.
+    pub fn request_teardown_rerun(
+        &mut self,
+        ledger: &crate::ledger::Ledger,
+    ) -> crate::error::Result<()> {
+        if self.stage != Stage::TeardownEntered || self.teardown_rerunnable() {
+            return Ok(());
+        }
+        self.blocker = Some(format!(
+            "{TEARDOWN_RERUN}the outcome was unknown; the owner asked to run it again"
+        ));
+        self.save(ledger)
     }
 
     pub fn check_retry(&self, mode: &CloseMode) -> crate::error::Result<()> {
@@ -394,11 +412,13 @@ impl Operation {
         }
         // A teardown that exited with a failure has a known outcome: it runs again, after the
         // live checkout matches the initial capture once more. An interrupted one never does.
-        if self.stage == Stage::TeardownEntered && !self.teardown_failed() {
+        if self.stage == Stage::TeardownEntered && !self.teardown_rerunnable() {
             return Err(self.refusal(
                 self.blocker
                     .as_deref()
-                    .unwrap_or("unknown teardown outcome; hook will not be rerun automatically"),
+                    .unwrap_or(
+                        "unknown teardown outcome; hook will not be rerun automatically; after inspection, `close --rerun-teardown` runs it again",
+                    ),
             ));
         }
         // An interrupted normalization resumes: `VerifiedRemoval::resume` proves that each

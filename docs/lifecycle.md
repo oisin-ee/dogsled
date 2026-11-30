@@ -145,6 +145,7 @@ Close saves the initial snapshot before teardown.
 After successful teardown, close saves changed content again before normalization and unforced removal.
 A failed or unknown teardown keeps the checkout and its resources.
 Dogsled does not automatically repeat an entered teardown with an unknown outcome.
+After you inspect the checkout, `dogsled close --rerun-teardown <pane>` runs that teardown again. It does so only when the checkout still matches its initial snapshot.
 A teardown that exited with a failure runs again on the next close, after the checkout matches its initial snapshot.
 The next close resumes an interrupted normalization from its pinned snapshot.
 It continues only when each live path holds its snapshot content, its HEAD content, or nothing.
