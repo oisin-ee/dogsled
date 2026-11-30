@@ -400,6 +400,7 @@ pub fn close(
     fleet: &Fleet,
     target: &str,
     host: Option<&str>,
+    rerun_teardown: bool,
 ) -> Result<(crate::close::Closed, String)> {
     let pane = target;
     // A local lead's name closes its pane only while the stored terminal still runs there.
@@ -437,6 +438,7 @@ pub fn close(
                 crate::close::Options {
                     guard: crate::close::Guard::Clean,
                     request: request.as_ref(),
+                    rerun_teardown,
                 },
                 |closed| {
                     items::close_result(fleet.ledger, &host.id, &closed, now_ms())?;
@@ -445,6 +447,9 @@ pub fn close(
             )?
         } else {
             let mut args = vec!["close".into(), pane.into()];
+            if rerun_teardown {
+                args.push("--rerun-teardown".into());
+            }
             if let Some(request) = &request {
                 args.extend([
                     "--preservation-request".into(),
@@ -867,8 +872,12 @@ fn cleanup_command(fleet: &Fleet, command: Command, json_output: bool) -> Result
             }
             crate::print(true, &item, String::new)?;
         }
-        Command::Close { pane, host } => {
-            let (closed, label) = close(fleet, &pane, host.as_deref())?;
+        Command::Close {
+            pane,
+            host,
+            rerun_teardown,
+        } => {
+            let (closed, label) = close(fleet, &pane, host.as_deref(), rerun_teardown)?;
             crate::print(json_output, &closed, || closed_line(&closed, &label))?;
         }
         command => return inspect(fleet, command, json_output),

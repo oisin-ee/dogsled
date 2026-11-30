@@ -288,6 +288,11 @@ pub enum Command {
         /// The child's host. Defaults to the host of the open item for this child, else local.
         #[arg(long)]
         host: Option<String>,
+        /// Run again a `teardown` whose outcome is unknown because an earlier close was
+        /// interrupted. Inspect the checkout first. Close still refuses when the checkout no
+        /// longer matches its saved snapshot.
+        #[arg(long)]
+        rerun_teardown: bool,
     },
     /// Claim custody of an orphaned child on this host.
     Claim {
@@ -977,6 +982,9 @@ pub enum HostCommand {
         landed: bool,
         #[arg(long, requires = "landed")]
         writer: bool,
+        /// The owner asked to run again a teardown whose outcome is unknown.
+        #[arg(long)]
+        rerun_teardown: bool,
     },
     Launch {
         #[arg(long)]

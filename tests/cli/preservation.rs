@@ -391,6 +391,16 @@ fn p3_unknown_teardown_keeps_checkout() {
         ),
         ""
     );
+    // After the owner inspects the checkout, an explicit request runs the hook again.
+    let (code, closed) = rig.json(&["close", "w2:p1", "--rerun-teardown"]);
+    assert_eq!(code, 0, "{closed}");
+    assert_ne!(
+        before,
+        rig.log("hook.log"),
+        "the requested close reruns the hook"
+    );
+    assert!(!tree.exists());
+    assert_eq!(operations(&rig)[0]["stage"], "finished");
 }
 
 #[test]

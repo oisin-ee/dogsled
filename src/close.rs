@@ -197,6 +197,7 @@ pub fn with_local<T>(
         Options {
             guard: mode,
             request: None,
+            rerun_teardown: false,
         },
         reconcile,
     )
@@ -206,6 +207,8 @@ pub fn with_local<T>(
 pub struct Options<'a> {
     pub guard: Guard<'a>,
     pub request: Option<&'a crate::preservation::CloseRequest>,
+    /// The owner inspected the checkout and asks to run an interrupted teardown again.
+    pub rerun_teardown: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -229,6 +232,7 @@ pub fn with_request<T>(
     let Options {
         guard: mode,
         request,
+        ..
     } = options;
     if caller.pane.as_deref() == Some(pane) {
         return Err(refuse("cannot close the caller pane"));
@@ -373,6 +377,7 @@ fn with_expected<T>(
     let Options {
         guard: mode,
         request,
+        ..
     } = options;
     let CapturedClose {
         panes,
@@ -506,6 +511,9 @@ fn locked_replay(
     let Some(mut operation) = crate::preservation::operation(ledger, pane, options.request)? else {
         return Ok(None);
     };
+    if options.rerun_teardown {
+        operation.request_teardown_rerun(ledger)?;
+    }
     operation.check_retry(&mode)?;
     if !matches!(
         operation.stage,
