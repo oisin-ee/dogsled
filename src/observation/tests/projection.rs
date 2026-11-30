@@ -330,7 +330,7 @@ fn status_display_derives_lifecycle_without_trusting_a_published_label() {
         report.probe.as_mut().unwrap().agent_panes[0].lifecycle = Some("done".into());
         let status = super::super::collect::status(&fixture.ledger, vec![report], NOW).unwrap();
         let display = super::super::display::Display::capture(&status);
-        let text = display.render(NOW);
+        let text = display.render(NOW, false);
         assert!(
             text.contains(&format!("local-worker {expected} ")),
             "{text}"

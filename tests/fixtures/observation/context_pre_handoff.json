@@ -1429,6 +1429,7 @@
             },
             "condition": "service: up",
             "error": null,
+            "finished_jobs": [],
             "id": "local",
             "jobs": [],
             "lanes": [],

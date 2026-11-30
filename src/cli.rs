@@ -79,6 +79,9 @@ pub enum Command {
         line: bool,
         #[arg(long, conflicts_with = "json")]
         brief: bool,
+        /// List every ended job and every resource hold, instead of counts and kinds.
+        #[arg(long, conflicts_with_all = ["brief", "line", "json"])]
+        all: bool,
     },
     /// What an owner started, grouped by what the owner must do next.
     Board {
