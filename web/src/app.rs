@@ -950,7 +950,7 @@ pub fn App() -> Element {
                         let pick = |kind| picked.as_ref().filter(|item| item.kind == kind).map(|item| item.id.clone());
                         let review = pick(InboxKind::Review);
                         let question = pick(InboxKind::Question);
-                        rsx! { AgentView { key: "{pane.host}:{pane.pane}", host: pane.host, pane: pane.pane, review, question, lead: lead.clone(), inbox: items.clone(), on_start_decision: start_decision } }
+                        rsx! { AgentView { key: "{pane.host}:{pane.pane}", host: pane.host, pane: pane.pane, review, question, lead: lead.clone(), inbox: items.clone() } }
                     }
                     None if metrics_open() => rsx! { crate::metrics::Metrics {} },
                     None if starting.read().is_some() => rsx! {

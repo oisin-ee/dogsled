@@ -1389,7 +1389,7 @@ dogsled-read-edge { display: block; height: 1px; }
   font: 11px var(--console-mono);
   color: var(--console-accent);
 }
-.console-provider .console-shell :is(.landed-receipt, .repository-decision) {
+.console-provider .console-shell .repository-decision {
   display: grid;
   gap: 6px;
   width: 100%;
@@ -1399,10 +1399,9 @@ dogsled-read-edge { display: block; height: 1px; }
   background: var(--console-raised);
   overflow-wrap: anywhere;
 }
-.console-provider .console-shell :is(.landed-receipt, .repository-decision) :is(h3, p, ul) {
+.console-provider .console-shell .repository-decision :is(h3, p, ul) {
   margin: 0;
 }
-.console-provider .console-shell .landed-receipt h3 { color: var(--console-running); }
 .console-provider .console-shell .repository-decision h3 { color: var(--console-waiting); }
 .console-provider .console-shell .repository-decision button { justify-self: start; }
 .console-provider .console-shell .herdr-control { white-space: nowrap; }

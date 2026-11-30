@@ -7,7 +7,7 @@ use dioxus::prelude::*;
 use dioxus_primitives::scroll_area::ScrollDirection;
 use portal_types::agents::{AgentAddress, CreateLeadBody};
 use portal_types::lead_work::{
-    DropBranchBody, LeadReceipt, LeadTeam, PullRequestChecks, PullRequestIndex, PullRequestRow,
+    DropBranchBody, LeadTeam, PullRequestChecks, PullRequestIndex, PullRequestRow,
     PullRequestState, RepositoryDecision,
 };
 use portal_types::{ObservationAvailability as Availability, ObservationGap, PortalSnapshot};
@@ -271,32 +271,6 @@ pub(crate) fn PullRequests(pulls: Pulls, team: Option<LeadTeam>) -> Element {
                 if let Some(notice) = pulls.notice { Status { "{notice}" } }
                 else if empty { Status { "No pull requests yet. The lead opens one when its work is ready." } }
             }
-        }
-    }
-}
-
-#[component]
-pub(crate) fn LandingReceipt(receipt: LeadReceipt) -> Element {
-    let branch = match receipt.branch_removed {
-        Some(true) => "branch removed",
-        Some(false) => "branch still present",
-        None => "branch not yet confirmed removed",
-    };
-    let workers = if receipt.workers_closed == 1 {
-        "worker"
-    } else {
-        "workers"
-    };
-    let jobs = if receipt.jobs_closed == 1 {
-        "job"
-    } else {
-        "jobs"
-    };
-    rsx! {
-        article { class: "landed-receipt",
-            h3 { "✓ Landed in main" }
-            p { "Pull request #{receipt.number} merged · {branch} · {receipt.workers_closed} {workers} and {receipt.jobs_closed} {jobs} closed" }
-            if let Some(oid) = &receipt.merge_oid { p { "Merge " code { "{oid}" } } }
         }
     }
 }
