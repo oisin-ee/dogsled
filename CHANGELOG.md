@@ -2,19 +2,6 @@
 
 All notable changes to this project are documented in this file.
 
-## [0.45.1](https://github.com/oisin-ee/dogsled/compare/v0.45.0...v0.45.1) (2026-11-30)
-
-
-### Bug Fixes
-
-* **holds:** a lead started on another host is not a hold at its origin ([#513](https://github.com/oisin-ee/dogsled/issues/513)) ([855de8b](https://github.com/oisin-ee/dogsled/commit/855de8b973f5e4297df648119da9a2a12da875ee))
-* **holds:** attribute a lead routed elsewhere by its placement selection ([#518](https://github.com/oisin-ee/dogsled/issues/518)) ([fb981ae](https://github.com/oisin-ee/dogsled/commit/fb981ae28389bc009231743ca1004e268faeb9dc))
-* **observation:** a branch inside its merged pull request is not a decision ([#512](https://github.com/oisin-ee/dogsled/issues/512)) ([f40bc91](https://github.com/oisin-ee/dogsled/commit/f40bc91ad030e0eeb0476e5dc3ade512ce55d697))
-* **portal:** keep a session's thread to its own conversation ([#510](https://github.com/oisin-ee/dogsled/issues/510)) ([492f960](https://github.com/oisin-ee/dogsled/commit/492f960e44d441b104129d2deaa0d25fd1f11b8f))
-* **portal:** keep leads in their repository while requests wait ([#515](https://github.com/oisin-ee/dogsled/issues/515)) ([4f30993](https://github.com/oisin-ee/dogsled/commit/4f30993399f0f1550b54493e15f3f6c5436e113a))
-* **status:** group resource holds and count ended jobs ([#517](https://github.com/oisin-ee/dogsled/issues/517)) ([8b49186](https://github.com/oisin-ee/dogsled/commit/8b49186b06607ce43810782df79b5029c383035f))
-* **units:** release worker units a provider gave up before release markers ([#514](https://github.com/oisin-ee/dogsled/issues/514)) ([284738e](https://github.com/oisin-ee/dogsled/commit/284738e9455f44f991574bf18ed2f478c8b7df74))
-
 ## [0.45.0](https://github.com/oisin-ee/dogsled/compare/v0.44.0...v0.45.0) (2026-11-30)
 
 
