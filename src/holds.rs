@@ -659,6 +659,11 @@ fn owner_hold(
 
 /// Leads deliberately have no parent. Match their immutable validity before reporting
 /// that distinction; an absent or changed record remains unproved ownership.
+///
+/// Lead routing is the only writer of an unowned validity together with a placement
+/// selection, in one transaction. When the selection names another host, the lead and
+/// its pane live there and this origin keeps no lead record, so the selection is the
+/// provenance.
 fn lead_validity_owners(
     ledger: &Ledger,
     validities: &[crate::job_store::OwnedValidity],
@@ -667,13 +672,17 @@ fn lead_validity_owners(
         .into_iter()
         .map(|lead| (lead.id.clone(), lead))
         .collect();
+    let selections = crate::job_store::selections(ledger)?;
     Ok(validities
         .iter()
         .filter(|saved| saved.owner.is_none())
-        .filter_map(|saved| {
-            let lead = leads.get(&saved.id)?;
-            (lead.validity == saved.validity)
-                .then(|| (saved.id.clone(), format!("ownerless lead {}", lead.name)))
+        .filter_map(|saved| match leads.get(&saved.id) {
+            Some(lead) => (lead.validity == saved.validity)
+                .then(|| (saved.id.clone(), format!("ownerless lead {}", lead.name))),
+            None => selections
+                .get(&saved.id)
+                .filter(|host| host.as_str() != crate::hosts::LOCAL)
+                .map(|host| (saved.id.clone(), format!("lead routed to {host}"))),
         })
         .collect())
 }
