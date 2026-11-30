@@ -981,7 +981,8 @@ fn a_running_job_survives_the_age_expiry() {
     assert_eq!(job["exit"], 0, "{job}");
     let _observer = rig.serve();
     super::wait_publication(&rig, |frame| frame["views"]["jobs"]["data"][0]["exit"] == 0);
-    assert_eq!(rig.json(&["ps", "--all"]).1[0]["exit"], 0);
+    let (code, listed) = rig.json(&["ps", "--all"]);
+    assert_eq!(listed[0]["exit"], 0, "ps exited {code}: {listed}");
 }
 
 /// An expired request with a matching receipt replays the saved result. The replay is
