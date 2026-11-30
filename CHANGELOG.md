@@ -2,45 +2,6 @@
 
 All notable changes to this project are documented in this file.
 
-## [0.45.0](https://github.com/oisin-ee/dogsled/compare/v0.44.0...v0.45.0) (2026-11-30)
-
-
-### Features
-
-* **close:** run an interrupted teardown again on request ([#506](https://github.com/oisin-ee/dogsled/issues/506)) ([cddb7c8](https://github.com/oisin-ee/dogsled/commit/cddb7c807244a7d6d51900ca08d13a7c94b1a6d0))
-* **lifecycle:** keep each lead's team history past item expiry ([#477](https://github.com/oisin-ee/dogsled/issues/477)) ([011b66a](https://github.com/oisin-ee/dogsled/commit/011b66aa7a3f3755bb95d5c85f7f234b8cfbbc61))
-* **observation:** publish each lead's pull requests from a cached index ([#489](https://github.com/oisin-ee/dogsled/issues/489)) ([9cf3ea0](https://github.com/oisin-ee/dogsled/commit/9cf3ea0d79b23b3b71378912a93bbeb7858ce8c9))
-* **observation:** publish lead teams, landing receipts and repository decisions ([#493](https://github.com/oisin-ee/dogsled/issues/493)) ([ff81443](https://github.com/oisin-ee/dogsled/commit/ff8144351b949c67939ccfeb324dd6f7e250cde8))
-* **pi:** drive provider release markers from the bridge ([#481](https://github.com/oisin-ee/dogsled/issues/481)) ([aa5f395](https://github.com/oisin-ee/dogsled/commit/aa5f3950466565b398de3fb91c7f038b62cc2cef))
-* **portal:** draw lead work: lead rows, Team and PRs tabs, receipts and decisions ([#499](https://github.com/oisin-ee/dogsled/issues/499)) ([09ccc46](https://github.com/oisin-ee/dogsled/commit/09ccc46d6b09837a076a97e7059ff99dbf5b158f))
-* **portal:** drop a peer-recorded branch through its own host ([#504](https://github.com/oisin-ee/dogsled/issues/504)) ([6034e4e](https://github.com/oisin-ee/dogsled/commit/6034e4eb2fe7e43fd3843e9ca30e3977e90bb6f7))
-* **portal:** show each lead's last reply in the sidebar ([#502](https://github.com/oisin-ee/dogsled/issues/502)) ([83cf931](https://github.com/oisin-ee/dogsled/commit/83cf93130bdf4cd10f948989c2d11dfd6adc8616))
-* **todo:** record durable provider release markers ([#479](https://github.com/oisin-ee/dogsled/issues/479)) ([1a1a153](https://github.com/oisin-ee/dogsled/commit/1a1a153443cd34e90af840557032e168b045b713))
-* **unit:** accept provider release markers with dogsled unit release ([#484](https://github.com/oisin-ee/dogsled/issues/484)) ([1c346b0](https://github.com/oisin-ee/dogsled/commit/1c346b00ec8d291066ca593199a4215c6e4d7f0c))
-
-
-### Bug Fixes
-
-* accept replayed registrations and keep reading older peers ([#483](https://github.com/oisin-ee/dogsled/issues/483)) ([285538d](https://github.com/oisin-ee/dogsled/commit/285538d3a493f8928acefe2da06c1887d54737e7))
-* **board:** stop counting holds of finished work as needs you ([#474](https://github.com/oisin-ee/dogsled/issues/474)) ([61af363](https://github.com/oisin-ee/dogsled/commit/61af3637d0f965bebbac6e8a2ad95c45cd4a2e62))
-* **lifecycle:** record a job's owner session so its lead is provable ([#498](https://github.com/oisin-ee/dogsled/issues/498)) ([74073e2](https://github.com/oisin-ee/dogsled/commit/74073e2aad3b2deecde2d9050ef4b2241ce21744))
-* **lifecycle:** release the holds of finished seeded work ([#475](https://github.com/oisin-ee/dogsled/issues/475)) ([d16ea91](https://github.com/oisin-ee/dogsled/commit/d16ea9187ad52c9e3ddafc5c2189168f9e2d2e77))
-* **lifecycle:** retire the records of branches that are gone ([#492](https://github.com/oisin-ee/dogsled/issues/492)) ([ce92748](https://github.com/oisin-ee/dogsled/commit/ce92748e8a7be99491a3f136b94958b78bc3578c))
-* **observation:** count a landing's own closed team in its receipt ([#501](https://github.com/oisin-ee/dogsled/issues/501)) ([1ca5103](https://github.com/oisin-ee/dogsled/commit/1ca510383425f6f749af854269a1cf775ecf5bfe))
-* **observation:** tell a refused client that serve is at its client limit ([#486](https://github.com/oisin-ee/dogsled/issues/486)) ([382531d](https://github.com/oisin-ee/dogsled/commit/382531de735a457fb6e4749a57c952edbdc39424))
-* **store:** record additive changes as a revision so older releases keep the store ([#487](https://github.com/oisin-ee/dogsled/issues/487)) ([a39da5d](https://github.com/oisin-ee/dogsled/commit/a39da5ddcfd084c274aed17d1257df38bbd4187e))
-
-
-### Performance Improvements
-
-* **board:** take the write lock for cached todos only when they change ([#490](https://github.com/oisin-ee/dogsled/issues/490)) ([ebad483](https://github.com/oisin-ee/dogsled/commit/ebad48334a1517d915eee1de9be132fe2a3a1a03))
-* **holds:** decide every request's settlement from one read per table ([#495](https://github.com/oisin-ee/dogsled/issues/495)) ([48dbc8c](https://github.com/oisin-ee/dogsled/commit/48dbc8c1225ad5358f9bd311caec161aeae02576))
-* **observation:** compose status views without a JSON round trip ([#505](https://github.com/oisin-ee/dogsled/issues/505)) ([9475838](https://github.com/oisin-ee/dogsled/commit/9475838ed0ef10cc0162fac304e66c92d02cc6fe))
-* **observation:** compute owner cleanup findings once per pass ([#503](https://github.com/oisin-ee/dogsled/issues/503)) ([bd0e129](https://github.com/oisin-ee/dogsled/commit/bd0e1294fd04a6ce4636520e7606337084c688f2))
-* **observation:** hold one channel per machine for exports, reads and follows ([#476](https://github.com/oisin-ee/dogsled/issues/476)) ([5135419](https://github.com/oisin-ee/dogsled/commit/5135419ad8c77927b07f15d64488d1ef2b6c52d1))
-* **observation:** skip composing views when no input changed ([#500](https://github.com/oisin-ee/dogsled/issues/500)) ([3c8dc9f](https://github.com/oisin-ee/dogsled/commit/3c8dc9fc85d20512872bc4984b8b3820c75131ab))
-* **portal:** read other machines and their inboxes through the held channel ([#482](https://github.com/oisin-ee/dogsled/issues/482)) ([916bcb2](https://github.com/oisin-ee/dogsled/commit/916bcb2ee6279b34ab16b36e4a16f92e48e058eb))
-
 ## [0.44.0](https://github.com/oisin-ee/dogsled/compare/v0.43.3...v0.44.0) (2026-11-29)
 
 
