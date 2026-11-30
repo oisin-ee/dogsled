@@ -437,9 +437,15 @@ fn text<'a>(value: &'a Value, path: &str) -> &'a str {
 type Owners = BTreeMap<String, (String, String)>;
 
 /// An item belongs to its owner pane. A lead has no owner: its request validity belongs to
-/// the lead's own pane. A lead still allocating has no pane yet, so its validity stays
-/// unattributed.
+/// the lead's own pane, on whichever host started it. A lead still allocating has no pane
+/// yet, so its validity stays unattributed.
 fn item_and_lead_owners(ledger: &Ledger, host: &str, owners: &mut Owners) -> Result<()> {
+    let delivered = crate::store::read(ledger, crate::leads::requests::delivered_elsewhere)?;
+    for (id, (pane, lead_host)) in delivered {
+        if let Some(pane) = pane {
+            owners.entry(id).or_insert((pane, lead_host));
+        }
+    }
     for item in crate::items::list(ledger)? {
         owners
             .entry(item.id)

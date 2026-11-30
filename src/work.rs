@@ -3538,6 +3538,7 @@ struct SettlementSnapshot {
     custodies: Result<BTreeMap<String, crate::custody::Custody>>,
     validities: Result<BTreeMap<String, crate::job_store::SettlementValidity>>,
     cancellations: SettlementRows<Cancellation>,
+    delivered_leads: Result<BTreeSet<String>>,
     launch: crate::launch::RetentionSnapshot,
 }
 
@@ -3603,6 +3604,8 @@ impl SettlementSnapshot {
             }),
             validities: crate::job_store::settlement_validities(tx),
             cancellations: crate::job_store::settlement_cancellations(tx),
+            delivered_leads: crate::leads::requests::delivered_elsewhere(tx)
+                .map(|leads| leads.into_keys().collect()),
             launch: crate::launch::RetentionSnapshot {
                 launch: crate::launch_store::SettlementRows::read(tx),
                 jobs: crate::job_store::settlement_jobs(tx),
@@ -3800,7 +3803,15 @@ fn decide_settlement(
                 },
             );
         }
-        return Ok(Pending("missing completion or ordinary release proof"));
+        // A lead placed on another host holds nothing here once that host started it.
+        if !snapshot
+            .delivered_leads
+            .as_ref()
+            .map_err(retained_error)?
+            .contains(id)
+        {
+            return Ok(Pending("missing completion or ordinary release proof"));
+        }
     }
     if let Some(reason) = snapshot.shared_hold(id)? {
         return Ok(Pending(reason));
