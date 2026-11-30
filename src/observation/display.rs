@@ -24,7 +24,11 @@ struct Host {
     metrics: Option<Metrics>,
     states: BTreeMap<String, usize>,
     agents: Vec<Agent>,
+    /// Jobs without conclusive terminal evidence.
     jobs: Vec<crate::jobs::Job>,
+    /// Retained records of ended jobs: history, listed only on request.
+    #[serde(default)]
+    finished_jobs: Vec<crate::jobs::Job>,
     reservations: usize,
     lanes: Vec<crate::tables::ServiceLane>,
     reason: Option<String>,
@@ -258,8 +262,9 @@ impl Display {
         format!("{}\n", rows.join("\n"))
     }
 
-    pub fn render(&self, now: u64) -> String {
-        let mut lines = self.cleanup();
+    /// Without `all`, ended jobs are counted and holds are grouped; `all` lists each one.
+    pub fn render(&self, now: u64, all: bool) -> String {
+        let mut lines = self.cleanup(all);
         for host in &self.hosts {
             lines.push(host.summary(now));
             lines.extend(host.lane_lines(true));
@@ -269,13 +274,32 @@ impl Display {
             if let Some(error) = &host.error {
                 lines.push(format!("  {error}"));
             }
-            for job in &host.jobs {
+            let listed = if all {
+                host.jobs
+                    .iter()
+                    .chain(&host.finished_jobs)
+                    .collect::<Vec<_>>()
+            } else {
+                host.jobs.iter().collect()
+            };
+            for job in listed {
                 lines.push(format!(
                     "  job {} {} exit={} {}",
                     job.id,
                     job.state,
                     job.exit.map_or_else(|| "-".into(), |code| code.to_string()),
                     one_line(&job.cmd.join(" "))
+                ));
+            }
+            if !all && !host.finished_jobs.is_empty() {
+                let failed = host
+                    .finished_jobs
+                    .iter()
+                    .filter(|job| job.exit != Some(0))
+                    .count();
+                lines.push(format!(
+                    "  {} ended jobs ({failed} failed); `dogsled ps --all` lists them",
+                    host.finished_jobs.len()
                 ));
             }
             for agent in &host.agents {
@@ -360,8 +384,12 @@ impl Counts {
 }
 
 impl Display {
-    fn cleanup(&self) -> Vec<String> {
-        let mut lines = crate::holds::render(&self.holds);
+    fn cleanup(&self, all: bool) -> Vec<String> {
+        let mut lines = if all {
+            crate::holds::render(&self.holds)
+        } else {
+            crate::holds::render_grouped(&self.holds)
+        };
         if let Some(sweep) = &self.sweep {
             lines.push(format!(
                 "Last cleanup: {} ms (started {} ms)",
@@ -453,7 +481,18 @@ impl Host {
             }),
             agents,
             states,
-            jobs: host.jobs.clone(),
+            jobs: host
+                .jobs
+                .iter()
+                .filter(|job| !crate::jobs::terminal(job))
+                .cloned()
+                .collect(),
+            finished_jobs: host
+                .jobs
+                .iter()
+                .filter(|job| crate::jobs::terminal(job))
+                .cloned()
+                .collect(),
             reservations: host
                 .probe
                 .as_ref()

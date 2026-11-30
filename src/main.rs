@@ -368,15 +368,9 @@ fn run(cli: Cli, budget: budget::Budget) -> Result<ExitCode> {
                 job_validity,
             );
         }
-        Command::Status {
-            watch,
-            interval,
-            line,
-            brief,
-        } => {
-            let _ = interval;
-            let ask = Watch { watch, line, brief };
-            status_command(&observation::ipc::Client::at(&ledger.dir), ask, cli.json)?;
+        ref command @ Command::Status { .. } => {
+            let client = observation::ipc::Client::at(&ledger.dir);
+            status_command(&client, Watch::of(command)?, cli.json)?;
         }
         command @ Command::Board { .. } => {
             board::command(&shell, &ledger, &policy, home, command, cli.json)?;
@@ -495,8 +489,49 @@ fn dispatch(fleet: &hosts::Fleet<'_>, command: Command, json: bool) -> Result<Ex
 #[derive(Clone, Copy)]
 struct Watch {
     watch: bool,
-    line: bool,
-    brief: bool,
+    shape: Shape,
+}
+
+/// What one status print shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    Line,
+    Brief,
+    Grouped,
+    All,
+}
+
+impl Watch {
+    fn of(command: &Command) -> Result<Self> {
+        let Command::Status {
+            watch,
+            line,
+            brief,
+            all,
+            ..
+        } = *command
+        else {
+            return Err(Error::Invalid("expected status command".into()));
+        };
+        Ok(Self {
+            watch,
+            shape: Shape::of(line, brief, all),
+        })
+    }
+}
+
+impl Shape {
+    const fn of(line: bool, brief: bool, all: bool) -> Self {
+        if line {
+            Shape::Line
+        } else if brief {
+            Shape::Brief
+        } else if all {
+            Shape::All
+        } else {
+            Shape::Grouped
+        }
+    }
 }
 
 /// The status command: the fleet's state, printed once or watched.
@@ -510,7 +545,7 @@ fn status_command(client: &observation::ipc::Client, ask: Watch, json: bool) -> 
     loop {
         observation::read::report(&published, None);
         let status: commands::Status = observation::read::view(&published, "status")?;
-        if ask.watch && !json && !ask.line && !ask.brief {
+        if ask.watch && !json && matches!(ask.shape, Shape::Grouped | Shape::All) {
             print!("\x1b[2J\x1b[H");
         }
         let text = if json {
@@ -518,12 +553,11 @@ fn status_command(client: &observation::ipc::Client, ask: Watch, json: bool) -> 
         } else {
             let display: observation::display::Display =
                 observation::read::view(&published, "status_display")?;
-            if ask.line {
-                display.line()
-            } else if ask.brief {
-                display.brief(now_ms())
-            } else {
-                display.render(now_ms())
+            match ask.shape {
+                Shape::Line => display.line(),
+                Shape::Brief => display.brief(now_ms()),
+                Shape::Grouped => display.render(now_ms(), false),
+                Shape::All => display.render(now_ms(), true),
             }
         };
         print(json, &status, || text)?;
@@ -781,18 +815,8 @@ fn published_command(client: &observation::ipc::Client, cli: &Cli) -> Result<Opt
             repo_command(client, cli.json)?;
             return Ok(Some(ExitCode::SUCCESS));
         }
-        Command::Status {
-            watch, line, brief, ..
-        } => {
-            status_command(
-                client,
-                Watch {
-                    watch: *watch,
-                    line: *line,
-                    brief: *brief,
-                },
-                cli.json,
-            )?;
+        command @ Command::Status { .. } => {
+            status_command(client, Watch::of(command)?, cli.json)?;
             return Ok(Some(ExitCode::SUCCESS));
         }
         Command::Board {

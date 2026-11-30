@@ -288,6 +288,65 @@ pub fn render(holds: &[Hold]) -> Vec<String> {
         .collect()
 }
 
+/// One line per kind of hold: the same resource kind, host, reason and next step.
+/// A kind with one hold keeps its full line; `dogsled status --all` lists each hold.
+pub fn render_grouped(holds: &[Hold]) -> Vec<String> {
+    if holds.is_empty() {
+        return Vec::new();
+    }
+    let mut groups: Vec<(HoldKind, Vec<&Hold>)> = Vec::new();
+    for hold in holds {
+        let kind = hold.kind();
+        match groups.iter_mut().find(|(seen, _)| *seen == kind) {
+            Some((_, members)) => members.push(hold),
+            None => groups.push((kind, vec![hold])),
+        }
+    }
+    groups.sort_by_key(|(_, members)| std::cmp::Reverse(members.len()));
+    let mut lines = vec![if groups.len() == holds.len() {
+        "Resource holds:".to_owned()
+    } else {
+        format!(
+            "Resource holds: {} in {} kinds; `dogsled status --all` lists each",
+            holds.len(),
+            groups.len()
+        )
+    }];
+    for (kind, members) in groups {
+        lines.push(if let [hold] = members.as_slice() {
+            format!("  {}", hold.display())
+        } else {
+            let mut owners: Vec<_> = members.iter().map(|hold| hold.owner.as_str()).collect();
+            owners.sort_unstable();
+            owners.dedup();
+            let owners = match owners.as_slice() {
+                [owner] => format!("owner: {owner}"),
+                owners => format!("{} owners", owners.len()),
+            };
+            format!(
+                "  {} × {} on {} — {owners}; {}; next (on {}): {}",
+                members.len(),
+                kind.resource,
+                kind.host,
+                kind.reason,
+                kind.command_host,
+                kind.command
+            )
+        });
+    }
+    lines
+}
+
+/// A hold with its request id elided.
+#[derive(PartialEq, Eq)]
+struct HoldKind {
+    resource: String,
+    host: String,
+    reason: String,
+    command_host: String,
+    command: String,
+}
+
 fn command_line(argv: &[String]) -> String {
     argv.iter()
         .map(|arg| crate::shell::quote(arg))
@@ -354,6 +413,20 @@ impl Hold {
             "{} on {} — owner: {}; {}; next (on {}): {}",
             self.resource, self.host, self.owner, self.reason, self.command_host, self.next_command
         )
+    }
+
+    fn kind(&self) -> HoldKind {
+        let elide = |text: &str| match self.request_id.as_deref() {
+            Some(id) if !id.is_empty() => text.replace(id, "<id>"),
+            _ => text.to_owned(),
+        };
+        HoldKind {
+            resource: elide(&self.resource),
+            host: self.host.clone(),
+            reason: elide(&self.reason),
+            command_host: self.command_host.clone(),
+            command: elide(&self.next_command),
+        }
     }
 
     pub fn unavailable(mut self) -> Self {
@@ -1521,6 +1594,42 @@ mod tests {
             crate::cli::Cli::try_parse_from(&hold.command_argv)
                 .unwrap_or_else(|error| panic!("{}: {error}", rule.code));
         }
+    }
+
+    #[test]
+    fn status_groups_holds_of_one_kind_and_keeps_a_lone_hold_whole() {
+        let grant = |id: &str, owner: &str| {
+            report(
+                "placement_grant",
+                "local",
+                format!("placement-grants/{id}"),
+                owner,
+                id,
+                "",
+            )
+        };
+        let lone = report(
+            "validity",
+            "netcup",
+            "job-validity/r-3".into(),
+            "w3:p1",
+            "r-3",
+            "",
+        );
+        let holds = [grant("r-1", "w1:p1"), lone.clone(), grant("r-2", "w2:p1")];
+        assert_eq!(
+            render_grouped(&holds),
+            [
+                "Resource holds: 3 in 2 kinds; `dogsled status --all` lists each".to_owned(),
+                "  2 × placement-grants/<id> on local — 2 owners; host-owned placement grant retained for same-request replay; next (on local): dogsled place --resume <id>".to_owned(),
+                format!("  {}", lone.display()),
+            ]
+        );
+        assert_eq!(render(&holds).len(), 4, "--all lists each hold");
+        assert_eq!(
+            render_grouped(std::slice::from_ref(&lone)),
+            render(std::slice::from_ref(&lone))
+        );
     }
 
     fn fixture() -> Ledger {
