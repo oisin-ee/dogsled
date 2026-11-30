@@ -196,7 +196,7 @@ fn a_binding_the_old_provider_gave_up_is_adopted_once() {
     // A unit the list does not hold proves nothing.
     let mut other = binding.clone();
     other.contract.unit_id = "missing".to_owned();
-    assert!(adopt_release(&mut old, &other).is_err());
+    adopt_release(&mut old, &other).unwrap_err();
     assert_eq!(old, adopted);
 }
 
