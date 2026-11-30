@@ -153,11 +153,134 @@ impl Origins {
     }
 }
 
+/// One merged pull request of one recorded branch: checkout path, branch, number, merged head.
+type ContainmentKey = (String, String, u64, String);
+type ContainmentResults = Vec<(ContainmentKey, bool)>;
+
+/// Whether each branch tip is inside the head of its merged pull request, from Git alone.
+/// The tip can move, so a proof is checked again after `IDLE_MS`.
+#[derive(Default, Debug)]
+struct Containments {
+    values: BTreeMap<ContainmentKey, (u64, bool)>,
+    flight: Option<JoinHandle<ContainmentResults>>,
+}
+
+impl Containments {
+    fn refresh(
+        &mut self,
+        shell: &Arc<dyn Shell>,
+        wanted: BTreeSet<ContainmentKey>,
+        now: u64,
+    ) -> Result<()> {
+        if self.flight.as_ref().is_some_and(JoinHandle::is_finished)
+            && let Some(done) = self.flight.take()
+        {
+            for (key, contained) in done
+                .join()
+                .map_err(|_| Error::Invalid("pull request containment check stopped".into()))?
+            {
+                self.values.insert(key, (now, contained));
+            }
+        }
+        self.values.retain(|key, _| wanted.contains(key));
+        if self.flight.is_some() {
+            return Ok(());
+        }
+        let due: Vec<_> = wanted
+            .into_iter()
+            .filter(|key| {
+                self.values
+                    .get(key)
+                    .is_none_or(|(at, _)| now.saturating_sub(*at) >= IDLE_MS)
+            })
+            .collect();
+        if !due.is_empty() {
+            let shell = Arc::clone(shell);
+            let flight = thread::Builder::new()
+                .name("dogsled-pull-containment".into())
+                .spawn(move || {
+                    let started = Instant::now();
+                    due.into_iter()
+                        .map_while(|key| {
+                            let remaining = FETCH_LIMIT.saturating_sub(started.elapsed());
+                            (!remaining.is_zero()).then(|| {
+                                let contained = contained(shell.as_ref(), &key, remaining);
+                                (key, contained)
+                            })
+                        })
+                        .collect()
+                })?;
+            self.flight = Some(flight);
+        }
+        Ok(())
+    }
+
+    fn contained(&self, key: &ContainmentKey) -> bool {
+        self.values
+            .get(key)
+            .is_some_and(|(_, contained)| *contained)
+    }
+}
+
+/// The branch tip, local or remote-tracking, is an ancestor of the merged head. A merged
+/// head that this checkout lacks is fetched from the pull request's own ref without
+/// updating any ref. Any failure is "not proved", so the branch stays a decision.
+fn contained(shell: &dyn Shell, key: &ContainmentKey, timeout: Duration) -> bool {
+    let (path, branch, number, head) = key;
+    let git = |args: &[String]| {
+        let mut argv = vec!["-C".to_owned(), path.clone()];
+        argv.extend_from_slice(args);
+        shell.run_bounded("git", &argv, timeout).ok()
+    };
+    let tip = [
+        format!("refs/heads/{branch}^{{commit}}"),
+        format!("refs/remotes/origin/{branch}^{{commit}}"),
+    ]
+    .into_iter()
+    .find_map(|reference| {
+        let out = git(&[
+            "rev-parse".into(),
+            "--verify".into(),
+            "--quiet".into(),
+            reference,
+        ])?;
+        out.ok().then(|| out.stdout.trim().to_owned())
+    });
+    let Some(tip) = tip.filter(|tip| !tip.is_empty()) else {
+        return false;
+    };
+    let present = |head: &str| {
+        git(&["cat-file".into(), "-e".into(), format!("{head}^{{commit}}")])
+            .is_some_and(|out| out.ok())
+    };
+    if !present(head) {
+        let fetched = git(&[
+            "fetch".into(),
+            "--quiet".into(),
+            "--no-tags".into(),
+            "--no-write-fetch-head".into(),
+            "origin".into(),
+            format!("refs/pull/{number}/head"),
+        ]);
+        if !fetched.is_some_and(|out| out.ok()) || !present(head) {
+            return false;
+        }
+    }
+    git(&[
+        "merge-base".into(),
+        "--is-ancestor".into(),
+        tip,
+        head.clone(),
+    ])
+    .is_some_and(|out| out.ok())
+}
+
 #[derive(Debug)]
 pub(super) struct Cache {
     shell: Arc<dyn Shell>,
     repositories: BTreeMap<String, Repository>,
     origins: Origins,
+    containments: Containments,
     rate_limited_until_ms: u64,
 }
 
@@ -167,6 +290,7 @@ impl Default for Cache {
             shell: Arc::new(System::default()),
             repositories: BTreeMap::new(),
             origins: Origins::default(),
+            containments: Containments::default(),
             rate_limited_until_ms: 0,
         }
     }
@@ -286,12 +410,32 @@ impl Cache {
                 });
         }
         let index = self.refresh_repositories(&teams, now);
+        let key = |branch: &Candidate, row: &PullRequestRow| -> ContainmentKey {
+            (
+                branch.branch.repo.clone(),
+                branch.branch.name.clone(),
+                row.number,
+                row.head_oid.clone(),
+            )
+        };
+        let wanted = branches
+            .iter()
+            .filter_map(|branch| {
+                let repository = self.origins.repository(branch).map(str::to_ascii_lowercase);
+                let row = branch.needs_containment(repository.as_deref(), &index)?;
+                Some(key(branch, row))
+            })
+            .collect();
+        self.containments.refresh(&self.shell, wanted, now)?;
         let decisions = HostDecisions {
             branches: branches
                 .iter()
                 .filter_map(|branch| {
                     let repository = self.origins.repository(branch).map(str::to_ascii_lowercase);
-                    branch.decision(repository.as_deref(), &index)
+                    let contained = branch
+                        .needs_containment(repository.as_deref(), &index)
+                        .is_some_and(|row| self.containments.contained(&key(branch, row)));
+                    branch.decision(repository.as_deref(), &index, contained)
                 })
                 .collect(),
         };

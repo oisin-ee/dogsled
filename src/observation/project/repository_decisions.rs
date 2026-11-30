@@ -139,41 +139,62 @@ pub(in crate::observation) struct DecisionBranch {
 }
 
 impl Candidate {
+    /// The pull request of this exact branch and member, an open one first.
+    pub(in crate::observation) fn pull_request<'a>(
+        &self,
+        repository: Option<&str>,
+        index: &'a PullRequestIndex,
+    ) -> Option<&'a portal_types::lead_work::PullRequestRow> {
+        let slug = repository?.strip_prefix("github.com/")?;
+        index
+            .repositories
+            .iter()
+            .find(|repo| repo.repository.eq_ignore_ascii_case(slug))?
+            .pulls
+            .iter()
+            .filter(|row| {
+                row.lead_id.is_none()
+                    && row.head_ref == self.branch.name
+                    && row.member_id == self.item_id
+                    && self.head.as_ref().is_none_or(|head| head == &row.head_oid)
+            })
+            .max_by_key(|row| {
+                (
+                    matches!(
+                        row.state,
+                        portal_types::lead_work::PullRequestState::Draft
+                            | portal_types::lead_work::PullRequestState::Open
+                    ),
+                    row.number,
+                )
+            })
+    }
+
+    /// A worker recorded before lead teams has no saved head. Its merged pull request
+    /// proves nothing until Git shows that the branch tip is inside the merged head.
+    pub(in crate::observation) fn needs_containment<'a>(
+        &self,
+        repository: Option<&str>,
+        index: &'a PullRequestIndex,
+    ) -> Option<&'a portal_types::lead_work::PullRequestRow> {
+        self.pull_request(repository, index).filter(|row| {
+            self.head.is_none() && row.state == portal_types::lead_work::PullRequestState::Merged
+        })
+    }
+
+    /// `contained`: Git proved that the branch tip is inside the merged pull request's head.
     pub(in crate::observation) fn decision(
         &self,
         repository: Option<&str>,
         index: &PullRequestIndex,
+        contained: bool,
     ) -> Option<DecisionBranch> {
-        let matched = repository
-            .and_then(|repository| repository.strip_prefix("github.com/"))
-            .and_then(|slug| {
-                index
-                    .repositories
-                    .iter()
-                    .find(|repo| repo.repository.eq_ignore_ascii_case(slug))?
-                    .pulls
-                    .iter()
-                    .filter(|row| {
-                        row.lead_id.is_none()
-                            && row.head_ref == self.branch.name
-                            && row.member_id == self.item_id
-                            && self.head.as_ref().is_none_or(|head| head == &row.head_oid)
-                    })
-                    .max_by_key(|row| {
-                        (
-                            matches!(
-                                row.state,
-                                portal_types::lead_work::PullRequestState::Draft
-                                    | portal_types::lead_work::PullRequestState::Open
-                            ),
-                            row.number,
-                        )
-                    })
-            });
-        // A merged pull request of this exact head means the work landed: no decision is left.
+        let matched = self.pull_request(repository, index);
+        // A merged pull request that holds every commit of the branch means the work
+        // landed: no decision is left.
         if matched.is_some_and(|row| {
             row.state == portal_types::lead_work::PullRequestState::Merged
-                && self.head.as_ref() == Some(&row.head_oid)
+                && (self.head.as_ref() == Some(&row.head_oid) || (self.head.is_none() && contained))
         }) {
             return None;
         }

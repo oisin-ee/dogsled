@@ -846,29 +846,117 @@ fn decisions_offer_drop_only_for_recorded_agents_and_omit_merged_heads() {
     };
     let repo = Some("github.com/owner/repo");
     let open = candidate(true, Some("head"))
-        .decision(repo, &index(State::Open))
+        .decision(repo, &index(State::Open), false)
         .expect("an open pull request leaves a decision");
     assert_eq!(open.branch.item.as_deref(), Some("worker"));
     assert_eq!(open.branch.pull_request, Some((7, State::Open)));
     // An item that expired from the ledger cannot be dropped through the portal route.
     let expired = candidate(false, Some("head"))
-        .decision(repo, &index(State::Open))
+        .decision(repo, &index(State::Open), false)
         .unwrap();
     assert_eq!(expired.branch.item, None);
     assert_eq!(expired.item_id.as_deref(), Some("worker"));
     // The exact head merged: the work landed, so nothing is left to decide.
     assert!(
         candidate(true, Some("head"))
-            .decision(repo, &index(State::Merged))
+            .decision(repo, &index(State::Merged), false)
             .is_none()
     );
     // An unknown head cannot prove that the merged pull request holds every commit.
+    let unknown = candidate(true, None);
+    assert!(
+        unknown
+            .needs_containment(repo, &index(State::Merged))
+            .is_some()
+    );
     assert_eq!(
-        candidate(true, None)
-            .decision(repo, &index(State::Merged))
+        unknown
+            .decision(repo, &index(State::Merged), false)
             .unwrap()
             .branch
             .pull_request,
         Some((7, State::Merged))
     );
+    // Git proved the tip is inside the merged head: the work landed.
+    assert!(
+        unknown
+            .decision(repo, &index(State::Merged), true)
+            .is_none()
+    );
+    // Only a merged pull request needs the proof; a closed one stays a decision.
+    assert!(
+        unknown
+            .needs_containment(repo, &index(State::Closed))
+            .is_none()
+    );
+    assert!(
+        unknown
+            .decision(repo, &index(State::Closed), true)
+            .is_some()
+    );
+}
+
+#[test]
+fn a_branch_tip_is_contained_only_when_the_merged_head_holds_it() {
+    let dir = std::env::temp_dir().join(format!("dogsled-containment-{}", crate::ledger::new_id()));
+    let origin = dir.join("origin");
+    let checkout = dir.join("checkout");
+    let git = |cwd: &std::path::Path, args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(cwd)
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    std::fs::create_dir_all(&origin).unwrap();
+    git(&origin, &["init", "-q", "-b", "main"]);
+    git(&origin, &["commit", "-q", "--allow-empty", "-m", "base"]);
+    git(&origin, &["checkout", "-q", "-b", "topic"]);
+    git(&origin, &["commit", "-q", "--allow-empty", "-m", "worker"]);
+    let worker = git(&origin, &["rev-parse", "HEAD"]);
+    git(&origin, &["checkout", "-q", "main"]);
+    git(&dir, &["clone", "-q", origin.to_str().unwrap(), "checkout"]);
+    git(&checkout, &["branch", "-q", "topic", "origin/topic"]);
+    // The lead added a commit and the pull request merged at it. Only the pull request's
+    // own ref holds that head, so the checkout must fetch it.
+    git(&origin, &["checkout", "-q", "topic"]);
+    git(&origin, &["commit", "-q", "--allow-empty", "-m", "lead"]);
+    let merged = git(&origin, &["rev-parse", "HEAD"]);
+    git(&origin, &["update-ref", "refs/pull/7/head", &merged]);
+    git(&origin, &["checkout", "-q", "main"]);
+    git(&origin, &["branch", "-q", "-D", "topic"]);
+    let shell = crate::shell::System::default();
+    let key = |head: &str| {
+        (
+            checkout.display().to_string(),
+            "topic".to_owned(),
+            7,
+            head.to_owned(),
+        )
+    };
+    let limit = std::time::Duration::from_secs(30);
+    assert!(contained(&shell, &key(&merged), limit));
+    // A commit after the merge is not in the merged head.
+    git(&checkout, &["checkout", "-q", "topic"]);
+    git(&checkout, &["commit", "-q", "--allow-empty", "-m", "later"]);
+    assert!(!contained(&shell, &key(&merged), limit));
+    // A head that no ref of the remote holds cannot be proved.
+    git(&checkout, &["reset", "-q", "--hard", &worker]);
+    assert!(!contained(&shell, &key(&"0".repeat(40)), limit));
+    std::fs::remove_dir_all(dir).unwrap();
 }
