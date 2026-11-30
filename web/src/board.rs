@@ -55,7 +55,6 @@ impl NavigationRow {
 #[derive(Clone, PartialEq)]
 pub struct WaitingAgent {
     pub row: NavigationRow,
-    pub repository: Option<String>,
     pub items: Vec<InboxItem>,
 }
 
@@ -80,9 +79,9 @@ pub fn owner_id<'a>(
         .map(|team| team.lead_id.as_str())
 }
 
-/// Move the lead, not the worker, into Needs you. Never invent a sidebar row for an orphan.
-pub fn take_waiting(
-    navigation: &mut Navigation,
+/// Group requests under their lead in Needs you without changing repository navigation.
+pub fn waiting_agents(
+    navigation: &Navigation,
     inbox: &[InboxItem],
     board: &BoardView,
     teams: &[LeadTeam],
@@ -100,18 +99,18 @@ pub fn take_waiting(
         };
         if let Some(lead) = waiting.iter_mut().find(|lead| matches(&lead.row)) {
             lead.items.push(item.clone());
-        } else if let Some((row, repository)) = navigation.repos.iter_mut().find_map(|repo| {
-            let index = repo.rows.iter().position(matches)?;
-            Some((repo.rows.remove(index), repo.repository.clone()))
-        }) {
+        } else if let Some(row) = navigation
+            .repos
+            .iter()
+            .flat_map(|repo| &repo.rows)
+            .find(|row| matches(row))
+        {
             waiting.push(WaitingAgent {
-                row,
-                repository,
+                row: row.clone(),
                 items: vec![item.clone()],
             });
         }
     }
-    navigation.repos.retain(|repo| !repo.rows.is_empty());
     waiting
 }
 
@@ -513,7 +512,7 @@ mod shell_tests {
             pane: "worker".into(),
         };
         let agents: Vec<AgentView> = serde_json::from_value(json!([
-            {"host":"local","pane":"lead","name":"First lead","state":"idle"},
+            {"host":"local","pane":"lead","name":"First lead","state":"idle","repository":"owner/repo"},
             {"host":"peer","pane":"worker","name":"Worker","state":"asking","launch":"confirmed"}
         ]))?;
         let teams = [LeadTeam {
@@ -527,11 +526,11 @@ mod shell_tests {
         let board = board(vec![serde_json::from_value(json!({
           "group":"attention","kind":"agent","id":"member","lead_id":"id","name":"Worker","what":"worker","host":"peer","pane":"worker","state":"asking","activity":"","age_ms":0
         }))?]);
-        let item = |address: AgentAddress, id: &str| InboxItem {
+        let item = |address: AgentAddress, kind, id: &str| InboxItem {
             selection: InboxSelection {
                 host: address.host,
                 pane: address.pane,
-                kind: InboxKind::Question,
+                kind,
                 id: id.into(),
             },
             title: id.into(),
@@ -541,16 +540,20 @@ mod shell_tests {
             age_ms: 0,
         };
         let inbox = [
-            item(worker, "first"),
-            item(root.clone(), "second"),
-            item(AgentAddress::local("orphan"), "third"),
+            item(worker, InboxKind::Question, "first"),
+            item(root.clone(), InboxKind::Review, "second"),
+            item(AgentAddress::local("orphan"), InboxKind::Question, "third"),
         ];
-        let mut navigation = navigation_groups(&board, &agents, &teams);
-        let waiting = take_waiting(&mut navigation, &inbox, &board, &teams);
+        let navigation = navigation_groups(&board, &agents, &teams);
+        let waiting = waiting_agents(&navigation, &inbox, &board, &teams);
         assert_eq!(waiting.len(), 1);
         assert_eq!(waiting[0].row.address().as_ref(), Some(&root));
         assert_eq!(waiting[0].items, inbox[..2]);
-        assert!(navigation.repos.is_empty());
+        assert_eq!(navigation.repos.len(), 1);
+        let repo = &navigation.repos[0];
+        assert_eq!(repo.repository.as_deref(), Some("owner/repo"));
+        assert_eq!(repo.rows.len(), 1);
+        assert_eq!(repo.rows[0].address().as_ref(), Some(&root));
         Ok(())
     }
 }

@@ -214,7 +214,7 @@ Below the top bar, the columns sit side by side. Each column has a body that scr
 The composer is pinned to the bottom of the conversation. Spacing follows a 4px base with steps of 4, 6, 8, 12, 16, 20 and 28px.
 
 ### Named Rules
-**The Needs You Never Folds Rule.** The sidebar is visible at every supported width, and agents that need the owner sit at its top. Every waiting item stays visible and clickable. Other columns fold into tabs before the sidebar does.
+**The Needs You Never Folds Rule.** The sidebar is visible at every supported width. Pending requests appear under **Needs you** at the top. Each lead stays in its repository group while it waits. Every waiting item stays visible and clickable. Other columns fold into tabs before the sidebar does.
 
 **The Fixed Viewport Rule.** The page itself never scrolls. A region that can grow scrolls inside its own column.
 
