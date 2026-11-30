@@ -7,6 +7,8 @@ use super::*;
 
 /// The window a recorded request may start new execution: 30 days.
 const WINDOW_MS: u64 = 2_592_000_000;
+/// How long an ended job's record is kept, counted from its end: 30 days.
+const RECORD_KEEP_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 /// The skew a recorded request may claim over this host clock: 5 minutes.
 const SKEW_MS: u64 = 300_000;
 
@@ -951,13 +953,14 @@ fn a_missing_clock_starts_at_the_newest_local_record() {
     assert_eq!(validity_clock(&rig)["high_water_ms"], ahead);
 }
 
-/// A running job survives the age expiry. Age never ends ownership, and it never kills a
-/// running job.
+/// A job survives the age expiry of its request. Request age never ends ownership, never
+/// kills a running job, and never deletes a record still inside its own retention.
 #[test]
 fn a_running_job_survives_the_age_expiry() {
     let rig = Rig::new("validity-running-job");
     let created = clock(&rig);
-    set_clock(&rig, created);
+    // The job starts and ends a minute after its request was made, inside the window.
+    set_clock(&rig, created + 60_000);
     rig.snapshot("state", created, 0.0, 8);
     let request = request_at(&rig, created);
     let (code, error) = rig.json(&[
@@ -975,13 +978,22 @@ fn a_running_job_survives_the_age_expiry() {
         assert!(Instant::now() < deadline, "finite job did not finish");
         std::thread::yield_now();
     }
-    // Long after the window, the record is still there and still readable.
-    set_clock(&rig, created + 2 * WINDOW_MS);
+    // Past the request's validity window, the record is still there and still readable.
+    // The clock stays inside the record's own retention, which counts from the job's end:
+    // serve's retention lane rightly deletes a record ended more than RECORD_KEEP_MS ago.
+    let ended = rig.job("job-1")["ended_ms"].as_u64().unwrap();
+    let now = ended + RECORD_KEEP_MS;
+    assert!(
+        now - created > WINDOW_MS,
+        "the request must be past its window"
+    );
+    set_clock(&rig, now);
     let job = rig.job("job-1");
     assert_eq!(job["exit"], 0, "{job}");
     let _observer = rig.serve();
     super::wait_publication(&rig, |frame| frame["views"]["jobs"]["data"][0]["exit"] == 0);
-    assert_eq!(rig.json(&["ps", "--all"]).1[0]["exit"], 0);
+    let (code, listed) = rig.json(&["ps", "--all"]);
+    assert_eq!(listed[0]["exit"], 0, "ps exited {code}: {listed}");
 }
 
 /// An expired request with a matching receipt replays the saved result. The replay is
