@@ -602,6 +602,17 @@ pub(crate) fn selection(ledger: &Ledger, id: &str) -> Result<Option<String>> {
     })
 }
 
+/// Every saved placement selection, by request id.
+pub(crate) fn selections(ledger: &Ledger) -> Result<BTreeMap<String, String>> {
+    store::read(ledger, |tx| {
+        let mut statement = tx.prepare_cached("SELECT id, host FROM placement_attempts")?;
+        statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .map(|row| row.map_err(Error::from))
+            .collect()
+    })
+}
+
 pub(crate) fn put_selection(ledger: &Ledger, id: &str, host: Option<&str>) -> Result<()> {
     store::write(ledger, |tx| put_selection_in(tx, id, host))
 }

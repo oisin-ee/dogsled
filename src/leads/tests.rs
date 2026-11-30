@@ -52,6 +52,31 @@ fn mismatched_lead_validity_still_reports_missing_provenance() {
     );
 }
 
+/// Before lead requests were recorded, a lead routed to another host left only its unowned
+/// validity and placement selection at the origin. That is exact provenance, not an
+/// unreadable owner; a local selection without a lead record stays unproved.
+#[test]
+fn a_lead_routed_elsewhere_is_attributed_by_its_selection() {
+    let ledger = ledger();
+    for (id, selected) in [("routed", "netcup"), ("stranded", crate::hosts::LOCAL)] {
+        crate::jobs::issue_unowned_validity(&ledger, id).unwrap();
+        crate::job_store::put_selection(&ledger, id, Some(selected)).unwrap();
+    }
+    let holds = crate::holds::local(&ledger, "local", crate::ledger::now_ms(), 90_000).unwrap();
+    std::fs::remove_dir_all(&ledger.dir).unwrap();
+    let held = |resource: &str| {
+        holds
+            .iter()
+            .find(|hold| hold.resource == resource)
+            .unwrap_or_else(|| panic!("{resource} must stay held: {holds:?}"))
+    };
+    let routed = held("job-validity/routed");
+    assert_eq!(routed.code, "lead_validity");
+    assert_eq!(routed.owner, "lead routed to netcup");
+    assert!(routed.owner_pane.is_none());
+    assert_eq!(held("job-validity/stranded").code, "unreadable");
+}
+
 fn record(id: &str) -> Record {
     Record {
         id: id.into(),
