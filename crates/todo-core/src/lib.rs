@@ -42,7 +42,9 @@ pub use provider::{
     ActiveUnit, ClaimChange, ClaimInput, ClaimResult, SettlementChange, SettlementResult, active,
     claim, inspect, parse_claim, parse_settlement, protect, settle,
 };
-pub use release::{ReleaseDisposition, ReleaseMarker, acknowledge_release, releasable};
+pub use release::{
+    ReleaseDisposition, ReleaseMarker, acknowledge_release, adopt_release, releasable,
+};
 pub use reminder::{ReminderFact, ReminderHistory, completion_reminder};
 pub use widget::{SectionChild, SectionItem, TodoSection, WidgetKind, WidgetRow, sections, widget};
 

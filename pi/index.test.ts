@@ -438,7 +438,7 @@ test("sends hidden context only when it changes on the active branch", async () 
 	const message = (status: string) => ({ customType: "dogsled", display: false, content: `## Your work and fleet status\n${status}` });
 	const up = message("local service: up · agents 0");
 	assert.deepEqual(await start(), { message: up });
-	assert.deepEqual(r.calls.map(call => call.slice(1)), [["unit", "prepared"], ["unit", "settlements"], ["hook", "context", "--harness", "pi"]]);
+	assert.deepEqual(r.calls.map(call => call.slice(1)), [["unit", "prepared"], ["unit", "settlements"], ["unit", "awaiting-release"], ["hook", "context", "--harness", "pi"]]);
 	const session = r.ctx.sessionManager;
 	const upEntry = session.appendCustomMessageEntry(up.customType, up.content, up.display);
 	session.appendCustomMessageEntry("dogsled", "Inbox message", true);

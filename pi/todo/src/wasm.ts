@@ -15,6 +15,7 @@ initSync({
 
 export {
   acknowledge_release as acknowledgeRelease,
+  adopt_release as adoptRelease,
   active,
   apply,
   claim,

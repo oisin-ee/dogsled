@@ -88,6 +88,19 @@ It saves the certificate before it contacts the execution host.
 For example, a marker for a worker without terminal evidence returns `pending` with the reason `no terminal evidence yet`.
 A retry reuses the saved certificate.
 
+A provider that cleared a binding before release markers existed has no marker for it.
+Once per start, after its first settlement drain, the Pi bridge asks Dogsled for the caller's committed bindings without a saved release:
+
+```text
+dogsled unit awaiting-release
+```
+
+The query reads `HERDR_PANE_ID` as the owner and changes nothing.
+For each binding of its own session, the provider records a marker only if the named unit exists and no longer holds that exact binding.
+The disposition comes from the unit: `done`, `dropped`, or otherwise `returned`.
+The marker then follows the release path above, so Dogsled still requires terminal evidence.
+A binding that a unit still holds, or a unit the provider does not have, gets no marker.
+
 The certificate and retry commands remain available:
 
 ```text

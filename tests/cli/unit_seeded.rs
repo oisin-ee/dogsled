@@ -321,6 +321,21 @@ fn provider_release_retries_the_same_certificate_until_peer_acknowledges_then_re
     assert!(rig.peer_launch_record(id, "receipt").is_null());
 }
 
+/// A provider that cleared a binding before release markers existed asks which of its
+/// bindings still await release. The list ends once a release is saved.
+#[test]
+fn awaiting_release_lists_committed_bindings_until_a_release_is_saved() {
+    let (rig, execution, certificate) = release_fixture("awaiting-release");
+    release_peer_with_one_lost_ack(&rig, &execution);
+    assert_eq!(
+        rig.json(&["unit", "awaiting-release"]),
+        (0, json!([certificate["binding"]]))
+    );
+    let marker = json!({"version":1,"execution":execution,"binding":certificate["binding"],"disposition":"returned"});
+    assert_eq!(operation(&rig, "release", &marker).0, 0);
+    assert_eq!(rig.json(&["unit", "awaiting-release"]), (0, json!([])));
+}
+
 #[test]
 fn provider_release_requires_the_origin_binding_and_terminal_evidence() {
     let (rig, execution, input) = launched("provider-release-pending");

@@ -691,6 +691,8 @@ pub enum UnitCommand {
         #[arg(long)]
         input: String,
     },
+    /// Committed bindings of this owner that no provider release certified yet.
+    AwaitingRelease,
     /// Retry durable release intents without recapturing or reopening references.
     RetryReferenceReleases,
     /// Record provider success or confirmed duplicate application.

@@ -5,6 +5,7 @@ import type { TodoParams, TodoResult, TodoSession } from "./tool.ts";
 import {
   acknowledgeRelease,
   active,
+  adoptRelease,
   claim,
   importUnit,
   imported,
@@ -155,6 +156,8 @@ class TaskProvider {
           const session = this.#session();
           return active(branchSnapshot(session.branch()), session.sessionId) ?? null;
         }),
+      adoptRelease: (binding) =>
+        respond(() => this.#save((before) => adoptRelease(before, binding)).persist),
       claim: (input) =>
         respond(
           () =>
