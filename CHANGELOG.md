@@ -2,18 +2,6 @@
 
 All notable changes to this project are documented in this file.
 
-## [0.46.0](https://github.com/oisin-ee/dogsled/compare/v0.45.1...v0.46.0) (2026-12-01)
-
-
-### Features
-
-* end_turn ask posts its form, and the portal shows each end state as a glyph ([#521](https://github.com/oisin-ee/dogsled/issues/521)) ([d9cc244](https://github.com/oisin-ee/dogsled/commit/d9cc244b23d5392008e1398ebaaedd39d1c77360))
-
-
-### Bug Fixes
-
-* **contract:** keep the Codex launch line inside its budget ([#525](https://github.com/oisin-ee/dogsled/issues/525)) ([cc6e5b0](https://github.com/oisin-ee/dogsled/commit/cc6e5b0c2ef22c9901d71d62ebbc73476f2dc1cc))
-
 ## [0.45.1](https://github.com/oisin-ee/dogsled/compare/v0.45.0...v0.45.1) (2026-11-30)
 
 
