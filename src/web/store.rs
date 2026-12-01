@@ -24,6 +24,17 @@ pub(crate) struct Entry {
     pub(crate) answered_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) released: bool,
+    /// Set when `end_turn` ask posted the question. The `interview` tool waits for its own
+    /// answers, so its questions have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) asked: Option<Asked>,
+}
+
+/// The turn that asked a question with `end_turn` ask, and the inbox that gets the answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Asked {
+    pub(crate) terminal: String,
+    pub(crate) turn: crate::done::Turn,
 }
 
 impl Entry {
@@ -99,24 +110,7 @@ impl Store {
     }
 
     fn insert(ledger: &Ledger, body: AskBody) -> Result<String> {
-        let id = ledger::new_id();
-        let entry = Entry {
-            pending: Pending {
-                host: crate::hosts::LOCAL.into(),
-                id: id.clone(),
-                pane: body.pane,
-                session: body.session,
-                cwd: body.cwd,
-                created_ms: ledger::now_ms(),
-                questions: body.questions,
-            },
-            answers: None,
-            rejection: None,
-            answered_ms: None,
-            released: false,
-        };
-        crate::store::write(ledger, |tx| records::put(tx, &entry))?;
-        Ok(id)
+        crate::store::write(ledger, |tx| insert(tx, body, None, ledger::now_ms()))
     }
 
     /// The questions that wait for an answer, oldest first.
@@ -308,6 +302,101 @@ impl Store {
             waiters.remove(id);
         }
     }
+}
+
+/// A form that an agent asks with `end_turn` ask, with its local images read and checked.
+/// Nothing is saved until `Form::save`.
+pub(crate) struct Form {
+    body: AskBody,
+    images: Vec<(usize, crate::web::reviews::LocalImage)>,
+}
+
+impl Form {
+    /// Read the images that the form names by a path on this host. A relative path starts
+    /// at `body.cwd`. Refuse a form with no question, or with an image that cannot be used.
+    pub(crate) fn read(body: AskBody) -> Result<Self> {
+        use portal_types::questions::Media;
+        if body.questions.questions.is_empty() {
+            return Err(Error::Invalid(
+                "questions has no question; give at least one".into(),
+            ));
+        }
+        let mut images = Vec::new();
+        for (index, question) in body.questions.questions.iter().enumerate() {
+            let Some(Media::Image { src, .. }) = &question.media else {
+                continue;
+            };
+            if let Some(path) = local_path(src, &body.cwd) {
+                images.push((index, crate::web::reviews::local_image(&path)?));
+            }
+        }
+        Ok(Self { body, images })
+    }
+
+    /// Save the images and the pending question in the caller's transaction. Return the
+    /// question id.
+    pub(crate) fn save(
+        mut self,
+        tx: &rusqlite::Transaction<'_>,
+        web: &Ledger,
+        asked: Asked,
+        now: u64,
+    ) -> Result<String> {
+        use portal_types::questions::Media;
+        for (index, image) in &self.images {
+            let url = crate::web::reviews::save_image(tx, web, image)?;
+            if let Some(Media::Image { src, .. }) = &mut self.body.questions.questions[*index].media
+            {
+                *src = url;
+            }
+        }
+        insert(tx, self.body, Some(asked), now)
+    }
+}
+
+/// The file an image source names on this host, or `None` for a URL the browser loads.
+fn local_path(src: &str, cwd: &str) -> Option<std::path::PathBuf> {
+    let lower = src.to_ascii_lowercase();
+    if src.is_empty()
+        || ["http:", "https:", "data:"]
+            .iter()
+            .any(|s| lower.starts_with(s))
+    {
+        return None;
+    }
+    let path = match src.strip_prefix("~/") {
+        Some(rest) => std::path::PathBuf::from(std::env::var_os("HOME")?).join(rest),
+        None => std::path::PathBuf::from(src),
+    };
+    Some(std::path::Path::new(cwd).join(path))
+}
+
+/// Save a new pending question in the caller's transaction and return its id.
+pub(crate) fn insert(
+    tx: &rusqlite::Transaction<'_>,
+    body: AskBody,
+    asked: Option<Asked>,
+    now: u64,
+) -> Result<String> {
+    let id = ledger::new_id();
+    let entry = Entry {
+        pending: Pending {
+            host: crate::hosts::LOCAL.into(),
+            id: id.clone(),
+            pane: body.pane,
+            session: body.session,
+            cwd: body.cwd,
+            created_ms: now,
+            questions: body.questions,
+        },
+        answers: None,
+        rejection: None,
+        answered_ms: None,
+        released: false,
+        asked,
+    };
+    records::put(tx, &entry)?;
+    Ok(id)
 }
 
 /// The result of work that reads or writes the question files, run on a

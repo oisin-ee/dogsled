@@ -216,17 +216,36 @@ fn done_command(ledger: &Ledger, shell: &System, json: bool) -> Result<()> {
     })
 }
 
+/// The `--questions` form: JSON text, or the path of a JSON file.
+fn questions_arg(value: &str) -> Result<portal_types::questions::QuestionSet> {
+    let text = if value.trim_start().starts_with('{') {
+        value.to_owned()
+    } else {
+        std::fs::read_to_string(value).map_err(|error| {
+            Error::Invalid(format!("cannot read the questions file {value}: {error}"))
+        })?
+    };
+    serde_json::from_str(&text)
+        .map_err(|error| Error::Invalid(format!("questions is not a valid form: {error}")))
+}
+
 /// Turn-ending command receipts share the local agent identity and output boundary.
 fn turn_command(ledger: &Ledger, shell: &System, json: bool, command: Command) -> Result<()> {
     let (kind, text) = match command {
         Command::Done => return done_command(ledger, shell, json),
-        Command::EndTurn { kind, message } => {
+        Command::EndTurn {
+            kind,
+            message,
+            questions,
+        } => {
+            let questions = questions.as_deref().map(questions_arg).transpose()?;
             let ended = done::end_turn(
                 ledger,
                 shell,
                 inbox::own_pane(None),
                 kind,
                 &message,
+                questions,
                 now_ms(),
             )?;
             return print(json, &ended, || format!("{}\n", ended.note));

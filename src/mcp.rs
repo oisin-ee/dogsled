@@ -192,6 +192,41 @@ pub struct EndTurnArgs {
     pub kind: portal_types::agents::EndTurnKind,
     /// Your whole final reply, in Markdown. It is what your owner reads for this turn.
     pub message: String,
+    /// `ask` only, and required there: the form your owner answers on the portal. It has
+    /// the shape of the interview form: `{title?, description?, questions: [{id, type,
+    /// question, options?, recommended?, media?}]}`. The answer comes to your inbox.
+    #[serde(default)]
+    #[schemars(schema_with = "questions_form")]
+    pub questions: Option<portal_types::questions::QuestionSet>,
+}
+
+/// The interview form, so a model writes the same shape for both tools.
+fn questions_form(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "object",
+        "required": ["questions"],
+        "properties": {
+            "title": { "type": "string" },
+            "description": { "type": "string" },
+            "questions": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                    "type": "object",
+                    "required": ["id", "type", "question"],
+                    "properties": {
+                        "id": { "type": "string" },
+                        "type": { "type": "string", "enum": ["single", "multi", "text", "image", "info"] },
+                        "question": { "type": "string" },
+                        "options": { "type": "array" },
+                        "recommended": {},
+                        "context": { "type": "string" },
+                        "media": { "type": "object" }
+                    }
+                }
+            }
+        }
+    })
 }
 
 fn end_turn_kind(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
@@ -704,7 +739,7 @@ impl Server {
     }
 
     #[tool(
-        description = "End every turn with this tool, as your last action. Put your whole final reply in `message`: it is what your owner reads, even when a check-in or reminder arrives later. `kind` says how the turn ends: done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else). Commit before done: dogsled closes you after that turn and keeps your branch. A refusal records nothing: fix the cause and call again. Write nothing after a successful call."
+        description = "End every turn with this tool, as your last action. Put your whole final reply in `message`: it is what your owner reads, even when a check-in or reminder arrives later. `kind` says how the turn ends: done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else). With ask, give questions: the form your owner answers on the portal. The answer comes to your inbox. Commit before done: dogsled closes you after that turn and keeps your branch. A refusal records nothing: fix the cause and call again. Write nothing after a successful call."
     )]
     async fn end_turn(&self, Parameters(args): Parameters<EndTurnArgs>) -> Result<String, String> {
         self.call(move |fleet| {
@@ -714,6 +749,7 @@ impl Server {
                 crate::inbox::own_pane(None),
                 args.kind,
                 &args.message,
+                args.questions,
                 now_ms(),
             )?)?)
         })
