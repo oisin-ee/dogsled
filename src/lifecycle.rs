@@ -309,6 +309,26 @@ pub fn publish(agent: &mut Agent, host: Host) {
     agent.lifecycle_gap = derived.gap.map(str::to_owned);
 }
 
+/// How the agent's last turn ended, for the portal's end-state glyph. A signal or a final
+/// handoff decides first. A turn that ended with no signal, such as a lead's, uses the kind of
+/// the `end_turn` call that pinned its final reply. While the agent works, it has none.
+#[must_use]
+pub fn ending(agent: &Agent) -> Option<portal_types::agents::EndTurnKind> {
+    use portal_types::agents::EndTurnKind;
+    let state = agent
+        .lifecycle
+        .as_deref()
+        .unwrap_or_else(|| of_agent(agent, Host::Up).state.as_str());
+    match state {
+        "asking" => Some(EndTurnKind::Ask),
+        "blocked" if Signal::of_agent(agent) == Some(Signal::Blocked) => Some(EndTurnKind::Blocked),
+        "waiting" => Some(EndTurnKind::Waiting),
+        "finishing" | "done" => Some(EndTurnKind::Done),
+        "stopped" => agent.session.ended,
+        _ => None,
+    }
+}
+
 /// The board's published word for a lifecycle state. The board keeps its wording: a turn
 /// that ended reads `idle`, and a host that cannot be reached reads `unavailable`. The
 /// precise state travels beside it, in the row's `lifecycle` field.
@@ -740,6 +760,36 @@ mod tests {
         publish(&mut agent, Host::Up);
         assert_eq!(agent.lifecycle.as_deref(), Some("working"));
         assert!(agent.lifecycle_gap.is_none());
+    }
+
+    #[test]
+    fn the_ending_comes_from_the_signal_then_from_the_pinned_end_turn() {
+        use portal_types::agents::EndTurnKind;
+        let ending = |state: &str, signal: Option<&str>, ended: Option<EndTurnKind>| {
+            let mut agent = agent("w2:p1", state);
+            agent.signal = signal.map(str::to_owned);
+            agent.session.ended = ended;
+            publish(&mut agent, Host::Up);
+            super::ending(&agent)
+        };
+        assert_eq!(ending("idle", Some("ask"), None), Some(EndTurnKind::Ask));
+        assert_eq!(
+            ending("idle", Some("blocked"), None),
+            Some(EndTurnKind::Blocked)
+        );
+        // A prompt on the screen is not an ending: the turn has not ended.
+        assert_eq!(ending("blocked", None, None), None);
+        // A lead's ask records no signal; its pinned end_turn says how its turn ended.
+        assert_eq!(
+            ending("idle", None, Some(EndTurnKind::Ask)),
+            Some(EndTurnKind::Ask)
+        );
+        assert_eq!(ending("idle", None, None), None);
+        assert_eq!(ending("working", None, Some(EndTurnKind::Done)), None);
+        let mut waiting = agent("w2:p1", "idle");
+        waiting.owns_open = true;
+        publish(&mut waiting, Host::Up);
+        assert_eq!(super::ending(&waiting), Some(EndTurnKind::Waiting));
     }
 
     /// A recorded final handoff survives the pane it belongs to. The host report carries

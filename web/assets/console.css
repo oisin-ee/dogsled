@@ -407,7 +407,7 @@ textarea {
   .console-agents
   [data-slot="sidebar-menu-button"][data-lead-row] {
   display: grid;
-  grid-template-columns: 8px minmax(0, 1fr) auto;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
   column-gap: 10px;
   row-gap: 1px;
   align-items: center;
@@ -461,6 +461,7 @@ textarea {
   width: 7px;
   height: 7px;
   flex: none;
+  justify-self: center;
   border: 1.5px solid var(--console-dim);
   border-radius: 50%;
 }
@@ -475,7 +476,7 @@ dogsled-unread-dot[data-unread] {
   background: #8ac6ff;
 }
 .console-provider .console-shell .console-agents [data-slot="sidebar-menu-button"][data-lead-row]:has(> dogsled-unread-dot[data-unread]) {
-  grid-template-columns: 8px minmax(0, 1fr) auto 9px;
+  grid-template-columns: 12px minmax(0, 1fr) auto 9px;
 }
 .console-agents [data-lead-row] > dogsled-unread-dot[data-unread] {
   grid-column: -2;
@@ -1847,4 +1848,109 @@ dogsled-read-edge { display: block; height: 1px; }
   .console-provider .console-shell .new-lead-repo {
     width: 100%;
   }
+}
+
+/* End-state glyphs: how a turn ended. Yellow waits on you, green runs, indigo is done. */
+.console-provider .console-shell .end-state {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  font: 700 9px/1 var(--console-ui);
+}
+.console-provider .console-shell .end-state[data-kind="ask"] {
+  background: var(--console-waiting);
+  color: var(--console-on-waiting);
+}
+.console-provider .console-shell .end-state[data-kind="blocked"] {
+  border-radius: 2px;
+  background: var(--console-waiting);
+  color: var(--console-on-waiting);
+}
+.console-provider .console-shell .end-state[data-kind="waiting"] {
+  border: 1.5px solid var(--console-running);
+}
+.console-provider .console-shell .end-state-centre {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--console-running);
+}
+.console-provider .console-shell .end-state[data-kind="done"] {
+  background: var(--console-accent);
+  color: var(--console-on-accent);
+}
+.console-provider .console-shell .conversation-activity > .end-state {
+  margin-top: 3px;
+}
+.console-provider .console-shell .inbox-kind .end-state {
+  align-self: center;
+}
+.console-provider .console-shell .inbox-actions {
+  display: flex;
+  padding: 0 12px 10px;
+}
+
+/* Team pips: green dot running, yellow square needs you, indigo ring done, grey ring idle. */
+.console-provider .console-shell .team-pips {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 3px;
+}
+.console-provider .console-shell .team-pip {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.console-provider .console-shell .team-pip[data-pip="running"] {
+  background: var(--console-running);
+}
+.console-provider .console-shell .team-pip[data-pip="needs you"] {
+  border-radius: 1px;
+  background: var(--console-waiting);
+}
+.console-provider .console-shell .team-pip[data-pip="done"] {
+  border: 1.5px solid var(--console-accent);
+}
+.console-provider .console-shell .team-pip[data-pip="idle"] {
+  border: 1.5px solid var(--console-dim);
+}
+
+/* Workers tab groups. Empty groups are not drawn. */
+.console-provider .console-shell .worker-group + .worker-group {
+  margin-top: 12px;
+}
+.console-provider .console-shell .worker-group-heading {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0 8px 4px;
+  color: var(--console-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.console-provider .console-shell .worker-group-heading span {
+  color: var(--console-dim);
+  font-weight: 500;
+}
+.console-provider .console-shell .worker-group[aria-label="Needs you"] .worker-group-heading {
+  color: var(--console-waiting);
+}
+.console-provider .console-shell .worker-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.console-provider .console-shell .worker-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.console-provider .console-shell .end-state svg {
+  width: 8px;
+  height: 8px;
+  stroke-width: 3.5;
 }

@@ -384,19 +384,45 @@ fn end_turn_routes_each_kind_and_a_refusal_records_nothing() {
     let shell = Fake::new();
     let child = agent("working");
     live_signal_agent(&shell, &child);
+    read_inbox(&ledger, &child);
     let pane = || Ok(child.pane.clone());
     // A reply needs no pane, and no kind accepts an empty message.
     let no_pane = || Err(Error::Invalid("no pane".into()));
-    let reply = end_turn(&ledger, &shell, no_pane(), EndTurnKind::Reply, "answer", 1).unwrap();
+    let reply = end_turn(
+        &ledger,
+        &shell,
+        no_pane(),
+        EndTurnKind::Reply,
+        "answer",
+        None,
+        1,
+    )
+    .unwrap();
     assert!(reply.mark.is_none() && reply.signal.is_none());
-    for (kind, message) in [(EndTurnKind::Reply, " "), (EndTurnKind::Waiting, "waiting")] {
-        assert!(end_turn(&ledger, &shell, pane(), kind, message, 1).is_err());
+    for (kind, message, questions) in [
+        (EndTurnKind::Reply, " ", None),
+        (EndTurnKind::Waiting, "waiting", None),
+        (EndTurnKind::Ask, "which one?", None),
+        (EndTurnKind::Blocked, "stuck", Some(form())),
+    ] {
+        assert!(end_turn(&ledger, &shell, pane(), kind, message, questions, 1).is_err());
     }
     assert_eq!(list(&ledger).unwrap(), []);
-    let asked = end_turn(&ledger, &shell, pane(), EndTurnKind::Ask, "which one?", 1).unwrap();
-    let signal = asked.signal.unwrap();
-    assert_eq!(signal.kind, crate::lifecycle::Signal::Ask);
-    assert_eq!(signal.text, "which one?");
+    assert_eq!(open_questions(&ledger, &child.pane), 0);
+    let blocked = end_turn(
+        &ledger,
+        &shell,
+        pane(),
+        EndTurnKind::Blocked,
+        "stuck",
+        None,
+        1,
+    )
+    .unwrap();
+    assert_eq!(
+        blocked.signal.unwrap().kind,
+        crate::lifecycle::Signal::Blocked
+    );
     crate::items::record(
         &ledger,
         crate::items::Item {
@@ -409,7 +435,202 @@ fn end_turn_routes_each_kind_and_a_refusal_records_nothing() {
         },
     )
     .unwrap();
-    end_turn(&ledger, &shell, pane(), EndTurnKind::Waiting, "waiting", 2).unwrap();
+    end_turn(
+        &ledger,
+        &shell,
+        pane(),
+        EndTurnKind::Waiting,
+        "waiting",
+        None,
+        2,
+    )
+    .unwrap();
+}
+
+/// A form of the interview shape, with one question.
+fn form() -> portal_types::questions::QuestionSet {
+    serde_json::from_value(json!({
+        "title": "Format",
+        "questions": [{"id": "q", "type": "single", "question": "Which one?", "options": ["CSV", "JSON"]}]
+    }))
+    .unwrap()
+}
+
+/// Give the agent's terminal an inbox reader, so an answer can get to it.
+fn read_inbox(ledger: &Ledger, agent: &Agent) {
+    let terminal = agent.terminal_id.clone().unwrap();
+    crate::store::write(ledger, |tx| {
+        crate::web_store::inbox::put_reader(
+            tx,
+            &terminal,
+            &crate::inbox::Reader {
+                harness: "pi".into(),
+                pane: agent.pane.clone(),
+                registered_ms: 1,
+            },
+        )
+    })
+    .unwrap();
+}
+
+fn open_questions(ledger: &Ledger, pane: &str) -> usize {
+    crate::store::read(ledger, |tx| {
+        crate::web_store::questions::asked_open(tx, pane)
+    })
+    .unwrap()
+    .len()
+}
+
+#[test]
+fn end_turn_ask_posts_its_form_and_signal_together() {
+    use portal_types::agents::EndTurnKind;
+    let ledger = ledger();
+    let shell = Fake::new();
+    let child = agent("working");
+    live_signal_agent(&shell, &child);
+    let pane = || Ok(child.pane.clone());
+    // With no inbox reader, nothing could deliver the answer.
+    assert!(
+        end_turn(
+            &ledger,
+            &shell,
+            pane(),
+            EndTurnKind::Ask,
+            "which one?",
+            Some(form()),
+            1
+        )
+        .is_err()
+    );
+    assert_eq!(list(&ledger).unwrap(), []);
+    read_inbox(&ledger, &child);
+    let asked = end_turn(
+        &ledger,
+        &shell,
+        pane(),
+        EndTurnKind::Ask,
+        "which one?",
+        Some(form()),
+        1,
+    )
+    .unwrap();
+    let signal = asked.signal.unwrap();
+    assert_eq!(signal.kind, crate::lifecycle::Signal::Ask);
+    assert_eq!(signal.text, "which one?");
+    let open = crate::store::read(&ledger, |tx| {
+        crate::web_store::questions::asked_open(tx, &child.pane)
+    })
+    .unwrap();
+    assert_eq!(open.len(), 1);
+    assert_eq!(Some(open[0].pending.id.clone()), asked.question);
+    assert_eq!(open[0].pending.questions, form());
+    assert_eq!(open[0].pending.session, "session");
+    let saved = open[0].asked.clone().unwrap();
+    assert_eq!(saved.terminal, "old");
+    assert_eq!(saved.turn, signal.turn);
+    // A retry in the same turn keeps the one form.
+    let again = end_turn(
+        &ledger,
+        &shell,
+        pane(),
+        EndTurnKind::Ask,
+        "which one?",
+        Some(form()),
+        2,
+    )
+    .unwrap();
+    assert_eq!(again.question, asked.question);
+    assert_eq!(open_questions(&ledger, &child.pane), 1);
+}
+
+#[test]
+fn a_lead_ask_posts_the_form_without_a_signal() {
+    use portal_types::agents::EndTurnKind;
+    let ledger = ledger();
+    let shell = Fake::new();
+    let lead = agent("working");
+    live_signal_agent(&shell, &lead);
+    read_inbox(&ledger, &lead);
+    crate::lead_store::insert(
+        &ledger,
+        &crate::leads::Record {
+            id: "lead".into(),
+            name: "lead".into(),
+            repository: crate::checkout::Repository {
+                path: "/repo".into(),
+                origin: "https://example.org/repo.git".into(),
+                relative: "repo".into(),
+                working_root: "/repo".into(),
+            },
+            prompt: "first".into(),
+            validity: crate::jobs::Validity::new(1),
+            created_ms: 1,
+            phase: crate::leads::Phase::Ready,
+            pane: Some(lead.pane.clone()),
+            terminal: lead.terminal_id.clone(),
+            workspace: None,
+            updated_ms: 1,
+            error: None,
+            close_requested_ms: None,
+            closed_ms: None,
+        },
+    )
+    .unwrap();
+    let pane = || Ok(lead.pane.clone());
+    let asked = end_turn(
+        &ledger,
+        &shell,
+        pane(),
+        EndTurnKind::Ask,
+        "which one?",
+        Some(form()),
+        1,
+    )
+    .unwrap();
+    assert!(asked.signal.is_none());
+    assert!(asked.question.is_some());
+    assert_eq!(list(&ledger).unwrap(), []);
+    assert_eq!(open_questions(&ledger, &lead.pane), 1);
+    // Blocked stays refused for a lead.
+    assert!(
+        end_turn(
+            &ledger,
+            &shell,
+            pane(),
+            EndTurnKind::Blocked,
+            "stuck",
+            None,
+            1
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn autonomous_mode_refuses_end_turn_ask() {
+    use portal_types::agents::EndTurnKind;
+    let ledger = ledger();
+    let shell = Fake::new();
+    let child = agent("working");
+    live_signal_agent(&shell, &child);
+    read_inbox(&ledger, &child);
+    let _publication = crate::autonomy::test_publication(&ledger, &child.pane);
+    let error = end_turn(
+        &ledger,
+        &shell,
+        Ok(child.pane.clone()),
+        EndTurnKind::Ask,
+        "which one?",
+        Some(form()),
+        1,
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("autonomous mode is on"),
+        "{error}"
+    );
+    assert_eq!(list(&ledger).unwrap(), []);
+    assert_eq!(open_questions(&ledger, &child.pane), 0);
 }
 
 #[test]
@@ -420,7 +641,16 @@ fn end_turn_done_keeps_its_message_as_the_final_reply() {
     live_signal_agent(&shell, &agent("working"));
     shell.on("herdr pane list", r#"{"result":{"panes":[]}}"#);
     let pane = || Ok("w2:p1".to_owned());
-    end_turn(&ledger, &shell, pane(), EndTurnKind::Done, "First.", 1).unwrap();
+    end_turn(
+        &ledger,
+        &shell,
+        pane(),
+        EndTurnKind::Done,
+        "First.",
+        None,
+        1,
+    )
+    .unwrap();
     // Only a new call replaces the message.
     end_turn(
         &ledger,
@@ -428,6 +658,7 @@ fn end_turn_done_keeps_its_message_as_the_final_reply() {
         pane(),
         EndTurnKind::Done,
         " Merged in #12. ",
+        None,
         2,
     )
     .unwrap();

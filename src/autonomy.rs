@@ -587,6 +587,7 @@ mod tests {
             );
         conn.execute_batch(&v8)?;
         // Version 8 predates every store revision; today's schema text already holds them.
+        conn.execute_batch(store::REVISION_15_LAYOUT_REMOVAL)?;
         conn.execute_batch(store::REVISION_14_LAYOUT_REMOVAL)?;
         conn.execute_batch(store::REVISION_13_LAYOUT_REMOVAL)?;
         conn.execute_batch(store::REVISION_12_LAYOUT_REMOVAL)?;
@@ -607,6 +608,7 @@ mod tests {
             rejection: None,
             answered_ms: None,
             released: false,
+            asked: None,
         };
         let answered = Entry {
             pending: Pending {
@@ -621,6 +623,7 @@ mod tests {
             rejection: None,
             answered_ms: Some(2),
             released: false,
+            asked: None,
         };
         let tx = conn.transaction()?;
         questions::put(&tx, &pending)?;

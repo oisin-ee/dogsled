@@ -161,6 +161,7 @@ mod tests {
             launch: None,
             autonomous: None,
             decisions: None,
+            ending: None,
         }
     }
 
@@ -500,6 +501,7 @@ mod tests {
             launch: None,
             autonomous: None,
             decisions: None,
+            ending: None,
         };
         let view = view(&board()?, &[review.clone()], &pending, &[blocked_agent], 20);
         assert_eq!(view.count, 4);

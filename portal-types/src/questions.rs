@@ -556,6 +556,100 @@ pub struct Responses {
     /// A rejected interview is a terminal outcome, not an empty answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rejection: Option<Rejection>,
+    /// What the agent reads: `outcome_text` of the form and this outcome.
+    #[serde(default)]
+    pub text: String,
+}
+
+/// What the agent reads when its owner answers or rejects `form`: the answered questions
+/// in the order the form asks them, with their structured data, or the reason of the
+/// rejection.
+#[must_use]
+pub fn outcome_text(
+    form: &QuestionSet,
+    responses: &[ResponseItem],
+    rejection: Option<&Rejection>,
+) -> String {
+    if let Some(rejection) = rejection {
+        let reason = if rejection.reason.is_empty() {
+            "No reason given."
+        } else {
+            rejection.reason.as_str()
+        };
+        return format!(
+            "User rejected the interview. Do not treat this as approval.\n\nReason: {reason}"
+        );
+    }
+    // The last response for a question wins, as the form sends its latest value.
+    let answered: Vec<(&Question, &ResponseItem)> = form
+        .questions
+        .iter()
+        .filter_map(|question| {
+            let response = responses.iter().rev().find(|r| r.id == question.id)?;
+            has_answer(response).then_some((question, response))
+        })
+        .collect();
+    let summary = if answered.is_empty() {
+        "(none)".to_owned()
+    } else {
+        let lines: Vec<String> = answered
+            .iter()
+            .map(|(question, response)| {
+                let mut line =
+                    format!("- {}: {}", question.question, answer_value(&response.value));
+                if let Some(files) = response.attachments.as_ref().filter(|f| !f.is_empty()) {
+                    line = format!("{line} [attachments: {}]", files.join(", "));
+                }
+                line
+            })
+            .collect();
+        let data: Vec<&ResponseItem> = answered.iter().map(|(_, response)| *response).collect();
+        let json = serde_json::to_string_pretty(&data).unwrap_or_default();
+        format!(
+            "{}\n\nStructured response data:\n\n```json\n{json}\n```",
+            lines.join("\n")
+        )
+    };
+    format!("User completed the interview form.\n\nAnswered responses:\n{summary}")
+}
+
+/// A choice the owner picked, with the note the owner added to it.
+fn choice(value: &Value) -> Option<(&str, Option<&str>)> {
+    let option = value.get("option")?.as_str()?;
+    let note = value
+        .get("note")
+        .and_then(Value::as_str)
+        .filter(|n| !n.is_empty());
+    Some((option, note))
+}
+
+/// The value of one answer, as the agent reads it.
+fn answer_value(value: &Value) -> String {
+    match value {
+        Value::Array(items) => items
+            .iter()
+            .map(answer_value)
+            .collect::<Vec<_>>()
+            .join(", "),
+        Value::String(text) => text.clone(),
+        other => match choice(other) {
+            Some((option, Some(note))) => format!("{option} ({note})"),
+            Some((option, None)) => option.to_owned(),
+            None => other.to_string(),
+        },
+    }
+}
+
+fn has_value(value: &Value) -> bool {
+    match value {
+        Value::Array(items) => items.iter().any(has_value),
+        Value::String(text) => !text.trim().is_empty(),
+        other => choice(other).is_some_and(|(option, _)| !option.trim().is_empty()),
+    }
+}
+
+fn has_answer(response: &ResponseItem) -> bool {
+    has_value(&response.value) || response.attachments.as_ref().is_some_and(|f| !f.is_empty())
 }
 
 /// The owner's reason for declining an interview. A reason is optional.
@@ -736,5 +830,36 @@ mod tests {
         let back = serde_json::to_string(&body).expect("the answers again");
         let again: AnswerBody = serde_json::from_str(&back).expect("the answers again");
         assert_eq!(body, again);
+    }
+
+    #[test]
+    fn the_outcome_text_names_custom_answers_in_form_order() {
+        let form: QuestionSet = serde_json::from_value(serde_json::json!({"questions": [
+            {"id": "single", "type": "single", "question": "Which UI?", "options": ["React", "Leptos"]},
+            {"id": "multi", "type": "multi", "question": "Which tools?", "options": ["Rust", "React"]},
+            {"id": "context", "type": "single", "question": "Which language?", "options": ["Rust"]},
+            {"id": "empty", "type": "text", "question": "Anything else?"}
+        ]}))
+        .expect("the form");
+        let responses: Vec<ResponseItem> = serde_json::from_value(serde_json::json!([
+            {"id": "context", "value": {"option": "Rust", "note": "Use it for the UI too."}},
+            {"id": "multi", "value": ["Rust", {"option": "Other", "note": "Dioxus\nKeep the UI in Rust."}]},
+            {"id": "single", "value": {"option": "Other", "note": "Dioxus"}, "attachments": ["/a.png"]},
+            {"id": "empty", "value": " "}
+        ]))
+        .expect("the answers");
+        let text = outcome_text(&form, &responses, None);
+        assert!(text.starts_with(
+            "User completed the interview form.\n\nAnswered responses:\n- Which UI?: Other (Dioxus) [attachments: /a.png]\n- Which tools?: Rust, Other (Dioxus\nKeep the UI in Rust.)\n- Which language?: Rust (Use it for the UI too.)\n\nStructured response data:\n\n```json\n"
+        ), "{text}");
+        assert!(!text.contains("Anything else?") && !text.contains("[object Object]"));
+        assert!(outcome_text(&form, &[], None).ends_with("Answered responses:\n(none)"));
+        let rejected = Rejection {
+            reason: String::new(),
+        };
+        assert_eq!(
+            outcome_text(&form, &responses, Some(&rejected)),
+            "User rejected the interview. Do not treat this as approval.\n\nReason: No reason given."
+        );
     }
 }

@@ -11,6 +11,7 @@ pub mod components;
 mod conversation_events;
 mod conversations;
 mod decisions;
+mod end_state;
 mod files;
 mod highlight;
 mod lead_work;

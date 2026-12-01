@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One line because Herdr refuses newlines in an argument.
-pub const CONTRACT: &str = "End every turn with the native end_turn tool. Its kind says how the turn ends: done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else). Its message is what your owner reads, so put your whole final reply in it and write nothing after it. Commit your changes before done. Use done once, in the turn that completes the whole task. Dogsled closes you after that turn and keeps your branch for the owner to land. Do not use done when you need an answer, cannot continue, or own open children. If a check-in or reminder needs no action, do not call end_turn again: your earlier message stays.";
+pub const CONTRACT: &str = "End every turn with the native end_turn tool. Its kind says how the turn ends: done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else). With ask, give questions: the form your owner answers on the portal. The answer comes to your inbox. Its message is what your owner reads, so put your whole final reply in it and write nothing after it. Commit your changes before done. Use done once, in the turn that completes the whole task. Dogsled closes you after that turn and keeps your branch for the owner to land. Do not use done when you need an answer, cannot continue, or own open children. If a check-in or reminder needs no action, do not call end_turn again: your earlier message stays.";
 
 /// What `end_turn` recorded. The message itself is in the transcript, which is its record.
 #[derive(Debug, Clone, Serialize)]
@@ -19,6 +19,9 @@ pub struct Ended {
     pub mark: Option<Mark>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signal: Option<Signal>,
+    /// The portal question that `ask` posted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub question: Option<String>,
     /// What the agent reads back. A harness that cannot stop the turn must still stop.
     pub note: &'static str,
 }
@@ -32,6 +35,7 @@ pub fn end_turn(
     pane: Result<String>,
     kind: portal_types::agents::EndTurnKind,
     message: &str,
+    questions: Option<portal_types::questions::QuestionSet>,
     now: u64,
 ) -> Result<Ended> {
     use portal_types::agents::EndTurnKind;
@@ -41,10 +45,17 @@ pub fn end_turn(
             "end_turn needs a message: the reply your owner reads".into(),
         ));
     }
+    if kind != EndTurnKind::Ask && questions.is_some() {
+        return Err(Error::Invalid(format!(
+            "end_turn kind {} takes no questions; only ask posts a form",
+            kind.as_str()
+        )));
+    }
     let mut ended = Ended {
         kind,
         mark: None,
         signal: None,
+        question: None,
         note: "Turn ended. Write nothing more.",
     };
     match kind {
@@ -60,13 +71,21 @@ pub fn end_turn(
         EndTurnKind::Done => {
             ended.mark = Some(mark_with(ledger, shell, &pane?, Some(message), now)?);
         }
-        EndTurnKind::Ask | EndTurnKind::Blocked => {
-            let signal_kind = if kind == EndTurnKind::Ask {
-                crate::lifecycle::Signal::Ask
-            } else {
-                crate::lifecycle::Signal::Blocked
-            };
-            ended.signal = Some(signal(ledger, shell, &pane?, signal_kind, message, now)?);
+        EndTurnKind::Ask => {
+            let questions = questions.ok_or_else(|| {
+                Error::Invalid(
+                    "end_turn ask needs questions: the form your owner answers on the portal"
+                        .into(),
+                )
+            })?;
+            let (signal, question) = ask(ledger, shell, &pane?, message, questions, now)?;
+            ended.signal = signal;
+            ended.question = Some(question);
+            ended.note = "Turn ended. Your owner answers the form on the portal, and the answer comes to your inbox. Write nothing more.";
+        }
+        EndTurnKind::Blocked => {
+            let blocked = crate::lifecycle::Signal::Blocked;
+            ended.signal = Some(signal(ledger, shell, &pane?, blocked, message, now)?);
         }
     }
     Ok(ended)
@@ -315,6 +334,7 @@ pub fn observe(ledger: &Ledger, agents: &mut [Agent]) -> Result<()> {
         let owners = owners(ledger)?;
         let leads = crate::lead_store::list(ledger)?;
         for agent in agents {
+            withdraw_unanswered(tx, agent)?;
             // A lead has no completion contract. It still publishes its lifecycle and work.
             if crate::leads::protected(&leads, &agent.pane, agent.terminal_id.as_deref()) {
                 agent.signal = None;
@@ -389,6 +409,23 @@ pub fn observe(ledger: &Ledger, agents: &mut [Agent]) -> Result<()> {
         }
         Ok(())
     })
+}
+
+/// A proven next turn of the same session withdraws the form that `end_turn` ask posted in an
+/// earlier turn and that nobody answered: the agent went on without the answer.
+fn withdraw_unanswered(tx: &rusqlite::Transaction<'_>, agent: &Agent) -> Result<()> {
+    let session = agent.agent_session.as_deref().unwrap_or("");
+    for entry in crate::web_store::questions::asked_open(tx, &agent.pane)? {
+        if entry.pending.session == session
+            && entry
+                .asked
+                .as_ref()
+                .is_some_and(|asked| asked.turn.precedes(agent))
+        {
+            crate::web_store::questions::remove(tx, &entry.pending.id)?;
+        }
+    }
+    Ok(())
 }
 
 pub fn finished(ledger: &Ledger, agents: &[Agent]) -> Result<BTreeSet<String>> {
@@ -509,100 +546,188 @@ pub fn signal(
     if crate::leads::on_pane(ledger, pane, agent.terminal_id.as_deref())?.is_some() {
         return Err(crate::leads::refuse_signal(pane, kind.as_str()));
     }
+    let turn = working_turn(&agent, kind.as_str())?;
+    let item = identity(ledger, pane)?;
+    marks_transaction(ledger, |tx| {
+        record_signal(tx, ledger, &agent, &turn, item, kind, text, now)
+    })
+}
+
+/// The working turn of `agent`, with its harness session, for a call named `call`.
+fn working_turn(agent: &Agent, call: &str) -> Result<(Turn, String)> {
+    let pane = &agent.pane;
     if agent.state != "working" {
         return Err(Error::Invalid(format!(
-            "{pane} is {}; call {} during the working turn",
-            agent.state,
-            kind.as_str()
+            "{pane} is {}; call {call} during the working turn",
+            agent.state
         )));
     }
     let session = agent
         .agent_session
-        .as_ref()
+        .clone()
         .filter(|s| !s.is_empty())
         .ok_or_else(|| unproven(pane))?;
-    let turn = Turn::of_agent(&agent);
-    let item = identity(ledger, pane)?;
-    marks_transaction(ledger, |tx| {
-        let mut marks: Marks = crate::host_store::marks_rows(tx)?;
-        for mark in marks.values().filter(|m| matches(m, &agent)) {
-            if has_done(mark) {
-                return Err(conflict(pane));
-            }
-            if let Some(existing) = &mark.signal
-                && existing.cleared_ms.is_none()
-                && !mark.signal_delivered
-                && existing.turn.same_as(&turn)
-                && existing.kind == kind
-                && existing.text == text
-            {
-                return Ok(existing.clone());
-            }
+    Ok((Turn::of_agent(agent), session))
+}
+
+/// Record the signal in the caller's done transaction. A retry with the same signal in the
+/// same turn returns the first one.
+#[allow(clippy::too_many_arguments)]
+fn record_signal(
+    tx: &rusqlite::Transaction<'_>,
+    ledger: &Ledger,
+    agent: &Agent,
+    (turn, session): &(Turn, String),
+    item: Option<String>,
+    kind: crate::lifecycle::Signal,
+    text: &str,
+    now: u64,
+) -> Result<Signal> {
+    let pane = agent.pane.as_str();
+    let mut marks: Marks = crate::host_store::marks_rows(tx)?;
+    for mark in marks.values().filter(|m| matches(m, agent)) {
+        if has_done(mark) {
+            return Err(conflict(pane));
         }
-        // Read the baseline under the same lock as claims. A first signal must not
-        // miss a claim that completed while it waited for this lock.
-        let claimed: BTreeSet<String> = if let Some(terminal) = &agent.terminal_id {
-            crate::inbox::received(ledger, terminal)?
+        if let Some(existing) = &mark.signal
+            && existing.cleared_ms.is_none()
+            && !mark.signal_delivered
+            && existing.turn.same_as(turn)
+            && existing.kind == kind
+            && existing.text == text
+        {
+            return Ok(existing.clone());
+        }
+    }
+    // Read the baseline under the same lock as claims. A first signal must not
+    // miss a claim that completed while it waited for this lock.
+    let claimed: BTreeSet<String> = if let Some(terminal) = &agent.terminal_id {
+        crate::inbox::received(ledger, terminal)?
+            .into_iter()
+            .filter(|record| {
+                matches!(record.kind.as_str(), "message" | "task" | "answer")
+                    && matches!(
+                        record.state,
+                        crate::inbox::State::Claimed | crate::inbox::State::Delivered
+                    )
+            })
+            .map(|record| record.id)
+            .collect()
+    } else {
+        BTreeSet::new()
+    };
+    let session_hash = crate::unit_transport::digest_hex(session.as_bytes());
+    let signal = Signal {
+        kind,
+        text: text.to_owned(),
+        event_id: format!(
+            "sig-{pane}-{session_hash}-{}-{}-{}",
+            turn.state_change_seq
+                .map_or_else(|| "unknown".into(), |s| s.to_string()),
+            turn.state_since_ms
+                .map_or_else(|| "unknown".into(), |s| s.to_string()),
+            crate::ledger::new_id()
+        ),
+        turn: turn.clone(),
+        session: session.clone(),
+        recorded_ms: now,
+        cleared_ms: None,
+    };
+    let mut mark = Mark {
+        pane: pane.to_owned(),
+        item,
+        session: Some(session.clone()),
+        name: agent.name.clone(),
+        after: None,
+        sealed: None,
+        marked_ms: now,
+        done_turn: None,
+        signal: Some(signal.clone()),
+        signal_history: Vec::new(),
+        signal_inputs: claimed,
+        signal_delivered: false,
+        branch: None,
+        detached: false,
+        reply: None,
+        native_done: false,
+        end_turn_message: None,
+        closed_ms: None,
+        dropped_ms: None,
+    };
+    if let Some(previous) = marks.get(&key(&mark)) {
+        mark.signal_history.clone_from(&previous.signal_history);
+        mark.signal_history.extend(previous.signal.clone());
+        mark.signal_inputs
+            .extend(previous.signal_inputs.iter().cloned());
+    }
+    marks.insert(key(&mark), mark);
+    crate::host_store::replace_marks(tx, &marks)?;
+    Ok(signal)
+}
+
+/// Post the form of `end_turn` ask. A worker also records the `ask` signal, in the same
+/// transaction. A lead has no signals, so it posts only the form. Autonomous mode refuses
+/// the call: the agent decides alone.
+fn ask(
+    ledger: &Ledger,
+    shell: &dyn crate::shell::Shell,
+    pane: &str,
+    text: &str,
+    questions: portal_types::questions::QuestionSet,
+    now: u64,
+) -> Result<(Option<Signal>, String)> {
+    let agent = crate::inbox::local_agent(shell, pane)?;
+    let lead = crate::leads::on_pane(ledger, pane, agent.terminal_id.as_deref())?.is_some();
+    let working = working_turn(&agent, "end_turn ask")?;
+    let terminal = agent
+        .terminal_id
+        .clone()
+        .filter(|terminal| crate::inbox::reader(ledger, terminal).is_ok_and(|r| r.is_some()))
+        .ok_or_else(|| {
+            Error::Invalid(format!(
+                "{pane} has no dogsled inbox reader, so the answer cannot get to it; nothing was recorded"
+            ))
+        })?;
+    let form = crate::web::store::Form::read(portal_types::questions::AskBody {
+        questions,
+        pane: pane.to_owned(),
+        session: working.1.clone(),
+        cwd: agent.cwd.clone().unwrap_or_default(),
+    })?;
+    let item = if lead { None } else { identity(ledger, pane)? };
+    ledger.with_lock(crate::autonomy::REQUEST_LOCK, || {
+        if crate::autonomy::cause_of(ledger, pane)?.is_some() {
+            return Err(Error::Invalid(format!(
+                "autonomous mode is on for {pane}, so nobody answers a form. Decide yourself, record the decision with decide, and continue; nothing was recorded"
+            )));
+        }
+        marks_transaction(ledger, |tx| {
+            let signal = if lead {
+                None
+            } else {
+                Some(record_signal(
+                    tx,
+                    ledger,
+                    &agent,
+                    &working,
+                    item,
+                    crate::lifecycle::Signal::Ask,
+                    text,
+                    now,
+                )?)
+            };
+            let asked = crate::web::store::Asked {
+                terminal,
+                turn: working.0.clone(),
+            };
+            if let Some(open) = crate::web_store::questions::asked_open(tx, pane)?
                 .into_iter()
-                .filter(|record| {
-                    matches!(record.kind.as_str(), "message" | "task")
-                        && matches!(
-                            record.state,
-                            crate::inbox::State::Claimed | crate::inbox::State::Delivered
-                        )
-                })
-                .map(|record| record.id)
-                .collect()
-        } else {
-            BTreeSet::new()
-        };
-        let session_hash = crate::unit_transport::digest_hex(session.as_bytes());
-        let signal = Signal {
-            kind,
-            text: text.to_owned(),
-            event_id: format!(
-                "sig-{pane}-{session_hash}-{}-{}-{}",
-                turn.state_change_seq
-                    .map_or_else(|| "unknown".into(), |s| s.to_string()),
-                turn.state_since_ms
-                    .map_or_else(|| "unknown".into(), |s| s.to_string()),
-                crate::ledger::new_id()
-            ),
-            turn,
-            session: session.clone(),
-            recorded_ms: now,
-            cleared_ms: None,
-        };
-        let mut mark = Mark {
-            pane: pane.to_owned(),
-            item,
-            session: Some(session.clone()),
-            name: agent.name.clone(),
-            after: None,
-            sealed: None,
-            marked_ms: now,
-            done_turn: None,
-            signal: Some(signal.clone()),
-            signal_history: Vec::new(),
-            signal_inputs: claimed,
-            signal_delivered: false,
-            branch: None,
-            detached: false,
-            reply: None,
-            native_done: false,
-            end_turn_message: None,
-            closed_ms: None,
-            dropped_ms: None,
-        };
-        if let Some(previous) = marks.get(&key(&mark)) {
-            mark.signal_history.clone_from(&previous.signal_history);
-            mark.signal_history.extend(previous.signal.clone());
-            mark.signal_inputs
-                .extend(previous.signal_inputs.iter().cloned());
-        }
-        marks.insert(key(&mark), mark);
-        crate::host_store::replace_marks(tx, &marks)?;
-        Ok(signal)
+                .find(|entry| entry.asked.as_ref().is_some_and(|a| a.turn.same_as(&asked.turn)))
+            {
+                return Ok((signal, open.pending.id));
+            }
+            Ok((signal, form.save(tx, ledger, asked, now)?))
+        })
     })
 }
 
