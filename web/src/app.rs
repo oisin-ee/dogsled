@@ -274,6 +274,7 @@ pub enum InboxKind {
     Question,
     Review,
     UnseenWorker,
+    Blocked,
 }
 
 impl InboxKind {
@@ -283,6 +284,7 @@ impl InboxKind {
             Self::Question => "Questions",
             Self::Review => "Plan review",
             Self::UnseenWorker => "Idle",
+            Self::Blocked => "Blocked",
         }
     }
 }
@@ -294,6 +296,7 @@ impl From<ServerInboxKind> for InboxKind {
             ServerInboxKind::Question => Self::Question,
             ServerInboxKind::Review => Self::Review,
             ServerInboxKind::UnseenWorker => Self::UnseenWorker,
+            ServerInboxKind::Blocked => Self::Blocked,
         }
     }
 }
@@ -1575,6 +1578,7 @@ mod shell_tests {
             (ServerInboxKind::Question, InboxKind::Question),
             (ServerInboxKind::Prompt, InboxKind::Prompt),
             (ServerInboxKind::UnseenWorker, InboxKind::UnseenWorker),
+            (ServerInboxKind::Blocked, InboxKind::Blocked),
         ] {
             assert_eq!(InboxKind::from(server), shell);
         }

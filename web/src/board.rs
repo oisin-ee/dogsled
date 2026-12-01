@@ -482,6 +482,7 @@ mod shell_tests {
             launch: None,
             autonomous: None,
             decisions: None,
+            ending: None,
         };
         assert_eq!(agent_title(None, &agent), "fix-portal-titles");
         agent.name = Some("reviewer".to_owned());

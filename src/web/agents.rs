@@ -808,6 +808,7 @@ fn view_of(
         launch: None,
         autonomous: None,
         decisions: None,
+        ending: None,
     }
 }
 

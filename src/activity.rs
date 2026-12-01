@@ -215,6 +215,12 @@ pub fn latest(agent: &str, values: &[Value]) -> Option<Step> {
 /// successful `end_turn` since the newest owner message. Without one, the text of its newest
 /// assistant message. Other tool calls and thinking are not part of it.
 pub fn reply(agent: &str, values: &[Value]) -> Option<String> {
+    final_reply(agent, values).0
+}
+
+/// The agent's final reply, as `reply` reads it, and the `end_turn` kind that pinned it.
+/// A turn that ended without `end_turn` has no kind.
+pub fn final_reply(agent: &str, values: &[Value]) -> (Option<String>, Option<EndTurnKind>) {
     let mut pin = Pin::default();
     let mut current_turn = values;
     for (index, value) in values.iter().enumerate() {
@@ -225,9 +231,14 @@ pub fn reply(agent: &str, values: &[Value]) -> Option<String> {
         }
     }
     if let Some(turn) = pin.pinned() {
-        return Some(turn.text);
+        let kind = turn.pinned();
+        return (Some(turn.text), kind);
     }
-    let values = current_turn;
+    (assistant_text(agent, current_turn), None)
+}
+
+/// The text of the newest assistant message in `values` (newest first).
+fn assistant_text(agent: &str, values: &[Value]) -> Option<String> {
     let texts = |content: &Value| -> Vec<String> {
         if let Some(text) = content.as_str() {
             return vec![text.to_owned()];
@@ -1672,8 +1683,11 @@ mod tests {
         let lines = ended_session(false);
         let newest: Vec<Value> = lines.iter().rev().cloned().collect();
         assert_eq!(
-            reply("pi", &newest).as_deref(),
-            Some("I added `dogsled prune --path`.")
+            final_reply("pi", &newest),
+            (
+                Some("I added `dogsled prune --path`.".to_owned()),
+                Some(EndTurnKind::Reply)
+            )
         );
         let path = transcript(&lines);
         let history = conversation("pi", &path);
@@ -1694,8 +1708,8 @@ mod tests {
         let lines = ended_session(true);
         let newest: Vec<Value> = lines.iter().rev().cloned().collect();
         assert_eq!(
-            reply("pi", &newest).as_deref(),
-            Some("Both are my cargo jobs.")
+            final_reply("pi", &newest),
+            (Some("Both are my cargo jobs.".to_owned()), None)
         );
         let path = transcript(&lines);
         let history = conversation("pi", &path);

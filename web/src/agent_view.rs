@@ -2573,6 +2573,7 @@ mod tests {
             launch: None,
             autonomous: None,
             decisions: None,
+            ending: None,
         }
     }
 
@@ -3059,6 +3060,7 @@ mod tests {
             launch: None,
             autonomous: None,
             decisions: None,
+            ending: None,
         };
         assert!(!is_blocked(&agent));
         agent.blocked = Some(BlockedPrompt {

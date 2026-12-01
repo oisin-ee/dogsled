@@ -125,6 +125,11 @@ fn revise(connection: &mut Connection, from: i64) -> Result<()> {
     }
     if from < 15 {
         tx.execute_batch(crate::web_store::QUESTION_ASKS)?;
+        // Read each transcript again, so its pinned `end_turn` kind is recorded.
+        tx.execute_batch(
+            "ALTER TABLE host_snapshot_probe_agent_panes ADD COLUMN session_ended TEXT;
+             UPDATE host_snapshot_probe_agent_panes SET transcript_modified=NULL WHERE transcript IS NOT NULL;",
+        )?;
     }
     tx.execute_batch(REVISION_SCHEMA)?;
     tx.execute(
@@ -462,9 +467,10 @@ pub(crate) fn items(ledger: &Ledger) -> Result<serde_json::Value> {
     })
 }
 
-/// The table that store revision 15 adds, removed again for older-store tests.
+/// The table and column that store revision 15 adds, removed again for older-store tests.
 #[cfg(test)]
-pub(crate) const REVISION_15_LAYOUT_REMOVAL: &str = "DROP TABLE web_question_asks;";
+pub(crate) const REVISION_15_LAYOUT_REMOVAL: &str = "DROP TABLE web_question_asks;
+     ALTER TABLE host_snapshot_probe_agent_panes DROP COLUMN session_ended;";
 
 /// The column that store revision 14 adds, removed again for older-store tests.
 #[cfg(test)]

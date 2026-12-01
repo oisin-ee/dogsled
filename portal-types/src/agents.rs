@@ -80,6 +80,10 @@ pub struct AgentView {
     /// The recorded decisions of the agent and of the agents it owns. Absent when none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decisions: Option<crate::autonomy::DecisionMark>,
+    /// How the agent's last turn ended. Absent while it works, and for a turn that ended
+    /// with no `end_turn`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ending: Option<EndTurnKind>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

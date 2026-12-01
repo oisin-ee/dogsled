@@ -100,6 +100,32 @@ pub(super) fn merge(
     Some(view)
 }
 
+/// One item for each agent of the fleet whose turn ended with `end_turn` blocked. The fleet
+/// agents carry the ending of every host, so the owner adds these items once, here.
+/// `recorded` gives the time of the blocked signal, when the owner knows it.
+pub(super) fn add_blocked(
+    view: &mut InboxView,
+    agents: &[AgentView],
+    recorded: impl Fn(&AgentView) -> Option<u64>,
+    now: u64,
+) {
+    let blocked = agents
+        .iter()
+        .filter(|agent| agent.ending == Some(portal_types::agents::EndTurnKind::Blocked));
+    view.items.extend(blocked.map(|agent| InboxItem {
+        host: agent.host.clone(),
+        kind: InboxKind::Blocked,
+        id: agent.pane.clone(),
+        revision: 0,
+        pane: agent.pane.clone(),
+        title: agent.said.clone().unwrap_or_else(|| "Blocked".into()),
+        agent_title: agent.name.clone().or_else(|| agent.title.clone()),
+        repository: agent.repository.clone(),
+        age_ms: recorded(agent).map_or(0, |at| now.saturating_sub(at)),
+    }));
+    view.count = view.items.len();
+}
+
 #[cfg(test)]
 pub(crate) fn view(
     board: &BoardView,
@@ -242,4 +268,48 @@ fn review_title(review: &Review) -> String {
         });
     let revision = latest.map_or(0, |revision| revision.n);
     format!("{title}, revision {revision}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use portal_types::agents::EndTurnKind;
+
+    #[test]
+    fn a_blocked_ending_is_one_inbox_item_with_its_message() {
+        let agent = |pane: &str, ending: Option<EndTurnKind>| AgentView {
+            host: "mac".into(),
+            pane: pane.into(),
+            name: Some("writer".into()),
+            title: None,
+            model: None,
+            said: Some("The CI token expired.".into()),
+            agent: None,
+            state: "idle".into(),
+            cwd: None,
+            repository: Some("o/r".into()),
+            blocked: None,
+            reply: None,
+            launch: None,
+            autonomous: None,
+            decisions: None,
+            ending,
+        };
+        let agents = [
+            agent("w1:p1", Some(EndTurnKind::Blocked)),
+            agent("w1:p2", Some(EndTurnKind::Ask)),
+            agent("w1:p3", None),
+        ];
+        let mut view = InboxView::default();
+        add_blocked(&mut view, &agents, |_| Some(400), 1_000);
+        assert_eq!(view.count, 1);
+        let item = &view.items[0];
+        assert_eq!(
+            (item.kind, item.host.as_str(), item.pane.as_str()),
+            (InboxKind::Blocked, "mac", "w1:p1")
+        );
+        assert_eq!(item.title, "The CI token expired.");
+        assert_eq!(item.agent_title.as_deref(), Some("writer"));
+        assert_eq!(item.age_ms, 600);
+    }
 }

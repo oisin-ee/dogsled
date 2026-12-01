@@ -394,6 +394,7 @@
         {
           "agent": "pi",
           "cwd": "/fixture/context/worker",
+          "ending": "done",
           "host": "local",
           "name": "worker",
           "pane": "w2:p1",
@@ -933,6 +934,7 @@
           {
             "agent": "pi",
             "cwd": "/fixture/context/worker",
+            "ending": "done",
             "host": "local",
             "name": "worker",
             "pane": "w2:p1",

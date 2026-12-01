@@ -86,6 +86,7 @@ r#"CREATE TABLE host_snapshot_probe_agent_panes (
  session_activity TEXT,
  session_said TEXT,
  session_reply_id TEXT,
+ session_ended TEXT,
  worktree_present INTEGER NOT NULL CHECK(worktree_present IN (0,1)),
  worktree_path TEXT,
  worktree_branch TEXT,
@@ -785,6 +786,13 @@ fn put_snapshot_probe_agent_panes(
         columns.text("session_activity", Some(value));
     }
     columns.text("session_said", value.session.said.as_deref());
+    columns.text(
+        "session_ended",
+        value
+            .session
+            .ended
+            .map(portal_types::agents::EndTurnKind::as_str),
+    );
     columns.flag("worktree_present", value.worktree.is_some());
     if let Some(value) = &value.worktree {
         columns.text("worktree_path", Some(&value.path));
@@ -855,6 +863,9 @@ fn load_snapshot_probe_agent_panes(
                     activity: rows::text(row, "session_activity")?,
                     said: rows::text(row, "session_said")?,
                     reply_id: rows::text(row, "session_reply_id")?,
+                    ended: rows::text(row, "session_ended")?
+                        .map(|kind| kind.parse().map_err(crate::error::Error::Invalid))
+                        .transpose()?,
                 },
                 worktree: if row.get::<_, Option<bool>>("worktree_present")? == Some(true) {
                     Some(crate::facts::Worktree {
