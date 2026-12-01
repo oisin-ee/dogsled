@@ -1,0 +1,3139 @@
+{
+  "fileName": "end-turn-states",
+  "look": {
+    "theme": "internet-blue",
+    "paper": "subtle",
+    "font": "hand",
+    "grid": true
+  },
+  "nodes": {
+    "a-label": {
+      "seed": 1,
+      "id": "a-label",
+      "w": 1440,
+      "h": 28,
+      "fontSize": 18,
+      "text": "End-turn states · Desktop · lead waiting on workers · 1440×900",
+      "x": 0,
+      "y": -40,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-frame": {
+      "seed": 2,
+      "id": "a-frame",
+      "w": 1440,
+      "h": 900,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 0,
+      "y": 0,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "a-top": {
+      "seed": 3,
+      "id": "a-top",
+      "w": 1440,
+      "h": 44,
+      "shape": "rect",
+      "fill": "light",
+      "x": 0,
+      "y": 0,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-brand": {
+      "seed": 4,
+      "id": "a-brand",
+      "w": 120,
+      "h": 24,
+      "fontSize": 15,
+      "text": "Dogsled",
+      "x": 16,
+      "y": 12,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-hosts": {
+      "seed": 5,
+      "id": "a-hosts",
+      "w": 240,
+      "h": 18,
+      "fontSize": 12,
+      "text": "local 6/12 · momokaya-2 · mac",
+      "x": 1180,
+      "y": 13,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-side": {
+      "seed": 6,
+      "id": "a-side",
+      "w": 292,
+      "h": 856,
+      "shape": "rect",
+      "fill": "light",
+      "x": 0,
+      "y": 44,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-ny": {
+      "seed": 7,
+      "id": "a-ny",
+      "w": 120,
+      "h": 20,
+      "fontSize": 12,
+      "text": "Needs you",
+      "x": 16,
+      "y": 56,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-ny-n": {
+      "seed": 8,
+      "id": "a-ny-n",
+      "w": 30,
+      "h": 20,
+      "x": 250,
+      "y": 54,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "badge",
+      "props": {
+        "label": "2",
+        "variant": "outline",
+        "dot": false
+      }
+    },
+    "a-c1": {
+      "seed": 9,
+      "id": "a-c1",
+      "w": 276,
+      "h": 112,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 8,
+      "y": 82,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-c1-edge": {
+      "seed": 10,
+      "id": "a-c1-edge",
+      "w": 4,
+      "h": 112,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 8,
+      "y": 82,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-c1-g": {
+      "seed": 11,
+      "id": "a-c1-g",
+      "w": 14,
+      "h": 14,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 20,
+      "y": 92,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-c1-g-q": {
+      "seed": 12,
+      "id": "a-c1-g-q",
+      "w": 14,
+      "h": 16,
+      "fontSize": 11,
+      "text": "?",
+      "x": 20,
+      "y": 91,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-c1-k": {
+      "seed": 13,
+      "id": "a-c1-k",
+      "w": 230,
+      "h": 18,
+      "fontSize": 12,
+      "text": "dogsled · 2m",
+      "x": 40,
+      "y": 90,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-c1-t": {
+      "seed": 14,
+      "id": "a-c1-t",
+      "w": 256,
+      "h": 20,
+      "fontSize": 13,
+      "text": "Which lease owner wins on restore?",
+      "x": 20,
+      "y": 112,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-c1-a": {
+      "seed": 15,
+      "id": "a-c1-a",
+      "w": 256,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Lease migration",
+      "x": 20,
+      "y": 132,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-c1-b": {
+      "seed": 16,
+      "id": "a-c1-b",
+      "w": 86,
+      "h": 28,
+      "x": 20,
+      "y": 156,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Answer",
+        "variant": "filled",
+        "size": "sm",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "a-c2": {
+      "seed": 17,
+      "id": "a-c2",
+      "w": 276,
+      "h": 84,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 8,
+      "y": 202,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-c2-edge": {
+      "seed": 18,
+      "id": "a-c2-edge",
+      "w": 4,
+      "h": 84,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 8,
+      "y": 202,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-c2-g": {
+      "seed": 19,
+      "id": "a-c2-g",
+      "w": 14,
+      "h": 14,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 20,
+      "y": 212,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-c2-g-x": {
+      "seed": 20,
+      "id": "a-c2-g-x",
+      "w": 14,
+      "h": 16,
+      "fontSize": 11,
+      "text": "!",
+      "x": 20,
+      "y": 211,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-c2-k": {
+      "seed": 21,
+      "id": "a-c2-k",
+      "w": 230,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Worker · dogsled · 14m",
+      "x": 40,
+      "y": 210,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-c2-t": {
+      "seed": 22,
+      "id": "a-c2-t",
+      "w": 256,
+      "h": 20,
+      "fontSize": 13,
+      "text": "rondo lifecycle lock held",
+      "x": 20,
+      "y": 232,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-c2-a": {
+      "seed": 23,
+      "id": "a-c2-a",
+      "w": 256,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Portal snappy S6 › retention worker",
+      "x": 20,
+      "y": 252,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-g1": {
+      "seed": 24,
+      "id": "a-g1",
+      "w": 160,
+      "h": 20,
+      "fontSize": 12,
+      "text": "dogsled",
+      "x": 16,
+      "y": 300,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-g1-n": {
+      "seed": 25,
+      "id": "a-g1-n",
+      "w": 40,
+      "h": 20,
+      "fontSize": 12,
+      "text": "3",
+      "x": 240,
+      "y": 300,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-r1-g": {
+      "seed": 26,
+      "id": "a-r1-g",
+      "w": 8,
+      "h": 8,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 17,
+      "y": 332,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-r1-t": {
+      "seed": 27,
+      "id": "a-r1-t",
+      "w": 180,
+      "h": 20,
+      "fontSize": 13,
+      "text": "Portal unread dots",
+      "x": 36,
+      "y": 326,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-r1-s": {
+      "seed": 28,
+      "id": "a-r1-s",
+      "w": 240,
+      "h": 18,
+      "fontSize": 12,
+      "text": "cargo test -p web",
+      "x": 36,
+      "y": 344,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-r1-p": {
+      "seed": 29,
+      "id": "a-r1-p",
+      "w": 40,
+      "h": 18,
+      "fontSize": 11,
+      "text": "3/7",
+      "x": 230,
+      "y": 327,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "faint",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-r2-g": {
+      "seed": 30,
+      "id": "a-r2-g",
+      "w": 8,
+      "h": 8,
+      "shape": "ellipse",
+      "fill": "none",
+      "x": 17,
+      "y": 378,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "a-r2-t": {
+      "seed": 31,
+      "id": "a-r2-t",
+      "w": 180,
+      "h": 20,
+      "fontSize": 13,
+      "text": "Fix CI flake",
+      "x": 36,
+      "y": 372,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-r2-s": {
+      "seed": 32,
+      "id": "a-r2-s",
+      "w": 240,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Fixed the retry race in jobs.rs",
+      "x": 36,
+      "y": 390,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-r2-u": {
+      "seed": 33,
+      "id": "a-r2-u",
+      "w": 10,
+      "h": 10,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 266,
+      "y": 377,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-r3-sel": {
+      "seed": 34,
+      "id": "a-r3-sel",
+      "w": 280,
+      "h": 44,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 6,
+      "y": 414,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-r3-g": {
+      "seed": 35,
+      "id": "a-r3-g",
+      "w": 14,
+      "h": 14,
+      "shape": "ellipse",
+      "fill": "none",
+      "x": 14,
+      "y": 421,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "a-r3-g-c": {
+      "seed": 36,
+      "id": "a-r3-g-c",
+      "w": 4,
+      "h": 4,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 19,
+      "y": 426,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-r3-t": {
+      "seed": 37,
+      "id": "a-r3-t",
+      "w": 180,
+      "h": 20,
+      "fontSize": 13,
+      "text": "Portal snappy S6",
+      "x": 36,
+      "y": 418,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-r3-s": {
+      "seed": 38,
+      "id": "a-r3-s",
+      "w": 240,
+      "h": 18,
+      "fontSize": 12,
+      "text": "S6-P3 split into four workers",
+      "x": 36,
+      "y": 436,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-r3-p-0": {
+      "seed": 39,
+      "id": "a-r3-p-0",
+      "w": 6,
+      "h": 6,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 236,
+      "y": 425,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-r3-p-1": {
+      "seed": 40,
+      "id": "a-r3-p-1",
+      "w": 6,
+      "h": 6,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 245,
+      "y": 425,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-r3-p-2": {
+      "seed": 41,
+      "id": "a-r3-p-2",
+      "w": 6,
+      "h": 6,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 254,
+      "y": 425,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-r3-p-3": {
+      "seed": 42,
+      "id": "a-r3-p-3",
+      "w": 6,
+      "h": 6,
+      "shape": "ellipse",
+      "fill": "light",
+      "x": 263,
+      "y": 425,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "a-g2": {
+      "seed": 43,
+      "id": "a-g2",
+      "w": 160,
+      "h": 20,
+      "fontSize": 12,
+      "text": "rondo",
+      "x": 16,
+      "y": 472,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-g2-n": {
+      "seed": 44,
+      "id": "a-g2-n",
+      "w": 40,
+      "h": 20,
+      "fontSize": 12,
+      "text": "1",
+      "x": 240,
+      "y": 472,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-r4-g": {
+      "seed": 45,
+      "id": "a-r4-g",
+      "w": 8,
+      "h": 8,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 17,
+      "y": 504,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-r4-t": {
+      "seed": 46,
+      "id": "a-r4-t",
+      "w": 180,
+      "h": 20,
+      "fontSize": 13,
+      "text": "Retention lane",
+      "x": 36,
+      "y": 498,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-r4-s": {
+      "seed": 47,
+      "id": "a-r4-s",
+      "w": 240,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Holding the lifecycle lock",
+      "x": 36,
+      "y": 516,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-r4-p": {
+      "seed": 48,
+      "id": "a-r4-p",
+      "w": 40,
+      "h": 18,
+      "fontSize": 11,
+      "text": "1/4",
+      "x": 230,
+      "y": 499,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "faint",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-h": {
+      "seed": 49,
+      "id": "a-h",
+      "w": 500,
+      "h": 28,
+      "fontSize": 18,
+      "text": "Portal snappy S6",
+      "x": 308,
+      "y": 56,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-hm": {
+      "seed": 50,
+      "id": "a-hm",
+      "w": 500,
+      "h": 18,
+      "fontSize": 12,
+      "text": "dogsled · local · feat/portal-snappy-s6",
+      "x": 308,
+      "y": 84,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-own": {
+      "seed": 51,
+      "id": "a-own",
+      "w": 380,
+      "h": 44,
+      "shape": "rect",
+      "fill": "light",
+      "x": 622,
+      "y": 120,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-own-t": {
+      "seed": 52,
+      "id": "a-own-t",
+      "w": 360,
+      "h": 20,
+      "fontSize": 13,
+      "text": "Split S6-P3 and start the workers.",
+      "x": 636,
+      "y": 132,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-fold": {
+      "seed": 53,
+      "id": "a-fold",
+      "w": 648,
+      "h": 36,
+      "shape": "rect",
+      "fill": "light",
+      "x": 354,
+      "y": 180,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-fold-t": {
+      "seed": 54,
+      "id": "a-fold-t",
+      "w": 600,
+      "h": 20,
+      "fontSize": 12,
+      "text": "Worked for 12m · 4 thoughts · 31 tool calls",
+      "x": 368,
+      "y": 188,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-rep-time": {
+      "seed": 55,
+      "id": "a-rep-time",
+      "w": 44,
+      "h": 18,
+      "fontSize": 11,
+      "text": "10:42",
+      "x": 308,
+      "y": 236,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "faint",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-rep-g": {
+      "seed": 56,
+      "id": "a-rep-g",
+      "w": 14,
+      "h": 14,
+      "shape": "ellipse",
+      "fill": "none",
+      "x": 354,
+      "y": 237,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "a-rep-g-c": {
+      "seed": 57,
+      "id": "a-rep-g-c",
+      "w": 4,
+      "h": 4,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 359,
+      "y": 242,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-rep-a": {
+      "seed": 58,
+      "id": "a-rep-a",
+      "w": 300,
+      "h": 20,
+      "fontSize": 13,
+      "text": "Pi · lead",
+      "x": 376,
+      "y": 234,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-rep-m": {
+      "seed": 59,
+      "id": "a-rep-m",
+      "w": 640,
+      "h": 60,
+      "fontSize": 15,
+      "text": "S6-P3 is split into four workers. I am waiting on them; the retention worker is blocked on the rondo lock.",
+      "x": 354,
+      "y": 260,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-rep-note": {
+      "seed": 60,
+      "id": "a-rep-note",
+      "w": 640,
+      "h": 18,
+      "fontSize": 12,
+      "text": "The end-state glyph replaces today's text badge (\"Waiting\").",
+      "x": 354,
+      "y": 330,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "faint",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-comp": {
+      "seed": 61,
+      "id": "a-comp",
+      "w": 716,
+      "h": 84,
+      "shape": "rect",
+      "fill": "light",
+      "x": 308,
+      "y": 800,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "a-comp-t": {
+      "seed": 62,
+      "id": "a-comp-t",
+      "w": 300,
+      "h": 20,
+      "fontSize": 13,
+      "text": "Reply to the lead…",
+      "x": 322,
+      "y": 812,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "faint",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-comp-send": {
+      "seed": 63,
+      "id": "a-comp-send",
+      "w": 80,
+      "h": 30,
+      "x": 928,
+      "y": 844,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Send",
+        "variant": "filled",
+        "size": "md",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "a-right": {
+      "seed": 64,
+      "id": "a-right",
+      "w": 400,
+      "h": 856,
+      "shape": "rect",
+      "fill": "light",
+      "x": 1040,
+      "y": 44,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-now-g": {
+      "seed": 65,
+      "id": "a-now-g",
+      "w": 14,
+      "h": 14,
+      "shape": "ellipse",
+      "fill": "none",
+      "x": 1056,
+      "y": 62,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "a-now-g-c": {
+      "seed": 66,
+      "id": "a-now-g-c",
+      "w": 4,
+      "h": 4,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 1061,
+      "y": 67,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-now-t": {
+      "seed": 67,
+      "id": "a-now-t",
+      "w": 340,
+      "h": 20,
+      "fontSize": 13,
+      "text": "Waiting on its workers",
+      "x": 1078,
+      "y": 58,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-now-p-0": {
+      "seed": 68,
+      "id": "a-now-p-0",
+      "w": 6,
+      "h": 6,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 1078,
+      "y": 84,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-now-p-1": {
+      "seed": 69,
+      "id": "a-now-p-1",
+      "w": 6,
+      "h": 6,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 1087,
+      "y": 84,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-now-p-2": {
+      "seed": 70,
+      "id": "a-now-p-2",
+      "w": 6,
+      "h": 6,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 1096,
+      "y": 84,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-now-p-3": {
+      "seed": 71,
+      "id": "a-now-p-3",
+      "w": 6,
+      "h": 6,
+      "shape": "ellipse",
+      "fill": "light",
+      "x": 1105,
+      "y": 84,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "a-tabs": {
+      "seed": 72,
+      "id": "a-tabs",
+      "w": 368,
+      "h": 36,
+      "x": 1056,
+      "y": 108,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "tabs",
+      "props": {
+        "labels": "Todos 4/9, Workers 4, Files, Decisions",
+        "active": 2
+      }
+    },
+    "a-w-ny": {
+      "seed": 73,
+      "id": "a-w-ny",
+      "w": 200,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Needs you",
+      "x": 1056,
+      "y": 160,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-w1-g": {
+      "seed": 74,
+      "id": "a-w1-g",
+      "w": 14,
+      "h": 14,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 1060,
+      "y": 185,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-w1-g-x": {
+      "seed": 75,
+      "id": "a-w1-g-x",
+      "w": 14,
+      "h": 16,
+      "fontSize": 11,
+      "text": "!",
+      "x": 1060,
+      "y": 184,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-w1-t": {
+      "seed": 76,
+      "id": "a-w1-t",
+      "w": 330,
+      "h": 20,
+      "fontSize": 13,
+      "text": "retention worker",
+      "x": 1082,
+      "y": 182,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-w1-s": {
+      "seed": 77,
+      "id": "a-w1-s",
+      "w": 330,
+      "h": 18,
+      "fontSize": 12,
+      "text": "rondo lifecycle lock held · 14m",
+      "x": 1082,
+      "y": 200,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-w-wk": {
+      "seed": 78,
+      "id": "a-w-wk",
+      "w": 200,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Working",
+      "x": 1056,
+      "y": 232,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-w2-g": {
+      "seed": 79,
+      "id": "a-w2-g",
+      "w": 8,
+      "h": 8,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 1063,
+      "y": 260,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-w2-t": {
+      "seed": 80,
+      "id": "a-w2-t",
+      "w": 330,
+      "h": 20,
+      "fontSize": 13,
+      "text": "observation worker",
+      "x": 1082,
+      "y": 254,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-w2-s": {
+      "seed": 81,
+      "id": "a-w2-s",
+      "w": 330,
+      "h": 18,
+      "fontSize": 12,
+      "text": "cargo test -p dogsled observation · 6m",
+      "x": 1082,
+      "y": 272,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-w3-g": {
+      "seed": 82,
+      "id": "a-w3-g",
+      "w": 8,
+      "h": 8,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 1063,
+      "y": 304,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-w3-t": {
+      "seed": 83,
+      "id": "a-w3-t",
+      "w": 330,
+      "h": 20,
+      "fontSize": 13,
+      "text": "wire worker",
+      "x": 1082,
+      "y": 298,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-w3-s": {
+      "seed": 84,
+      "id": "a-w3-s",
+      "w": 330,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Editing portal-types/src/inbox.rs · 4m",
+      "x": 1082,
+      "y": 316,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-w-dn": {
+      "seed": 85,
+      "id": "a-w-dn",
+      "w": 200,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Done",
+      "x": 1056,
+      "y": 348,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-w4-g": {
+      "seed": 86,
+      "id": "a-w4-g",
+      "w": 14,
+      "h": 14,
+      "shape": "ellipse",
+      "fill": "light",
+      "x": 1060,
+      "y": 373,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "a-w4-g-v": {
+      "seed": 87,
+      "id": "a-w4-g-v",
+      "w": 14,
+      "h": 16,
+      "fontSize": 11,
+      "text": "v",
+      "x": 1060,
+      "y": 372,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-w4-t": {
+      "seed": 88,
+      "id": "a-w4-t",
+      "w": 330,
+      "h": 20,
+      "fontSize": 13,
+      "text": "store revision worker",
+      "x": 1082,
+      "y": 370,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "a-w4-s": {
+      "seed": 89,
+      "id": "a-w4-s",
+      "w": 330,
+      "h": 18,
+      "fontSize": 12,
+      "text": "feat/s6-store · 1 to land",
+      "x": 1082,
+      "y": 388,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-label": {
+      "seed": 90,
+      "id": "b-label",
+      "w": 1440,
+      "h": 28,
+      "fontSize": 18,
+      "text": "End-turn states · Desktop · ask card open · 1440×900",
+      "x": 1600,
+      "y": -40,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-frame": {
+      "seed": 91,
+      "id": "b-frame",
+      "w": 1440,
+      "h": 900,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 1600,
+      "y": 0,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "b-top": {
+      "seed": 92,
+      "id": "b-top",
+      "w": 1440,
+      "h": 44,
+      "shape": "rect",
+      "fill": "light",
+      "x": 1600,
+      "y": 0,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-brand": {
+      "seed": 93,
+      "id": "b-brand",
+      "w": 120,
+      "h": 24,
+      "fontSize": 15,
+      "text": "Dogsled",
+      "x": 1616,
+      "y": 12,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-hosts": {
+      "seed": 94,
+      "id": "b-hosts",
+      "w": 240,
+      "h": 18,
+      "fontSize": 12,
+      "text": "local 6/12 · momokaya-2 · mac",
+      "x": 2780,
+      "y": 13,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-side": {
+      "seed": 95,
+      "id": "b-side",
+      "w": 292,
+      "h": 856,
+      "shape": "rect",
+      "fill": "light",
+      "x": 1600,
+      "y": 44,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-ny": {
+      "seed": 96,
+      "id": "b-ny",
+      "w": 120,
+      "h": 20,
+      "fontSize": 12,
+      "text": "Needs you",
+      "x": 1616,
+      "y": 56,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-ny-n": {
+      "seed": 97,
+      "id": "b-ny-n",
+      "w": 30,
+      "h": 20,
+      "x": 1850,
+      "y": 54,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "badge",
+      "props": {
+        "label": "2",
+        "variant": "outline",
+        "dot": false
+      }
+    },
+    "b-c1": {
+      "seed": 98,
+      "id": "b-c1",
+      "w": 276,
+      "h": 112,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 1608,
+      "y": 82,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-c1-edge": {
+      "seed": 99,
+      "id": "b-c1-edge",
+      "w": 4,
+      "h": 112,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 1608,
+      "y": 82,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-c1-g": {
+      "seed": 100,
+      "id": "b-c1-g",
+      "w": 14,
+      "h": 14,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 1620,
+      "y": 92,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-c1-g-q": {
+      "seed": 101,
+      "id": "b-c1-g-q",
+      "w": 14,
+      "h": 16,
+      "fontSize": 11,
+      "text": "?",
+      "x": 1620,
+      "y": 91,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-c1-k": {
+      "seed": 102,
+      "id": "b-c1-k",
+      "w": 230,
+      "h": 18,
+      "fontSize": 12,
+      "text": "dogsled · 2m",
+      "x": 1640,
+      "y": 90,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-c1-t": {
+      "seed": 103,
+      "id": "b-c1-t",
+      "w": 256,
+      "h": 20,
+      "fontSize": 13,
+      "text": "Which lease owner wins on restore?",
+      "x": 1620,
+      "y": 112,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-c1-a": {
+      "seed": 104,
+      "id": "b-c1-a",
+      "w": 256,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Lease migration",
+      "x": 1620,
+      "y": 132,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-c1-b": {
+      "seed": 105,
+      "id": "b-c1-b",
+      "w": 86,
+      "h": 28,
+      "x": 1620,
+      "y": 156,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Answer",
+        "variant": "filled",
+        "size": "sm",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "b-c2": {
+      "seed": 106,
+      "id": "b-c2",
+      "w": 276,
+      "h": 84,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 1608,
+      "y": 202,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-c2-edge": {
+      "seed": 107,
+      "id": "b-c2-edge",
+      "w": 4,
+      "h": 84,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 1608,
+      "y": 202,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-c2-g": {
+      "seed": 108,
+      "id": "b-c2-g",
+      "w": 14,
+      "h": 14,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 1620,
+      "y": 212,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-c2-g-x": {
+      "seed": 109,
+      "id": "b-c2-g-x",
+      "w": 14,
+      "h": 16,
+      "fontSize": 11,
+      "text": "!",
+      "x": 1620,
+      "y": 211,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-c2-k": {
+      "seed": 110,
+      "id": "b-c2-k",
+      "w": 230,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Worker · dogsled · 14m",
+      "x": 1640,
+      "y": 210,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-c2-t": {
+      "seed": 111,
+      "id": "b-c2-t",
+      "w": 256,
+      "h": 20,
+      "fontSize": 13,
+      "text": "rondo lifecycle lock held",
+      "x": 1620,
+      "y": 232,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-c2-a": {
+      "seed": 112,
+      "id": "b-c2-a",
+      "w": 256,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Portal snappy S6 › retention worker",
+      "x": 1620,
+      "y": 252,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-g1": {
+      "seed": 113,
+      "id": "b-g1",
+      "w": 160,
+      "h": 20,
+      "fontSize": 12,
+      "text": "dogsled",
+      "x": 1616,
+      "y": 300,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-g1-n": {
+      "seed": 114,
+      "id": "b-g1-n",
+      "w": 40,
+      "h": 20,
+      "fontSize": 12,
+      "text": "3",
+      "x": 1840,
+      "y": 300,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-r1-g": {
+      "seed": 115,
+      "id": "b-r1-g",
+      "w": 8,
+      "h": 8,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 1617,
+      "y": 332,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-r1-t": {
+      "seed": 116,
+      "id": "b-r1-t",
+      "w": 180,
+      "h": 20,
+      "fontSize": 13,
+      "text": "Portal unread dots",
+      "x": 1636,
+      "y": 326,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-r1-s": {
+      "seed": 117,
+      "id": "b-r1-s",
+      "w": 240,
+      "h": 18,
+      "fontSize": 12,
+      "text": "cargo test -p web",
+      "x": 1636,
+      "y": 344,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-r1-p": {
+      "seed": 118,
+      "id": "b-r1-p",
+      "w": 40,
+      "h": 18,
+      "fontSize": 11,
+      "text": "3/7",
+      "x": 1830,
+      "y": 327,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "ink": "faint",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-r2-g": {
+      "seed": 119,
+      "id": "b-r2-g",
+      "w": 8,
+      "h": 8,
+      "shape": "ellipse",
+      "fill": "none",
+      "x": 1617,
+      "y": 378,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "b-r2-t": {
+      "seed": 120,
+      "id": "b-r2-t",
+      "w": 180,
+      "h": 20,
+      "fontSize": 13,
+      "text": "Fix CI flake",
+      "x": 1636,
+      "y": 372,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-r2-s": {
+      "seed": 121,
+      "id": "b-r2-s",
+      "w": 240,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Fixed the retry race in jobs.rs",
+      "x": 1636,
+      "y": 390,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-r2-u": {
+      "seed": 122,
+      "id": "b-r2-u",
+      "w": 10,
+      "h": 10,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 1866,
+      "y": 377,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-r3-g": {
+      "seed": 123,
+      "id": "b-r3-g",
+      "w": 14,
+      "h": 14,
+      "shape": "ellipse",
+      "fill": "none",
+      "x": 1614,
+      "y": 421,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "b-r3-g-c": {
+      "seed": 124,
+      "id": "b-r3-g-c",
+      "w": 4,
+      "h": 4,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 1619,
+      "y": 426,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-r3-t": {
+      "seed": 125,
+      "id": "b-r3-t",
+      "w": 180,
+      "h": 20,
+      "fontSize": 13,
+      "text": "Portal snappy S6",
+      "x": 1636,
+      "y": 418,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-r3-s": {
+      "seed": 126,
+      "id": "b-r3-s",
+      "w": 240,
+      "h": 18,
+      "fontSize": 12,
+      "text": "S6-P3 split into four workers",
+      "x": 1636,
+      "y": 436,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-r3-p-0": {
+      "seed": 127,
+      "id": "b-r3-p-0",
+      "w": 6,
+      "h": 6,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 1836,
+      "y": 425,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-r3-p-1": {
+      "seed": 128,
+      "id": "b-r3-p-1",
+      "w": 6,
+      "h": 6,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 1845,
+      "y": 425,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-r3-p-2": {
+      "seed": 129,
+      "id": "b-r3-p-2",
+      "w": 6,
+      "h": 6,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 1854,
+      "y": 425,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-r3-p-3": {
+      "seed": 130,
+      "id": "b-r3-p-3",
+      "w": 6,
+      "h": 6,
+      "shape": "ellipse",
+      "fill": "light",
+      "x": 1863,
+      "y": 425,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "b-g2": {
+      "seed": 131,
+      "id": "b-g2",
+      "w": 160,
+      "h": 20,
+      "fontSize": 12,
+      "text": "rondo",
+      "x": 1616,
+      "y": 472,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-g2-n": {
+      "seed": 132,
+      "id": "b-g2-n",
+      "w": 40,
+      "h": 20,
+      "fontSize": 12,
+      "text": "1",
+      "x": 1840,
+      "y": 472,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-r4-g": {
+      "seed": 133,
+      "id": "b-r4-g",
+      "w": 8,
+      "h": 8,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 1617,
+      "y": 504,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-r4-t": {
+      "seed": 134,
+      "id": "b-r4-t",
+      "w": 180,
+      "h": 20,
+      "fontSize": 13,
+      "text": "Retention lane",
+      "x": 1636,
+      "y": 498,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-r4-s": {
+      "seed": 135,
+      "id": "b-r4-s",
+      "w": 240,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Holding the lifecycle lock",
+      "x": 1636,
+      "y": 516,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-r4-p": {
+      "seed": 136,
+      "id": "b-r4-p",
+      "w": 40,
+      "h": 18,
+      "fontSize": 11,
+      "text": "1/4",
+      "x": 1830,
+      "y": 499,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "ink": "faint",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-h-g": {
+      "seed": 137,
+      "id": "b-h-g",
+      "w": 14,
+      "h": 14,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 1908,
+      "y": 62,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-h-g-q": {
+      "seed": 138,
+      "id": "b-h-g-q",
+      "w": 14,
+      "h": 16,
+      "fontSize": 11,
+      "text": "?",
+      "x": 1908,
+      "y": 61,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-h": {
+      "seed": 139,
+      "id": "b-h",
+      "w": 500,
+      "h": 28,
+      "fontSize": 18,
+      "text": "Lease migration",
+      "x": 1930,
+      "y": 56,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-hm": {
+      "seed": 140,
+      "id": "b-hm",
+      "w": 600,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Asked 2m ago · the form came from end_turn ask",
+      "x": 1908,
+      "y": 84,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-msg": {
+      "seed": 141,
+      "id": "b-msg",
+      "w": 680,
+      "h": 44,
+      "fontSize": 15,
+      "text": "The restore path has two lease owners. I need you to pick one before I migrate.",
+      "x": 1908,
+      "y": 116,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-form": {
+      "seed": 142,
+      "id": "b-form",
+      "w": 700,
+      "h": 360,
+      "shape": "rect",
+      "fill": "light",
+      "x": 1908,
+      "y": 172,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "b-q1": {
+      "seed": 143,
+      "id": "b-q1",
+      "w": 660,
+      "h": 22,
+      "fontSize": 15,
+      "text": "Which lease owner wins on restore?",
+      "x": 1924,
+      "y": 188,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-o1": {
+      "seed": 144,
+      "id": "b-o1",
+      "w": 400,
+      "h": 24,
+      "x": 1924,
+      "y": 222,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "radio",
+      "props": {
+        "label": "The stored owner (Recommended)",
+        "checked": true
+      }
+    },
+    "b-o2": {
+      "seed": 145,
+      "id": "b-o2",
+      "w": 400,
+      "h": 24,
+      "x": 1924,
+      "y": 252,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "radio",
+      "props": {
+        "label": "The live terminal",
+        "checked": false
+      }
+    },
+    "b-o3": {
+      "seed": 146,
+      "id": "b-o3",
+      "w": 400,
+      "h": 24,
+      "x": 1924,
+      "y": 282,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "radio",
+      "props": {
+        "label": "Other…",
+        "checked": false
+      }
+    },
+    "b-q2": {
+      "seed": 147,
+      "id": "b-q2",
+      "w": 660,
+      "h": 22,
+      "fontSize": 15,
+      "text": "Anything the agent should know?",
+      "x": 1924,
+      "y": 324,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-t2": {
+      "seed": 148,
+      "id": "b-t2",
+      "w": 660,
+      "h": 90,
+      "x": 1924,
+      "y": 352,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "textarea",
+      "props": {
+        "label": "Message",
+        "showLabel": false,
+        "placeholder": "Optional note"
+      }
+    },
+    "b-send": {
+      "seed": 149,
+      "id": "b-send",
+      "w": 140,
+      "h": 36,
+      "x": 1924,
+      "y": 470,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Send answers",
+        "variant": "filled",
+        "size": "md",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "b-rej": {
+      "seed": 150,
+      "id": "b-rej",
+      "w": 100,
+      "h": 36,
+      "x": 2076,
+      "y": 470,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Reject",
+        "variant": "outline",
+        "size": "md",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "b-after": {
+      "seed": 151,
+      "id": "b-after",
+      "w": 700,
+      "h": 40,
+      "fontSize": 12,
+      "text": "Sending the answers delivers them to the agent's inbox and starts its next turn. A new turn withdraws an unanswered form.",
+      "x": 1908,
+      "y": 548,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "ink": "faint",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-right": {
+      "seed": 152,
+      "id": "b-right",
+      "w": 400,
+      "h": 856,
+      "shape": "rect",
+      "fill": "light",
+      "x": 2640,
+      "y": 44,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-now-g": {
+      "seed": 153,
+      "id": "b-now-g",
+      "w": 14,
+      "h": 14,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 2656,
+      "y": 62,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-now-g-q": {
+      "seed": 154,
+      "id": "b-now-g-q",
+      "w": 14,
+      "h": 16,
+      "fontSize": 11,
+      "text": "?",
+      "x": 2656,
+      "y": 61,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-now-t": {
+      "seed": 155,
+      "id": "b-now-t",
+      "w": 340,
+      "h": 20,
+      "fontSize": 13,
+      "text": "Waiting for your answer",
+      "x": 2678,
+      "y": 58,
+      "groupIds": [
+        "end-turn-states",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "legend": {
+      "seed": 156,
+      "id": "legend",
+      "w": 1440,
+      "h": 170,
+      "fontSize": 14,
+      "text": "End-turn states — glyphs (grey here; colours from DESIGN.md)\nreply: blue unread dot at the row's right edge (unchanged).\nask: yellow disc with ?. The agent moves to Needs you as a card with Answer; the form opens in the centre column.\nblocked: yellow stop square with !. The agent moves to Needs you as a card.\nwaiting: green ring with a centre dot. The row shows one pip per child: green dot = running, yellow square = needs you, indigo ring = done, grey ring = idle.\ndone: indigo disc with a check. Workers tab groups members as Needs you, Working, Done. Leads never end done.\nrunning (not an end state): green dot. The conversation's end-turn badge text becomes the same glyph.",
+      "x": 0,
+      "y": 960,
+      "groupIds": [
+        "end-turn-states"
+      ],
+      "fixedW": true,
+      "boxed": true,
+      "type": "text",
+      "fixedH": true
+    }
+  },
+  "order": [
+    "a-label",
+    "a-frame",
+    "a-top",
+    "a-brand",
+    "a-hosts",
+    "a-side",
+    "a-ny",
+    "a-ny-n",
+    "a-c1",
+    "a-c1-edge",
+    "a-c1-g",
+    "a-c1-g-q",
+    "a-c1-k",
+    "a-c1-t",
+    "a-c1-a",
+    "a-c1-b",
+    "a-c2",
+    "a-c2-edge",
+    "a-c2-g",
+    "a-c2-g-x",
+    "a-c2-k",
+    "a-c2-t",
+    "a-c2-a",
+    "a-g1",
+    "a-g1-n",
+    "a-r1-g",
+    "a-r1-t",
+    "a-r1-s",
+    "a-r1-p",
+    "a-r2-g",
+    "a-r2-t",
+    "a-r2-s",
+    "a-r2-u",
+    "a-r3-sel",
+    "a-r3-g",
+    "a-r3-g-c",
+    "a-r3-t",
+    "a-r3-s",
+    "a-r3-p-0",
+    "a-r3-p-1",
+    "a-r3-p-2",
+    "a-r3-p-3",
+    "a-g2",
+    "a-g2-n",
+    "a-r4-g",
+    "a-r4-t",
+    "a-r4-s",
+    "a-r4-p",
+    "a-h",
+    "a-hm",
+    "a-own",
+    "a-own-t",
+    "a-fold",
+    "a-fold-t",
+    "a-rep-time",
+    "a-rep-g",
+    "a-rep-g-c",
+    "a-rep-a",
+    "a-rep-m",
+    "a-rep-note",
+    "a-comp",
+    "a-comp-t",
+    "a-comp-send",
+    "a-right",
+    "a-now-g",
+    "a-now-g-c",
+    "a-now-t",
+    "a-now-p-0",
+    "a-now-p-1",
+    "a-now-p-2",
+    "a-now-p-3",
+    "a-tabs",
+    "a-w-ny",
+    "a-w1-g",
+    "a-w1-g-x",
+    "a-w1-t",
+    "a-w1-s",
+    "a-w-wk",
+    "a-w2-g",
+    "a-w2-t",
+    "a-w2-s",
+    "a-w3-g",
+    "a-w3-t",
+    "a-w3-s",
+    "a-w-dn",
+    "a-w4-g",
+    "a-w4-g-v",
+    "a-w4-t",
+    "a-w4-s",
+    "b-label",
+    "b-frame",
+    "b-top",
+    "b-brand",
+    "b-hosts",
+    "b-side",
+    "b-ny",
+    "b-ny-n",
+    "b-c1",
+    "b-c1-edge",
+    "b-c1-g",
+    "b-c1-g-q",
+    "b-c1-k",
+    "b-c1-t",
+    "b-c1-a",
+    "b-c1-b",
+    "b-c2",
+    "b-c2-edge",
+    "b-c2-g",
+    "b-c2-g-x",
+    "b-c2-k",
+    "b-c2-t",
+    "b-c2-a",
+    "b-g1",
+    "b-g1-n",
+    "b-r1-g",
+    "b-r1-t",
+    "b-r1-s",
+    "b-r1-p",
+    "b-r2-g",
+    "b-r2-t",
+    "b-r2-s",
+    "b-r2-u",
+    "b-r3-g",
+    "b-r3-g-c",
+    "b-r3-t",
+    "b-r3-s",
+    "b-r3-p-0",
+    "b-r3-p-1",
+    "b-r3-p-2",
+    "b-r3-p-3",
+    "b-g2",
+    "b-g2-n",
+    "b-r4-g",
+    "b-r4-t",
+    "b-r4-s",
+    "b-r4-p",
+    "b-h-g",
+    "b-h-g-q",
+    "b-h",
+    "b-hm",
+    "b-msg",
+    "b-form",
+    "b-q1",
+    "b-o1",
+    "b-o2",
+    "b-o3",
+    "b-q2",
+    "b-t2",
+    "b-send",
+    "b-rej",
+    "b-after",
+    "b-right",
+    "b-now-g",
+    "b-now-g-q",
+    "b-now-t",
+    "legend"
+  ],
+  "variations": [
+    {
+      "id": "a",
+      "title": "A · Desktop · lead waiting",
+      "description": "Lead row with waiting ring and child pips; ask and blocked in Needs you; Workers tab grouped by state.",
+      "nodeIds": [
+        "a-label",
+        "a-frame",
+        "a-top",
+        "a-brand",
+        "a-hosts",
+        "a-side",
+        "a-ny",
+        "a-ny-n",
+        "a-c1",
+        "a-c1-edge",
+        "a-c1-g",
+        "a-c1-g-q",
+        "a-c1-k",
+        "a-c1-t",
+        "a-c1-a",
+        "a-c1-b",
+        "a-c2",
+        "a-c2-edge",
+        "a-c2-g",
+        "a-c2-g-x",
+        "a-c2-k",
+        "a-c2-t",
+        "a-c2-a",
+        "a-g1",
+        "a-g1-n",
+        "a-r1-g",
+        "a-r1-t",
+        "a-r1-s",
+        "a-r1-p",
+        "a-r2-g",
+        "a-r2-t",
+        "a-r2-s",
+        "a-r2-u",
+        "a-r3-sel",
+        "a-r3-g",
+        "a-r3-g-c",
+        "a-r3-t",
+        "a-r3-s",
+        "a-r3-p-0",
+        "a-r3-p-1",
+        "a-r3-p-2",
+        "a-r3-p-3",
+        "a-g2",
+        "a-g2-n",
+        "a-r4-g",
+        "a-r4-t",
+        "a-r4-s",
+        "a-r4-p",
+        "a-h",
+        "a-hm",
+        "a-own",
+        "a-own-t",
+        "a-fold",
+        "a-fold-t",
+        "a-rep-time",
+        "a-rep-g",
+        "a-rep-g-c",
+        "a-rep-a",
+        "a-rep-m",
+        "a-rep-note",
+        "a-comp",
+        "a-comp-t",
+        "a-comp-send",
+        "a-right",
+        "a-now-g",
+        "a-now-g-c",
+        "a-now-t",
+        "a-now-p-0",
+        "a-now-p-1",
+        "a-now-p-2",
+        "a-now-p-3",
+        "a-tabs",
+        "a-w-ny",
+        "a-w1-g",
+        "a-w1-g-x",
+        "a-w1-t",
+        "a-w1-s",
+        "a-w-wk",
+        "a-w2-g",
+        "a-w2-t",
+        "a-w2-s",
+        "a-w3-g",
+        "a-w3-t",
+        "a-w3-s",
+        "a-w-dn",
+        "a-w4-g",
+        "a-w4-g-v",
+        "a-w4-t",
+        "a-w4-s"
+      ]
+    },
+    {
+      "id": "b",
+      "title": "B · Desktop · ask card open",
+      "description": "The ask card opens the form that end_turn ask posted.",
+      "nodeIds": [
+        "b-label",
+        "b-frame",
+        "b-top",
+        "b-brand",
+        "b-hosts",
+        "b-side",
+        "b-ny",
+        "b-ny-n",
+        "b-c1",
+        "b-c1-edge",
+        "b-c1-g",
+        "b-c1-g-q",
+        "b-c1-k",
+        "b-c1-t",
+        "b-c1-a",
+        "b-c1-b",
+        "b-c2",
+        "b-c2-edge",
+        "b-c2-g",
+        "b-c2-g-x",
+        "b-c2-k",
+        "b-c2-t",
+        "b-c2-a",
+        "b-g1",
+        "b-g1-n",
+        "b-r1-g",
+        "b-r1-t",
+        "b-r1-s",
+        "b-r1-p",
+        "b-r2-g",
+        "b-r2-t",
+        "b-r2-s",
+        "b-r2-u",
+        "b-r3-g",
+        "b-r3-g-c",
+        "b-r3-t",
+        "b-r3-s",
+        "b-r3-p-0",
+        "b-r3-p-1",
+        "b-r3-p-2",
+        "b-r3-p-3",
+        "b-g2",
+        "b-g2-n",
+        "b-r4-g",
+        "b-r4-t",
+        "b-r4-s",
+        "b-r4-p",
+        "b-h-g",
+        "b-h-g-q",
+        "b-h",
+        "b-hm",
+        "b-msg",
+        "b-form",
+        "b-q1",
+        "b-o1",
+        "b-o2",
+        "b-o3",
+        "b-q2",
+        "b-t2",
+        "b-send",
+        "b-rej",
+        "b-after",
+        "b-right",
+        "b-now-g",
+        "b-now-g-q",
+        "b-now-t"
+      ]
+    }
+  ],
+  "comments": [],
+  "app": "squig",
+  "version": 1
+}
