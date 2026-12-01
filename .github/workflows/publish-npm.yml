@@ -55,9 +55,11 @@ jobs:
       - if: steps.pending.outputs.publish == 'true'
         run: rustup toolchain install
       - if: steps.pending.outputs.publish == 'true'
+        # proto installs the pinned tools. Without auto-install, the action also
+        # installs the newest moon from its own script.
         uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
-      - if: steps.pending.outputs.publish == 'true'
-        run: proto install
+        with:
+          auto-install: true
       - if: steps.pending.outputs.publish == 'true'
         run: pnpm install --frozen-lockfile
       - name: Build published bindings and hook runtime

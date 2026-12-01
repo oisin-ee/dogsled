@@ -29,14 +29,17 @@ jobs:
         with:
           # Moon diffs against main, so it needs the full history.
           fetch-depth: 0
+      # proto installs the tools that .prototools pins: moon, node, dx, pnpm,
+      # wasm-bindgen and shfmt. Without auto-install, the action also installs
+      # the newest moon from its own script, which is not the pinned version.
       - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
+        with:
+          auto-install: true
       # rustup owns the Rust toolchain. rust-toolchain.toml pins the channel,
       # the wasm target and the components, so install it here. Proto must
       # not install it: its own rust install applies the toolchain file's
       # component list, which leaves the toolchain without cargo and rustc.
       - run: rustup toolchain install
-      # .prototools pins moon, node, dx, pnpm, wasm-bindgen, and shfmt.
-      - run: proto install
       - uses: Swatinem/rust-cache@v2
       - name: Format
         run: moon run dogsled:fmt-check todo-core:fmt todo-wasm:fmt prewalk-core:fmt prewalk-wasm:fmt
@@ -85,9 +88,13 @@ jobs:
         with:
           name: web-bundle
           path: web/public
+      # proto installs the tools that .prototools pins: moon, node, dx, pnpm,
+      # wasm-bindgen and shfmt. Without auto-install, the action also installs
+      # the newest moon from its own script, which is not the pinned version.
       - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
+        with:
+          auto-install: true
       - run: rustup toolchain install
-      - run: proto install
       - uses: Swatinem/rust-cache@v2
       # The checks job already satisfied the web-build dependency. Keep the
       # local Moon dependencies, but do not rebuild the downloaded bundle.
@@ -107,9 +114,13 @@ jobs:
         with:
           # Moon diffs against main, so it needs the full history.
           fetch-depth: 0
+      # proto installs the tools that .prototools pins: moon, node, dx, pnpm,
+      # wasm-bindgen and shfmt. Without auto-install, the action also installs
+      # the newest moon from its own script, which is not the pinned version.
       - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
+        with:
+          auto-install: true
       - run: rustup toolchain install
-      - run: proto install
       - id: store
         run: echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
