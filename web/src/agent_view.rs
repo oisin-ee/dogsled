@@ -13,7 +13,7 @@ use dioxus_primitives::scroll_area::ScrollDirection;
 use dioxus_sdk_time::use_interval;
 use gloo_net::http::Request;
 use js_sys::wasm_bindgen::JsCast;
-use portal_types::agents::{self as wire, BlockedPrompt, Role, Turn, current_turn};
+use portal_types::agents::{self as wire, BlockedPrompt, EndTurnKind, Role, Turn, current_turn};
 use portal_types::questions::{Pending, PendingList};
 use portal_types::reviews::{ReviewList, ReviewSummary};
 use portal_types::{TodoStatusView, TodoView};
@@ -23,7 +23,6 @@ use crate::activity::{Gap, Live, use_live_activity};
 use crate::api;
 use crate::components::{
     accordion::{Accordion, AccordionContent, AccordionItem, AccordionTrigger},
-    badge::{Badge, BadgeVariant},
     button::{Button, ButtonVariant},
     collapsible::{Collapsible, CollapsibleContent, CollapsibleTrigger},
     input::Input,
@@ -1048,11 +1047,19 @@ fn AgentSession(
         let (request, result) = entry.as_ref()?;
         (request == &decision_request).then(|| result.clone())
     });
+    let ending = current.as_ref().and_then(|agent| agent.ending);
+    let pips = root
+        .filter(|_| ending == Some(EndTurnKind::Waiting))
+        .map(|team| {
+            let agents = (portal.agents)().unwrap_or_default();
+            crate::end_state::pips(team, &inbox, &agents)
+        })
+        .unwrap_or_default();
     let now = rsx! {
         LiveActivity { live, snapshot: retained.clone(), coarse: coarse.clone(),
             connected: loading() || (reachable() && stream_error().is_none()),
             waiting: pending.as_ref().map(|pending| pending.state().to_owned()),
-            step: todo_title.map(str::to_owned) }
+            step: todo_title.map(str::to_owned), ending, pips }
     };
     let read_edge = current
         .as_ref()
@@ -1659,7 +1666,7 @@ fn conversation_record(turn: &Turn, assistant: &str, receipt: Option<String>) ->
             tool: None,
             ..turn.clone()
         };
-        let kind = kind.label().map(str::to_owned);
+        let kind = Some(kind);
         rsx! { MessageRecord { key: "{turn.id}", turn: reply, assistant: assistant.to_owned(), receipt, kind } }
     } else if turn.role == Role::Tool {
         rsx! { ToolRecord { key: "{turn.id}", turn: turn.clone() } }
@@ -1747,9 +1754,9 @@ fn MessageRecord(
     turn: Turn,
     assistant: String,
     receipt: Option<String>,
-    /// How an `end_turn` message ends the turn, when it is not a plain reply.
+    /// How an `end_turn` message ends the turn. A plain reply has no glyph.
     #[props(default)]
-    kind: Option<String>,
+    kind: Option<portal_types::agents::EndTurnKind>,
 ) -> Element {
     let (author, source, owner) = source_label(&turn, &assistant);
     let event = crate::conversation_events::delivery(&turn.source)
@@ -1765,7 +1772,7 @@ fn MessageRecord(
             div { class: "conversation-body",
                 if let Some((tone, label)) = &event { crate::conversation_events::DeliveryLabel { tone: *tone, label: label.clone() } }
                 div { class: "conversation-meta", strong { "{author}" } span { "{source}" }
-                    if let Some(kind) = kind { Badge { variant: BadgeVariant::Outline, "data-part": "end-turn-kind", "{kind}" } }
+                    if let Some(kind) = kind { crate::end_state::EndStateGlyph { kind } }
                 }
                 div { class: "markdown-body", dangerous_inner_html: markdown() }
                 if let Some(receipt) = receipt {
@@ -1983,6 +1990,8 @@ fn LiveActivity(
     connected: bool,
     waiting: Option<String>,
     #[props(default)] step: Option<String>,
+    #[props(default)] ending: Option<EndTurnKind>,
+    #[props(default)] pips: Vec<crate::end_state::Pip>,
 ) -> Element {
     let mut now = use_signal(now_ms);
     use_interval(Duration::from_secs(1), move |()| now.set(now_ms()));
@@ -1996,7 +2005,7 @@ fn LiveActivity(
         }
         _ => None,
     };
-    rsx! { ActivityRow { live, coarse, connected, waiting, turns: turn.to_vec(), elapsed_seconds, step } }
+    rsx! { ActivityRow { live, coarse, connected, waiting, turns: turn.to_vec(), elapsed_seconds, step, ending, pips } }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -2023,8 +2032,19 @@ pub(crate) fn ActivityRow(
     /// The agent's current todo, the step this turn works on.
     #[props(default)]
     step: Option<String>,
+    /// How the agent's last turn ended. Its glyph shows while no turn runs.
+    #[props(default)]
+    ending: Option<EndTurnKind>,
+    /// The pips of a waiting lead's team.
+    #[props(default)]
+    pips: Vec<crate::end_state::Pip>,
 ) -> Element {
     let (phase, detail) = activity_label(&live, &coarse, connected, waiting.as_deref());
+    // The glyph says how the turn ended only when no turn runs and nothing else needs you.
+    let ending = ending
+        .filter(|_| phase == "Idle")
+        .and_then(|kind| Some((kind, crate::end_state::label(kind)?)));
+    let shown = ending.map_or_else(|| phase.clone(), |(_, label)| label.to_owned());
     let turns = current_turn(&turns);
     let (mut thoughts, mut calls) = work_counts(turns);
     if detail == "Live"
@@ -2059,9 +2079,11 @@ pub(crate) fn ActivityRow(
     };
     rsx! {
         div { class: "conversation-activity", "data-state": state,
-            span { class: "activity-dot", aria_hidden: "true" }
+            if let Some((kind, _)) = ending { crate::end_state::EndStateGlyph { kind } }
+            else { span { class: "activity-dot", aria_hidden: "true" } }
             div { class: "activity-what",
-                p { class: "activity-phase", role: "status", aria_live: "polite", aria_atomic: "true", "{phase}" }
+                p { class: "activity-phase", role: "status", aria_live: "polite", aria_atomic: "true", "{shown}" }
+                crate::end_state::TeamPips { pips }
                 if let Some(step) = step.filter(|step| !step.trim().is_empty()) {
                     p { class: "activity-step", "{step}" }
                 }

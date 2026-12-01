@@ -1,7 +1,7 @@
 //! Repository navigation, joined by the server's explicit owner relationships.
 
 use dioxus::prelude::*;
-use portal_types::agents::{AgentAddress, AgentView};
+use portal_types::agents::{AgentAddress, AgentView, EndTurnKind};
 use portal_types::lead_work::{LeadTeam, TeamMemberKind};
 use portal_types::{BoardView, HostView, TodoView};
 
@@ -40,6 +40,10 @@ pub struct NavigationRow {
     pub unseen: bool,
     pub lead_id: Option<String>,
     pub progress: Option<(usize, usize)>,
+    /// How the lead's last turn ended. Absent while it works.
+    pub ending: Option<EndTurnKind>,
+    /// One pip per member of a waiting lead's team.
+    pub pips: Vec<crate::end_state::Pip>,
 }
 
 impl NavigationRow {
@@ -162,6 +166,8 @@ pub fn navigation_groups(
                 unseen: false,
                 lead_id: team.map(|team| team.lead_id.clone()),
                 progress: todo_progress(todo),
+                ending: agent.ending,
+                pips: Vec::new(),
             });
     }
     navigation.repos.sort_by_cached_key(|repo| {
@@ -176,6 +182,24 @@ pub fn navigation_groups(
             })
     });
     navigation
+}
+
+/// Give each waiting lead one pip per member of its team.
+pub fn add_pips(
+    navigation: &mut Navigation,
+    teams: &[LeadTeam],
+    inbox: &[InboxItem],
+    agents: &[AgentView],
+) {
+    let rows = navigation.repos.iter_mut().flat_map(|repo| &mut repo.rows);
+    for row in rows.filter(|row| row.ending == Some(EndTurnKind::Waiting)) {
+        if let Some(team) = teams
+            .iter()
+            .find(|team| row.lead_id.as_deref() == Some(team.lead_id.as_str()))
+        {
+            row.pips = crate::end_state::pips(team, inbox, agents);
+        }
+    }
 }
 
 pub(crate) fn herdr_machine<'a>(hosts: &'a [HostView], label: &'a str) -> &'a str {
@@ -332,9 +356,15 @@ fn NavigationAgent(row: NavigationRow, active_lead: Option<String>) -> Element {
     } else {
         "muted"
     };
+    let ending = row
+        .ending
+        .filter(|kind| crate::end_state::label(*kind).is_some());
     let body = rsx! {
-        span { class: "agent-dot", "data-status": status, aria_hidden: "true" }
-        span { class: "agent-label", span { class: "agent-title", "{row.title}" } if row.autonomous { AutoBadge {} } }
+        if let Some(kind) = ending { crate::end_state::EndStateGlyph { kind } }
+        else { span { class: "agent-dot", "data-status": status, aria_hidden: "true" } }
+        span { class: "agent-label", span { class: "agent-title", "{row.title}" } if row.autonomous { AutoBadge {} }
+            crate::end_state::TeamPips { pips: row.pips.clone() }
+        }
         span { class: "agent-now", "data-status": status, "{row.secondary}" }
         if let Some((done, total)) = row.progress { small { "{done}/{total}" } }
         if let Some(pane) = &row.pane { crate::unread::UnreadDot { host: row.host.clone(), pane: pane.clone() } }

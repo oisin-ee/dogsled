@@ -1357,6 +1357,8 @@ fn worker_lead() -> crate::board::NavigationRow {
         unseen: false,
         lead_id: Some("lead-id".into()),
         progress: Some((2, 6)),
+        ending: None,
+        pips: vec![],
     }
 }
 
@@ -1388,32 +1390,43 @@ fn workers_root(team: portal_types::lead_work::LeadTeam) -> Element {
 }
 
 #[test]
-fn team_lists_live_and_closed_workers_and_status_only_jobs_in_record_order()
--> Result<(), serde_json::Error> {
+fn team_groups_workers_by_state_and_keeps_status_only_jobs() -> Result<(), serde_json::Error> {
     let team = lead_team(serde_json::from_value(serde_json::json!([
         {"item_id":"1","kind":"agent","name":"Active worker","state":"working","address":{"host":"peer","pane":"active"},"branch":"feat/active"},
         {"item_id":"2","kind":"job","name":"Check command","state":"ended","address":{"host":"peer","pane":"job"}},
-        {"item_id":"3","kind":"agent","name":"Retained worker","state":"closed","closed_ms":6}
+        {"item_id":"3","kind":"agent","name":"Retained worker","state":"closed","closed_ms":6},
+        {"item_id":"4","kind":"agent","name":"Blocked worker","state":"blocked","address":{"host":"peer","pane":"blocked"}}
     ]))?);
     let mut dom = VirtualDom::new_with_props(workers_root, team);
     dom.rebuild_in_place();
     let html = dioxus_ssr::render(&dom);
-    let positions = ["Active worker", "Check command", "Retained worker"]
-        .map(|name| html.find(name).expect(name));
+    // Needs you, Working, Done, Ended; each member sits under its group.
+    let positions = [
+        ">Needs you<",
+        "Blocked worker",
+        ">Working<",
+        "Active worker",
+        ">Done<",
+        "Retained worker",
+        ">Ended<",
+        "Check command",
+    ]
+    .map(|name| html.find(name).expect(name));
     assert!(positions.is_sorted(), "{html}");
     for value in [
-        "Worker · Working",
+        "data-pip=\"needs you\"",
+        "data-pip=\"running\"",
+        "class=\"end-state\" data-kind=\"done\"",
         "feat/active",
-        "Job · Ended",
-        "Worker · Closed",
+        "Worker · closed",
         "aria-current=\"true\"",
     ] {
         assert!(html.contains(value), "missing {value}: {html}");
     }
     assert_eq!(
         html.matches("<button").count(),
-        1,
-        "only the live worker opens: {html}"
+        2,
+        "only live workers open: {html}"
     );
     let job = serde_json::from_value(
         serde_json::json!({"host":"peer","pane":"job","agent":"dogsled-job","state":"idle"}),
@@ -1485,6 +1498,75 @@ fn sidebar_draws_leads_only_and_groups_repository_free_leads_under_other()
         crate::board::navigation_groups(&board, &[], &[])
             .repos
             .is_empty()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_lead_row_draws_its_ending_glyph_and_a_waiting_lead_one_pip_per_member()
+-> Result<(), serde_json::Error> {
+    use portal_types::agents::EndTurnKind;
+    let empty = portal_types::BoardView {
+        hosts: vec![],
+        generated_ms: 0,
+        repos: vec![],
+    };
+    let agents: Vec<portal_types::agents::AgentView> = serde_json::from_value(serde_json::json!([
+        {"host":"local","pane":"ask","name":"Asking lead","state":"idle","repository":"o/r","ending":"ask"},
+        {"host":"local","pane":"wait","name":"Waiting lead","state":"idle","repository":"o/r","ending":"waiting"},
+        {"host":"local","pane":"done","name":"Done lead","state":"idle","repository":"o/r","ending":"done"},
+        {"host":"local","pane":"plain","name":"Replying lead","state":"idle","repository":"o/r","ending":"reply"},
+        {"host":"local","pane":"w1","state":"working","launch":"confirmed"},
+        {"host":"local","pane":"w2","state":"idle","launch":"confirmed"}
+    ]))?;
+    let mut team = lead_team(serde_json::from_value(serde_json::json!([
+        {"item_id":"1","kind":"agent","name":"Runs","state":"working","address":{"host":"local","pane":"w1"}},
+        {"item_id":"2","kind":"agent","name":"Asks","state":"working","address":{"host":"local","pane":"w2"}},
+        {"item_id":"3","kind":"agent","name":"Finished","state":"done"},
+        {"item_id":"4","kind":"agent","name":"Dropped","state":"dropped"}
+    ]))?);
+    team.address = Some(portal_types::agents::AgentAddress::local("wait"));
+    let inbox = vec![crate::app::InboxItem {
+        selection: crate::app::InboxSelection {
+            host: "local".into(),
+            kind: crate::app::InboxKind::Question,
+            id: "q".into(),
+            pane: "w2".into(),
+        },
+        revision: 0,
+        title: "Which one?".into(),
+        agent_title: None,
+        repository: None,
+        age_ms: 0,
+    }];
+    let mut navigation = crate::board::navigation_groups(&empty, &agents, &[team.clone()]);
+    crate::board::add_pips(&mut navigation, &[team], &inbox, &agents);
+    let rows = &navigation.repos[0].rows;
+    let waiting = rows.iter().find(|row| row.title == "Waiting lead").unwrap();
+    assert_eq!(waiting.ending, Some(EndTurnKind::Waiting));
+    let mut dom = VirtualDom::new_with_props(worker_sidebar_root, navigation.repos[0].clone());
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    for (kind, label) in [
+        ("ask", "Asked you a question"),
+        ("waiting", "Waiting on its workers"),
+        ("done", "Done"),
+    ] {
+        let glyph = format!("data-kind=\"{kind}\" role=\"img\" aria-label=\"{label}\"");
+        assert_eq!(html.matches(&glyph).count(), 1, "{kind}: {html}");
+    }
+    // A plain reply keeps the status dot; the unread dot shows it.
+    assert!(!html.contains("data-kind=\"reply\""), "{html}");
+    assert_eq!(html.matches("class=\"agent-dot\"").count(), 1, "{html}");
+    // One pip for each member that was not dropped, in record order.
+    let pips: Vec<&str> = html
+        .match_indices("data-pip=\"")
+        .map(|(at, _)| html[at + 10..].split('"').next().unwrap_or_default())
+        .collect();
+    assert_eq!(pips, ["running", "needs you", "done"], "{html}");
+    assert!(
+        html.contains("aria-label=\"Workers: 1 needs you, 1 running, 1 done\""),
+        "{html}"
     );
     Ok(())
 }
@@ -2562,8 +2644,9 @@ fn an_end_turn_message_stays_the_reply_and_later_check_ins_fold_without_the_answ
         "a refused call is a tool record: {html}"
     );
     assert!(
-        html.contains("data-part=\"end-turn-kind\"") && html.contains(">Done<"),
-        "{html}"
+        html.contains("class=\"end-state\" data-kind=\"done\"")
+            && html.contains("aria-label=\"Done\""),
+        "the pinned reply draws the done glyph: {html}"
     );
     assert_eq!(html.matches("aria-expanded=false").count(), 2, "{html}");
 }
