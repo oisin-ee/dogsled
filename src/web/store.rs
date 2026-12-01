@@ -41,6 +41,43 @@ impl Entry {
     fn resolved(&self) -> bool {
         self.released || self.answers.is_some() || self.rejection.is_some()
     }
+
+    /// The answers or the rejection, with the text the agent reads.
+    fn outcome(&self) -> Responses {
+        let responses = self.answers.clone().unwrap_or_default();
+        Responses {
+            id: self.pending.id.clone(),
+            text: portal_types::questions::outcome_text(
+                &self.pending.questions,
+                &responses,
+                self.rejection.as_ref(),
+            ),
+            responses,
+            rejection: self.rejection.clone(),
+        }
+    }
+
+    /// The inbox record that takes the outcome to the agent that asked with `end_turn` ask.
+    /// The record id comes from the question, so the record is put once.
+    fn answer_record(&self, now: u64) -> Option<crate::inbox::Record> {
+        let asked = self.asked.as_ref()?;
+        Some(crate::inbox::Record {
+            id: format!("answer-{}", self.pending.id),
+            terminal: asked.terminal.clone(),
+            pane: self.pending.pane.clone(),
+            from: crate::inbox::Sender {
+                name: Some("your owner".into()),
+                ..crate::inbox::Sender::dogsled()
+            },
+            kind: "answer".into(),
+            text: self.outcome().text,
+            created_ms: now,
+            state: crate::inbox::State::Pending,
+            lease: crate::backoff::Backoff::default(),
+            reason: None,
+            done_ms: None,
+        })
+    }
 }
 
 enum Resolution {
@@ -147,8 +184,12 @@ impl Store {
                     Resolution::Answers(responses) => entry.answers = Some(responses),
                     Resolution::Rejected(rejection) => entry.rejection = Some(rejection),
                 }
-                entry.answered_ms = Some(ledger::now_ms());
+                let now = ledger::now_ms();
+                entry.answered_ms = Some(now);
                 records::put(tx, &entry)?;
+                if let Some(record) = entry.answer_record(now) {
+                    crate::inbox::put_in(tx, record)?;
+                }
                 Ok(Answered::Saved)
             })
         })
@@ -259,11 +300,7 @@ impl Store {
                 if !entry.resolved() {
                     return Ok(None);
                 }
-                Ok(Some(Poll::Answered(Responses {
-                    id: owned,
-                    responses: entry.answers.unwrap_or_default(),
-                    rejection: entry.rejection,
-                })))
+                Ok(Some(Poll::Answered(entry.outcome())))
             })
         })
         .await

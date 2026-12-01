@@ -80,7 +80,7 @@ pub struct Record {
     pub pane: String,
     pub from: Sender,
     /// `message` or `task` from an agent; `reply`, `blocked`, `check-in`, or `failed` from
-    /// dogsled.
+    /// dogsled; `answer` from the owner, for a form the agent asked with `end_turn` ask.
     pub kind: String,
     pub text: String,
     pub created_ms: u64,
@@ -328,6 +328,19 @@ fn put(ledger: &Ledger, record: Record) -> Result<Record> {
         all.push(record.clone());
         Ok(record)
     })
+}
+
+/// Put a record from dogsled in the caller's transaction. A record with the same id stays
+/// as it is. The reader of the terminal claims it like every other record.
+pub(crate) fn put_in(tx: &rusqlite::Transaction<'_>, record: Record) -> Result<()> {
+    validate_terminal(&record.terminal)?;
+    let mut all = records_store::records(tx, &record.terminal)?;
+    if all.iter().any(|existing| existing.id == record.id) {
+        return Ok(());
+    }
+    let terminal = record.terminal.clone();
+    all.push(record);
+    records_store::put_records(tx, &terminal, &all)
 }
 
 /// Put one legacy continuation record. The caller's durable receipt owns replay protection and
@@ -847,7 +860,7 @@ pub fn claim_for(
         let received = !records.is_empty();
         let delivered = records
             .iter()
-            .filter(|record| matches!(record.kind.as_str(), "message" | "task"))
+            .filter(|record| matches!(record.kind.as_str(), "message" | "task" | "answer"))
             .map(|record| record.id.clone())
             .collect();
         Ok((records, received, delivered))
