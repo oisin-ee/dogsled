@@ -291,7 +291,11 @@ New inbox work accepted during that same working turn cancels its mark. After th
 
 End each turn with the native `end_turn` tool: `end_turn({ kind, message })`. The message is the turn's final reply.
 The portal, `read`, and the inbox show that message as the reply, even when a check-in, a reminder, or more work follows it. That later content folds under "N follow-ups". Only a new `end_turn` call replaces the message.
-`kind` is `done`, `ask`, `blocked`, `waiting`, or `reply`. `ask` sends a question to the owner. `blocked` records an external blocker. Neither completes the task.
+`kind` is `done`, `ask`, `blocked`, `waiting`, or `reply`. `ask` posts a question form to the owner. `blocked` records an external blocker. Neither completes the task.
+`ask` needs `questions`: the form the owner answers on the portal, with the schema of the `interview` form. The other kinds refuse `questions`. The form, its question and the ask signal are saved together, or none of them is saved.
+`ask` is refused when autonomous mode is on for the agent, or when the agent's terminal has no dogsled inbox reader. A lead can end with `ask`: the form is posted with no signal.
+When the owner answers or rejects the form, the answer comes to the agent's inbox. If the agent starts a new turn before the answer, Dogsled removes the form.
+The portal shows each end as a glyph: `ask` a yellow `?`, `blocked` a yellow `!`, `waiting` a green ring with team pips, and `done` an indigo check. `reply` keeps the blue unread dot.
 `waiting` is refused unless the caller owns open children or queued work. `reply` records no signal. A refused call returns an error and pins nothing.
 Dogsled also derives `waiting` from open items and pending or admitting child tickets.
 Identical same-turn signals replay successfully. Conflicting signals refuse without a change.
@@ -329,6 +333,7 @@ dogsled close w2:p1
 dogsled close w9:p1 --host netcup --json
 dogsled drop <item-id> --host netcup
 dogsled end-turn --kind done --message "Merged in #12."  # managed agents use the native end_turn tool
+dogsled end-turn --kind ask --message "I need one choice." --questions questions.json  # JSON text or a file
 dogsled done                       # the same signals for scripts
 dogsled ask "Which API owns this operation?"
 dogsled blocked "The required host is unavailable."

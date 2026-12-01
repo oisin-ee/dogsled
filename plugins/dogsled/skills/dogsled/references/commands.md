@@ -74,7 +74,7 @@ A transfer does not complete a task. Commit and report as usual.
 
 Without its own `done`, a child stays open. Questions and orchestration do not authorize closure. Busy panes and the caller never close automatically. Shared worktrees stay. A primary pane stays if its closure would close linked workspaces.
 
-End every turn with `end_turn({ kind, message })`, as your last action. The message is your final reply: your owner reads it even when a check-in or reminder arrives later, so write nothing after it. If a later check-in needs no action, do not call `end_turn` again. Kinds: `done` (whole task complete), `ask` (a question for your owner), `blocked` (you cannot continue), `waiting` (for your own open children), and `reply` (anything else).
+End every turn with `end_turn({ kind, message })`, as your last action. The message is your final reply: your owner reads it even when a check-in or reminder arrives later, so write nothing after it. If a later check-in needs no action, do not call `end_turn` again. Kinds: `done` (whole task complete), `ask` (a question for your owner), `blocked` (you cannot continue), `waiting` (for your own open children), and `reply` (anything else). With `ask`, give `questions`: the form your owner answers on the portal, with the schema of the `interview` form. The answer comes to your inbox. `ask` is refused in autonomous mode: decide, record the decision with `decide`, and continue.
 
 When you are a child, use kind `done` once, in the turn that completes your whole task. Do not use it when you ask a question or wait for your own children; `done` is refused while you own open children or queued work. To end a child now:
 
