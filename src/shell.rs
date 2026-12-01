@@ -277,13 +277,17 @@ impl System {
             &operation,
             end,
         );
-        finish_capture(&mut child, result)
+        finish_capture(&mut child, result, end)
     }
 }
 
-fn finish_capture(child: &mut CommandChild, result: Result<BytesOutput>) -> Result<BytesOutput> {
+fn finish_capture(
+    child: &mut CommandChild,
+    result: Result<BytesOutput>,
+    end: std::time::Instant,
+) -> Result<BytesOutput> {
     if let Err(error) = &result
-        && let Err(cleanup) = kill_child_group(child)
+        && let Err(cleanup) = kill_child_group(child, end)
     {
         // Keep cleanup failures distinct from an ordinary waiting deadline.
         return Err(Error::Invalid(format!("{error}; {cleanup}")));
@@ -439,10 +443,12 @@ impl Drop for CommandChild {
     }
 }
 
-/// Signal the group while its leader PID is pinned, then reap or kill the leader
-/// without blocking. Darwin refuses to signal a zombie-only group; a post-reap
-/// probe may confirm its absence, but must never signal a potentially reused ID.
-fn kill_child_group(child: &mut CommandChild) -> Result<()> {
+/// Signal the group while its leader PID is pinned, then reap or kill the leader.
+/// Darwin refuses (EPERM) to signal a group whose members are all zombies or are
+/// still exiting. Then the leader is reaped, waiting at most until `end`, the
+/// caller's deadline, and a probe after the reap may confirm that the group is
+/// gone. The probe never signals a potentially reused ID.
+fn kill_child_group(child: &mut CommandChild, end: std::time::Instant) -> Result<()> {
     let Some(CommandState::Running(leader)) = child.child.as_mut() else {
         return Ok(());
     };
@@ -460,6 +466,15 @@ fn kill_child_group(child: &mut CommandChild) -> Result<()> {
         status = leader.try_wait()?;
         if status.is_none() {
             stopped?;
+        }
+    }
+    if killed.is_err() && refused {
+        // An exiting leader (for example, on SIGPIPE after capture closed its
+        // pipes) is not yet reapable. It has a signal or is exiting, so its
+        // exit completes; reap it within the caller's deadline.
+        while status.is_none() && std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            status = leader.try_wait()?;
         }
     }
     if let Some(status) = status {
@@ -1055,7 +1070,11 @@ mod tests {
         .starts_with('Z')
         {}
         let mut child = CommandChild::new(child);
-        kill_child_group(&mut child).unwrap();
+        kill_child_group(
+            &mut child,
+            std::time::Instant::now() + crate::test_support::WAIT_DEADLINE,
+        )
+        .unwrap();
         assert!(child.try_wait().unwrap().is_some());
     }
 
@@ -1088,7 +1107,11 @@ mod tests {
             );
         }
         // Exercise the same cleanup seam used when capture reaches its deadline.
-        let result = finish_capture(&mut child, Err(Error::Deadline("git".into())));
+        let result = finish_capture(
+            &mut child,
+            Err(Error::Deadline("git".into())),
+            std::time::Instant::now(),
+        );
         let status = child.try_wait().unwrap().unwrap();
         assert!(status.success());
         assert!(
