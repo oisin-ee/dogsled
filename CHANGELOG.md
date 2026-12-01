@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.46.0](https://github.com/oisin-ee/dogsled/compare/v0.45.1...v0.46.0) (2026-12-01)
+
+
+### Features
+
+* end_turn ask posts its form, and the portal shows each end state as a glyph ([#521](https://github.com/oisin-ee/dogsled/issues/521)) ([d9cc244](https://github.com/oisin-ee/dogsled/commit/d9cc244b23d5392008e1398ebaaedd39d1c77360))
+
+
+### Bug Fixes
+
+* **ci:** install only the pinned moon ([#527](https://github.com/oisin-ee/dogsled/issues/527)) ([a715022](https://github.com/oisin-ee/dogsled/commit/a715022cf90ff054082de493959b8e0ea558ec86))
+* **ci:** install Rust with rustup before proto runs ([#529](https://github.com/oisin-ee/dogsled/issues/529)) ([586cfc7](https://github.com/oisin-ee/dogsled/commit/586cfc7203da18d950df72333319e4ace4acff85))
+* **contract:** keep the Codex launch line inside its budget ([#525](https://github.com/oisin-ee/dogsled/issues/525)) ([cc6e5b0](https://github.com/oisin-ee/dogsled/commit/cc6e5b0c2ef22c9901d71d62ebbc73476f2dc1cc))
+* **shell:** reap an exiting leader before Darwin's group check ([#530](https://github.com/oisin-ee/dogsled/issues/530)) ([fe0fd99](https://github.com/oisin-ee/dogsled/commit/fe0fd99a35f2d5e0808ae7d3df2094110c42be18))
+
 ## [0.45.1](https://github.com/oisin-ee/dogsled/compare/v0.45.0...v0.45.1) (2026-11-30)
 
 
