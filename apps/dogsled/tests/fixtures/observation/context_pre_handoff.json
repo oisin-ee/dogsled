@@ -952,9 +952,11 @@
               "busy": 1.0,
               "cores": 8,
               "eligible": true,
+              "host_id": "local",
               "hostname": "fixture-host",
               "label": "local",
               "reachable": true,
+              "sampled_ms": 10000,
               "service": "up"
             }
           ],
@@ -1039,9 +1041,11 @@
             "busy": 1.0,
             "cores": 8,
             "eligible": true,
+            "host_id": "local",
             "hostname": "fixture-host",
             "label": "local",
             "reachable": true,
+            "sampled_ms": 10000,
             "service": "up"
           }
         ],
