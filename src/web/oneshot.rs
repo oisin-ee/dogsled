@@ -20,10 +20,15 @@ pub fn command(shell: &dyn Shell, ledger: &Ledger, command: Command) -> Result<E
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(run(shell, ledger, command))
+    runtime.block_on(run(shell, ledger, command, |url| eprintln!("{url}")))
 }
 
-async fn run(shell: &dyn Shell, ledger: &Ledger, command: Command) -> Result<ExitCode> {
+async fn run(
+    shell: &dyn Shell,
+    ledger: &Ledger,
+    command: Command,
+    report_url: impl FnOnce(String),
+) -> Result<ExitCode> {
     let (sender, receiver) = watch::channel(super::PortalState::default());
     let (listener, mut state) = super::listen(ledger, 0, receiver).await?;
     state.standalone_interactive = true;
@@ -52,7 +57,7 @@ async fn run(shell: &dyn Shell, ledger: &Ledger, command: Command) -> Result<Exi
                 };
                 if let Some(answers) = interview(
                     &state,
-                    shell,
+                    report_url,
                     body,
                     (timeout != 0).then(|| Duration::from_secs(timeout)),
                 )
@@ -83,7 +88,7 @@ async fn run(shell: &dyn Shell, ledger: &Ledger, command: Command) -> Result<Exi
                     session,
                     cwd,
                 };
-                let event = review(&state, shell, body).await?;
+                let event = review(&state, shell, body, report_url).await?;
                 // Flush before acknowledging: a failed stdout write must leave the decision pending.
                 print_json(&event)?;
                 reviews::acknowledge(&state.web, event.review_id).await?;
@@ -110,7 +115,7 @@ async fn run(shell: &dyn Shell, ledger: &Ledger, command: Command) -> Result<Exi
 /// Create and wait through the question store used by the HTTP routes.
 async fn interview(
     state: &AppState,
-    shell: &dyn Shell,
+    report_url: impl FnOnce(String),
     body: AskBody,
     timeout: Option<Duration>,
 ) -> Result<Option<serde_json::Value>> {
@@ -122,13 +127,10 @@ async fn interview(
         "http://127.0.0.1:{}/?question={id}&pane={pane}&host=local",
         state.port
     );
-    if let Err(error) = open(shell, &url) {
-        state.questions.withdraw(&id).await?;
-        return Err(error);
-    }
+    report_url(url);
     let wait = async {
         loop {
-            // Pi uses zero for an interview without an implicit deadline.
+            // A zero CLI timeout leaves the interview open until it has an answer.
             let limit = timeout.unwrap_or(Duration::from_secs(60));
             let answer = state.questions.wait(&id, limit).await?;
             if timeout.is_some() || answer != Poll::Timeout {
@@ -151,7 +153,12 @@ async fn interview(
 }
 
 /// Submit and wait through the review store used by the HTTP routes.
-async fn review(state: &AppState, shell: &dyn Shell, body: SubmitBody) -> Result<DecisionEvent> {
+async fn review(
+    state: &AppState,
+    shell: &dyn Shell,
+    body: SubmitBody,
+    report_url: impl FnOnce(String),
+) -> Result<DecisionEvent> {
     let session = body.session.clone();
     let pane = query_value(&body.pane);
     let submitted = reviews::submit_plan(&state.web, shell, &body)?;
@@ -159,23 +166,11 @@ async fn review(state: &AppState, shell: &dyn Shell, body: SubmitBody) -> Result
         "http://127.0.0.1:{}/?review={}&pane={pane}&host=local",
         state.port, submitted.id
     );
-    open(shell, &url)?;
+    report_url(url);
     tokio::select! {
         event = reviews::wait_for_decision(&state.web, session, &submitted.id) => event,
         () = super::shutdown() => Err(Error::Invalid("the review was aborted".to_owned())),
     }
-}
-
-/// Open the tab through the operating-system seam. Only the result goes to stdout.
-fn open(shell: &dyn Shell, url: &str) -> Result<()> {
-    eprintln!("{url}");
-    let program = if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    shell.run_setup_ok(program, &[url.to_owned()])?;
-    Ok(())
 }
 
 fn print_json(value: &impl serde::Serialize) -> Result<()> {
@@ -203,35 +198,13 @@ fn query_value(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shell::Output;
+    use crate::shell::System;
     use std::io::Read as _;
     use tokio::sync::mpsc;
 
-    #[derive(Debug)]
-    struct Browser(mpsc::UnboundedSender<String>);
-
-    impl Shell for Browser {
-        fn run(&self, program: &str, args: &[String]) -> Result<Output> {
-            assert_eq!(
-                program,
-                if cfg!(target_os = "macos") {
-                    "open"
-                } else {
-                    "xdg-open"
-                }
-            );
-            let url = args
-                .first()
-                .ok_or_else(|| Error::Invalid("missing URL".to_owned()))?;
-            self.0
-                .send(url.clone())
-                .map_err(|error| Error::Invalid(error.to_string()))?;
-            Ok(Output {
-                status: 0,
-                stdout: String::new(),
-                stderr: String::new(),
-            })
-        }
+    fn links() -> (impl FnOnce(String), tokio::sync::oneshot::Receiver<String>) {
+        let (send, receive) = tokio::sync::oneshot::channel();
+        (|url| send.send(url).expect("report the CLI link"), receive)
     }
 
     async fn fixture() -> Result<(Ledger, tokio::net::TcpListener, AppState)> {
@@ -307,11 +280,10 @@ mod tests {
             cwd: Some("/repo".into()),
             timeout: 30,
         };
-        let (send, mut opened) = mpsc::unbounded_channel();
-        let browser = Browser(send);
+        let (report_url, link) = links();
         let (events, mut snapshots) = mpsc::unbounded_channel();
         let verify = async {
-            let url = opened.recv().await.expect("temporary portal URL");
+            let url = link.await.expect("temporary portal URL");
             let port: u16 = url
                 .split("127.0.0.1:")
                 .nth(1)
@@ -362,7 +334,8 @@ mod tests {
             assert!(response.starts_with("HTTP/1.1 200"), "{response}");
             Ok::<_, Error>(client)
         };
-        let (outcome, client) = tokio::join!(run(&browser, &ledger, command), verify);
+        let shell = System::default();
+        let (outcome, client) = tokio::join!(run(&shell, &ledger, command, report_url), verify);
         assert_eq!(outcome?, ExitCode::SUCCESS);
         client?.await.expect("temporary portal closes its stream");
         drop(ipc);
@@ -375,19 +348,15 @@ mod tests {
         let (ledger, listener, state) = fixture().await?;
         let app = super::super::router(state.clone());
         let server = tokio::spawn(async move { axum::serve(listener, app).await });
-        let (send, mut opened) = mpsc::unbounded_channel();
-        let browser = Browser(send);
+        let (report_url, link) = links();
         let work = interview(
             &state,
-            &browser,
+            report_url,
             ask()?,
             Some(crate::test_support::WAIT_DEADLINE),
         );
         let answer = async {
-            let url = opened
-                .recv()
-                .await
-                .ok_or_else(|| Error::Invalid("no tab".to_owned()))?;
+            let url = link.await.expect("interview URL");
             assert!(url.ends_with("&pane=pane%20%26%20name&host=local"));
             let pending = state.questions.list().await?;
             let question = pending
@@ -441,9 +410,8 @@ mod tests {
     #[tokio::test]
     async fn interview_timeout_withdraws_the_question() -> Result<()> {
         let (ledger, _listener, state) = fixture().await?;
-        let (send, _opened) = mpsc::unbounded_channel();
         assert!(
-            interview(&state, &Browser(send), ask()?, Some(Duration::ZERO))
+            interview(&state, |_| {}, ask()?, Some(Duration::ZERO))
                 .await?
                 .is_none()
         );
@@ -457,8 +425,7 @@ mod tests {
         let (ledger, listener, state) = fixture().await?;
         let app = super::super::router(state.clone());
         let server = tokio::spawn(async move { axum::serve(listener, app).await });
-        let (send, mut opened) = mpsc::unbounded_channel();
-        let browser = Browser(send);
+        let (report_url, link) = links();
         let body = SubmitBody {
             path: "/repo/plan.md".to_owned(),
             content: "# Plan".to_owned(),
@@ -466,12 +433,10 @@ mod tests {
             session: "session".to_owned(),
             cwd: "/repo".to_owned(),
         };
-        let work = review(&state, &browser, body);
+        let shell = System::default();
+        let work = review(&state, &shell, body, report_url);
         let decide = async {
-            let url = opened
-                .recv()
-                .await
-                .ok_or_else(|| Error::Invalid("no tab".to_owned()))?;
+            let url = link.await.expect("review URL");
             let (_, query) = url
                 .split_once("?review=")
                 .ok_or_else(|| Error::Invalid("no review link".to_owned()))?;
