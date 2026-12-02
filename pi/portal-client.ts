@@ -1,7 +1,6 @@
 // Compatibility client for the loopback portal server, `dogsled web`, plus shared
-// JSON, event, deep-link and one-shot helpers. Current Pi producers use ServeClient
+// JSON, event and deep-link helpers. Current Pi producers use ServeClient
 // on their own host. Calls through this legacy HTTP client carry the portal token.
-import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -25,17 +24,6 @@ function portalPort(env: NodeJS.ProcessEnv): number {
 /** A portal URL using the same port as the HTTP client. */
 export function portalUrl(path: string, env: NodeJS.ProcessEnv = process.env): string {
 	return `http://127.0.0.1:${portalPort(env)}${path}`;
-}
-
-/** Open a portal link without holding the agent open or failing its tool call. */
-export function openInBrowser(url: string, launch: (command: string, args: string[], options: SpawnOptions) => ChildProcess = spawn): void {
-	const child = launch(process.platform === "darwin" ? "open" : "xdg-open", [url], { detached: true, stdio: "ignore" });
-	const report = (detail: string) => { console.error(`Could not open the Dogsled portal: ${detail}. Open ${url} in your browser.`); };
-	child.once("error", error => { report(error.message); });
-	child.once("exit", (code, signal) => {
-		if (code !== 0) report(signal ? `browser opener received ${signal}` : `browser opener exited with ${code}`);
-	});
-	child.unref();
 }
 
 /** The dogsled state directory: `DOGSLED_STATE`, else `$XDG_STATE_HOME/dogsled`, else `~/.local/state/dogsled`. */
@@ -160,43 +148,6 @@ export class PortalClient {
 		if (!response.ok || !response.body) throw new Error(`${this.server} GET ${path} failed: ${response.status}`);
 		return serverEvents(response.body);
 	}
-}
-
-/** A one-shot command: startup is separate from its eventual answer. */
-export function startOneShot(args: string[], env: NodeJS.ProcessEnv, signal: AbortSignal): { started: Promise<void>; result: Promise<string> } {
-	const child = spawn("dogsled", args, { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "inherit"] });
-	const started = new Promise<void>((resolve, reject) => {
-		child.once("spawn", resolve);
-		child.once("error", reject);
-	});
-	const result = new Promise<string>((resolve, reject) => {
-		const chunks: Buffer[] = [];
-		let size = 0;
-		let failure: Error | undefined;
-		const abort = () => { child.kill("SIGTERM"); };
-		child.stdout.on("data", (chunk: Buffer) => {
-			size += chunk.length;
-			if (size > 10 * 1024 * 1024) {
-				failure = new Error("dogsled returned more than 10 MiB of output");
-				child.kill("SIGTERM");
-			} else chunks.push(chunk);
-		});
-		child.once("error", error => { failure = error; });
-		child.once("close", (code, killed) => {
-			signal.removeEventListener("abort", abort);
-			if (signal.aborted) reject(new Error("dogsled command was aborted"));
-			else if (failure) reject(failure);
-			else if (code !== 0) reject(new Error(`dogsled ${args[0]} exited with ${code ?? killed}`));
-			else resolve(Buffer.concat(chunks).toString("utf8"));
-		});
-		signal.addEventListener("abort", abort, { once: true });
-		if (signal.aborted) abort();
-	});
-	// Startup can fail before the caller reaches either await. The caller still
-	// observes both rejections; neither is an unhandled background promise.
-	void started.catch(() => undefined);
-	void result.catch(() => undefined);
-	return { started, result };
 }
 
 /** Resolve after `ms`, or early when `signal` aborts. */

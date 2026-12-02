@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { channel } from "node:diagnostics_channel";
 import { createServer, type Server } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -84,7 +85,7 @@ test("planning lets a markdown file change and blocks every other write", async 
 	const p = portal();
 	const port = await listen(p.server);
 	p.server.close();
-	const mode = new PlanMode(host().plan, () => {}, new PortalClient(environment(port)), () => undefined);
+	const mode = new PlanMode(host().plan, () => {}, new PortalClient(environment(port)));
 	const ctx = context();
 	assert.equal(await mode.gate(call("write", { path: "src/x.rs" }), ctx), undefined);
 	mode.start();
@@ -100,7 +101,7 @@ test("planning off lets every write through", async () => {
 	const p = portal();
 	const port = await listen(p.server);
 	p.server.close();
-	const mode = new PlanMode(host().plan, () => {}, new PortalClient(environment(port)), () => undefined);
+	const mode = new PlanMode(host().plan, () => {}, new PortalClient(environment(port)));
 	const ctx = context();
 	assert.equal(await mode.gate(call("write", { path: "src/x.rs" }), ctx), undefined);
 	assert.equal(await mode.gate(call("write", { path: "plans/x.md" }), ctx), undefined);
@@ -119,7 +120,7 @@ test("planning blocks a bash command that changes files", async () => {
 	const p = portal();
 	const port = await listen(p.server);
 	p.server.close();
-	const mode = new PlanMode(host().plan, () => {}, new PortalClient(environment(port)), () => undefined);
+	const mode = new PlanMode(host().plan, () => {}, new PortalClient(environment(port)));
 	const ctx = context();
 	mode.start();
 	const blocked = await mode.gate(call("bash", { command: "echo hi > out.txt" }), ctx);
@@ -136,20 +137,18 @@ test("planning blocks a bash command that changes files", async () => {
 	assert.equal(bashBlocked("echo 'rm -rf /'"), undefined);
 });
 
-test("submit_plan posts the plan and answers at once without reopening a later revision", async t => {
+test("submit_plan posts the plan and returns its revision and link", async t => {
 	const p = portal();
 	const port = await listen(p.server);
 	t.after(() => p.server.close());
 	const h = host();
-	const opened: string[] = [];
-	const mode = new PlanMode(h.plan, () => {}, new PortalClient(environment(port)), url => { opened.push(url); });
+	const mode = new PlanMode(h.plan, () => {}, new PortalClient(environment(port)));
 	const ctx = context();
 	const dir = mkdtempSync(join(tmpdir(), "dogsled-plan-"));
 	const file = join(dir, "plan.md");
 	writeFileSync(file, "# Plan\n\nStep one.");
 	const review = await mode.submit(file, ctx);
 	assert.deepEqual(review, { id: "rev-1", revision: 7, url: `http://127.0.0.1:${port}/?review=rev-1` });
-	assert.deepEqual(opened, []);
 	const post = p.calls.find(call => call.method === "POST" && call.path === "/api/reviews");
 	assert.ok(post);
 	assert.equal(post.headers["authorization"], "Bearer secret-token");
@@ -158,7 +157,7 @@ test("submit_plan posts the plan and answers at once without reopening a later r
 	mode.stopWatching();
 });
 
-test("plan reviews open only the first revision of each review id", async t => {
+test("plan reviews return links without launching a browser for any revision", async t => {
 	const p = portal([], [{ id: "rev-1", revision: 1 }, { id: "rev-1", revision: 2 }, { id: "rev &2", revision: 1 }, { id: "auto", revision: 1, approved: true }]);
 	const port = await listen(p.server);
 	t.after(() => p.server.close());
@@ -166,21 +165,23 @@ test("plan reviews open only the first revision of each review id", async t => {
 	t.after(() => rmSync(directory, { recursive: true, force: true }));
 	const file = join(directory, "plan.md");
 	writeFileSync(file, "# Plan");
-	const opened: string[] = [];
-	const mode = new PlanMode(host().plan, () => {}, new PortalClient(environment(port)), url => { opened.push(url); });
+	// Observe child processes at the OS boundary; never launch a real browser on regression.
+	const path = process.env.PATH;
+	process.env.PATH = directory;
+	const children = channel("child_process");
+	const launched = t.mock.fn();
+	children.subscribe(launched);
+	t.after(() => { children.unsubscribe(launched); if (path === undefined) delete process.env.PATH; else process.env.PATH = path; });
+	const mode = new PlanMode(host().plan, () => {}, new PortalClient(environment(port)));
 	t.after(() => mode.stopWatching());
 	const firstUrl = `http://127.0.0.1:${port}/?review=rev-1`;
 	assert.deepEqual(await mode.submit(file, context()), { id: "rev-1", revision: 1, url: firstUrl });
-	assert.deepEqual(opened, [firstUrl]);
 	writeFileSync(file, "# Revised plan");
 	assert.deepEqual(await mode.submit(file, context()), { id: "rev-1", revision: 2, url: firstUrl });
-	assert.deepEqual(opened, [firstUrl]);
 	const nextUrl = `http://127.0.0.1:${port}/?review=rev%20%262`;
 	assert.deepEqual(await mode.submit(file, context()), { id: "rev &2", revision: 1, url: nextUrl });
-	assert.deepEqual(opened, [firstUrl, nextUrl]);
-	// Autonomous mode approved this one in the request, so no tab opens for it.
 	await mode.submit(file, context());
-	assert.deepEqual(opened, [firstUrl, nextUrl]);
+	assert.equal(launched.mock.callCount(), 0);
 });
 
 test("an agent without an active todo can submit a plan and submit again after approval", async t => {
@@ -191,19 +192,17 @@ test("an agent without an active todo can submit a plan and submit again after a
 	t.after(() => rmSync(directory, { recursive: true, force: true }));
 	const file = join(directory, "plan.md");
 	writeFileSync(file, "# Plan");
-	const opened: string[] = [];
 	let mode: PlanMode | undefined;
 	const agent = await runtimeFixture(pi => {
-		mode = registerPlanMode(pi, () => {}, new PortalClient(environment(port)), url => { opened.push(url); });
+		mode = registerPlanMode(pi, () => {}, new PortalClient(environment(port)));
 	});
 	t.after(() => { mode?.stopWatching(); agent.session.dispose(); });
 	assert.ok(mode);
 	await agent.call("submit_plan", { filePath: file });
 	const url = `http://127.0.0.1:${port}/?review=rev-1`;
-	assert.deepEqual(opened, [url]);
 	const result = agent.session.messages.find(message => message.role === "toolResult");
 	assert.ok(result?.content.some(item => item.type === "text" && item.text.includes(url)));
-	await mode.decision(JSON.stringify({ ...DECISION, message: "" }), context(), false);
+	await mode.decision(JSON.stringify({ ...DECISION, message: "" }), context());
 	await agent.call("submit_plan", { filePath: file });
 	assert.equal(p.calls.filter(call => call.method === "POST" && call.path === "/api/reviews").length, 2);
 });
@@ -213,7 +212,7 @@ test("a decision is delivered, acknowledged, and handed on through the approval 
 	const port = await listen(p.server);
 	t.after(() => p.server.close());
 	const h = host();
-	const mode = new PlanMode(h.plan, plan => { approved.push(plan); }, new PortalClient(environment(port)), () => undefined);
+	const mode = new PlanMode(h.plan, plan => { approved.push(plan); }, new PortalClient(environment(port)));
 	const ctx = context();
 	const approved: unknown[] = [];
 	await mode.decision(JSON.stringify(DECISION), ctx);
@@ -229,7 +228,7 @@ test("a decision that arrives while the agent is busy is steered into the runnin
 	const h = host();
 	const steered: unknown[] = [];
 	h.plan.sendUserMessage = (content: string, options?: { deliverAs?: string }) => { steered.push([content, options?.deliverAs]); };
-	const mode = new PlanMode(h.plan, () => {}, new PortalClient(environment(port)), () => undefined);
+	const mode = new PlanMode(h.plan, () => {}, new PortalClient(environment(port)));
 	const ctx = { ...context(), isIdle: () => false } as unknown as ExtensionContext;
 	await mode.decision(JSON.stringify(DECISION), ctx);
 	assert.deepEqual(steered, [["Looks good.", "steer"]]);
@@ -240,7 +239,7 @@ test("an acknowledged decision is not delivered twice", async t => {
 	const port = await listen(p.server);
 	t.after(() => p.server.close());
 	const h = host();
-	const mode = new PlanMode(h.plan, () => {}, new PortalClient(environment(port)), () => undefined);
+	const mode = new PlanMode(h.plan, () => {}, new PortalClient(environment(port)));
 	const ctx = context();
 	await mode.decision(JSON.stringify(DECISION), ctx);
 	await mode.decision(JSON.stringify(DECISION), ctx);
@@ -252,7 +251,7 @@ test("a reconnected decisions stream does not deliver an acknowledged decision t
 	const port = await listen(p.server);
 	t.after(() => p.server.close());
 	const h = host();
-	const mode = new PlanMode(h.plan, () => {}, new PortalClient(environment(port)), () => undefined);
+	const mode = new PlanMode(h.plan, () => {}, new PortalClient(environment(port)));
 	const ctx = context();
 	const dir = mkdtempSync(join(tmpdir(), "dogsled-plan-"));
 	const file = join(dir, "plan.md");
@@ -280,7 +279,7 @@ test("serve owns review submission, decision events and acknowledgement without 
 	const p = portal([JSON.stringify(DECISION)]);
 	await new Promise<void>(resolve => p.server.listen(socket, resolve));
 	const h = host();
-	const mode = new PlanMode(h.plan, () => {}, new ServeClient({ DOGSLED_STATE: directory }), () => undefined);
+	const mode = new PlanMode(h.plan, () => {}, new ServeClient({ DOGSLED_STATE: directory }));
 	t.after(async () => {
 		mode.stopWatching();
 		await new Promise<void>(resolve => { p.server.closeAllConnections(); p.server.close(() => resolve()); });
@@ -293,77 +292,19 @@ test("serve owns review submission, decision events and acknowledgement without 
 	assert.ok(p.calls.every(call => call.headers["authorization"] === undefined));
 });
 
-/** A real dogsled executable that records argv and answers later. */
-function fallbackEnvironment(t: { after: (fn: () => void) => void }, script: string) {
-	const directory = mkdtempSync(join(tmpdir(), "dogsled-review-fallback-"));
-	const calls = join(directory, "calls.json");
-	const plan = join(directory, "plan.md");
-	writeFileSync(plan, "# Plan");
-	writeFileSync(join(directory, "dogsled"), `#!${process.execPath}\nconst fs = require("node:fs");\n${script}\nfs.writeFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)));`, { mode: 0o755 });
-	t.after(() => rmSync(directory, { recursive: true, force: true }));
-	return { env: { PATH: directory, DOGSLED_STATE: join(directory, "state") }, calls, directory, plan };
-}
-
 async function until(condition: () => boolean): Promise<void> {
 	const deadline = Date.now() + 5_000;
 	while (!condition() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
 	assert.ok(condition(), "the background review completed");
 }
 
-test("an unreachable portal starts a review in the background and delivers the approval", async t => {
-	const fake = fallbackEnvironment(t, `setTimeout(() => process.stdout.write(${JSON.stringify(JSON.stringify(DECISION))}), 200);`);
-	const h = host();
-	const approved: unknown[] = [];
-	const mode = new PlanMode(h.plan, plan => { approved.push(plan); }, new ServeClient(fake.env), () => undefined);
-	t.after(() => mode.stopWatching());
-	mode.start();
-	const submitted = await mode.submit(fake.plan, context());
-	assert.deepEqual(submitted, { fallback: true });
-	assert.deepEqual(h.sent, [], "the tool returned before the decision");
-	await until(() => approved.length === 1);
-	assert.deepEqual(h.sent, ["Looks good."]);
-	assert.deepEqual(approved, [{ cwd: "/repo", planFilePath: "/repo/plans/plan.md", planContent: "# Plan", feedback: "Looks good." }]);
-	assert.equal(mode.active, false);
-	const args = JSON.parse(readFileSync(fake.calls, "utf8"));
-	assert.deepEqual(args, ["review", "--file", fake.plan, "--pane", process.env["HERDR_PANE_ID"] ?? "", "--session", "session-1", "--cwd", "/repo"]);
-});
-
-test("a fallback change request steers the running agent and leaves planning on", async t => {
-	const decision = { ...DECISION, decision: "changes_requested", message: "Revise the tests." };
-	const fake = fallbackEnvironment(t, `process.stdout.write(${JSON.stringify(JSON.stringify(decision))});`);
-	const h = host();
-	const steered: unknown[] = [];
-	h.plan.sendUserMessage = (message, options) => steered.push([message, options?.deliverAs]);
-	const mode = new PlanMode(h.plan, () => {}, new ServeClient(fake.env), () => undefined);
-	t.after(() => mode.stopWatching());
-	mode.start();
-	await mode.submit(fake.plan, { ...context(), isIdle: () => false } as unknown as ExtensionContext);
-	await until(() => steered.length === 1);
-	assert.deepEqual(steered, [["Revise the tests.", "steer"]]);
-	assert.equal(mode.active, true);
-});
-
-test("closing plan mode terminates a pending review child", async t => {
-	const fake = fallbackEnvironment(t, 'process.on("SIGTERM", () => { fs.writeFileSync(process.env.DOGSLED_TEST_TERMINATED, "yes"); process.exit(0); }); setInterval(() => {}, 1000);');
-	const terminated = join(fake.directory, "terminated");
-	const h = host();
-	const mode = new PlanMode(h.plan, () => {}, new ServeClient({ ...fake.env, DOGSLED_TEST_TERMINATED: terminated }), () => undefined);
-	t.after(() => mode.stopWatching());
-	await mode.submit(fake.plan, context());
-	await until(() => existsSync(fake.calls));
-	mode.stopWatching();
-	await until(() => existsSync(terminated));
-	assert.deepEqual(h.sent, []);
-});
-
-test("a failed review child reports its failure as a message", async t => {
-	const fake = fallbackEnvironment(t, "process.exit(2);");
-	const h = host();
-	const mode = new PlanMode(h.plan, () => {}, new ServeClient(fake.env), () => undefined);
-	t.after(() => mode.stopWatching());
-	await mode.submit(fake.plan, context());
-	await until(() => h.sent.length > 0);
-	assert.match(h.sent[0] ?? "", /review exited with 2/);
+test("an unreachable serve reports the error instead of starting a separate review", async t => {
+	const directory = mkdtempSync(join(tmpdir(), "dogsled-review-offline-"));
+	t.after(() => rmSync(directory, { recursive: true, force: true }));
+	const file = join(directory, "plan.md");
+	writeFileSync(file, "# Plan");
+	const mode = new PlanMode(host().plan, () => {}, new ServeClient({ DOGSLED_STATE: directory, PATH: directory }));
+	await assert.rejects(() => mode.submit(file, context()), /dogsled serve is not running/);
 });
 
 test("a portal HTTP refusal does not launch a fallback", async t => {
@@ -374,7 +315,7 @@ test("a portal HTTP refusal does not launch a fallback", async t => {
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const file = join(dir, "plan.md");
 	writeFileSync(file, "# Plan");
-	const mode = new PlanMode(host().plan, () => {}, new PortalClient(environment(port)), () => undefined);
+	const mode = new PlanMode(host().plan, () => {}, new PortalClient(environment(port)));
 	await assert.rejects(() => mode.submit(file, context()), /403 refused/);
 });
 
@@ -383,7 +324,7 @@ test("entering planning frames the task once", async () => {
 	const port = await listen(p.server);
 	p.server.close();
 	const h = host();
-	const mode = new PlanMode(h.plan, () => {}, new PortalClient(environment(port)), () => undefined);
+	const mode = new PlanMode(h.plan, () => {}, new PortalClient(environment(port)));
 	mode.start();
 	assert.equal(h.messages.length, 1);
 	assert.match(String((h.messages[0] as { content: string }).content), /markdown/);
