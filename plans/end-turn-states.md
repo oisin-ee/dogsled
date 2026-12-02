@@ -1,6 +1,8 @@
 # End-turn states on the portal
 
-Status: the owner chose the design on 2026-11-30, in form `r-1796054319648-2460663-28307`. This plan waits for review. No production code has changed.
+Status: implemented in #521 (v0.46.0). The owner chose the design in form `r-1796054319648-2460663-28307`, and review `e8acd719` of revision 1 is recorded as approved on 2026-12-01.
+
+Change, 2026-12-02: the owner removed the **Answer** button of a question card. Revision 1 had it in the wireframe, the glyph table and the web design. A click on the card opens the form.
 
 ## Problem
 
@@ -26,7 +28,7 @@ The lead's decisions, open to review:
 
 [end-turn-states.squig.json](end-turn-states.squig.json), feature "End-turn states", desktop 1440×900:
 
-- **A · lead waiting.** The sidebar has an ask card with **Answer** and a blocked worker card. The waiting lead row shows a ring and child pips. The pinned reply shows the glyph instead of the text badge. The Workers tab groups members as Needs you, Working and Done.
+- **A · lead waiting.** The sidebar has an ask card and a blocked worker card. The waiting lead row shows a ring and child pips. The pinned reply shows the glyph instead of the text badge. The Workers tab groups members as Needs you, Working and Done.
 - **B · ask card open.** The form that `end_turn` ask posted replaces the conversation, as questions do today.
 
 Narrower widths change nothing new. The sidebar never folds, and the Workers tab moves into the header tabs as it does today.
@@ -38,7 +40,7 @@ The glyphs keep the colour meanings in DESIGN.md: yellow for "waiting on you", g
 | Kind | Glyph | Where it shows |
 | --- | --- | --- |
 | `reply` | Blue unread dot (unchanged) | Right edge of the row |
-| `ask` | Yellow disc with `?` | Needs you card with an **Answer** button; the conversation's pinned reply |
+| `ask` | Yellow disc with `?` | Needs you card; the conversation's pinned reply |
 | `blocked` | Yellow stop square with `!` | Needs you card; Workers tab Needs you group; pinned reply |
 | `waiting` | Green ring with a centre dot, plus one pip per child | Lead row; Now panel; pinned reply |
 | `done` | Indigo disc with a check | Workers tab Done group; indigo pip on the lead row; pinned reply |
@@ -74,7 +76,7 @@ Pips use the same colour meanings: green dot for running, yellow square for need
 
 - **`EndStateGlyph { kind }`:** one component that draws the five glyphs. The sidebar, the Workers tab, the Now panel, Needs you cards and the pinned reply all use it. It replaces the `end-turn-kind` text badge in `MessageRecord`.
 - **Sidebar lead row (`board.rs` `NavigationAgent`):** the status dot becomes `EndStateGlyph` when `ending` is set. A waiting lead gets pips from its `LeadTeam` members and the inbox: Working is running, an inbox item is needs you, `Done` or `Closed` is done. `Dropped` and `Ended` members get no pip.
-- **Needs you (`app.rs`):** the kind label text becomes the glyph. A question card gets an **Answer** button that opens the form. A `Blocked` item gets a card.
+- **Needs you (`app.rs`):** the kind label text becomes the glyph. A click on a question card opens the form. A `Blocked` item gets a card.
 - **Workers tab (`workers.rs`):** members are grouped as Needs you, Working, Done and Ended. Empty groups are hidden, as Todos sections are. The `Worker · Done` text becomes the glyph.
 - **DESIGN.md:** add the glyph table to Components, and add the Done group to the Workers description.
 

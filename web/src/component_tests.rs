@@ -1836,6 +1836,55 @@ fn attached_composer_shows_preview_removal_and_disabled_controls() {
     assert!(!html.contains("placeholder="));
 }
 
+fn question_card_root(waiting: Vec<crate::board::WaitingAgent>) -> Element {
+    use_context_provider(|| Signal::new(None::<portal_types::agents::AgentAddress>));
+    use_context_provider(|| Signal::new(None::<crate::app::InboxSelection>));
+    use_context_provider(|| Signal::new(crate::app::LeadPanel::Chat));
+    rsx! {
+        crate::components::sidebar::SidebarProvider {
+            crate::app::NeedsYou { count: Some(1), error: None, waiting, elapsed_ms: 0, agents: Vec::new(), reachable: true }
+        }
+    }
+}
+
+/// The owner removed the Answer button on 2026-12-02: the card is the control that opens the form.
+#[test]
+fn a_question_card_opens_its_form_and_has_no_button_of_its_own() -> Result<(), serde_json::Error> {
+    let empty = portal_types::BoardView {
+        hosts: vec![],
+        generated_ms: 0,
+        repos: vec![],
+    };
+    let agents: Vec<portal_types::agents::AgentView> = serde_json::from_value(serde_json::json!([
+        {"host":"local","pane":"ask","name":"Asking lead","state":"idle","repository":"o/r","ending":"ask"}
+    ]))?;
+    let inbox = vec![crate::app::InboxItem {
+        selection: crate::app::InboxSelection {
+            host: "local".into(),
+            kind: crate::app::InboxKind::Question,
+            id: "q".into(),
+            pane: "ask".into(),
+        },
+        revision: 0,
+        title: "Which one?".into(),
+        agent_title: None,
+        repository: None,
+        age_ms: 0,
+    }];
+    let navigation = crate::board::navigation_groups(&empty, &agents, &[]);
+    let waiting = crate::board::waiting_agents(&navigation, &inbox, &empty, &[]);
+    assert_eq!(waiting.len(), 1);
+    let mut dom = VirtualDom::new_with_props(question_card_root, waiting);
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    assert!(
+        html.contains("Asking lead") && html.contains("Which one?"),
+        "{html}"
+    );
+    assert_eq!(html.matches("<button").count(), 1, "{html}");
+    Ok(())
+}
+
 #[test]
 fn an_unreadable_inbox_keeps_needs_you_visible_without_a_zero_count() {
     let html = dioxus_ssr::render(&VirtualDom::prebuilt(unreadable_inbox_root));
