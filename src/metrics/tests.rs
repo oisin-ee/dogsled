@@ -567,12 +567,25 @@ fn metrics_counts_last_child_end_turn_and_refused_done_sessions() -> Result<()> 
         &serde_json::json!("accepted"),
     );
     let attributed = file(&ledger, "attributed.jsonl", &pi)?;
+    // A refused `done` is not an ending: the last accepted call is.
+    let mut pi = String::new();
+    for (id, kind, error) in [("replied", "reply", false), ("refused-last", "done", true)] {
+        pi_tool_exchange(
+            &mut pi,
+            id,
+            "end_turn",
+            &serde_json::json!({"kind":kind,"message":"Child reply"}),
+            error,
+            &serde_json::json!("result"),
+        );
+    }
+    let refused_last = file(&ledger, "launches/refused-last.jsonl", &pi)?;
     let old = file(
         &ledger,
         "launches/old.jsonl",
         "{\"type\":\"session\",\"timestamp\":\"2026-10-01T12:00:00Z\"}\n",
     )?;
-    for path in [child, lead, no_turn, old, attributed.clone()] {
+    for path in [child, lead, no_turn, old, attributed.clone(), refused_last] {
         index::file(&mut connection, &path, "pi", NOW, &shell)?;
     }
     index::file(&mut connection, &non_pi, "claude", NOW, &shell)?;
@@ -583,7 +596,7 @@ fn metrics_counts_last_child_end_turn_and_refused_done_sessions() -> Result<()> 
     let children = report::children(&mut connection, &launches, Options::default().window, NOW)?;
     assert_eq!(
         serde_json::to_value(children)?,
-        serde_json::json!({"endings":{"done":1,"none":1,"waiting":1},"refused_done":1,"orphans":0})
+        serde_json::json!({"endings":{"done":1,"none":1,"reply":1,"waiting":1},"refused_done":2,"orphans":0})
     );
     Ok(())
 }

@@ -237,7 +237,8 @@ pub(super) fn children(
     let mut statement = tx.prepare(
         "SELECT t.path,t.item,
                 (SELECT c.end_kind FROM tool_calls c WHERE c.path=t.path
-                 AND c.end_kind IS NOT NULL AND c.started_ms<=?2 ORDER BY c.rowid DESC LIMIT 1),
+                 AND c.end_kind IS NOT NULL AND c.error=0 AND c.started_ms<=?2
+                 ORDER BY c.rowid DESC LIMIT 1),
                 EXISTS(SELECT 1 FROM tool_calls c WHERE c.path=t.path AND c.end_kind='done'
                        AND c.error=1 AND c.ended_ms BETWEEN ?1 AND ?2)
          FROM transcripts t WHERE t.harness='pi' AND t.last_activity_ms BETWEEN ?1 AND ?2",
