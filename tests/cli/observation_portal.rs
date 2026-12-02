@@ -13,6 +13,10 @@ struct Portal {
 
 impl Portal {
     fn start(rig: &Rig) -> Self {
+        Self::start_listeners(rig, false).0
+    }
+
+    fn start_listeners(rig: &Rig, gateway: bool) -> (Self, Option<u16>) {
         let mut command = rig.cmd(&["web", "--port", "0"]);
         command
             .stdout(Stdio::piped())
@@ -21,29 +25,39 @@ impl Portal {
         let stdout = process.child_mut().stdout.take().unwrap();
         let (sender, receiver) = mpsc::channel();
         let reader = std::thread::spawn(move || {
-            let mut line = String::new();
-            BufReader::new(stdout).read_line(&mut line).unwrap();
-            let _ = sender.send(line);
+            let mut reader = BufReader::new(stdout);
+            let lines = if gateway { 2 } else { 1 };
+            for _ in 0..lines {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let _ = sender.send(line);
+            }
         });
-        let line = receiver.recv_timeout(PROCESS_DEADLINE);
-        if line.is_err() {
-            process.terminate();
-        }
+        let mut read_port = |prefix| {
+            let line = receiver
+                .recv_timeout(PROCESS_DEADLINE)
+                .unwrap_or_else(|error| {
+                    process.terminate();
+                    panic!("portal startup: {error}; {}", rig.log("portal.stderr"))
+                });
+            line.strip_prefix(prefix)
+                .unwrap_or_else(|| panic!("portal startup: {line}; {}", rig.log("portal.stderr")))
+                .split_whitespace()
+                .next()
+                .unwrap()
+                .parse()
+                .unwrap()
+        };
+        let port = read_port("dogsled web on http://127.0.0.1:");
+        let gateway = gateway.then(|| read_port("dogsled web gateway on http://127.0.0.1:"));
         reader.join().unwrap();
-        let line = line.unwrap();
-        let port = line
-            .split("127.0.0.1:")
-            .nth(1)
-            .unwrap_or_else(|| panic!("portal startup: {line}; {}", rig.log("portal.stderr")))
-            .split_whitespace()
-            .next()
-            .unwrap()
-            .parse()
-            .unwrap();
-        Self {
-            _process: process,
-            port,
-        }
+        (
+            Self {
+                _process: process,
+                port,
+            },
+            gateway,
+        )
     }
 
     fn get(&self, path: &str) -> (u16, BTreeMap<String, String>, Value) {
@@ -56,31 +70,8 @@ impl Portal {
     }
 
     fn request(&self, method: &str, path: &str) -> (u16, BTreeMap<String, String>, Value) {
-        let (mut http, status, headers) = Http::request(self.port, method, path);
-        let bytes = if headers
-            .get("transfer-encoding")
-            .is_some_and(|value| value == "chunked")
-        {
-            let mut bytes = Vec::new();
-            loop {
-                let chunk = http.chunk();
-                if chunk.is_empty() {
-                    break;
-                }
-                bytes.extend(chunk);
-            }
-            bytes
-        } else {
-            let length = headers.get("content-length").unwrap().parse().unwrap();
-            let mut bytes = vec![0; length];
-            http.reader.read_exact(&mut bytes).unwrap();
-            bytes
-        };
-        let body = if bytes.is_empty() {
-            Value::Null
-        } else {
-            serde_json::from_slice(&bytes).unwrap()
-        };
+        let (http, status, headers) = Http::request(self.port, method, path);
+        let body = http.json(&headers);
         (status, headers, body)
     }
 
@@ -108,14 +99,27 @@ struct Http {
 
 impl Http {
     fn request(port: u16, method: &str, path: &str) -> (Self, u16, BTreeMap<String, String>) {
+        Self::request_with_token(port, method, path, None)
+    }
+
+    fn request_with_token(
+        port: u16,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+    ) -> (Self, u16, BTreeMap<String, String>) {
         let mut socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
         socket.set_read_timeout(Some(PROCESS_DEADLINE)).unwrap();
         socket.set_write_timeout(Some(PROCESS_DEADLINE)).unwrap();
         write!(
             socket,
-            "{method} {path} HTTP/1.1\r\nHost: localhost:{port}\r\nOrigin: http://localhost:{port}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            "{method} {path} HTTP/1.1\r\nHost: localhost:{port}\r\nOrigin: http://localhost:{port}\r\nContent-Length: 0\r\nConnection: close\r\n"
         )
         .unwrap();
+        if let Some(token) = token {
+            write!(socket, "Authorization: Bearer {token}\r\n").unwrap();
+        }
+        socket.write_all(b"\r\n").unwrap();
         let mut reader = BufReader::new(socket);
         let mut line = String::new();
         reader.read_line(&mut line).unwrap();
@@ -131,6 +135,33 @@ impl Http {
             headers.insert(name.to_lowercase(), value.trim().to_owned());
         }
         (Self { reader }, status, headers)
+    }
+
+    fn json(mut self, headers: &BTreeMap<String, String>) -> Value {
+        let bytes = if headers
+            .get("transfer-encoding")
+            .is_some_and(|value| value == "chunked")
+        {
+            let mut bytes = Vec::new();
+            loop {
+                let chunk = self.chunk();
+                if chunk.is_empty() {
+                    break;
+                }
+                bytes.extend(chunk);
+            }
+            bytes
+        } else {
+            let length = headers.get("content-length").unwrap().parse().unwrap();
+            let mut bytes = vec![0; length];
+            self.reader.read_exact(&mut bytes).unwrap();
+            bytes
+        };
+        if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        }
     }
 
     fn chunk(&mut self) -> Vec<u8> {
@@ -920,6 +951,63 @@ fn detail_readers_use_session_qualified_publication_without_observation() {
     supplied.interest("w1:p1", false);
     assert!(supplied.interests.try_recv().is_err());
     drop(supplied);
+}
+
+#[test]
+fn gateway_requires_the_portal_token_for_http_and_upgrades() {
+    let rig = Rig::short("portal-gateway");
+    rig.config("[web]\ngateway_port = 0\n");
+    let _observer = rig.serve();
+    let (portal, gateway) = Portal::start_listeners(&rig, true);
+    let gateway = gateway.expect("gateway listening port");
+    let token = fs::read_to_string(rig.dir.join("state/web/token")).unwrap();
+
+    for (path, token) in [
+        ("/api/board", None),
+        ("/api/board", Some("wrong")),
+        ("/", None),
+    ] {
+        let (_, status, headers) = Http::request_with_token(gateway, "GET", path, token);
+        assert_eq!(status, 401);
+        assert_eq!(headers["www-authenticate"], "Bearer");
+    }
+
+    let mut local = portal.stream();
+    assert!(local.publication().is_object());
+    let (local_status, _, board) = portal.get("/api/board");
+    assert_eq!(local_status, 200);
+    assert!(board["repos"].is_array());
+    let (http, status, headers) =
+        Http::request_with_token(gateway, "GET", "/api/board", Some(&token));
+    assert_eq!(status, local_status);
+    assert_eq!(headers["content-type"], "application/json");
+    assert_eq!(http.json(&headers)["repos"], board["repos"]);
+
+    let upgrade = |token: Option<&str>| {
+        let socket = TcpStream::connect(("127.0.0.1", gateway)).unwrap();
+        socket.set_read_timeout(Some(PROCESS_DEADLINE)).unwrap();
+        socket.set_write_timeout(Some(PROCESS_DEADLINE)).unwrap();
+        let mut request = "ws://gateway.example/api/live"
+            .into_client_request()
+            .unwrap();
+        request
+            .headers_mut()
+            .insert("origin", "https://gateway.example".parse().unwrap());
+        if let Some(token) = token {
+            request
+                .headers_mut()
+                .insert("authorization", format!("Bearer {token}").parse().unwrap());
+        }
+        match tungstenite::client(request, socket) {
+            Ok((_socket, response)) => response.status(),
+            Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(response))) => {
+                response.status()
+            }
+            Err(error) => panic!("expected a WebSocket handshake response: {error}"),
+        }
+    };
+    assert_eq!(upgrade(None), 401);
+    assert_eq!(upgrade(Some(&token)), 101);
 }
 
 #[test]

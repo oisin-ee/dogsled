@@ -85,11 +85,16 @@ impl Default for Update {
 pub struct Web {
     /// The port `dogsled web` listens on. The server binds the loopback address.
     pub port: u16,
+    /// A separate loopback port for a trusted gateway. Unset means disabled.
+    pub gateway_port: Option<u16>,
 }
 
 impl Default for Web {
     fn default() -> Self {
-        Self { port: 7465 }
+        Self {
+            port: 7465,
+            gateway_port: None,
+        }
     }
 }
 

@@ -30,7 +30,7 @@ Dogsled exists to remove cruft. A closed agent whose branch sits unlanded for da
 
 ## Capabilities and Constraints
 
-- Local only: binds `127.0.0.1`, rejects foreign `Host` and `Origin`. Remote, phone, SSO and push are deferred.
+- The browser entrance binds `127.0.0.1` and keeps its `Host` and `Origin` checks. A separate loopback port for a trusted gateway is off by default. It requires the portal bearer token on every request, including WebSocket upgrades. Remote browser access, phone, SSO and push are deferred.
 - The UI is Rust only: a Dioxus 0.7 web client compiled to WASM, embedded in `dogsled`. No terminal emulator; conversations come from transcripts.
 - Board data: `GET /api/board` and the `/api/live` WebSocket, one per tab (rows grouped `to_land`, `attention`, `running`, `waiting`; todos keyed by pane; host load). Agents: `/api/agents`, conversation, screen, prompt, keys, focus. Reviews and questions have their own APIs and a one-shot fallback page when the service is down.
 - Herdr can be unavailable (`herdr socket is not available`). The board still works from the ledger; agent detail and messaging do not.

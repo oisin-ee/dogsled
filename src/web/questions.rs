@@ -18,8 +18,8 @@ use portal_types::questions::{AnswerBody, AskBody, PendingId, PendingList, Rejec
 use serde_json::json;
 
 use crate::error::Error;
-use crate::web::AppState;
 use crate::web::store::{Answered, Poll};
+use crate::web::{AppState, Entrance};
 
 /// The time a long poll waits for the answers.
 const POLL_LIMIT: Duration = Duration::from_secs(60);
@@ -127,7 +127,7 @@ pub(super) async fn answer(
     headers: HeaderMap,
     Json(body): Json<AnswerBody>,
 ) -> Response {
-    if !state.private_producer && !origin_allowed(&headers, state.port) {
+    if !owner_origin_allowed(&state, &headers) {
         return refused("the request needs the portal origin");
     }
     match state.questions.answer(&id, body.responses).await {
@@ -145,7 +145,7 @@ pub(super) async fn reject(
     headers: HeaderMap,
     Json(body): Json<Rejection>,
 ) -> Response {
-    if !state.private_producer && !origin_allowed(&headers, state.port) {
+    if !owner_origin_allowed(&state, &headers) {
         return refused("the request needs the portal origin");
     }
     match state.questions.reject(&id, body).await {
@@ -173,12 +173,14 @@ async fn withdraw(
     }
 }
 
-/// Whether the request comes from the portal's own page.
-fn origin_allowed(headers: &HeaderMap, port: u16) -> bool {
+/// Only browser requests need the portal page origin. The gateway already required a token.
+fn owner_origin_allowed(state: &AppState, headers: &HeaderMap) -> bool {
     let origin = headers
         .get(header::ORIGIN)
         .and_then(|value| value.to_str().ok());
-    crate::web::guard::origin_allowed(&axum::http::Method::POST, origin, port)
+    state.private_producer
+        || state.entrance == Entrance::Gateway
+        || crate::web::guard::origin_allowed(&axum::http::Method::POST, origin, state.port)
 }
 
 /// The time the long poll waits, from the `wait` query. It never waits longer
