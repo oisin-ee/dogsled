@@ -169,7 +169,7 @@ fn settings_observe_skips_publication_reads_until_a_session_publishes() {
 
 #[test]
 fn settings_ipc_publish_current_apply_and_refuse() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     assert_eq!(
         fixture
             .client
@@ -187,6 +187,9 @@ fn settings_ipc_publish_current_apply_and_refuse() {
         .client
         .settings_subscribe("w1:p1", fixture.publication.evidence.clone())
         .unwrap();
+    let opening = std::sync::Arc::downgrade(&fixture.publisher.current().unwrap());
+    fixture.input.local.insert("branches".into(), json!([]));
+    fixture.publisher.replace(fixture.input.clone()).unwrap();
     for refusal in [false, true] {
         let client = fixture.client.clone();
         let task = std::thread::spawn(move || {
@@ -226,6 +229,11 @@ fn settings_ipc_publish_current_apply_and_refuse() {
             assert_eq!(outcome.unwrap(), settings);
         }
     }
+    assert!(
+        opening.upgrade().is_none(),
+        "settings stream pinned its opening publication"
+    );
+    drop(subscription);
 }
 
 #[test]
