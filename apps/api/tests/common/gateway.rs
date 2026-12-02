@@ -1,10 +1,50 @@
-// The gateway against a real `dogsled web` (common/dogsled.rs).
+// The gateway against a real `dogsled web` (common/dogsled.rs). The tests
+// that must prove where a frame or a request went put a recorder
+// (common/recorder.rs) between the gateway and `dogsled web`.
 
+use axum::response::IntoResponse;
 use dogsled_contract::agents::AgentAddress;
-use dogsled_contract::live::{ClientFrame, ServerFrame};
+use dogsled_contract::live::{CLOSE_FORBIDDEN, CLOSE_UNAUTHENTICATED, ClientFrame, ServerFrame};
 use futures_util::{SinkExt, StreamExt};
 use std::time::{Duration, Instant};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_tungstenite::tungstenite::Message;
+
+impl TestApi {
+    /// An API whose gateway forwards to a real `dogsled web`.
+    async fn start_gateway(dogsled: &Dogsled) -> Self {
+        Self::start_with(&dogsled.entrance(), &dogsled.token_path()).await
+    }
+
+    /// The app router on a real loopback listener, for sockets and streams.
+    async fn listen(&self) -> SocketAddr {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let service = self
+            .router
+            .clone()
+            .into_make_service_with_connect_info::<SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, service).await });
+        address
+    }
+
+    /// A new token of the same user, as a session refresh gives.
+    async fn renew(&self, user: &User, lifetime: u64) -> String {
+        let live = confirmed(&user.id, &user.email);
+        self.token(&user.id, &user.email, lifetime, live).await.0
+    }
+
+    /// The number of `/user` requests that Auth received.
+    async fn user_requests(&self) -> usize {
+        self.auth
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|request| request.url.path() == "/auth/v1/user")
+            .count()
+    }
+}
 
 type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
@@ -70,12 +110,193 @@ async fn gateway_board_needs_an_owner_and_equals_the_entrance() {
     )
     .await;
     assert_eq!(through, direct);
-    // HEAD is not in the route table, even for a GET row.
+    // HEAD is not in the route table, even for a GET row. It is refused
+    // before the token is read and before Auth is asked.
+    let asked = api.user_requests().await;
     api.server
         .method(axum::http::Method::HEAD, "/api/board")
         .authorization_bearer(&owner.token)
         .await
         .assert_status(StatusCode::METHOD_NOT_ALLOWED);
+    api.server
+        .method(axum::http::Method::HEAD, "/api/board")
+        .await
+        .assert_status(StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(api.user_requests().await, asked, "HEAD asked Auth");
+}
+
+#[tokio::test]
+async fn gateway_refuses_a_token_whose_email_is_not_the_current_owner_email() {
+    let (dogsled, api, address) = gateway().await;
+    let owner = api.user().await;
+    // The owner changed the email. The unexpired token still claims the old
+    // one. Each token has its own lifetime: ES256 signatures of equal claims
+    // are equal, and Auth answers each token by its header.
+    let (moved, _) = api
+        .token(&owner.id, OWNER, 599, confirmed(&owner.id, "moved@example.test"))
+        .await;
+    // The email of the live user is not confirmed.
+    let (unconfirmed, _) = api
+        .token(&owner.id, OWNER, 598, json!({ "id": owner.id, "email": OWNER }))
+        .await;
+    for token in [&moved, &unconfirmed] {
+        let refused = client()
+            .get(format!("{address}/api/board"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(refused.status(), 403);
+    }
+    // Case and surrounding space do not make two emails different.
+    let (spelled, _) = api
+        .token(
+            &owner.id,
+            &OWNER.to_uppercase(),
+            600,
+            confirmed(&owner.id, &format!(" {OWNER} ")),
+        )
+        .await;
+    let through = client()
+        .get(format!("{address}/api/board"))
+        .bearer_auth(&spelled)
+        .send()
+        .await
+        .unwrap();
+    let direct = dogsled
+        .direct(reqwest::Method::GET, "/api/board")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(through.status(), direct.status());
+    // The socket refuses the moved token as a first frame and as a renewal.
+    let mut live = socket(&address).await;
+    live.send(authenticate(&moved)).await.unwrap();
+    assert_eq!(closed_with(&mut live).await, Some(CLOSE_FORBIDDEN));
+    let mut live = socket(&address).await;
+    admitted(&mut live, &owner.token).await;
+    live.send(authenticate(&moved)).await.unwrap();
+    assert_eq!(closed_with(&mut live).await, Some(CLOSE_FORBIDDEN));
+}
+
+#[tokio::test]
+async fn gateway_refuses_encoded_separators_in_host_rows() {
+    let dogsled = Dogsled::start();
+    let recorder = Recorder::start(dogsled.entrance()).await;
+    let api = TestApi::start_with(&recorder.entrance(), &dogsled.token_path()).await;
+    let address = format!("http://{}", api.listen().await);
+    let owner = api.user().await;
+    let id = dogsled.submit("session-diff", "diff").await;
+    // `dogsled web` decodes the wildcard of `/api/hosts/{host}/{*resource}`
+    // and splits it at `/` again, so `%2F` would dispatch the diff row. The
+    // gateway refuses an encoded `\` there as well.
+    for path in [
+        format!("/api/hosts/local/reviews/{id}%2Fdiff"),
+        format!("/api/hosts/local/reviews/{id}%2fdiff"),
+        format!("/api/hosts/local/reviews/{id}%5Cdiff"),
+    ] {
+        let refused = client()
+            .get(format!("{address}{path}"))
+            .bearer_auth(&owner.token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(refused.status(), 404, "{path}");
+        assert_eq!(
+            refused.json::<serde_json::Value>().await.unwrap(),
+            json!({"NotFound": {}}),
+            "{path}"
+        );
+    }
+    assert!(
+        recorder.connections().is_empty(),
+        "a request went upstream: {}",
+        recorder.connections()[0].upstream()
+    );
+}
+
+#[tokio::test]
+async fn gateway_refuses_a_body_on_an_asset_request() {
+    // An entrance that accepts and never answers: a forwarded request would hang.
+    let entrance = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let token = std::env::temp_dir().join(format!("gw-body-{}", std::process::id()));
+    std::fs::write(&token, "test-portal-token\n").unwrap();
+    let api = TestApi::start_with(&entrance.local_addr().unwrap().to_string(), &token).await;
+    let address = api.listen().await;
+    for head in [
+        "GET /index.js HTTP/1.1\r\nHost: gateway\r\nContent-Length: 100\r\n\r\npartial",
+        "HEAD /index.js HTTP/1.1\r\nHost: gateway\r\nTransfer-Encoding: chunked\r\n\r\n7\r\npartial",
+    ] {
+        let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+        stream.write_all(head.as_bytes()).await.unwrap();
+        let mut reply = Vec::new();
+        let mut buffer = [0; 1024];
+        while !reply.windows(4).any(|end| end == b"\r\n\r\n") {
+            let read = tokio::time::timeout(Duration::from_secs(3), stream.read(&mut buffer))
+                .await
+                .expect("the gateway did not answer a partial upload")
+                .unwrap();
+            assert!(read > 0, "the gateway closed without a reply");
+            reply.extend_from_slice(&buffer[..read]);
+        }
+        let reply = String::from_utf8_lossy(&reply);
+        assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
+    }
+    assert!(
+        tokio::time::timeout(Duration::from_millis(500), entrance.accept())
+            .await
+            .is_err(),
+        "the gateway dialled the entrance"
+    );
+}
+
+/// The forwarder holds a real upstream event stream open across two chunks.
+/// Through the public router this URL is a producer route and is refused
+/// (see `gateway_refuses_producer_and_unknown_routes`).
+#[tokio::test]
+async fn gateway_forward_streams_one_open_sse_reply() {
+    let dogsled = Dogsled::start();
+    let gateway = api::gateway::Gateway::load(Some(&json!({
+        "gateway": {
+            "owners": [OWNER],
+            "entrance": dogsled.entrance(),
+            "token_path": dogsled.token_path(),
+        }
+    })))
+    .unwrap();
+    dogsled.decide("session-sse", "first").await;
+    let request = axum::extract::Request::get("/api/sessions/session-sse/decisions")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = api::gateway::http::forward(&gateway, request)
+        .await
+        .unwrap()
+        .into_response();
+    assert_eq!(response.status(), 200);
+    assert_eq!(
+        response.headers()["content-type"].to_str().unwrap(),
+        "text/event-stream"
+    );
+    let mut body = response.into_body().into_data_stream();
+    let mut next = async || {
+        let mut text = String::new();
+        // One SSE event ends with an empty line.
+        while !text.contains("\n\n") {
+            let chunk = tokio::time::timeout(Duration::from_secs(10), body.next())
+                .await
+                .expect("a chunk before the deadline")
+                .expect("the stream stays open")
+                .unwrap();
+            text.push_str(std::str::from_utf8(&chunk).unwrap());
+        }
+        text
+    };
+    let first = next().await;
+    assert!(first.contains("first"), "{first}");
+    // The second decision is made while the reply is open.
+    dogsled.decide("session-sse", "second").await;
+    let second = next().await;
+    assert!(second.contains("second"), "{second}");
 }
 
 #[tokio::test]
@@ -309,6 +530,20 @@ async fn alive(socket: &mut Socket) -> bool {
     }
 }
 
+/// The code of the close frame that ends the socket: `None` for a close frame
+/// without a code, or for an end without a close frame.
+async fn closed_with(socket: &mut Socket) -> Option<u16> {
+    let until = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match tokio::time::timeout_at(until, socket.next()).await {
+            Err(_) => panic!("the socket is still open"),
+            Ok(Some(Ok(Message::Close(frame)))) => return frame.map(|frame| frame.code.into()),
+            Ok(Some(Ok(_))) => {}
+            Ok(_) => return None,
+        }
+    }
+}
+
 /// The first publication after a valid owner frame is a real portal frame.
 async fn admitted(socket: &mut Socket, token: &str) {
     socket.send(authenticate(token)).await.unwrap();
@@ -322,19 +557,43 @@ async fn admitted(socket: &mut Socket, token: &str) {
 }
 
 #[tokio::test]
-async fn gateway_live_publishes_only_after_an_owner_frame_and_relays() {
-    let (_dogsled, api, address) = gateway().await;
+async fn gateway_live_relays_only_open_frames_upstream() {
+    let dogsled = Dogsled::start();
+    let recorder = Recorder::start(dogsled.entrance()).await;
+    let api = TestApi::start_with(&recorder.entrance(), &dogsled.token_path()).await;
+    let address = format!("http://{}", api.listen().await);
     let owner = api.user().await;
     let mut live = socket(&address).await;
     assert_eq!(hear(&mut live, Duration::from_secs(2)).await, Heard::Silent);
+    assert!(recorder.connections().is_empty());
     admitted(&mut live, &owner.token).await;
-    // A relayed frame reaches the entrance: it closes on an invalid address,
-    // and the gateway closes the browser socket with it.
-    let open = ClientFrame::Open {
+    let relayed = recorder.next(0).await;
+    // An `Open` frame goes upstream: `dogsled web` closes on its invalid
+    // address, and the gateway closes the browser socket with it.
+    let open = serde_json::to_string(&ClientFrame::Open {
         id: 1,
         address: Some(AgentAddress {
             host: String::new(),
             pane: "%1".into(),
+        }),
+        conversation: None,
+    })
+    .unwrap();
+    live.send(Message::text(open.clone())).await.unwrap();
+    assert!(closes_within(&mut live, Duration::from_secs(5)).await);
+    assert!(relayed.ends_within(Duration::from_secs(5)).await);
+    assert!(relayed.upstream().contains(&open), "{}", relayed.upstream());
+    assert!(!relayed.upstream().contains(&owner.token));
+    // An `Open` frame over the entrance's limit does not go upstream.
+    let mut live = socket(&address).await;
+    admitted(&mut live, &owner.token).await;
+    let relayed = recorder.next(1).await;
+    let pane = format!("oversized-{}", "x".repeat(1024));
+    let open = ClientFrame::Open {
+        id: 2,
+        address: Some(AgentAddress {
+            host: "local".into(),
+            pane: pane.clone(),
         }),
         conversation: None,
     };
@@ -342,11 +601,26 @@ async fn gateway_live_publishes_only_after_an_owner_frame_and_relays() {
         .await
         .unwrap();
     assert!(closes_within(&mut live, Duration::from_secs(5)).await);
-    // A client frame over the entrance's limit is not relayed.
+    assert!(relayed.ends_within(Duration::from_secs(5)).await);
+    assert!(!relayed.upstream().contains("oversized-"));
+    // An `Authenticate` frame of an unknown shape is neither a renewal nor
+    // an `Open` frame: the gateway closes, and nothing of it goes upstream.
     let mut live = socket(&address).await;
     admitted(&mut live, &owner.token).await;
-    live.send(Message::text("x".repeat(1025))).await.unwrap();
+    let relayed = recorder.next(2).await;
+    let marker = format!("marker-{}", Uuid::new_v4());
+    live.send(Message::text(
+        json!({"type": "authenticate", "token": marker, "extra": 1}).to_string(),
+    ))
+    .await
+    .unwrap();
     assert!(closes_within(&mut live, Duration::from_secs(5)).await);
+    assert!(relayed.ends_within(Duration::from_secs(5)).await);
+    assert!(
+        !relayed.upstream().contains(&marker),
+        "{}",
+        relayed.upstream()
+    );
 }
 
 #[tokio::test]
@@ -361,11 +635,11 @@ async fn gateway_live_closes_a_wrong_first_frame_an_outsider_and_silence() {
     live.send(Message::text(serde_json::to_string(&open).unwrap()))
         .await
         .unwrap();
-    assert_eq!(hear(&mut live, Duration::from_secs(5)).await, Heard::Closed);
+    assert_eq!(closed_with(&mut live).await, Some(CLOSE_UNAUTHENTICATED));
     let outsider = api.sign_in("outsider@example.test", 600).await;
     let mut live = socket(&address).await;
     live.send(authenticate(&outsider.token)).await.unwrap();
-    assert_eq!(hear(&mut live, Duration::from_secs(5)).await, Heard::Closed);
+    assert_eq!(closed_with(&mut live).await, Some(CLOSE_FORBIDDEN));
     let mut live = socket(&address).await;
     let started = Instant::now();
     assert_eq!(hear(&mut live, Duration::from_secs(13)).await, Heard::Closed);
@@ -385,7 +659,7 @@ async fn gateway_live_renewal_keeps_the_socket_past_the_old_expiry() {
     // A renewal of another user closes the socket.
     let other = api.sign_in(OWNER, 60).await;
     live.send(authenticate(&other.token)).await.unwrap();
-    assert!(closes_within(&mut live, Duration::from_secs(5)).await);
+    assert_eq!(closed_with(&mut live).await, Some(CLOSE_UNAUTHENTICATED));
 }
 
 #[tokio::test]
@@ -396,7 +670,129 @@ async fn gateway_live_closes_at_the_expiry() {
     let started = Instant::now();
     admitted(&mut live, &owner.token).await;
     assert!(alive(&mut live).await);
-    assert!(closes_within(&mut live, Duration::from_secs(6)).await);
+    assert_eq!(closed_with(&mut live).await, Some(CLOSE_UNAUTHENTICATED));
     // `exp` has whole seconds, so the socket lives between two and three seconds.
     assert!(started.elapsed() >= Duration::from_millis(1500));
+}
+
+#[tokio::test]
+async fn gateway_live_expiry_drops_a_blocked_publication() {
+    let dogsled = Dogsled::start();
+    let recorder = Recorder::start(dogsled.entrance()).await;
+    let api = TestApi::start_with(&recorder.entrance(), &dogsled.token_path()).await;
+    let address = api.listen().await;
+    let owner = api.sign_in(OWNER, 3).await;
+    // A browser with a small receive buffer, which stops reading after admission.
+    let browser = tokio::net::TcpSocket::new_v4().unwrap();
+    browser.set_recv_buffer_size(4096).unwrap();
+    let browser = browser.connect(address).await.unwrap();
+    let (mut live, _) = tokio_tungstenite::client_async(
+        format!("ws://{address}/api/live"),
+        tokio_tungstenite::MaybeTlsStream::Plain(browser),
+    )
+    .await
+    .unwrap();
+    admitted(&mut live, &owner.token).await;
+    let relayed = recorder.next(0).await;
+    // One publication from upstream, larger than every buffer between the
+    // gateway and the browser, so the gateway's send to the browser blocks.
+    let marker = format!("publication-{}", Uuid::new_v4());
+    let payload = format!("{marker}{}", "x".repeat(14 << 20));
+    let mut frame = vec![0x81, 127];
+    frame.extend_from_slice(&u64::try_from(payload.len()).unwrap().to_be_bytes());
+    frame.extend_from_slice(payload.as_bytes());
+    let injected = std::sync::Arc::clone(&relayed);
+    tokio::spawn(async move { injected.inject(&frame).await });
+    // Release the browser just after the deadline: within the second in
+    // which a graceful close would still flush the publication.
+    let release = UNIX_EPOCH + Duration::from_secs(owner.exp) + Duration::from_millis(200);
+    tokio::time::sleep(release.duration_since(SystemTime::now()).unwrap()).await;
+    loop {
+        match hear(&mut live, Duration::from_secs(10)).await {
+            Heard::Text(text) => assert!(
+                !text.contains(&marker),
+                "the queued publication arrived after the expiry"
+            ),
+            Heard::Closed => break,
+            Heard::Silent => panic!("the browser socket is still open after the expiry"),
+        }
+    }
+    assert!(
+        relayed.ends_within(Duration::from_secs(1)).await,
+        "the upstream socket is still open after the expiry"
+    );
+}
+
+#[tokio::test]
+async fn gateway_limits_pending_admissions() {
+    let api = TestApi::start().await;
+    let address = format!("http://{}", api.listen().await);
+    // `PENDING_ADMISSIONS` in src/gateway/live.rs.
+    let mut waiting = Vec::new();
+    for _ in 0..32 {
+        waiting.push(socket(&address).await);
+    }
+    let url = format!("{}/api/live", address.replacen("http", "ws", 1));
+    let Err(tokio_tungstenite::tungstenite::Error::Http(refused)) =
+        tokio_tungstenite::connect_async(&url).await
+    else {
+        panic!("an upgrade beyond the limit was accepted");
+    };
+    assert_eq!(refused.status(), 503);
+    // A socket that leaves gives its place back.
+    waiting.pop().unwrap().close(None).await.unwrap();
+    let until = tokio::time::Instant::now() + Duration::from_secs(5);
+    while tokio_tungstenite::connect_async(&url).await.is_err() {
+        assert!(tokio::time::Instant::now() < until, "the place was not given back");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// A log sink that keeps every line.
+#[derive(Clone, Default)]
+struct Captured(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Captured {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl tracing_subscriber::fmt::MakeWriter<'_> for Captured {
+    type Writer = Self;
+
+    fn make_writer(&self) -> Self {
+        self.clone()
+    }
+}
+
+#[tokio::test]
+async fn gateway_logs_no_credential_at_trace() {
+    let captured = Captured::default();
+    let mut logger = App::load_config(&Environment::Test).await.unwrap().logger;
+    logger.override_filter = Some("trace".into());
+    let layer = loco_rs::logger::init_layer(captured.clone(), &logger.format, false);
+    // The test runtime has one thread, so the gateway logs to this subscriber.
+    let _logger =
+        tracing::subscriber::set_default(api::logging::subscriber::<App>(&logger, vec![layer]));
+    // Tungstenite logs through `log`; this bridge shows what would pass.
+    drop(tracing_log::LogTracer::init());
+    let (dogsled, api, address) = gateway().await;
+    let owner = api.user().await;
+    let mut live = socket(&address).await;
+    admitted(&mut live, &owner.token).await;
+    live.close(None).await.unwrap();
+    assert!(closes_within(&mut live, Duration::from_secs(5)).await);
+    let output = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+    assert!(output.contains("TRACE"), "nothing was logged at trace");
+    for canary in [&owner.token, &dogsled.token] {
+        let hex: String = canary.bytes().map(|byte| format!("{byte:02x}")).collect();
+        assert!(!output.contains(canary.as_str()), "a credential is in the log");
+        assert!(!output.contains(&hex), "a credential is in the log as hex");
+    }
 }

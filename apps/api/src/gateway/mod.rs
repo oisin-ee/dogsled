@@ -6,17 +6,25 @@
 //! of [`OWNER_ROUTES`]. Every other `/api/` request gets the gateway's own 404
 //! or 405 and is never sent upstream.
 
-pub(crate) mod http;
+pub mod http;
 mod live;
 
-use crate::{auth::Owner, reply::Forwarded, reply::Refusal};
+use crate::{
+    auth::{Owner, email_key},
+    reply::{CommonError, Forwarded, Refusal},
+};
 use axum::{
-    extract::{Request, State},
-    http::{HeaderValue, Method},
+    body::HttpBody,
+    extract::{FromRequestParts, Request, State},
+    http::{
+        HeaderMap, HeaderValue, Method,
+        header::{CONTENT_LENGTH, TRANSFER_ENCODING},
+    },
     routing::{MethodFilter, MethodRouter, get},
 };
 use loco_rs::{app::AppContext, controller::Routes};
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{net::Ipv6Addr, path::Path, sync::Arc, time::Duration};
+use tokio::sync::Semaphore;
 
 /// A method of the route table. HEAD is not one: a GET row refuses it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,12 +117,66 @@ const RESERVED: &[&str] = &[
     "/_dev",
 ];
 
+/// The prefix of the rows that `dogsled web` serves with one wildcard,
+/// `/api/hosts/{host}/{*resource}` (`apps/dogsled/src/web/producer.rs`). It
+/// percent-decodes the wildcard and splits it at `/` again, so an encoded
+/// separator in a captured segment would reach another row there.
+const REPARSED: &str = "/api/hosts/";
+
 /// The gateway's settings, its portal token and its upstream client.
 pub struct Gateway {
     owners: Vec<String>,
-    entrance: String,
+    entrance: Entrance,
     bearer: HeaderValue,
     client: reqwest::Client,
+    /// One permit for each live socket that waits for its first frame.
+    admissions: Arc<Semaphore>,
+}
+
+/// The token-only entrance of `dogsled web`: one host and one port, parsed
+/// once. Both the HTTP and the WebSocket URL come from this value.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Entrance {
+    host: String,
+    port: u16,
+}
+
+impl Entrance {
+    /// `host:port` and nothing else. The host is a DNS name, an IPv4 address
+    /// or a bracketed IPv6 address; the port is decimal and not zero. A
+    /// scheme, a path, a slash, user information or an empty host is refused.
+    pub fn parse(text: &str) -> Option<Self> {
+        let (host, port) = text.rsplit_once(':')?;
+        if port.is_empty() || !port.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        let port = port.parse::<u16>().ok().filter(|port| *port != 0)?;
+        let valid = match host.strip_prefix('[') {
+            Some(bracketed) => bracketed
+                .strip_suffix(']')
+                .is_some_and(|address| address.parse::<Ipv6Addr>().is_ok()),
+            None => {
+                !host.is_empty()
+                    && host
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))
+            }
+        };
+        valid.then(|| Self {
+            host: host.to_owned(),
+            port,
+        })
+    }
+
+    /// The origin of the HTTP entrance, without a trailing slash.
+    pub(crate) fn http(&self) -> String {
+        format!("http://{}:{}", self.host, self.port)
+    }
+
+    /// The URL of the entrance's live socket.
+    pub(crate) fn live(&self) -> String {
+        format!("ws://{}:{}/api/live", self.host, self.port)
+    }
 }
 
 impl Gateway {
@@ -142,9 +204,8 @@ impl Gateway {
                 owners
                     .iter()
                     .filter_map(serde_json::Value::as_str)
-                    .map(str::trim)
+                    .map(email_key)
                     .filter(|owner| !owner.is_empty())
-                    .map(str::to_owned)
                     .collect()
             })
             .unwrap_or_default();
@@ -152,11 +213,11 @@ impl Gateway {
             return Err(missing("owners"));
         }
         let entrance = text("entrance")?;
-        if !valid_authority(entrance) {
-            return Err(loco_rs::Error::Message(format!(
+        let entrance = Entrance::parse(entrance).ok_or_else(|| {
+            loco_rs::Error::Message(format!(
                 "settings.gateway.entrance must be host:port, not {entrance:?}"
-            )));
-        }
+            ))
+        })?;
         let token_path = Path::new(text("token_path")?);
         if !token_path.is_absolute() {
             return Err(loco_rs::Error::Message(
@@ -169,15 +230,11 @@ impl Gateway {
                 token_path.display()
             ))
         })?;
-        Self::new(
-            owners,
-            entrance.to_owned(),
-            token.trim_end_matches(['\r', '\n']),
-        )
+        Self::new(owners, entrance, token.trim_end_matches(['\r', '\n']))
     }
 
     /// A gateway to `entrance` that sends `token` upstream.
-    pub fn new(owners: Vec<String>, entrance: String, token: &str) -> loco_rs::Result<Self> {
+    pub fn new(owners: Vec<String>, entrance: Entrance, token: &str) -> loco_rs::Result<Self> {
         let invalid = || {
             loco_rs::Error::Message(
                 "the portal token in settings.gateway.token_path is empty or not a header value"
@@ -196,35 +253,18 @@ impl Gateway {
             .build()
             .map_err(loco_rs::Error::wrap)?;
         Ok(Self {
-            owners,
+            owners: owners.iter().map(|owner| email_key(owner)).collect(),
             entrance,
             bearer,
             client,
+            admissions: Arc::new(Semaphore::new(live::PENDING_ADMISSIONS)),
         })
     }
 
-    /// Exact match against the configured owners.
+    /// Match against the configured owners, both trimmed and in ASCII lower case.
     pub fn is_owner(&self, email: &str) -> bool {
-        self.owners.iter().any(|owner| owner == email)
+        self.owners.contains(&email_key(email))
     }
-}
-
-/// `host:port`, with a port and nothing else: no user, path, query or fragment.
-fn valid_authority(entrance: &str) -> bool {
-    let Some((host, port)) = entrance.rsplit_once(':') else {
-        return false;
-    };
-    if host.is_empty() || port.parse::<u16>().map_or(true, |port| port == 0) {
-        return false;
-    }
-    reqwest::Url::parse(&format!("http://{entrance}/")).is_ok_and(|url| {
-        url.username().is_empty()
-            && url.password().is_none()
-            && url.host_str().is_some()
-            && url.path() == "/"
-            && url.query().is_none()
-            && url.fragment().is_none()
-    })
 }
 
 /// The owner rows, one method router per path, and the live socket.
@@ -238,7 +278,15 @@ pub fn routes() -> Routes {
     }
     paths.into_iter().fold(
         Routes::new().add("/api/live", get(live::upgrade)),
-        |routes, (path, filter)| routes.add(path, MethodRouter::new().on(filter, owner)),
+        |routes, (path, filter)| {
+            let reparsed = path.starts_with(REPARSED);
+            routes.add(
+                path,
+                MethodRouter::new().on(filter, move |state, request| {
+                    owner(state, request, reparsed)
+                }),
+            )
+        },
     )
 }
 
@@ -249,17 +297,43 @@ fn gateway(ctx: &AppContext) -> Result<Arc<Gateway>, Refusal> {
 }
 
 /// An owner row: forward with the portal token in place of the session.
+/// `reparsed` marks a row that `dogsled web` dispatches from its decoded
+/// wildcard (see [`REPARSED`]).
 async fn owner(
     State(ctx): State<AppContext>,
-    _owner: Owner,
     request: Request,
+    reparsed: bool,
 ) -> Result<Forwarded, Refusal> {
-    // axum lets a GET route answer HEAD. HEAD is not in the table.
+    // axum lets a GET route answer HEAD. HEAD is not in the table, so it is
+    // refused before the token is read and before Auth is asked.
     if request.method() == Method::HEAD {
         return Err(Refusal::MethodNotAllowed);
     }
+    if reparsed && encoded_separator(request.uri().path()) {
+        return Err(CommonError::not_found().into());
+    }
+    let (mut parts, body) = request.into_parts();
+    Owner::from_request_parts(&mut parts, &ctx).await?;
     let gateway = gateway(&ctx)?;
-    Ok(http::forward(&gateway, request).await?)
+    Ok(http::forward(&gateway, Request::from_parts(parts, body)).await?)
+}
+
+/// The raw path holds an encoded `/` or `\`. The literal segments of a row
+/// cannot hold `%`, so such a sequence is in a captured segment.
+fn encoded_separator(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    path.contains("%2f") || path.contains("%5c")
+}
+
+/// The request announces or carries a body: a `Content-Length` other than
+/// zero, a `Transfer-Encoding`, or a body that is not known to be empty.
+fn has_body(headers: &HeaderMap, body: &axum::body::Body) -> bool {
+    headers.contains_key(TRANSFER_ENCODING)
+        || headers
+            .get_all(CONTENT_LENGTH)
+            .iter()
+            .any(|length| length.as_bytes() != b"0")
+        || body.size_hint().exact() != Some(0)
 }
 
 /// Every request that no route matched. A `GET` or `HEAD` outside the reserved
@@ -279,6 +353,63 @@ pub async fn fallback(
     if !matches!(*request.method(), Method::GET | Method::HEAD) {
         return Err(Refusal::MethodNotAllowed);
     }
+    // An asset request needs no body. It is refused before the entrance is
+    // dialled, so a slow or endless upload never holds an upstream request.
+    if has_body(request.headers(), request.body()) {
+        return Err(CommonError::bad_input("a body on a public asset request").into());
+    }
     let gateway = gateway(&ctx)?;
     Ok(http::forward(&gateway, request).await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_entrance_with_slashes_stops_the_start() {
+        let token = std::env::temp_dir().join(format!("gw-entrance-{}", std::process::id()));
+        std::fs::write(&token, "test-portal-token\n").unwrap();
+        let loaded = Gateway::load(Some(&serde_json::json!({
+            "gateway": {
+                "owners": ["owner@example.test"],
+                "entrance": "//localhost:7465",
+                "token_path": token,
+            }
+        })));
+        std::fs::remove_file(&token).unwrap();
+        let Err(error) = loaded else {
+            panic!("the gateway started with entrance //localhost:7465");
+        };
+        assert!(
+            error.to_string().contains("settings.gateway.entrance"),
+            "{error}"
+        );
+        for valid in [
+            "127.0.0.1:7465",
+            "localhost:7465",
+            "[::1]:7465",
+            "dogsled-web:1",
+        ] {
+            assert!(Entrance::parse(valid).is_some(), "{valid}");
+        }
+        for invalid in [
+            "//localhost:7465",
+            "http://localhost:7465",
+            "localhost:7465/",
+            "localhost/x:7465",
+            "user@localhost:7465",
+            ":7465",
+            "localhost",
+            "localhost:",
+            "localhost:0",
+            "localhost:+7465",
+            "localhost:70000",
+            "local\\host:7465",
+            "[::1:7465",
+            "::1:7465",
+        ] {
+            assert!(Entrance::parse(invalid).is_none(), "{invalid}");
+        }
+    }
 }

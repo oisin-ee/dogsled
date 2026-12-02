@@ -63,6 +63,12 @@ impl Hooks for App {
     ) -> Result<BootResult> {
         create_app::<Self, Migrator>(mode, environment, config).await
     }
+    /// Loco's logger, with WebSocket wire traces capped at `warn`
+    /// (see `crate::logging`).
+    fn init_logger(ctx: &AppContext) -> Result<bool> {
+        crate::logging::init::<Self>(&ctx.config.logger)?;
+        Ok(true)
+    }
     async fn after_context(ctx: AppContext) -> Result<AppContext> {
         // reqwest takes its TLS crypto from the process provider (see Cargo.toml).
         // Every command builds its context here: the server, the seed and the

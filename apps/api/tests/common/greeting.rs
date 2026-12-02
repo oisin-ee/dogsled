@@ -1,3 +1,5 @@
+use dogsled_contract::Greeting;
+
 #[tokio::test]
 async fn greeting_returns_the_message_without_header_identity() {
     let api = TestApi::start().await;

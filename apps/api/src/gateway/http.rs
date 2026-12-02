@@ -23,10 +23,11 @@ const CLIENT_ONLY: &[&str] = &["x-real-ip"];
 /// Send `request` to the entrance with the portal token and return the reply
 /// as it comes. A failure before the reply headers is unavailable; a failure
 /// in the reply body ends the stream.
-pub(crate) async fn forward(gateway: &Gateway, request: Request) -> Result<Forwarded, CommonError> {
+pub async fn forward(gateway: &Gateway, request: Request) -> Result<Forwarded, CommonError> {
     let (parts, body) = request.into_parts();
     let url = upstream(gateway, &parts.uri).ok_or_else(CommonError::not_found)?;
-    let mut headers = end_to_end(&parts.headers);
+    let mut headers = end_to_end(&parts.headers)
+        .ok_or_else(|| CommonError::bad_input("a Connection value that is not text"))?;
     for name in [AUTHORIZATION, COOKIE, HOST, FORWARDED, VIA, EXPECT] {
         headers.remove(name);
     }
@@ -53,7 +54,10 @@ pub(crate) async fn forward(gateway: &Gateway, request: Request) -> Result<Forwa
         CommonError::unavailable()
     })?;
     let status = response.status();
-    let mut headers = end_to_end(response.headers());
+    let mut headers = end_to_end(response.headers()).ok_or_else(|| {
+        tracing::warn!("the entrance answered a Connection value that is not text");
+        CommonError::unavailable()
+    })?;
     headers.remove(SET_COOKIE);
     Ok(Forwarded {
         status,
@@ -71,7 +75,7 @@ fn upstream(gateway: &Gateway, uri: &Uri) -> Option<reqwest::Url> {
     if !path.starts_with('/') {
         return None;
     }
-    let mut text = format!("http://{}{path}", gateway.entrance);
+    let mut text = format!("{}{path}", gateway.entrance.http());
     if let Some(query) = uri.query() {
         text.push('?');
         text.push_str(query);
@@ -81,16 +85,20 @@ fn upstream(gateway: &Gateway, uri: &Uri) -> Option<reqwest::Url> {
 }
 
 /// The headers without every hop-by-hop field, including each field that a
-/// `Connection` value names.
-fn end_to_end(headers: &HeaderMap) -> HeaderMap {
-    let named: Vec<String> = headers
-        .get_all(CONNECTION)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(','))
-        .map(|name| name.trim().to_ascii_lowercase())
-        .filter(|name| !name.is_empty())
-        .collect();
+/// `Connection` value names. A `Connection` value that is not text is `None`:
+/// the fields that it names cannot be known.
+fn end_to_end(headers: &HeaderMap) -> Option<HeaderMap> {
+    let mut named = Vec::new();
+    for value in &headers.get_all(CONNECTION) {
+        named.extend(
+            value
+                .to_str()
+                .ok()?
+                .split(',')
+                .map(|name| name.trim().to_ascii_lowercase())
+                .filter(|name| !name.is_empty()),
+        );
+    }
     let mut kept = headers.clone();
     for name in [
         CONNECTION,
@@ -110,17 +118,13 @@ fn end_to_end(headers: &HeaderMap) -> HeaderMap {
     {
         kept.remove(name);
     }
-    kept
+    Some(kept)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::response::IntoResponse;
-    use futures_util::StreamExt;
-    use std::time::Duration;
-
-    include!("../../tests/common/dogsled.rs");
+    use axum::http::HeaderValue;
 
     #[test]
     fn connection_names_and_hop_fields_are_dropped() {
@@ -132,56 +136,17 @@ mod tests {
         headers.insert("keep-alive", "timeout=5".parse().unwrap());
         headers.insert(TRANSFER_ENCODING, "chunked".parse().unwrap());
         headers.insert("content-type", "text/plain".parse().unwrap());
-        let kept = end_to_end(&headers);
+        let kept = end_to_end(&headers).unwrap();
         assert_eq!(
             kept.keys().map(HeaderName::as_str).collect::<Vec<_>>(),
             ["content-type"]
         );
-    }
-
-    /// The forwarder holds a real upstream event stream open across two
-    /// chunks. Through the public router this URL is a producer route and is
-    /// refused (see `gateway_refuses_producer_and_unknown_routes`).
-    #[tokio::test]
-    async fn gateway_forward_streams_one_open_sse_reply() {
-        let dogsled = Dogsled::start();
-        let gateway = Gateway::load(Some(&serde_json::json!({
-            "gateway": {
-                "owners": ["owner@example.test"],
-                "entrance": dogsled.entrance(),
-                "token_path": dogsled.token_path(),
-            }
-        })))
-        .unwrap();
-        dogsled.decide("session-sse", "first").await;
-        let request = Request::get("/api/sessions/session-sse/decisions")
-            .body(Body::empty())
-            .unwrap();
-        let response = forward(&gateway, request).await.unwrap().into_response();
-        assert_eq!(response.status(), 200);
-        assert_eq!(
-            response.headers()["content-type"].to_str().unwrap(),
-            "text/event-stream"
+        // A nominated field beside a byte that is not text: the whole set of
+        // headers is refused, not only that value.
+        headers.append(
+            CONNECTION,
+            HeaderValue::from_bytes(b"x-private, \xff").unwrap(),
         );
-        let mut body = response.into_body().into_data_stream();
-        let mut next = async || {
-            let mut text = String::new();
-            // One SSE event ends with an empty line.
-            while !text.contains("\n\n") {
-                let chunk = tokio::time::timeout(Duration::from_secs(10), body.next())
-                    .await
-                    .expect("a chunk before the deadline")
-                    .expect("the stream stays open")
-                    .unwrap();
-                text.push_str(std::str::from_utf8(&chunk).unwrap());
-            }
-            text
-        };
-        let first = next().await;
-        assert!(first.contains("first"), "{first}");
-        // The second decision is made while the reply is open.
-        dogsled.decide("session-sse", "second").await;
-        let second = next().await;
-        assert!(second.contains("second"), "{second}");
+        assert!(end_to_end(&headers).is_none());
     }
 }

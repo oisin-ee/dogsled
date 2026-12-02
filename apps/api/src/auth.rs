@@ -33,6 +33,7 @@ impl Supabase {
     /// Check one session token: ES256, a known key, the issuer, the audience
     /// and the expiry with zero leeway, then the live user of the token.
     /// A token that fails is unauthorized; an unreachable Auth is unavailable.
+    /// The result keeps the live user's confirmed email for the owner check.
     pub async fn verify(&self, token: &str) -> Result<Verified, CommonError> {
         let header = decode_header(token).map_err(|_| CommonError::unauthorized())?;
         if header.alg != Algorithm::ES256 {
@@ -59,7 +60,7 @@ impl Supabase {
         validation.set_audience(&["authenticated"]);
         validation.set_required_spec_claims(&["iss", "aud", "exp", "sub"]);
         validation.leeway = 0;
-        let claims = decode::<Verified>(token, &key, &validation)
+        let claims = decode::<Claims>(token, &key, &validation)
             .map_err(|_| CommonError::unauthorized())?
             .claims;
         let response = self
@@ -82,29 +83,64 @@ impl Supabase {
         if user.id != claims.sub {
             return Err(CommonError::unauthorized());
         }
-        Ok(claims)
+        let current_email = user
+            .email
+            .filter(|email| !email.trim().is_empty() && user.email_confirmed_at.is_some());
+        Ok(Verified {
+            sub: claims.sub,
+            email: claims.email,
+            exp: claims.exp,
+            current_email,
+        })
     }
 }
 
+/// The signed claims of a session token.
+#[derive(Deserialize)]
+struct Claims {
+    sub: String,
+    email: String,
+    /// Unix seconds.
+    exp: u64,
+}
+
 /// The identity of a verified session token.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct Verified {
     pub sub: String,
+    /// The email claim of the token.
     pub email: String,
     /// Unix seconds.
     pub exp: u64,
+    /// The live user's email, when Auth reports it as confirmed.
+    current_email: Option<String>,
 }
 
+/// The fields of GoTrue's `/user` reply that the gateway reads: `id`, `email`
+/// and `email_confirmed_at` of `models.User` in supabase/auth v2.197.0
+/// (`internal/models/user.go`, lines 26, 30 and 34). `email_confirmed_at` is
+/// absent until the email is confirmed.
 #[derive(Deserialize)]
 struct LiveUser {
     id: String,
+    #[serde(default)]
+    email: Option<String>,
+    #[serde(default)]
+    email_confirmed_at: Option<serde_json::Value>,
 }
 
-/// A signed-in owner: a verified session whose email is in `settings.gateway.owners`.
+/// The form in which two emails are compared: trimmed and ASCII lower case.
+pub(crate) fn email_key(email: &str) -> String {
+    email.trim().to_ascii_lowercase()
+}
+
+/// A signed-in owner: a verified session whose email claim equals the live
+/// user's confirmed email, and is in `settings.gateway.owners`.
 pub struct Owner(pub Verified);
 
 impl Owner {
-    /// Verify a token, then require an owner's email.
+    /// Verify a token, then require an owner's email. A token whose email is
+    /// no longer the user's confirmed email is forbidden, as a non-owner is.
     pub async fn admit(ctx: &AppContext, token: &str) -> Result<Self, CommonError> {
         let auth = ctx
             .shared_store
@@ -115,7 +151,11 @@ impl Owner {
             .get::<Arc<crate::gateway::Gateway>>()
             .ok_or_else(CommonError::unavailable)?;
         let verified = auth.verify(token).await?;
-        if !gateway.is_owner(&verified.email) {
+        let current = verified
+            .current_email
+            .as_deref()
+            .is_some_and(|current| email_key(current) == email_key(&verified.email));
+        if !current || !gateway.is_owner(&verified.email) {
             return Err(CommonError::forbidden());
         }
         Ok(Self(verified))

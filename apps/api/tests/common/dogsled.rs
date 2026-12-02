@@ -2,11 +2,30 @@
 // `DOGSLED_TEST_BIN` names, with its own state and config, and both its
 // listeners on ports that the system chose. `dogsled serve` does not run, so
 // the portal reports that observation is unavailable.
-// `src/gateway/http.rs` and `tests/api.rs` include this file.
+// tests/gateway.rs includes this file.
+//
+// The process ends with its test. `Upstream` owns it from the moment it is
+// spawned, so a normal end, a failed assertion and a panic, also one inside
+// `Dogsled::start`, kill it and wait for it. Keep each `Dogsled` in a local
+// binding of its test, never in a static or a leaked value. On Linux the
+// kernel also kills it when the test's thread ends, so a killed test binary
+// leaves no process (`PR_SET_PDEATHSIG`). macOS has no such signal: there
+// the process stays in the test binary's process group, which a terminal
+// interrupt or a group kill reaches.
+
+/// The `dogsled web` process. Dropping it kills the process and waits for it.
+struct Upstream(std::process::Child);
+
+impl Drop for Upstream {
+    fn drop(&mut self) {
+        drop(self.0.kill());
+        drop(self.0.wait());
+    }
+}
 
 /// One `dogsled web` process. Dropping it stops the process and removes its files.
 struct Dogsled {
-    child: std::process::Child,
+    child: Upstream,
     dir: std::path::PathBuf,
     gateway: u16,
     token: String,
@@ -37,7 +56,8 @@ impl Dogsled {
             "[update]\nmode = \"off\"\n\n[web]\nport = 0\ngateway_port = 0\n",
         )
         .unwrap();
-        let mut child = std::process::Command::new(&binary)
+        let mut command = std::process::Command::new(&binary);
+        command
             .arg("web")
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
@@ -46,10 +66,34 @@ impl Dogsled {
             .env("DOGSLED_CONFIG", dir.join("config.toml"))
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
-            .stderr(std::fs::File::create(dir.join("web.stderr")).unwrap())
-            .spawn()
-            .unwrap_or_else(|error| panic!("start {}: {error}", binary.to_string_lossy()));
-        let stdout = child.stdout.take().unwrap();
+            .stderr(std::fs::File::create(dir.join("web.stderr")).unwrap());
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::process::CommandExt;
+            let parent = std::process::id();
+            // SAFETY: between fork and exec the closure calls only `prctl` and
+            // `getppid`, which are async-signal-safe, and allocates nothing.
+            unsafe {
+                command.pre_exec(move || {
+                    // The kernel kills the process when the spawning thread,
+                    // the test's thread, ends.
+                    if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    // The test binary ended before the signal was set.
+                    if u32::try_from(libc::getppid()).ok() != Some(parent) {
+                        return Err(std::io::ErrorKind::BrokenPipe.into());
+                    }
+                    Ok(())
+                });
+            }
+        }
+        let mut child = Upstream(
+            command
+                .spawn()
+                .unwrap_or_else(|error| panic!("start {}: {error}", binary.to_string_lossy())),
+        );
+        let stdout = child.0.stdout.take().unwrap();
         let (sender, lines) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             for line in std::io::BufReader::new(stdout).lines() {
@@ -149,8 +193,8 @@ impl Dogsled {
 
 impl Drop for Dogsled {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self.dir);
+        drop(self.child.0.kill());
+        drop(self.child.0.wait());
+        drop(std::fs::remove_dir_all(&self.dir));
     }
 }
