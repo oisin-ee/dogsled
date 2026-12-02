@@ -7,8 +7,11 @@ use serde::{Deserialize, Serialize};
 pub enum InboxKind {
     Review,
     Question,
+    /// A terminal prompt on the agent's screen.
     Prompt,
     UnseenWorker,
+    /// The agent ended its turn with `end_turn` blocked. Its message is the title.
+    Blocked,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

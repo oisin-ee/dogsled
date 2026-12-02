@@ -679,7 +679,7 @@ fn now() -> u64 {
 }
 
 /// What dogsled tells each child at launch: `src/done.rs`'s `CONTRACT`, as Herdr logs it.
-const CONTRACT: &str = "End every turn with the native end_turn tool. Its kind says how the turn ends: done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else). Its message is what your owner reads, so put your whole final reply in it and write nothing after it. Commit your changes before done. Use done once, in the turn that completes the whole task. Dogsled closes you after that turn and keeps your branch for the owner to land. Do not use done when you need an answer, cannot continue, or own open children. If a check-in or reminder needs no action, do not call end_turn again: your earlier message stays.";
+const CONTRACT: &str = "End every turn with the end_turn tool. Its kind says how the turn ends: done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else). With ask, give questions: the form your owner answers. The answer comes to your inbox. Your owner reads its message, so put your whole final reply in it and write nothing after it. Use done once, after you commit, in the turn that completes the whole task; dogsled then closes you and keeps your branch. Do not use done if you need an answer, cannot continue, or own open children. If a check-in or reminder needs no action, do not call end_turn again.";
 
 /// SSH to a peer with the host command surface of an older release.
 const SSH_SCRIPT: &str = r#"#!/bin/sh

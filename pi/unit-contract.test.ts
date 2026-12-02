@@ -9,6 +9,7 @@ import { DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, c
 import { InMemoryCredentialStore, InMemoryModelsStore } from "@earendil-works/pi-ai";
 import { fauxProvider, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { UnitBridge } from "./unit-bridge.ts";
+import { registerEndTurn } from "./end-turn.ts";
 import { prepared, receipt, unwrap, type Prepared } from "./unit-protocol.ts";
 import { worker as makeWorker } from "./todo/src/provider-fixture.ts";
 import { createTodo, type TodoParts } from "./todo/src/index.ts";
@@ -16,7 +17,7 @@ import { imported as importedUnit } from "./todo/src/wasm.ts";
 import { branchSnapshot } from "./todo/src/state.ts";
 
 test("native turn guidance agrees across launch, MCP, and Pi without changing todo", async () => {
-	const guidance = "done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else).";
+	const guidance = "done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else). With ask, give questions: the form your owner answers. The answer comes to your inbox.";
 	for (const path of ["../src/done.rs", "../src/mcp.rs", "./end-turn.ts"]) {
 		const text = await readFile(new URL(path, import.meta.url), "utf8");
 		assert.ok(text.includes(guidance), path);
@@ -50,6 +51,7 @@ async function runtime(cwd: string, providerFirst: boolean, execute: Executor, o
 		pi.on("tool_execution_end", (event, ctx) => bridge.ended(event.toolCallId, ctx));
 		pi.on("agent_settled", (_event, ctx) => bridge.settled(ctx));
 		pi.on("session_shutdown", () => bridge.stop());
+		registerEndTurn(pi, args => execute("fixture-executor", args));
 		if (options.spawn) pi.registerTool({ name: "mcp__dogsled__spawn", label: "Spawn", description: "Protocol boundary fixture", parameters: {
 			type: "object", properties: { unit: { type: "object", properties: { id: { type: "string" } }, required: ["id"] }, preparedUnit: {} },
 		} as ToolDefinition["parameters"], async execute(_id, input) {
@@ -186,6 +188,7 @@ for (const providerFirst of [true, false]) test(`real unit export/import/result/
 	const pending: unknown[] = [], commands: string[][] = [], terminal: any[] = [], acknowledged: any[] = [];
 	const execute: Executor = async (_binary, args) => {
 		commands.push(args); let value: unknown = {};
+		if (args[0] === "end-turn") return { code: 0, stdout: "{}", stderr: "", killed: false };
 		switch (args[1]) {
 			case "prepared": value = []; break;
 			case "prepare": origin = JSON.parse(args[3]!).origin; value = execution; break;
@@ -210,9 +213,13 @@ for (const providerFirst of [true, false]) test(`real unit export/import/result/
 		assert.equal(worker.faux.state.callCount, 0, "automatic import needs no model setup call");
 		assert.deepEqual(unwrap(worker.provider().inspect(envelope.binding.contract.unitId)), envelope.exported.contract);
 		const imported = unwrap(worker.provider().imported()); assert.ok(receipt(imported)); assert.equal(imported.seal, null);
-		worker.faux.setResponses([fauxAssistantMessage(fauxToolCall("todo", { op: "done", task: envelope.binding.contract.unitId, evidence: "Fixture deliverable reviewed" })), fauxAssistantMessage("Fixture deliverable complete.")]);
+		const finish = () => fauxAssistantMessage(fauxToolCall("end_turn", { kind: "done", message: "Fixture deliverable complete." }));
+		worker.faux.setResponses([finish(), fauxAssistantMessage(fauxToolCall("todo", { op: "done", task: envelope.binding.contract.unitId, evidence: "Fixture deliverable reviewed" })), finish()]);
 		await worker.session.prompt("Execute the imported contract.");
-		assert.equal(worker.faux.state.callCount, 2);
+		const refused = worker.session.messages.find(message => message.role === "toolResult" && message.toolName === "end_turn" && message.isError);
+		assert.ok(refused, "an open worker unit must refuse done without ending the run");
+		assert.ok(JSON.stringify(refused).includes(envelope.binding.contract.unitId));
+		assert.equal(commands.filter(args => args[0] === "end-turn").length, 1, "only the sealed worker can write a done mark");
 		assert.equal(terminal.length, 1); assert.equal(terminal[0].execution.requestId, execution.requestId);
 		const sealed = unwrap(worker.provider().imported()); assert.ok(receipt(sealed)); assert.ok(sealed.seal);
 		assert.equal(terminal[0].sealEntryId, sealed.seal.entryId);

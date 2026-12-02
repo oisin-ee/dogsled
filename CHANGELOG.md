@@ -2,6 +2,35 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.46.0](https://github.com/oisin-ee/dogsled/compare/v0.45.1...v0.46.0) (2026-12-01)
+
+
+### Features
+
+* end_turn ask posts its form, and the portal shows each end state as a glyph ([#521](https://github.com/oisin-ee/dogsled/issues/521)) ([d9cc244](https://github.com/oisin-ee/dogsled/commit/d9cc244b23d5392008e1398ebaaedd39d1c77360))
+
+
+### Bug Fixes
+
+* **ci:** install only the pinned moon ([#527](https://github.com/oisin-ee/dogsled/issues/527)) ([a715022](https://github.com/oisin-ee/dogsled/commit/a715022cf90ff054082de493959b8e0ea558ec86))
+* **ci:** install Rust with rustup before proto runs ([#529](https://github.com/oisin-ee/dogsled/issues/529)) ([586cfc7](https://github.com/oisin-ee/dogsled/commit/586cfc7203da18d950df72333319e4ace4acff85))
+* **contract:** keep the Codex launch line inside its budget ([#525](https://github.com/oisin-ee/dogsled/issues/525)) ([cc6e5b0](https://github.com/oisin-ee/dogsled/commit/cc6e5b0c2ef22c9901d71d62ebbc73476f2dc1cc))
+* **shell:** reap an exiting leader before Darwin's group check ([#530](https://github.com/oisin-ee/dogsled/issues/530)) ([fe0fd99](https://github.com/oisin-ee/dogsled/commit/fe0fd99a35f2d5e0808ae7d3df2094110c42be18))
+
+## [0.45.1](https://github.com/oisin-ee/dogsled/compare/v0.45.0...v0.45.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **holds:** a lead started on another host is not a hold at its origin ([#513](https://github.com/oisin-ee/dogsled/issues/513)) ([855de8b](https://github.com/oisin-ee/dogsled/commit/855de8b973f5e4297df648119da9a2a12da875ee))
+* **holds:** attribute a lead routed elsewhere by its placement selection ([#518](https://github.com/oisin-ee/dogsled/issues/518)) ([fb981ae](https://github.com/oisin-ee/dogsled/commit/fb981ae28389bc009231743ca1004e268faeb9dc))
+* **observation:** a branch inside its merged pull request is not a decision ([#512](https://github.com/oisin-ee/dogsled/issues/512)) ([f40bc91](https://github.com/oisin-ee/dogsled/commit/f40bc91ad030e0eeb0476e5dc3ade512ce55d697))
+* **portal:** keep a session's thread to its own conversation ([#510](https://github.com/oisin-ee/dogsled/issues/510)) ([492f960](https://github.com/oisin-ee/dogsled/commit/492f960e44d441b104129d2deaa0d25fd1f11b8f))
+* **portal:** keep leads in their repository while requests wait ([#515](https://github.com/oisin-ee/dogsled/issues/515)) ([4f30993](https://github.com/oisin-ee/dogsled/commit/4f30993399f0f1550b54493e15f3f6c5436e113a))
+* **status:** group resource holds and count ended jobs ([#517](https://github.com/oisin-ee/dogsled/issues/517)) ([8b49186](https://github.com/oisin-ee/dogsled/commit/8b49186b06607ce43810782df79b5029c383035f))
+* **units:** release worker units a provider gave up before release markers ([#514](https://github.com/oisin-ee/dogsled/issues/514)) ([284738e](https://github.com/oisin-ee/dogsled/commit/284738e9455f44f991574bf18ed2f478c8b7df74))
+* **units:** satisfy the result-state assertion lint in the release marker test ([02315db](https://github.com/oisin-ee/dogsled/commit/02315dbd39d58b298bd81440690d430285ae7cc2))
+
 ## [0.45.0](https://github.com/oisin-ee/dogsled/compare/v0.44.0...v0.45.0) (2026-11-30)
 
 

@@ -524,7 +524,13 @@ impl<'a> Node<'a> {
                 crate::work::launch_test_barrier("PLACEMENT_ENTERED_GATE")?;
                 let request: crate::work::Request =
                     serde_json::from_value(envelope.request.clone())?;
-                crate::jobs::receive_request_validity(self.ledger, &request.id, request.validity)?;
+                crate::jobs::receive_owned_validity(
+                    self.ledger,
+                    &request.id,
+                    request.validity,
+                    &request.owner,
+                    request.owner_host.as_deref(),
+                )?;
                 self.ledger
                     .with_lock("host", || self.placement_locked(replay, now))
             })
@@ -640,19 +646,22 @@ impl<'a> Node<'a> {
         }
         self.ledger.with_lock("host", || {
             crate::jobs::reject_unstarted(self.ledger, id)?;
+            // Expired requests neither bind an owner nor take, renew, or confirm capacity.
+            crate::jobs::check_validity(self.ledger, job_validity.as_ref())?;
             // Publish request authority before the hold, for jobs too: a later checkout or
             // launch for this id matches it, and never sees a hold without authority.
-            crate::jobs::receive_request_validity(self.ledger, id, job_validity)?;
-            crate::job_store::remember_owner(self.ledger, id, owner, Some(owner_host))?;
+            crate::jobs::receive_owned_validity(
+                self.ledger,
+                id,
+                job_validity,
+                owner,
+                Some(owner_host),
+            )?;
             if crate::preparation_store::grants::get(self.ledger, id)?.is_some() {
                 return Err(crate::unit_transport::conflict(
                     "placement reservation requires its replay envelope",
                 ));
             }
-            // The host checks the request's age before it reads or rewrites any capacity
-            // record, and before it replays a hold. A request that may not start new
-            // execution never takes, keeps, or confirms a reservation.
-            crate::jobs::check_validity(self.ledger, job_validity.as_ref())?;
             let reservations = self.live_reservations(now)?;
             // The caller may have lost a successful SSH reply. Replaying a live hold is
             // not new admission: do not append it, refresh its TTL, or require a fresh probe.

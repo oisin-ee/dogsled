@@ -163,6 +163,7 @@ fn job_end_rule_does_not_use_agent_launch_evidence() {
             kind: "job".into(),
             host: "local".into(),
             pane: "child".into(),
+            owner_pane: "owner".into(),
             created_ms: 100,
             launch_confirmed_ms: Some(300),
             ..Item::default()
@@ -175,9 +176,8 @@ fn job_end_rule_does_not_use_agent_launch_evidence() {
 }
 
 #[test]
-fn a_running_job_stays_open_until_a_sample_after_its_launch_lacks_its_pane() {
-    // Admission at 100, pane and dispatch confirmed at 300. A sample from 200 predates the
-    // pane, so its missing pane is no evidence; that rule once closed live jobs at start.
+fn a_missing_pane_does_not_close_a_running_job() {
+    // A snapshot without the pane is not job completion, even after dispatch.
     let ledger = Ledger::temporary();
     let _service = service(&ledger);
     let shell = Fake::new();
@@ -201,13 +201,14 @@ fn a_running_job_stays_open_until_a_sample_after_its_launch_lacks_its_pane() {
             kind: "job".into(),
             host: "local".into(),
             pane: "child".into(),
+            owner_pane: "owner".into(),
             created_ms: 100,
             launch_confirmed_ms: Some(300),
             ..Item::default()
         },
     )
     .unwrap();
-    for sampled in [200, 300] {
+    for sampled in [200, 300, 301] {
         let mut reports = reports(&fleet, sampled);
         reports[0].sampled_ms = Some(sampled);
         items::reconcile(&ledger, &reports, sampled).unwrap();
@@ -217,9 +218,25 @@ fn a_running_job_stays_open_until_a_sample_after_its_launch_lacks_its_pane() {
             "sample {sampled}"
         );
     }
-    let mut reports = reports(&fleet, 301);
-    reports[0].sampled_ms = Some(301);
-    items::reconcile(&ledger, &reports, 301).unwrap();
-    assert_eq!(items::list(&ledger).unwrap()[0].closed_ms, Some(301));
+    // A legacy row may already have the bad timestamp. Nonterminal evidence leaves
+    // it unproven; only a terminal record for this exact job repairs it.
+    let mut saved = items::list(&ledger).unwrap();
+    saved[0].closed_ms = Some(301);
+    crate::store::put_items(&ledger, &saved).unwrap();
+    let mut observed = reports(&fleet, 301);
+    observed[0].sampled_ms = Some(400);
+    items::reconcile(&ledger, &observed, 400).unwrap();
+    assert_eq!(items::list(&ledger).unwrap()[0].job_ended_ms, None);
+
+    observed[0].jobs[0].state = "idle".into();
+    observed[0].jobs[0].ended_ms = Some(350);
+    observed[0].jobs[0].pane = "different-pane".into();
+    items::reconcile(&ledger, &observed, 400).unwrap();
+    assert_eq!(items::list(&ledger).unwrap()[0].job_ended_ms, None);
+    observed[0].jobs[0].pane = "child".into();
+    items::reconcile(&ledger, &observed, 400).unwrap();
+    let repaired = &items::list(&ledger).unwrap()[0];
+    assert_eq!(repaired.closed_ms, Some(350));
+    assert_eq!(repaired.job_ended_ms, Some(350));
     std::fs::remove_dir_all(ledger.dir).unwrap();
 }

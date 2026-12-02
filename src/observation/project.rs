@@ -599,6 +599,24 @@ fn portal_views(
         &peer_extensions.inboxes,
         local.now,
     );
+    if let (Some(view), Some(agents)) = (portal.inbox.as_mut(), portal.agents.as_deref()) {
+        let label = |id: &str| {
+            reports
+                .iter()
+                .find(|report| report.host.id == id)
+                .map(|report| report.host.label.as_str())
+        };
+        let recorded = |agent: &AgentView| {
+            status?.items.iter().find_map(|item| {
+                let signal = item.signal.as_ref()?;
+                (item.pane == agent.pane
+                    && label(&item.host) == Some(agent.host.as_str())
+                    && signal.kind == crate::lifecycle::Signal::Blocked)
+                    .then_some(signal.recorded_ms)
+            })
+        };
+        inbox::add_blocked(view, agents, recorded, local.now);
+    }
     portal.pull_requests = pull_requests::merge(
         &local.pull_requests,
         reports,
@@ -756,6 +774,7 @@ fn fleet_agents(local: &LocalInputs, reports: &[HostReport], now: u64) -> Option
         agent.reply = source
             .filter(|source| source.state == agent.state)
             .and_then(reply_stamp);
+        agent.ending = fresh_source.and_then(crate::lifecycle::ending);
     }
     for report in reports.iter().filter(|report| !report.host.is_local()) {
         if let Some(probe) = &report.probe {
@@ -780,6 +799,7 @@ fn fleet_agents(local: &LocalInputs, reports: &[HostReport], now: u64) -> Option
                 launch: agent.launch_progress.clone(),
                 autonomous: None,
                 decisions: None,
+                ending: fresh.then(|| crate::lifecycle::ending(agent)).flatten(),
             }));
         }
     }

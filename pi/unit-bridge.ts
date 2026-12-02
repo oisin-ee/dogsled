@@ -67,8 +67,13 @@ export class UnitBridge {
 	}
 
 	async call(event: ToolCallEvent, ctx: ExtensionContext): Promise<ToolCallEventResult | undefined> {
-		if (event.toolName !== SPAWN) return;
 		const input: unknown = event.input;
+		if ((event.toolName === "end_turn" || event.toolName === "mcp__dogsled__end_turn") && record(input) && input.kind === "done") {
+			try { this.worker.requireSeal(ctx); }
+			catch (error) { return { block: true, reason: String(error) }; }
+			return;
+		}
+		if (event.toolName !== SPAWN) return;
 		if (!record(input)) return { block: true, reason: "REQUEST_CONFLICT: spawn input must be an object" };
 		try {
 			if ("preparedUnit" in input) {

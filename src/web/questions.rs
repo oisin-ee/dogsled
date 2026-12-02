@@ -348,6 +348,64 @@ mod tests {
             .to_owned()
     }
 
+    /// Save a question as `end_turn` ask does, and return its id.
+    fn ask_with_end_turn(state: &AppState) -> String {
+        let body: AskBody = serde_json::from_str(&ask_body()).expect("the form");
+        let form = crate::web::store::Form::read(body).expect("a form");
+        let asked = crate::web::store::Asked {
+            terminal: "term-1".into(),
+            turn: crate::done::Turn {
+                state_change_seq: Some(4),
+                state_since_ms: None,
+            },
+        };
+        crate::store::write(&state.web, |tx| form.save(tx, &state.web, asked, 1))
+            .expect("the question")
+    }
+
+    /// The inbox records of the terminal that asked.
+    fn answers(state: &AppState) -> Vec<crate::inbox::Record> {
+        crate::store::read(&state.web, |tx| {
+            crate::web_store::inbox::records(tx, "term-1")
+        })
+        .expect("the inbox")
+    }
+
+    #[tokio::test]
+    async fn an_answer_or_a_rejection_goes_once_to_the_inbox_that_asked() {
+        for (path, body, expected) in [
+            (
+                "answer",
+                r#"{"responses":[{"id":"q1","value":"B"}]}"#,
+                "User completed the interview form.\n\nAnswered responses:\n- Which one?: B",
+            ),
+            (
+                "reject",
+                r#"{"reason":"Neither."}"#,
+                "User rejected the interview. Do not treat this as approval.\n\nReason: Neither.",
+            ),
+        ] {
+            let state = fresh_state();
+            let id = ask_with_end_turn(&state);
+            // An interview question has no inbox record: its tool waits for the answer.
+            let interview = ask(&state).await;
+            for question in [&id, &interview] {
+                let uri = format!("/api/questions/{question}/{path}");
+                let response = call(&state, request(Method::POST, &uri, Some(body))).await;
+                assert_eq!(response.status(), StatusCode::OK);
+            }
+            let uri = format!("/api/questions/{id}/{path}");
+            let again = call(&state, request(Method::POST, &uri, Some(body))).await;
+            assert_eq!(again.status(), StatusCode::CONFLICT);
+            let records = answers(&state);
+            assert_eq!(records.len(), 1);
+            assert_eq!(records[0].kind, "answer");
+            assert_eq!(records[0].pane, "%1");
+            assert_eq!(records[0].id, format!("answer-{id}"));
+            assert!(records[0].text.starts_with(expected), "{}", records[0].text);
+        }
+    }
+
     #[tokio::test]
     async fn autonomy_refuses_question_creation_without_storing_a_form() {
         let state = fresh_state();

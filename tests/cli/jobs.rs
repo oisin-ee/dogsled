@@ -3,6 +3,18 @@ use std::io::Write as _;
 
 fn transferred_job(variant: &str) -> (Rig, Value) {
     let (rig, repo) = place::place_rig(&format!("disposition-wrapper-{variant}"));
+    let created = rig.origin_ms.to_string();
+    let (code, reserved) = rig.json(&[
+        "host",
+        "reserve",
+        "--id",
+        "startup",
+        "--job-validity",
+        "2",
+        "--job-created-ms",
+        &created,
+    ]);
+    assert_eq!(code, 0, "{reserved}");
     let (code, prepared) = rig.json(&[
         "host",
         "prepare",
@@ -173,7 +185,7 @@ fn startup_herdr(rig: &Rig) {
 fn startup_request(rig: &Rig, cwd: &Path) -> Value {
     json!({"id":"startup","action":{"type":"job","cmd":["sh","-c","touch \"$RIG/command-marker\""],
         "timeout_ms":null,"idle_timeout_ms":null,"validity":rig.job_validity()},
-        "host":"local","cwd":cwd,"pane":null,"workspace":"w1","workspace_name":"caller","owner":"w1:p1"})
+        "host":"local","cwd":cwd,"pane":null,"workspace":"w1","workspace_name":"caller","owner":"w1:p1","owner_host":"origin"})
 }
 
 fn pending_startup(rig: &Rig, tree: &Path) -> Value {

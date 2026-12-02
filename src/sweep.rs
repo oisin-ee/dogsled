@@ -204,8 +204,17 @@ pub fn pass(node: &crate::node::Node<'_>, now: u64) -> Result<()> {
     for warning in &applied.repositories {
         eprintln!("dogsled sweep: warning: {}: {}", warning.id, warning.detail);
     }
+    let previous = latest(node.ledger)?;
     for hold in &applied.unlinked {
-        eprintln!("dogsled sweep: hold: {}: {}", hold.id, hold.detail);
+        if !previous.as_ref().is_some_and(|report| {
+            report
+                .applied
+                .unlinked
+                .iter()
+                .any(|old| old.tree == hold.tree && old.id == hold.id && old.detail == hold.detail)
+        }) {
+            eprintln!("dogsled sweep: hold: {}: {}", hold.id, hold.detail);
+        }
     }
     let finished_ms = crate::ledger::now_ms();
     let report = Report {
@@ -434,6 +443,17 @@ fn settle(
     };
     let state = crate::lifecycle::of_agent(agent, crate::lifecycle::Host::Up).state;
     if state == crate::lifecycle::State::Stopped {
+        // The execution host rejects a stopped-orphan close while this item's owner
+        // close is unfinished. Wait for its operation to change, not another RPC.
+        if let Some(hold) = report.holds.iter().find(|hold| {
+            hold.request_id.as_deref() == Some(item.id.as_str())
+                && hold.code == "owner_close_pending"
+        }) {
+            return Some(format!(
+                "{}; on {}: {}",
+                hold.reason, report.host.label, hold.next_command
+            ));
+        }
         return settle_stopped(fleet, item, report, agent, now);
     }
     if state != crate::lifecycle::State::Done {

@@ -256,19 +256,32 @@ Beside the fleet switch, a yellow note names each host whose release ignores the
 
 ### Navigation
 - **Segmented tabs:** a 7px-rounded panel track with 2px padding. Each tab is 24px high in 12px muted text. The active tab takes the selection tone.
-- **Sidebar:** the Needs you cards come first. Then the "Agents" label and count, then the repository groups. A group shows its name, and its count or "n to land". A lead row shows a status dot, its title (500 weight), its todo progress, and a state line below ("Working", "Idle", or "Waiting for you" in yellow). Workers are indented and muted, with their state on the right.
+- **Sidebar:** the Needs you cards come first. Then the "Agents" label and count, then the repository groups. A group shows its name, and its count or "n to land". A lead row shows a status dot, its title (500 weight), its todo progress, and a state line below ("Working", "Idle", or "Waiting for you" in yellow). When the lead's last turn ended with `end_turn`, its end-state glyph replaces the status dot. A waiting lead also shows one team pip for each worker. Workers are indented and muted, with their state on the right.
+
+### End-state glyphs
+Each way that a turn can end has its own 12px glyph, so the owner sees the state without reading a label. The sidebar lead row, the Needs you card, the Now panel, the Workers tab and the pinned reply all use the same glyph. Each glyph has an `aria-label` that gives the state in words.
+
+| End | Glyph | Where it shows |
+| --- | --- | --- |
+| `reply` | No glyph. The blue unread dot (`#8ac6ff`) stays at the right edge of the row. | Lead and worker rows |
+| `ask` | Waiting Yellow disc with a dark `?` | Needs you card, with an **Answer** button that opens the form; lead row; pinned reply |
+| `blocked` | Waiting Yellow square with a dark `!` | Needs you card; Workers tab, Needs you group; pinned reply |
+| `waiting` | Running Green ring with a centre dot, and team pips | Lead row; Now panel; pinned reply |
+| `done` | Signal Indigo disc with a dark check | Workers tab, Done group; lead row; pinned reply |
+
+**Team pips** are 7px. Each pip shows one worker of a waiting lead, in record order: a green dot for running, a yellow square for needs you, an indigo ring for done, and a grey ring for idle. Dropped and ended workers have no pip. The pips have one `aria-label` with the counts ("Workers: 1 needs you, 2 running").
 
 ### Message timeline
 The conversation fills its column, with 16px side padding. Each record has a 46px time column on the left and the message body on the right. The time column shows the recorded time in 11.5px mono, or "—" when no time is recorded. There is no marker track. Each message starts with its author (600) and its source in dim steel. Owner messages put their text in a raised bubble. An unsent owner message has a dashed outline and shows its state: Sending…, Queued or Sent. Thoughts are italic and muted. A finished turn folds its thinking and tool records into one bordered row: "Worked for 4m 10s · 3 thoughts · 12 tool calls". The row opens to the records.
 
 ### Now panel
-The Now panel shows what the agent does now. On a wide screen, it is at the top of the right column. On a smaller screen, it sits above the composer. It shows a status dot, the live phase ("Running tools: bash"), the agent's current todo, and the thought and tool call counts of this turn. The time of the current turn is large green mono. The panel names the live state only when a producer reports it. Otherwise, it shows the coarse agent state and says that detail is unavailable.
+The Now panel shows what the agent does now. On a wide screen, it is at the top of the right column. On a smaller screen, it sits above the composer. It shows a status dot, the live phase ("Running tools: bash"), the agent's current todo, and the thought and tool call counts of this turn. The time of the current turn is large green mono. When no turn runs and the last turn ended with `end_turn`, the end-state glyph replaces the status dot, and the phase names the end ("Waiting on its workers"). A waiting lead also shows its team pips. The panel names the live state only when a producer reports it. Otherwise, it shows the coarse agent state and says that detail is unavailable.
 
 ### Waiting card
-The signature component, at the top of the sidebar. There is one raised card for each agent that needs the owner, newest first. A card has a yellow left edge. Its first line, in yellow, gives the kind, the repository and the age, and `+n` when the agent has more items. Below it are the item title (500 weight, two lines at most) and the agent title. Key prompts show their keys as small mono buttons in the card. The agent leaves its repository group while it waits. The open card takes the selection tone.
+The signature component, at the top of the sidebar. There is one raised card for each agent that needs the owner, newest first. A card has a yellow left edge. Its first line, in yellow, gives the kind, the repository and the age, and `+n` when the agent has more items. Below it are the item title (500 weight, two lines at most) and the agent title. A question card or a blocked card starts its kind line with the end-state glyph. A question card has an **Answer** button that opens the form. Key prompts show their keys as small mono buttons in the card. The agent leaves its repository group while it waits. The open card takes the selection tone.
 
 ### Right column
-The Now panel is at the top of the 400px column. Below it are `Todos n/m`, `Workers n`, `Files n` and `Decisions n`. The Decisions tab lists recorded decisions from the lead and its workers, newest first. The todos are accordions by section (In progress, Pending, Completed, Abandoned), and empty sections are not shown. An in-progress todo has a green ring. A completed todo has an indigo dot and a muted title.
+The Now panel is at the top of the 400px column. Below it are `Todos n/m`, `Workers n`, `Files n` and `Decisions n`. The Decisions tab lists recorded decisions from the lead and its workers, newest first. The todos are accordions by section (In progress, Pending, Completed, Abandoned), and empty sections are not shown. The Workers tab groups the workers as Needs you, Working, Done and Ended, in that order, and does not show empty groups. Each worker row starts with its end-state glyph or its pip. An in-progress todo has a green ring. A completed todo has an indigo dot and a muted title.
 
 ### New page
 The New page is centred in the main area. It shows the title, one sentence that says where the lead starts, and the composer. Below the composer, it shows the host with the most free cores now, and the leads that already run in the chosen repository, with their state and host. A key legend (Enter, Tab, Shift Enter) closes the page. The keyboard order is message, repository, model, effort.

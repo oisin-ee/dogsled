@@ -86,52 +86,6 @@ export interface Question {
 /** A questions file, parsed. The portal renders it as a form. */
 export type QuestionsFile = Record<string, unknown>;
 
-function isChoiceValue(value: unknown): value is { option: string; note?: string } {
-	return typeof value === "object" && value !== null && !Array.isArray(value) && typeof (value as { option?: unknown }).option === "string";
-}
-
-/** The value of one answer, as the model reads it. */
-function formatResponseValue(value: ResponseItem["value"]): string {
-	if (Array.isArray(value)) return value.map(formatResponseValue).join(", ");
-	if (isChoiceValue(value)) return value.note ? `${value.option} (${value.note})` : value.option;
-	return value;
-}
-
-function hasAnswerValue(value: ResponseItem["value"]): boolean {
-	if (Array.isArray(value)) return value.some(hasAnswerValue);
-	if (isChoiceValue(value)) return value.option.trim() !== "";
-	return typeof value === "string" && value.trim() !== "";
-}
-
-function hasAnswer(response: ResponseItem): boolean {
-	return hasAnswerValue(response.value) || Boolean(response.attachments?.length);
-}
-
-/** The answered questions, in the order the form asked them. */
-function buildAnsweredResponses(responses: ResponseItem[], questions: Question[]): ResponseItem[] {
-	const byId = new Map(responses.filter(response => response && typeof response.id === "string").map(response => [response.id, response]));
-	return questions.flatMap(question => {
-		const response = byId.get(question.id);
-		if (!response || !hasAnswer(response)) return [];
-		return [response];
-	});
-}
-
-/** The answered questions as the model reads them: a summary and the structured data. */
-function formatAnsweredResponses(responses: ResponseItem[], questions: Question[]): string {
-	const answered = buildAnsweredResponses(responses, questions);
-	if (answered.length === 0) return "(none)";
-	const questionById = new Map(questions.map(question => [question.id, question]));
-	const summary = answered.map(response => {
-		const question = questionById.get(response.id);
-		if (!question) return `- ${response.id}`;
-		let line = `- ${question.question}: ${formatResponseValue(response.value)}`;
-		if (response.attachments?.length) line += ` [attachments: ${response.attachments.join(", ")}]`;
-		return line;
-	}).join("\n");
-	return `${summary}\n\nStructured response data:\n\n\`\`\`json\n${JSON.stringify(answered, null, 2)}\n\`\`\``;
-}
-
 /**
  * The questions of a form, read from the inline JSON or from a questions file.
  * The model may pass either form, as pi-interview does. The file is read
@@ -145,22 +99,6 @@ export function loadQuestions(input: string, cwd: string): QuestionsFile {
 	const data = parseQuestionsJson(text);
 	validateQuestionsFile(data);
 	return data;
-}
-
-/** The questions of a form, in the order the form asks them. */
-function formQuestions(file: QuestionsFile): Question[] {
-	const list = file["questions"];
-	if (!Array.isArray(list)) return [];
-	return list.flatMap(entry => {
-		const question = (entry ?? {}) as Partial<Question>;
-		if (typeof question.id !== "string" || typeof question.question !== "string") return [];
-		return [{ id: question.id, type: questionType(question.type), question: question.question }];
-	});
-}
-
-/** The type of a question, when it is one the form knows. */
-function questionType(value: unknown): Question["type"] {
-	return value === "single" || value === "multi" || value === "text" || value === "image" || value === "info" ? value : "text";
 }
 
 /** Read the questions file, or say that it is not there. */
@@ -239,20 +177,21 @@ function attachmentUrl(path: string): string {
  * the tool names the answers from the questions the model sent. Any other
  * body is an error that names the shape it expected.
  */
-function parseAnswers(value: unknown): { responses: ResponseItem[]; rejection?: { reason: string } } {
-	const payload = value as { id?: unknown; responses?: unknown; rejection?: unknown } | null;
-	if (!payload || typeof payload !== "object" || Array.isArray(payload) || typeof payload.id !== "string" || !Array.isArray(payload.responses)) {
-		throw new Error('dogsled web returned an unexpected answer shape: expected {"id": string, "responses": ResponseItem[]}');
+function parseAnswers(value: unknown): { responses: ResponseItem[]; text: string; rejection?: { reason: string } } {
+	const payload = value as { id?: unknown; responses?: unknown; rejection?: unknown; text?: unknown } | null;
+	if (!payload || typeof payload !== "object" || Array.isArray(payload) || typeof payload.id !== "string" || !Array.isArray(payload.responses) || typeof payload.text !== "string" || !payload.text) {
+		throw new Error('dogsled web returned an unexpected answer shape: expected {"id": string, "responses": ResponseItem[], "text": string}');
 	}
+	const text = payload.text;
 	if (!payload.responses.every(isResponseItem)) throw new Error("dogsled web returned an invalid response item");
 	if (payload.rejection !== undefined) {
 		const rejection = payload.rejection as { reason?: unknown } | null;
 		if (!rejection || typeof rejection !== "object" || typeof rejection.reason !== "string" || payload.responses.length !== 0) {
 			throw new Error("dogsled web returned an invalid rejection");
 		}
-		return { responses: [], rejection: { reason: rejection.reason } };
+		return { responses: [], text, rejection: { reason: rejection.reason } };
 	}
-	return { responses: payload.responses };
+	return { responses: payload.responses, text };
 }
 
 /** One answer of the portal, in the shape the contract names. */
@@ -341,7 +280,7 @@ export class InterviewTool {
 		const own = new AbortController();
 		const operation = params.async || !signal ? own.signal : AbortSignal.any([own.signal, signal]);
 		if (signal?.aborted) own.abort();
-		const answer = this.wait(id, file, operation, params.timeout)
+		const answer = this.wait(id, operation, params.timeout)
 			.finally(() => { this.pending.delete(own); });
 		this.pending.set(own, answer);
 		if (params.async) {
@@ -368,7 +307,7 @@ export class InterviewTool {
 		const args = ["interview", "--file", path, "--pane", pane, "--session", session, "--cwd", cwd];
 		args.push("--timeout", params.timeout === undefined ? "0" : String(Math.ceil(params.timeout)));
 		const command = startOneShot(args, this.client.env, operation);
-		const answer = command.result.then(text => this.outcome(JSON.parse(text), file))
+		const answer = command.result.then(text => this.outcome(JSON.parse(text)))
 			.catch((error): Outcome => {
 				if (!operation.aborted) throw error;
 				return { status: "aborted", responses: [], text: "Interview was aborted." };
@@ -466,24 +405,22 @@ export class InterviewTool {
 	}
 
 	/** Resolve saved outcomes consistently in sync, async, and cancellation races. */
-	private outcome(payload: unknown, file: QuestionsFile): Outcome {
+	/** Dogsled writes the text the agent reads, so every harness reads the same outcome. */
+	private outcome(payload: unknown): Outcome {
 		if (payload && typeof payload === "object" && "released" in payload && payload.released === true) return autonomousOutcome();
-		const { responses, rejection } = parseAnswers(payload);
-		if (rejection) return {
-			status: "rejected", responses: [], reason: rejection.reason,
-			text: `User rejected the interview. Do not treat this as approval.\n\nReason: ${rejection.reason || "No reason given."}`,
-		};
-		return { status: "completed", responses, text: `User completed the interview form.\n\nAnswered responses:\n${formatAnsweredResponses(responses, formQuestions(file))}` };
+		const { responses, rejection, text } = parseAnswers(payload);
+		if (rejection) return { status: "rejected", responses: [], reason: rejection.reason, text };
+		return { status: "completed", responses, text };
 	}
 
 	/** Cancel abandoned forms, but recover a terminal outcome that won the race. */
-	private async withdraw(id: string, file: QuestionsFile): Promise<Outcome | undefined> {
+	private async withdraw(id: string): Promise<Outcome | undefined> {
 		const signal = AbortSignal.timeout(5_000);
 		const path = `/api/questions/${encodeURIComponent(id)}`;
 		const response = await this.client.request("DELETE", path, { signal });
 		if (response.status === 409) {
 			const saved = await this.client.json<unknown>("GET", `${path}/answer?wait=0`, undefined, signal);
-			return this.outcome(saved, file);
+			return this.outcome(saved);
 		}
 		if (!response.ok && response.status !== 410) throw new Error(`Could not withdraw interview ${id}: HTTP ${response.status}`);
 		return undefined;
@@ -497,7 +434,7 @@ export class InterviewTool {
 	 * is stopping, ends one poll and never the interview: the tool polls again until the
 	 * server is back, so the agent never asks the same form twice.
 	 */
-	private async wait(id: string, file: QuestionsFile, signal: AbortSignal, timeout: number | undefined): Promise<Outcome> {
+	private async wait(id: string, signal: AbortSignal, timeout: number | undefined): Promise<Outcome> {
 		const deadline = new AbortController();
 		const timer = timeout === undefined ? undefined : setTimeout(() => deadline.abort(), timeout * 1000);
 		timer?.unref();
@@ -520,10 +457,10 @@ export class InterviewTool {
 				}
 				if (response.status === 410) return { status: "cancelled", responses: [], text: "The interview was withdrawn." };
 				if (!response.ok) throw new Error(`dogsled web GET /api/questions/${id}/answer failed: ${response.status} ${(await response.text()).trim()}`);
-				return this.outcome(await response.json(), file);
+				return this.outcome(await response.json());
 			}
 		} catch (error) {
-			const saved = await this.withdraw(id, file);
+			const saved = await this.withdraw(id);
 			if (saved) return saved;
 			if (signal.aborted) return { status: "aborted", responses: [], text: "Interview was aborted." };
 			if (deadline.signal.aborted) return { status: "timeout", responses: [], text: `Interview timed out after ${timeout} seconds and was removed from the inbox.` };

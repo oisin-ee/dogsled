@@ -13,7 +13,12 @@ import { ServeClient } from "./serve-client.ts";
 
 interface Call { method: string; path: string; headers: Record<string, string | string[] | undefined>; body: string }
 
-const ANSWER = { id: "q-1", responses: [{ id: "q1", value: "B" }] };
+const ANSWER = { id: "q-1", responses: [{ id: "q1", value: "B" }], text: "User completed the interview form.\n\nAnswered responses:\n- Which one?: B" };
+
+/** A rejection as dogsled returns it, with the text the agent reads. */
+function rejection(reason: string) {
+	return { id: "q-1", responses: [], rejection: { reason }, text: `User rejected the interview. Do not treat this as approval.\n\nReason: ${reason}` };
+}
 
 /** A portal that answers the interview routes, so the tool can be tested over real HTTP. */
 function portal(answer: (poll: number) => { status: number; body?: unknown }, attachment: { name?: string; status?: number } = {}, withdrawal = 204, autonomy: { preflight?: boolean; create?: boolean } = {}) {
@@ -188,8 +193,8 @@ test("an answer in another shape is an error that names the shape it expected", 
 	await assert.rejects(() => tool.run({ questions }, context(), undefined), /unexpected answer shape/);
 });
 
-test("the answers are named from the questions the model sent", async t => {
-	const p = portal(() => ({ status: 200, body: { id: "q-1", responses: [{ id: "q1", value: "A" }] } }));
+test("the agent reads the outcome text that dogsled wrote", async t => {
+	const p = portal(() => ({ status: 200, body: { id: "q-1", responses: [{ id: "q1", value: "A" }], text: "User completed the interview form.\n\nAnswered responses:\n- Which one?: A" } }));
 	const port = await listen(p.server);
 	t.after(() => p.server.close());
 	const tool = new InterviewTool(new PortalClient(environment(port)));
@@ -305,7 +310,7 @@ for (const async of [false, true]) test(`an unreachable portal reports the probl
 });
 
 for (const async of [false, true]) test(`rejection preserves the owner's reason (async=${async})`, async t => {
-	const p = portal(() => ({ status: 200, body: { id: "q-1", responses: [], rejection: { reason: "Neither. Use Dioxus." } } }));
+	const p = portal(() => ({ status: 200, body: rejection("Neither. Use Dioxus.") }));
 	const port = await listen(p.server); t.after(() => p.server.close());
 	const delivered: string[] = [];
 	const tool = new InterviewTool(new PortalClient(environment(port)), text => { delivered.push(text); });
@@ -325,7 +330,7 @@ test("an explicit timeout interrupts a long poll and withdraws the unanswered fo
 
 for (const rejected of [false, true]) test(`cancellation preserves a racing ${rejected ? "rejection" : "answer"}`, async t => {
 	let ready = false;
-	const saved = rejected ? { id: "q-1", responses: [], rejection: { reason: "Dioxus" } } : ANSWER;
+	const saved = rejected ? rejection("Dioxus") : ANSWER;
 	const p = portal(() => ready ? { status: 200, body: saved } : { status: 204 }, {}, 409);
 	const port = await listen(p.server); t.after(() => p.server.close());
 	const controller = new AbortController();
@@ -364,7 +369,7 @@ test("closing a session withdraws background questions without messaging its rep
 
 for (const busy of [false, true]) for (const rejected of [false, true]) test(`the real Pi runtime receives ${rejected ? "rejection" : "answers"} while ${busy ? "busy" : "idle"}`, async t => {
 	let ready = false;
-	const outcome = rejected ? { id: "q-1", responses: [], rejection: { reason: "Use Dioxus instead." } } : ANSWER;
+	const outcome = rejected ? rejection("Use Dioxus instead.") : ANSWER;
 	const p = portal(() => ready ? { status: 200, body: outcome } : { status: 204 });
 	const port = await listen(p.server);
 	const manager = SessionManager.inMemory("/checkout");
@@ -404,31 +409,6 @@ for (const busy of [false, true]) for (const rejected of [false, true]) test(`th
 		.some(entry => JSON.stringify(entry).includes(rejected ? "Use Dioxus instead." : "Interview q-1 completed"));
 	await until(delivered);
 	assert.ok(delivered());
-});
-
-test("custom answers and context reach the agent in the summary and structured result", async t => {
-	const responses = [
-		{ id: "single", value: { option: "Other", note: "Dioxus" } },
-		{ id: "multi", value: ["Rust", { option: "Other", note: "Dioxus\nKeep the UI in Rust." }] },
-		{ id: "context", value: { option: "Rust", note: "Use it for the UI too." } },
-	];
-	const p = portal(() => ({ status: 200, body: { id: "q-1", responses } }));
-	const port = await listen(p.server);
-	t.after(() => p.server.close());
-	const tool = new InterviewTool(new PortalClient(environment(port)));
-	const form = JSON.stringify({ questions: [
-		{ id: "single", type: "single", question: "Which UI?", options: ["React", "Leptos"] },
-		{ id: "multi", type: "multi", question: "Which tools?", options: ["Rust", "React"] },
-		{ id: "context", type: "single", question: "Which language?", options: ["Rust"] },
-	] });
-	const result = await tool.run({ questions: form }, context(), undefined);
-	assert.deepEqual(result.details.responses, responses);
-	const summary = result.content.find(item => item.type === "text");
-	assert.ok(summary && summary.type === "text");
-	assert.match(summary.text, /Which UI\?: Other \(Dioxus\)/);
-	assert.match(summary.text, /Which tools\?: Rust, Other \(Dioxus\nKeep the UI in Rust\.\)/);
-	assert.match(summary.text, /Which language\?: Rust \(Use it for the UI too\.\)/);
-	assert.doesNotMatch(summary.text, /\[object Object\]/);
 });
 
 test("the questions come from inline JSON or from a file", () => {

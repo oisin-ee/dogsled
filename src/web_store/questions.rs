@@ -4,7 +4,7 @@ use rusqlite::types::Value as Sql;
 
 use crate::error::{Error, Result};
 use crate::rows::{self, Columns, decoded, required, text};
-use crate::web::store::Entry;
+use crate::web::store::{Asked, Entry};
 
 pub(crate) fn get(tx: &Transaction<'_>, id: &str) -> Result<Option<Entry>> {
     let mut statement = tx.prepare_cached("SELECT * FROM web_questions WHERE id = ?1")?;
@@ -46,6 +46,22 @@ pub(crate) fn get(tx: &Transaction<'_>, id: &str) -> Result<Option<Entry>> {
         rejection: text(row, "rejection_reason")?.map(|reason| Rejection { reason }),
         answered_ms: rows::number(row, "answered_ms")?,
         released: state == "released",
+        asked: asked(tx, id)?,
+    }))
+}
+
+fn asked(tx: &Transaction<'_>, id: &str) -> Result<Option<Asked>> {
+    let mut statement = tx.prepare_cached("SELECT * FROM web_question_asks WHERE question = ?1")?;
+    let mut rows = statement.query([id])?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    Ok(Some(Asked {
+        terminal: required(row, "terminal")?,
+        turn: crate::done::Turn {
+            state_change_seq: rows::number(row, "turn_seq")?,
+            state_since_ms: rows::number(row, "turn_since_ms")?,
+        },
     }))
 }
 
@@ -80,6 +96,14 @@ pub(crate) fn put(tx: &Transaction<'_>, entry: &Entry) -> Result<()> {
     );
     columns.message("form_message", Some(&pending.questions))?;
     columns.upsert(tx, "web_questions", "id")?;
+    if let Some(asked) = &entry.asked {
+        let mut columns = Columns::default();
+        columns.text("question", Some(&pending.id));
+        columns.text("terminal", Some(&asked.terminal));
+        columns.number("turn_seq", asked.turn.state_change_seq)?;
+        columns.number("turn_since_ms", asked.turn.state_since_ms)?;
+        columns.upsert(tx, "web_question_asks", "question")?;
+    }
     tx.execute("DELETE FROM web_answers WHERE question = ?1", [&pending.id])?;
     for (position, answer) in entry.answers.iter().flatten().enumerate() {
         let id = format!("{}:{position}", pending.id);
@@ -101,6 +125,20 @@ pub(crate) fn put(tx: &Transaction<'_>, entry: &Entry) -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+/// The pending questions that `end_turn` ask posted for `pane`, oldest first.
+pub(crate) fn asked_open(tx: &Transaction<'_>, pane: &str) -> Result<Vec<Entry>> {
+    let ids = rows::list(
+        tx,
+        "SELECT q.id FROM web_questions q JOIN web_question_asks a ON a.question = q.id
+         WHERE q.state = 'pending' AND q.pane = ?1 ORDER BY q.created_ms, q.id",
+        pane,
+        |row| row.get::<_, String>(0),
+    )?;
+    ids.into_iter()
+        .map(|id| get(tx, &id)?.ok_or_else(|| Error::Invalid("missing question".into())))
+        .collect()
 }
 
 pub(crate) fn release(tx: &Transaction<'_>, id: &str, now: u64) -> Result<bool> {

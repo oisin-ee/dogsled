@@ -911,6 +911,16 @@ fn load(web: &Ledger, id: &str) -> Result<Option<Record>> {
 
 /// Write an image, readable by its owner only.
 fn write_attachment(web: &Ledger, name: &str, bytes: &[u8]) -> Result<()> {
+    crate::store::write(web, |tx| put_attachment(tx, web, name, bytes))
+}
+
+/// Write an image and its row in the caller's transaction.
+fn put_attachment(
+    tx: &rusqlite::Transaction<'_>,
+    web: &Ledger,
+    name: &str,
+    bytes: &[u8],
+) -> Result<()> {
     let dir = attachments(web);
     fs::create_dir_all(&dir)?;
     let path = dir.join(name);
@@ -919,18 +929,56 @@ fn write_attachment(web: &Ledger, name: &str, bytes: &[u8]) -> Result<()> {
     let mut file = options.open(&path)?;
     file.write_all(bytes)?;
     file.sync_all()?;
-    crate::store::write(web, |tx| {
-        records::put_attachment(
-            tx,
-            &records::Attachment {
-                name: name.into(),
-                path: path.display().to_string(),
-                media_type: image_type(name).into(),
-                size: bytes.len() as u64,
-                created_ms: ledger::now_ms(),
-            },
-        )
-    })
+    records::put_attachment(
+        tx,
+        &records::Attachment {
+            name: name.into(),
+            path: path.display().to_string(),
+            media_type: image_type(name).into(),
+            size: bytes.len() as u64,
+            created_ms: ledger::now_ms(),
+        },
+    )
+}
+
+/// An image an agent names by its path on this host, read and checked before anything is
+/// saved.
+#[derive(Debug, Clone)]
+pub(crate) struct LocalImage {
+    bytes: Vec<u8>,
+    extension: &'static str,
+}
+
+/// Read the image at `path`. Refuse a file that is missing, too large, or not an image.
+pub(crate) fn local_image(path: &std::path::Path) -> Result<LocalImage> {
+    let bytes = fs::read(path).map_err(|error| {
+        Error::Invalid(format!("cannot read the image {}: {error}", path.display()))
+    })?;
+    if bytes.len() > MAX_ATTACHMENT_BYTES {
+        return Err(Error::Invalid(format!(
+            "the image {} is larger than 10 MiB",
+            path.display()
+        )));
+    }
+    let Some(extension) = image_extension(&bytes) else {
+        return Err(Error::Invalid(format!(
+            "{} is not a PNG, JPEG or WebP image",
+            path.display()
+        )));
+    };
+    Ok(LocalImage { bytes, extension })
+}
+
+/// Save a checked image in the caller's transaction. Return the URL the portal serves it
+/// from.
+pub(crate) fn save_image(
+    tx: &rusqlite::Transaction<'_>,
+    web: &Ledger,
+    image: &LocalImage,
+) -> Result<String> {
+    let name = format!("{}.{}", random_id(), image.extension);
+    put_attachment(tx, web, &name, &image.bytes)?;
+    Ok(format!("/api/attachments/{name}"))
 }
 
 /// The extension of an image, from its first bytes.

@@ -189,7 +189,7 @@ test("the registered interview tool uses the session host producer socket", asyn
 			assert.equal(request.headers["authorization"], undefined);
 			paths.push(request.url ?? "");
 			response.setHeader("content-type", "application/json");
-			response.end(JSON.stringify(request.method === "POST" ? { id: "q-index" } : { id: "q-index", responses: [] }));
+			response.end(JSON.stringify(request.method === "POST" ? { id: "q-index" } : { id: "q-index", responses: [], text: "User completed the interview form.\n\nAnswered responses:\n(none)" }));
 		});
 	});
 	await new Promise<void>(resolve => server.listen(join(directory, "producer.sock"), resolve));

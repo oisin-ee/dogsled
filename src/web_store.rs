@@ -40,6 +40,22 @@ macro_rules! question_index {
     };
 }
 
+/// The question an agent asked with `end_turn` ask: the terminal whose inbox gets the
+/// answer, and the turn that asked it. A question the `interview` tool asked has no row.
+macro_rules! question_asks {
+    () => {
+        "CREATE TABLE web_question_asks (
+    question TEXT PRIMARY KEY NOT NULL REFERENCES web_questions(id) ON DELETE CASCADE,
+    terminal TEXT NOT NULL CHECK(length(terminal) > 0),
+    turn_seq INTEGER CHECK(turn_seq >= 0), turn_since_ms INTEGER CHECK(turn_since_ms >= 0)
+) STRICT;
+"
+    };
+}
+
+/// Revision 15: the turn and terminal of a question that `end_turn` ask posted.
+pub(crate) const QUESTION_ASKS: &str = question_asks!();
+
 /// Rebuild this table with a wider state constraint. The caller disables foreign keys
 /// for the migration transaction so the unchanged answer tables keep their rows.
 pub(crate) fn upgrade_questions(tx: &rusqlite::Transaction<'_>) -> crate::error::Result<()> {
@@ -129,6 +145,7 @@ CREATE TABLE todo_children (
 ",
     question_table!("web_questions"),
     question_index!(),
+    question_asks!(),
     "
 CREATE TABLE web_answers (
     id TEXT PRIMARY KEY NOT NULL, question TEXT NOT NULL REFERENCES web_questions(id) ON DELETE CASCADE,

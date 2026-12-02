@@ -47,7 +47,7 @@ End each turn with the native `end_turn` tool, `end_turn({ kind, message })`.
 The message is the turn's final reply. Its kind is one of five:
 
 - `done`: the final handoff.
-- `ask`: a question to the owner.
+- `ask`: a question form for the owner. It needs `questions`.
 - `blocked`: an external blocker.
 - `waiting`: wait for child work that the agent owns. It is refused when the agent owns none.
 - `reply`: any other turn. It records no signal.
@@ -72,6 +72,7 @@ The CLI exposes the same signals:
 
 ```sh
 dogsled end-turn --kind done --message "Merged in #12."
+dogsled end-turn --kind ask --message "I need one choice." --questions questions.json
 dogsled done
 dogsled ask "Which API owns this operation?"
 dogsled blocked "The required host is unavailable."
@@ -79,7 +80,7 @@ dogsled send CHILD --message "Use the repository API."
 ```
 
 For managed agents, use the native `end_turn` tool, not the shell commands, for final completion.
-The native tool preserves the harness handoff boundary.
+If the worker has an imported unit, close the unit with `todo` first. Until then, Pi refuses `end_turn` with kind `done`.
 Call `end_turn` with kind `done` as the last action of the final turn, with the final reply as its message.
 
 `done` refuses open children, pending or admitting child tickets, and uncommitted work in a managed agent checkout.
@@ -94,9 +95,49 @@ An identical same-turn retry succeeds. A conflicting same-turn signal refuses wi
 An explicit question or blocker takes priority over inferred `waiting`.
 
 The owner receives the question or blocker through its inbox.
-The owner answers through `send`.
+For a signal with no form, such as `dogsled ask`, the owner answers through `send`.
 The next positively identified turn clears the visible signal, but not an undelivered event.
 Questions and blockers never replace the final reply.
+
+### Ask with a form
+
+`end_turn` kind `ask` needs `questions`: the form that the owner answers on the portal.
+The form has the schema of the `interview` form. The other kinds refuse `questions`.
+Dogsled saves the question, the turn that asked it, and the ask signal in one transaction.
+If the transaction fails, Dogsled saves none of them.
+Local image paths in the form go into the attachment store.
+
+Dogsled refuses `ask` in these conditions, and records nothing:
+
+- The agent's terminal has no dogsled inbox reader, so the answer cannot get to the agent.
+- Autonomous mode is on for the agent. The agent decides, records the decision with `decide`, and continues.
+
+A retry in the same turn returns the question that is already open.
+A lead can end with `ask`. Dogsled posts the form and records no signal for the lead.
+
+When the owner answers or rejects the form, Dogsled puts one inbox record of kind `answer` for the agent.
+It does this in the same transaction as the answer.
+The record text is the text that the `interview` tool returns.
+If the agent starts a new turn of the same session before the answer, Dogsled removes the form.
+
+### End states on the portal
+
+The portal shows how each turn ended as a glyph, not as text.
+Each glyph has an `aria-label`.
+
+| Kind | Glyph | Where |
+| --- | --- | --- |
+| `reply` | Blue unread dot | Right edge of the row |
+| `ask` | Yellow disc with `?` | Needs you card with an **Answer** button, lead row, pinned reply |
+| `blocked` | Yellow square with `!` | Needs you card, Workers tab, pinned reply |
+| `waiting` | Green ring with a centre dot, and one pip for each worker | Lead row, Now panel, pinned reply |
+| `done` | Indigo disc with a check | Workers tab Done group, lead row, pinned reply |
+
+The published agent has an `ending` field with the kind.
+Dogsled sets it from the lifecycle state: asking, blocked by a signal, waiting, finishing or done.
+For a turn with no signal, such as a lead's `ask`, it uses the kind of the `end_turn` call that pinned the final reply.
+The field is absent while the agent works.
+A `blocked` ending is also a Needs you item of kind `blocked`, with the message as its title.
 
 Source: [`src/done.rs`](../src/done.rs), [`src/items.rs`](../src/items.rs), and [`src/inbox.rs`](../src/inbox.rs).
 

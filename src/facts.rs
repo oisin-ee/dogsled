@@ -28,6 +28,10 @@ pub struct Session {
     /// The agent's final reply, on one line, at most 160 characters
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub said: Option<String>,
+    /// The `end_turn` kind that pinned the final reply. A turn that ended without `end_turn`
+    /// has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<portal_types::agents::EndTurnKind>,
 }
 
 impl Session {
@@ -306,12 +310,14 @@ fn transcript(agent: &Agent, old: Option<&Agent>) -> Session {
     }
     match (agent.agent.as_deref(), agent.transcript.as_deref()) {
         (Some(kind), Some(path)) => activity::session_tail(kind, path)
-            .map(|(values, reply_id)| Session {
-                reply_id,
-                said: activity::reply(kind, &values)
-                    .as_deref()
-                    .and_then(reply_line),
-                ..session(kind, &values)
+            .map(|(values, reply_id)| {
+                let (said, ended) = activity::final_reply(kind, &values);
+                Session {
+                    reply_id,
+                    said: said.as_deref().and_then(reply_line),
+                    ended,
+                    ..session(kind, &values)
+                }
             })
             .unwrap_or_default(),
         _ => Session::default(),

@@ -215,6 +215,22 @@ pub fn latest(agent: &str, values: &[Value]) -> Option<Step> {
 /// successful `end_turn` since the newest owner message. Without one, the text of its newest
 /// assistant message. Other tool calls and thinking are not part of it.
 pub fn reply(agent: &str, values: &[Value]) -> Option<String> {
+    final_reply(agent, values).0
+}
+
+/// The agent's final reply, as `reply` reads it, and the `end_turn` kind that pinned it.
+/// A turn that ended without `end_turn` has no kind.
+pub fn final_reply(agent: &str, values: &[Value]) -> (Option<String>, Option<EndTurnKind>) {
+    let (pinned, current_turn) = pinned_turn(agent, values);
+    if let Some(turn) = pinned {
+        let kind = turn.pinned();
+        return (Some(turn.text), kind);
+    }
+    (assistant_text(agent, current_turn), None)
+}
+
+/// The accepted end-turn message, or the transcript window for the current turn.
+fn pinned_turn<'a>(agent: &str, values: &'a [Value]) -> (Option<Turn>, &'a [Value]) {
     let mut pin = Pin::default();
     let mut current_turn = values;
     for (index, value) in values.iter().enumerate() {
@@ -224,10 +240,11 @@ pub fn reply(agent: &str, values: &[Value]) -> Option<String> {
             break;
         }
     }
-    if let Some(turn) = pin.pinned() {
-        return Some(turn.text);
-    }
-    let values = current_turn;
+    (pin.pinned(), current_turn)
+}
+
+/// The text of the newest assistant message in `values` (newest first).
+fn assistant_text(agent: &str, values: &[Value]) -> Option<String> {
     let texts = |content: &Value| -> Vec<String> {
         if let Some(text) = content.as_str() {
             return vec![text.to_owned()];
@@ -276,7 +293,13 @@ pub fn reply(agent: &str, values: &[Value]) -> Option<String> {
 }
 
 pub fn recent(agent: &str, path: &str) -> Option<String> {
-    latest(agent, &tail(path)?).map(|step| step.detail())
+    let values = tail(path)?;
+    // `read` shows the worker's words, not the end_turn tool's acknowledgement.
+    pinned_turn(agent, &values)
+        .0
+        .map(|turn| Step::Text(turn.text))
+        .or_else(|| latest(agent, &values))
+        .map(|step| step.detail())
 }
 
 /// The text of a content block list. Only text blocks count: tool calls and
@@ -1672,14 +1695,18 @@ mod tests {
         let lines = ended_session(false);
         let newest: Vec<Value> = lines.iter().rev().cloned().collect();
         assert_eq!(
-            reply("pi", &newest).as_deref(),
-            Some("I added `dogsled prune --path`.")
+            final_reply("pi", &newest),
+            (
+                Some("I added `dogsled prune --path`.".to_owned()),
+                Some(EndTurnKind::Reply)
+            )
         );
         let path = transcript(&lines);
         let history = conversation("pi", &path);
         let edge = portal_types::agents::reply_edge(&history.turns).unwrap();
         assert_eq!(edge.pinned(), Some(EndTurnKind::Reply));
         assert_eq!(edge.text, "I added `dogsled prune --path`.");
+        assert_eq!(recent("pi", &path).as_deref(), Some(edge.text.as_str()));
         // The reply stamp names the same record, so a later run is not a new reply.
         assert_eq!(session_tail("pi", &path).unwrap().1, Some(edge.id.clone()));
         std::fs::remove_file(path).unwrap();
@@ -1694,12 +1721,16 @@ mod tests {
         let lines = ended_session(true);
         let newest: Vec<Value> = lines.iter().rev().cloned().collect();
         assert_eq!(
-            reply("pi", &newest).as_deref(),
-            Some("Both are my cargo jobs.")
+            final_reply("pi", &newest),
+            (Some("Both are my cargo jobs.".to_owned()), None)
         );
         let path = transcript(&lines);
         let history = conversation("pi", &path);
         assert!(history.turns.iter().all(|turn| turn.pinned().is_none()));
+        assert_eq!(
+            recent("pi", &path).as_deref(),
+            Some("Both are my cargo jobs.")
+        );
         assert_eq!(session_tail("pi", &path).unwrap().1.as_deref(), Some("a3"));
         std::fs::remove_file(path).unwrap();
     }

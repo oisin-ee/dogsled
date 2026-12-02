@@ -323,13 +323,18 @@ pub enum Command {
     },
     /// End this agent's turn with its final reply. Agents use the native `end_turn` tool;
     /// the transcript records its message. `done`, `ask` and `blocked` record the same
-    /// signals as the commands of those names.
+    /// signals as the commands of those names. `ask` also posts its `--questions` form to
+    /// the portal.
     EndTurn {
         #[arg(long)]
         kind: portal_types::agents::EndTurnKind,
         /// The final reply the owner reads.
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         message: String,
+        /// The form the owner answers, as JSON or the path of a JSON file. `ask` needs it,
+        /// and the other kinds refuse it.
+        #[arg(long)]
+        questions: Option<String>,
     },
     /// Say that this agent's whole task is complete, for scripts; agents use `end-turn --kind
     /// done`. Dogsled closes the child after that turn ends and keeps its branch. Without

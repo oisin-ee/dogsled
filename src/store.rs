@@ -18,7 +18,7 @@ const VERSION: i64 = 10;
 /// same version keeps using an upgraded store and ignores what it does not know. A store
 /// with no revision record is at revision `VERSION`. A higher revision, from a newer
 /// release, is used as it is and never lowered.
-const REVISION: i64 = 14;
+const REVISION: i64 = 15;
 
 /// The store's additive revision. It is not in `user_version`, which older releases check.
 pub(crate) const REVISION_SCHEMA: &str = "
@@ -120,6 +120,14 @@ fn revise(connection: &mut Connection, from: i64) -> Result<()> {
     if from < 14 {
         tx.execute_batch(
             "ALTER TABLE host_snapshot_probe_agent_panes ADD COLUMN session_said TEXT;
+             UPDATE host_snapshot_probe_agent_panes SET transcript_modified=NULL WHERE transcript IS NOT NULL;",
+        )?;
+    }
+    if from < 15 {
+        tx.execute_batch(crate::web_store::QUESTION_ASKS)?;
+        // Read each transcript again, so its pinned `end_turn` kind is recorded.
+        tx.execute_batch(
+            "ALTER TABLE host_snapshot_probe_agent_panes ADD COLUMN session_ended TEXT;
              UPDATE host_snapshot_probe_agent_panes SET transcript_modified=NULL WHERE transcript IS NOT NULL;",
         )?;
     }
@@ -459,6 +467,11 @@ pub(crate) fn items(ledger: &Ledger) -> Result<serde_json::Value> {
     })
 }
 
+/// The table and column that store revision 15 adds, removed again for older-store tests.
+#[cfg(test)]
+pub(crate) const REVISION_15_LAYOUT_REMOVAL: &str = "DROP TABLE web_question_asks;
+     ALTER TABLE host_snapshot_probe_agent_panes DROP COLUMN session_ended;";
+
 /// The column that store revision 14 adds, removed again for older-store tests.
 #[cfg(test)]
 pub(crate) const REVISION_14_LAYOUT_REMOVAL: &str =
@@ -480,6 +493,7 @@ pub(crate) const REVISION_12_LAYOUT_REMOVAL: &str = "ALTER TABLE items DROP COLU
 
 #[cfg(test)]
 pub(crate) fn remove_revision_12(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(REVISION_15_LAYOUT_REMOVAL)?;
     conn.execute_batch(REVISION_14_LAYOUT_REMOVAL)?;
     conn.execute_batch(REVISION_13_LAYOUT_REMOVAL)?;
     conn.execute_batch(REVISION_12_LAYOUT_REMOVAL)?;
@@ -806,6 +820,7 @@ mod tests {
         write(&ledger, |tx| sync_items(tx, &[item("keep")]))?;
         release();
         let connection = Connection::open(ledger.dir.join("state.db"))?;
+        connection.execute_batch(REVISION_15_LAYOUT_REMOVAL)?;
         connection.execute_batch(REVISION_14_LAYOUT_REMOVAL)?;
         connection.execute_batch(REVISION_13_LAYOUT_REMOVAL)?;
         connection.execute_batch("UPDATE store_revision SET revision = 12;")?;
@@ -843,6 +858,7 @@ mod tests {
         crate::host_store::put_snapshot(&ledger, &snapshot)?;
         release();
         let connection = Connection::open(ledger.dir.join("state.db"))?;
+        connection.execute_batch(REVISION_15_LAYOUT_REMOVAL)?;
         connection.execute_batch(REVISION_14_LAYOUT_REMOVAL)?;
         connection.execute_batch("UPDATE store_revision SET revision = 13;")?;
         drop(connection);
@@ -855,7 +871,7 @@ mod tests {
         );
         read(&ledger, |tx| {
             assert_eq!(version(tx)?, 10);
-            assert_eq!(revision(tx)?, 14);
+            assert_eq!(revision(tx)?, REVISION);
             Ok(())
         })?;
         snapshot.probe.agent_panes[0].session.said = Some("Checks passed.".into());

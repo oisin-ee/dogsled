@@ -266,6 +266,13 @@ fn question_forms_answers_and_attachments_round_trip_and_clear_updates() -> Resu
         rejection: None,
         answered_ms: Some(4),
         released: false,
+        asked: Some(crate::web::store::Asked {
+            terminal: "term".into(),
+            turn: crate::done::Turn {
+                state_change_seq: Some(3),
+                state_since_ms: None,
+            },
+        }),
     };
     write(&ledger, |tx| questions::put(tx, &entry))?;
     assert_eq!(

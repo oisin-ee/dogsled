@@ -274,15 +274,26 @@ pub enum InboxKind {
     Question,
     Review,
     UnseenWorker,
+    Blocked,
 }
 
 impl InboxKind {
+    /// The end-state glyph of the card: a question is the agent's ask.
+    fn glyph(self) -> Option<portal_types::agents::EndTurnKind> {
+        match self {
+            Self::Question => Some(portal_types::agents::EndTurnKind::Ask),
+            Self::Blocked => Some(portal_types::agents::EndTurnKind::Blocked),
+            Self::Prompt | Self::Review | Self::UnseenWorker => None,
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
             Self::Prompt => "Prompt",
             Self::Question => "Questions",
             Self::Review => "Plan review",
             Self::UnseenWorker => "Idle",
+            Self::Blocked => "Blocked",
         }
     }
 }
@@ -294,6 +305,7 @@ impl From<ServerInboxKind> for InboxKind {
             ServerInboxKind::Question => Self::Question,
             ServerInboxKind::Review => Self::Review,
             ServerInboxKind::UnseenWorker => Self::UnseenWorker,
+            ServerInboxKind::Blocked => Self::Blocked,
         }
     }
 }
@@ -774,9 +786,11 @@ pub fn App() -> Element {
     let elapsed_ms = now().saturating_sub(state.received_ms);
     let work = lead_work();
     let teams = work.teams.as_deref().unwrap_or_default();
-    let groups = view
-        .as_ref()
-        .map(|view| navigation_groups(view, &agents(), teams));
+    let groups = view.as_ref().map(|view| {
+        let mut groups = navigation_groups(view, &agents(), teams);
+        crate::board::add_pips(&mut groups, teams, &items, &agents());
+        groups
+    });
     let agent_count = groups.as_ref().map_or(0, |groups| {
         groups
             .repos
@@ -1016,6 +1030,7 @@ pub(crate) fn NeedsYou(
                             let age = age(item.age_ms.saturating_add(elapsed_ms));
                             let owner = agent.row.address();
                             let prompt_address = address.clone();
+                            let answer_pick = item.selection.clone();
                             let is_lead = owner.as_ref() == Some(&address);
                             let options = agents.iter().find(|agent| agent.host == address.host && agent.pane == address.pane)
                                 .and_then(|agent| agent.blocked.as_ref()).map(|prompt| prompt.options.clone()).unwrap_or_default();
@@ -1023,6 +1038,7 @@ pub(crate) fn NeedsYou(
                             let body = rsx! {
                                 span { class: "agent-title", "{agent.row.title}" }
                                 span { class: "inbox-kind",
+                                    if let Some(glyph) = kind.glyph() { crate::end_state::EndStateGlyph { kind: glyph } }
                                     span { class: "inbox-place", if !is_lead { "Worker · " } "{kind.label()}" }
                                     if agent.row.autonomous { crate::board::AutoBadge {} }
                                     if more > 0 { span { class: "inbox-more", "+{more}" } }
@@ -1050,6 +1066,24 @@ pub(crate) fn NeedsYou(
                                                 }
                                             }
                                         },
+                                    }
+                                    if kind == InboxKind::Question {
+                                        {
+                                            let address = prompt_address.clone();
+                                            let picked = answer_pick.clone();
+                                            rsx! {
+                                                div { class: "inbox-actions",
+                                                    Button { variant: ButtonVariant::Secondary, r#type: "button", "data-part": "answer",
+                                                        onclick: move |_| {
+                                                            selected.set(Some(address.clone()));
+                                                            selection.set(Some(picked.clone()));
+                                                            panel.set(LeadPanel::Chat);
+                                                        },
+                                                        "Answer"
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                     if kind == InboxKind::Prompt && !options.is_empty() {
                                         div { class: "inbox-keys",
@@ -1575,6 +1609,7 @@ mod shell_tests {
             (ServerInboxKind::Question, InboxKind::Question),
             (ServerInboxKind::Prompt, InboxKind::Prompt),
             (ServerInboxKind::UnseenWorker, InboxKind::UnseenWorker),
+            (ServerInboxKind::Blocked, InboxKind::Blocked),
         ] {
             assert_eq!(InboxKind::from(server), shell);
         }
