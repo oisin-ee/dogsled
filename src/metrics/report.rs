@@ -3,9 +3,11 @@ use std::collections::BTreeMap;
 
 use portal_types::metrics::{
     CharHistogram, Histogram, HostCoverage, InjectionRow, METRICS_VERSION, MetricsReport, Outcomes,
-    RunGroup, RunRow, ToolGroup, ToolRow, UNATTRIBUTED, WaitKind, WaitRow,
+    RunGroup, RunRow, ToolGroup, ToolRow, UNATTRIBUTED, WaitKind, WaitRow, Window,
 };
 use rusqlite::{Connection, OptionalExtension as _, params};
+use serde::Serialize;
+use std::path::Path;
 
 use super::Options;
 use crate::error::{Error, Result};
@@ -51,6 +53,213 @@ pub(super) fn local(
     tx.commit()?;
     sort(&mut report);
     Ok(report)
+}
+
+#[derive(Debug, Serialize)]
+struct ErrorCause {
+    cause: String,
+    count: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct ToolErrors {
+    rows: Vec<ErrorCause>,
+    total: u64,
+}
+
+impl ToolErrors {
+    pub(crate) fn render(&self) -> String {
+        let mut lines = vec!["COUNT\tCAUSE".to_owned()];
+        lines.extend(
+            self.rows
+                .iter()
+                .map(|row| format!("{}\t{}", row.count, row.cause)),
+        );
+        lines.push(format!("Total errors: {}", self.total));
+        lines.join("\n")
+    }
+}
+
+pub(super) fn errors(
+    connection: &mut Connection,
+    window: Window,
+    tool: &str,
+    now: u64,
+) -> Result<ToolErrors> {
+    let since = crate::rows::integer(now.saturating_sub(window.as_ms()))?;
+    let until = crate::rows::integer(now)?;
+    let tx = connection.transaction()?;
+    let mut names = tx
+        .prepare("SELECT name FROM fleet_names")?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    names.push(crate::hosts::LOCAL.into());
+    let mut names: Vec<Vec<&str>> = names
+        .iter()
+        .map(|name| name.split_whitespace().collect::<Vec<_>>())
+        .filter(|words| !words.is_empty())
+        .collect();
+    names.sort_by_key(|words| std::cmp::Reverse(words.len()));
+
+    let mut counts = BTreeMap::new();
+    let mut total = 0;
+    let mut statement = tx.prepare(
+        "SELECT error_text,COUNT(*) FROM tool_calls
+         WHERE tool=?3 AND error=1 AND started_ms BETWEEN ?1 AND ?2 AND ended_ms<=?2
+         GROUP BY error_text",
+    )?;
+    let mut values = statement.query(params![since, until, tool])?;
+    while let Some(value) = values.next()? {
+        let line: Option<String> = value.get(0)?;
+        let count = super::store::unsigned(value.get(1)?)?;
+        let cause = line
+            .map(|line| mask_cause(&line, &names))
+            .filter(|cause| !cause.is_empty())
+            .unwrap_or_else(|| "(no error text)".into());
+        *counts.entry(cause).or_insert(0) += count;
+        total += count;
+    }
+    let mut rows: Vec<_> = counts
+        .into_iter()
+        .map(|(cause, count)| ErrorCause { cause, count })
+        .collect();
+    rows.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.cause.cmp(&b.cause)));
+    Ok(ToolErrors { rows, total })
+}
+
+fn token_body(token: &str) -> &str {
+    token
+        .trim_matches([
+            '\'', '"', '`', '(', ')', '[', ']', '{', '}', '<', '>', ',', ':', ';', '!', '?', '=',
+        ])
+        .trim_end_matches('.')
+}
+
+fn mask_cause(line: &str, names: &[Vec<&str>]) -> String {
+    let plain = crate::activity::plain(line);
+    let words: Vec<_> = plain.split_whitespace().collect();
+    let mut masked = Vec::new();
+    let mut remaining = words.as_slice();
+    while let Some((word, rest)) = remaining.split_first() {
+        if let Some(name) = names.iter().find(|name| {
+            remaining.get(..name.len()).is_some_and(|tokens| {
+                tokens
+                    .iter()
+                    .zip(*name)
+                    .all(|(token, part)| token_body(token).eq_ignore_ascii_case(part))
+            })
+        }) {
+            masked.push("<masked>");
+            remaining = &remaining[name.len()..];
+        } else {
+            masked.push(if sensitive_token(token_body(word)) {
+                "<masked>"
+            } else {
+                word
+            });
+            remaining = rest;
+        }
+    }
+    masked.join(" ")
+}
+
+fn sensitive_token(token: &str) -> bool {
+    fn digits(part: &str) -> bool {
+        !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())
+    }
+    fn hex(part: &str) -> bool {
+        !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_hexdigit())
+    }
+    fn pane_part(part: &str, prefix: char) -> bool {
+        part.strip_prefix(prefix).is_some_and(|id| {
+            !id.is_empty()
+                && id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        })
+    }
+    token.strip_prefix("r-").is_some_and(|id| {
+        let mut parts = id.split('-');
+        (0..3).all(|_| parts.next().is_some_and(digits)) && parts.next().is_none()
+    }) || token
+        .split_once(':')
+        .is_some_and(|(workspace, pane)| pane_part(workspace, 'w') && pane_part(pane, 'p'))
+        || token
+            .strip_prefix("u-")
+            .is_some_and(|id| id.split('-').all(hex))
+        || token
+            .split(['/', '\\'])
+            .filter(|part| !part.is_empty())
+            .nth(1)
+            .is_some()
+        || (token.len() >= 7 && hex(token))
+        || (token.bytes().any(|byte| byte.is_ascii_digit()) && token.parse::<f64>().is_ok())
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct ChildEndings {
+    endings: BTreeMap<String, u64>,
+    refused_done: u64,
+    orphans: u64,
+}
+
+impl ChildEndings {
+    pub(crate) fn render(&self) -> String {
+        let mut lines = vec!["END KIND\tSESSIONS".to_owned()];
+        lines.extend(
+            self.endings
+                .iter()
+                .map(|(kind, count)| format!("{kind}\t{count}")),
+        );
+        lines.push(format!("Sessions with refused done: {}", self.refused_done));
+        lines.push(format!("Orphans: {}", self.orphans));
+        lines.join("\n")
+    }
+}
+
+pub(super) fn children(
+    connection: &mut Connection,
+    launches: &Path,
+    window: Window,
+    now: u64,
+) -> Result<ChildEndings> {
+    let since = crate::rows::integer(now.saturating_sub(window.as_ms()))?;
+    let until = crate::rows::integer(now)?;
+    let tx = connection.transaction()?;
+    let orphans = tx.query_row(
+        "SELECT COUNT(*) FROM orphans WHERE since_ms BETWEEN ?1 AND ?2",
+        params![since, until],
+        |row| super::store::unsigned(row.get(0)?),
+    )?;
+    let mut endings = BTreeMap::new();
+    let mut refused_done = 0;
+    // Calls are inserted in transcript order, even when they share a timestamp.
+    let mut statement = tx.prepare(
+        "SELECT t.path,t.item,
+                (SELECT c.end_kind FROM tool_calls c WHERE c.path=t.path
+                 AND c.end_kind IS NOT NULL AND c.started_ms<=?2 ORDER BY c.rowid DESC LIMIT 1),
+                EXISTS(SELECT 1 FROM tool_calls c WHERE c.path=t.path AND c.end_kind='done'
+                       AND c.error=1 AND c.ended_ms BETWEEN ?1 AND ?2)
+         FROM transcripts t WHERE t.harness='pi' AND t.last_activity_ms BETWEEN ?1 AND ?2",
+    )?;
+    let mut values = statement.query(params![since, until])?;
+    while let Some(value) = values.next()? {
+        let path: String = value.get(0)?;
+        let item: Option<String> = value.get(1)?;
+        if item.is_none() && !Path::new(&path).starts_with(launches) {
+            continue;
+        }
+        let kind: Option<String> = value.get(2)?;
+        *endings
+            .entry(kind.unwrap_or_else(|| "none".into()))
+            .or_insert(0) += 1;
+        refused_done += u64::from(value.get::<_, bool>(3)?);
+    }
+    Ok(ChildEndings {
+        endings,
+        refused_done,
+        orphans,
+    })
 }
 
 fn tools(

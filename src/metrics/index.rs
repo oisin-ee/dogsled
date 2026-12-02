@@ -168,6 +168,7 @@ pub(super) fn file(
         reader.seek(SeekFrom::Start(offset))?;
         let mut offset = offset;
         let mut line = Vec::new();
+        let mut last_activity_ms = None;
         loop {
             line.clear();
             if reader.read_until(b'\n', &mut line)? == 0 || !line.ends_with(b"\n") {
@@ -182,7 +183,13 @@ pub(super) fn file(
             if harness == "pi" && value["type"] == "custom_message" {
                 pi_injection(tx, path_text, &value)?;
             }
-            if let Some(entry) = crate::activity::decode_entry(harness, &value) {
+            let entry = crate::activity::decode_entry(harness, &value);
+            let at_ms = entry.as_ref().and_then(|entry| entry.at_ms);
+            if harness == "pi" {
+                last_activity_ms =
+                    last_activity_ms.max(at_ms.or_else(|| timestamp_ms(&value["timestamp"])));
+            }
+            if let Some(entry) = entry {
                 if harness == "codex" && entry.model.is_some() {
                     model.clone_from(&entry.model);
                 }
@@ -198,12 +205,15 @@ pub(super) fn file(
             offset += line.len() as u64;
         }
         tx.execute(
-            "UPDATE transcripts SET offset=?2,indexed_ms=?3,model=?4 WHERE path=?1",
+            "UPDATE transcripts SET offset=?2,indexed_ms=?3,model=?4,
+                last_activity_ms=MAX(COALESCE(last_activity_ms,?5),COALESCE(?5,last_activity_ms))
+             WHERE path=?1",
             params![
                 path_text,
                 crate::rows::integer(offset)?,
                 crate::rows::integer(now)?,
-                model
+                model,
+                last_activity_ms.map(crate::rows::integer).transpose()?
             ],
         )?;
         Ok(())
@@ -279,14 +289,35 @@ fn text_chars(content: &Value, text_block: &str) -> u64 {
         .sum()
 }
 
+fn timestamp_ms(timestamp: &Value) -> Option<u64> {
+    timestamp.as_u64().or_else(|| {
+        let time = chrono::DateTime::parse_from_rfc3339(timestamp.as_str()?).ok()?;
+        u64::try_from(time.timestamp_millis()).ok()
+    })
+}
+
+fn first_line(content: &Value, text_block: &str) -> Option<String> {
+    let text = content.as_str().or_else(|| {
+        content
+            .as_array()?
+            .iter()
+            .filter(|block| block["type"] == text_block)
+            .find_map(|block| block["text"].as_str())
+    })?;
+    Some(
+        text.split_once('\n')
+            .map_or(text, |(line, _)| line)
+            .trim_end_matches('\r')
+            .chars()
+            .take(240)
+            .collect(),
+    )
+}
+
 // Pi gives each injection a separate entry, including those hidden from the UI.
 // The shared decoder does not identify Claude or Codex hook injections.
 fn pi_injection(tx: &Transaction<'_>, path: &str, value: &Value) -> Result<()> {
-    let timestamp = &value["timestamp"];
-    let at_ms = timestamp.as_u64().or_else(|| {
-        let time = chrono::DateTime::parse_from_rfc3339(timestamp.as_str()?).ok()?;
-        u64::try_from(time.timestamp_millis()).ok()
-    });
+    let at_ms = timestamp_ms(&value["timestamp"]);
     if let Some((kind, at_ms)) = value["customType"].as_str().zip(at_ms) {
         tx.execute(
             "INSERT INTO injections(path,kind,at_ms,chars) VALUES(?1,?2,?3,?4)",
@@ -319,7 +350,14 @@ fn events(
     for tool in &entry.tools {
         if tool.status == ToolStatus::Unknown {
             if let Some(name) = &tool.name {
-                tx.execute("INSERT OR IGNORE INTO tool_calls(path,call_id,tool,model,started_ms) VALUES(?1,?2,?3,?4,?5)", params![path,tool.call_id,name,model,at_ms])?;
+                let arguments = if harness == "claude" {
+                    "input"
+                } else {
+                    "arguments"
+                };
+                let end_kind = crate::activity::end_turn_call(Some(name), &tool.block[arguments])
+                    .map(|(kind, _)| kind.as_str());
+                tx.execute("INSERT OR IGNORE INTO tool_calls(path,call_id,tool,model,started_ms,end_kind) VALUES(?1,?2,?3,?4,?5,?6)", params![path,tool.call_id,name,model,at_ms,end_kind])?;
             }
         } else {
             let error = (harness != "codex").then_some(tool.status == ToolStatus::Error);
@@ -328,8 +366,14 @@ fn events(
             } else {
                 ("content", "text")
             };
-            let chars = crate::rows::integer(text_chars(&tool.block[content], text_block))?;
-            tx.execute("UPDATE tool_calls SET ended_ms=?3,error=?4,result_chars=?5 WHERE path=?1 AND call_id=?2 AND ended_ms IS NULL", params![path,tool.call_id,at_ms,error,chars])?;
+            let content = &tool.block[content];
+            let chars = crate::rows::integer(text_chars(content, text_block))?;
+            let error_text = if tool.status == ToolStatus::Error {
+                first_line(content, text_block)
+            } else {
+                None
+            };
+            tx.execute("UPDATE tool_calls SET ended_ms=?3,error=?4,result_chars=?5,error_text=?6 WHERE path=?1 AND call_id=?2 AND ended_ms IS NULL", params![path,tool.call_id,at_ms,error,chars,error_text])?;
         }
     }
     Ok(())
