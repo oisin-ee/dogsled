@@ -10,6 +10,7 @@ The owner made these decisions on 2 December 2026.
 | --- | --- |
 | Order | Work from the measured order of revision 2, not from revision 1 (`eca1fecf`) |
 | Close | The `close` tool returns `closing` after 30 seconds. The service finishes the close, and the result goes to the inbox |
+| Close on a peer | The service of the origin finishes a slow close on a peer. It calls the peer, as it does for a `done` child. The peer gets no queue of its own (owner, second form of 2 December) |
 | `repositoryId` | Optional. pi-todo derives it from the origin of the checkout |
 | Files | `run` and `spawn` accept `files` at launch. A launch does not carry commits or uncommitted work |
 | Metrics | `metrics.db` keeps the first line of each failed tool result, on its own host, masked in reports |
@@ -70,11 +71,11 @@ Limits: this is one host, the one where most leads run. It covers Pi sessions on
 
 ## Changes
 
-Each step lists its cause in the source at `f821e4bf`, the change, and a pass condition.
+Each step lists its cause in the source at `f821e4bf`, the change, and a pass condition. Commit `ea5423e8` later moved `src/` and `tests/` to `apps/dogsled/`, and `pi/` to `packages/pi-dogsled/pi/`. The links follow the new layout. A path in code text is the path at `f821e4bf`.
 
 ### 0. Report failure causes
 
-- **Cause.** `tool_calls` in [`src/metrics/store.rs`](../../../src/metrics/store.rs) stores an error flag and no text. Each investigation parses transcripts again.
+- **Cause.** `tool_calls` in [`src/metrics/store.rs`](../../../apps/dogsled/src/metrics/store.rs) stores an error flag and no text. Each investigation parses transcripts again.
 - **Change.**
   1. The indexer saves the first line of a failed result. `dogsled metrics --tool NAME --errors` lists the causes with counts. It masks IDs, panes, paths, and host names. The list is a CLI report of the local host, and the portal does not merge it.
   2. The `runs` rows also record the kind of the last `end_turn` call of each child, and if a `done` call was refused. Steps 6 and 7 use this.
@@ -84,14 +85,14 @@ Each step lists its cause in the source at `f821e4bf`, the change, and a pass co
 
 ### 1. Close names the next action and stops holding the lead
 
-- **Cause.** The `close` tool in [`src/mcp.rs`](../../../src/mcp.rs) calls `runtime::close` with the ten-minute setup budget. That one call runs teardown, both snapshots, normalization, and worktree removal, locally or through SSH ([`src/runtime.rs`](../../../src/runtime.rs), [`src/close.rs`](../../../src/close.rs)). A closed target is an error (`pane … does not exist`). A hold gives a PID or a job ID and no next action. A hold on a peer gives neither.
+- **Cause.** The `close` tool in [`src/mcp.rs`](../../../apps/dogsled/src/mcp.rs) calls `runtime::close` with the ten-minute setup budget. That one call runs teardown, both snapshots, normalization, and worktree removal, locally or through SSH ([`src/runtime.rs`](../../../apps/dogsled/src/runtime.rs), [`src/close.rs`](../../../apps/dogsled/src/close.rs)). A closed target is an error (`pane … does not exist`). A hold gives a PID or a job ID and no next action. A hold on a peer gives neither.
 - **Change, part A: refusals.** These cover 16 of the 21 failures of the last week.
   1. A close of a closed child returns its saved result.
   2. A hold returns typed fields: the kind of holder, its PID or job ID, and the next command. A peer sends these fields and no text, as the refusal codes do today.
   3. The operation saves the start time of each stage. The next slow close then shows which stage took the time.
 - **Change, part B: duration.**
   1. The call runs the refusal checks and saves the close request. It waits for the result for at most the 30-second call budget (`budget::CALL_LIMIT`). After that, it returns `closing` with the operation ID.
-  2. The service finishes the saved operation, as it does for `done` handoffs and stopped orphans ([`src/sweep.rs`](../../../src/sweep.rs)). It reuses `preservation::Operation` ([`src/preservation.rs`](../../../src/preservation.rs)). There is no second close path. For a child on a peer, the peer saves the request and its service finishes the close.
+  2. The service finishes the saved operation, as it does for `done` handoffs and stopped orphans ([`src/sweep.rs`](../../../apps/dogsled/src/sweep.rs)). It reuses `preservation::Operation` ([`src/preservation.rs`](../../../apps/dogsled/src/preservation.rs)). There is no second close path. For a child on a peer, the service of the origin calls the peer, as `sweep::close` does for a `done` child. The peer keeps its saved operation, so a repeat replays it.
   3. The service continues only from a stage that a repeated close continues today. An entered teardown with an unknown outcome still waits for `--rerun-teardown`.
   4. The owner gets one inbox record with the result: closed, with the branch and recovery ID, or held, with the typed fields. `read` shows the same result. A repeat during `closing` returns the same operation.
 - **No change.** The loss rule, preservation, and the busy check stay. The CLI command still waits and prints the result. A `closing` child counts as open for the `done` of its owner.
@@ -100,7 +101,7 @@ Each step lists its cause in the source at `f821e4bf`, the change, and a pass co
 
 ### 2. One ID from spawn to drop
 
-- **Cause.** Each verb resolves its target in its own way. `read` takes an item ID, pane, or name (`runtime::recorded_item`). `close` takes a pane, or the name or ID of an open child (`runtime::named_child`). `send` and `transfer` take a live pane or agent name from the fleet probe ([`inbox::resolve`](../../../src/inbox.rs)). `drop` takes an item ID only ([`src/drop.rs`](../../../src/drop.rs)). `cancel` takes a ticket only. A queued `spawn` or `run` returns `{queued, ticket}` (`runtime::start_using`). The ticket ID is not the request ID that becomes the item ID ([`work::enqueue`, `work::item`](../../../src/work.rs)).
+- **Cause.** Each verb resolves its target in its own way. `read` takes an item ID, pane, or name (`runtime::recorded_item`). `close` takes a pane, or the name or ID of an open child (`runtime::named_child`). `send` and `transfer` take a live pane or agent name from the fleet probe ([`inbox::resolve`](../../../apps/dogsled/src/inbox.rs)). `drop` takes an item ID only ([`src/drop.rs`](../../../apps/dogsled/src/drop.rs)). `cancel` takes a ticket only. A queued `spawn` or `run` returns `{queued, ticket}` (`runtime::start_using`). The ticket ID is not the request ID that becomes the item ID ([`work::enqueue`, `work::item`](../../../apps/dogsled/src/work.rs)).
 - **Change.**
   1. `spawn` and `run` always return `id`, the request ID. They keep `ticket`.
   2. One resolver serves `read`, `send`, `transfer_send`, `close`, `drop`, and `cancel`. It accepts the ID or the ticket. Names and panes stay as explicit forms with their current rules. `send` also accepts `lead-<id>`, as `close` does.
@@ -112,7 +113,7 @@ Each step lists its cause in the source at `f821e4bf`, the change, and a pass co
 
 ### 3. Spawn derives the repository and names the next call
 
-- **Cause.** `scope.repositoryId` is a required free string in [`pi/todo/src/schema.ts`](../../../pi/todo/src/schema.ts), with no format in the tool schema. The spawn bridge compares it with the origin of the checkout and gives neither value in its error ([`pi/unit-bridge.ts`](../../../pi/unit-bridge.ts), line 98). For a repeat dispatch, `placement changed for this origin` and `prepared request was permanently abandoned` ([`src/unit_request.rs`](../../../src/unit_request.rs)) do not name the earlier request or the fix. The fix depends on the state of that request. For an ended request, it is a `todo update` to a new revision ([`docs/todo-workflows.md`](../../todo-workflows.md)).
+- **Cause.** `scope.repositoryId` is a required free string in [`pi/todo/src/schema.ts`](../../../packages/pi-dogsled/pi/todo/src/schema.ts), with no format in the tool schema. The spawn bridge compares it with the origin of the checkout and gives neither value in its error ([`pi/unit-bridge.ts`](../../../packages/pi-dogsled/pi/unit-bridge.ts), line 98). For a repeat dispatch, `placement changed for this origin` and `prepared request was permanently abandoned` ([`src/unit_request.rs`](../../../apps/dogsled/src/unit_request.rs)) do not name the earlier request or the fix. The fix depends on the state of that request. For an ended request, it is a `todo update` to a new revision ([`docs/todo-workflows.md`](../../todo-workflows.md)).
 - **Change.**
   1. `repositoryId` becomes optional. Without it, pi-todo takes the identity from the origin of the session checkout. A unit for another repository still names that repository.
   2. The mismatch error of the bridge shows the given value and the expected value.
@@ -121,7 +122,7 @@ Each step lists its cause in the source at `f821e4bf`, the change, and a pass co
 
 ### 4. Local files reach a peer without `scp`
 
-- **Cause.** The `transfer_send` description says "another agent on this host" ([`src/mcp.rs`](../../../src/mcp.rs)), but [`src/transfer/peer.rs`](../../../src/transfer/peer.rs) delivers to peers. A transfer needs a live agent with an inbox reader ([`docs/transfer.md`](../../transfer.md)). It cannot go to a job, and nothing can go with a launch. So a script for a peer travels by `scp`.
+- **Cause.** The `transfer_send` description says "another agent on this host" ([`src/mcp.rs`](../../../apps/dogsled/src/mcp.rs)), but [`src/transfer/peer.rs`](../../../apps/dogsled/src/transfer/peer.rs) delivers to peers. A transfer needs a live agent with an inbox reader ([`docs/transfer.md`](../../transfer.md)). It cannot go to a job, and nothing can go with a launch. So a script for a peer travels by `scp`.
 - **Change.**
   1. Correct the description of `transfer_send`.
   2. `transfer_send` accepts the ID from step 2.
@@ -131,12 +132,12 @@ Each step lists its cause in the source at `f821e4bf`, the change, and a pass co
 
 ### 5. One call starts a new attempt of a unit
 
-- **Cause.** A second `spawn` of one unit revision with another placement is a conflict (`placement changed for this origin` in [`src/unit_request.rs`](../../../src/unit_request.rs)). pi-todo binds one revision to one execution and needs a `todo update` before another ([`crates/todo-core/src/provider.rs`](../../../crates/todo-core/src/provider.rs), [`operations.rs`](../../../crates/todo-core/src/operations.rs)). The spawn bridge has no retry path ([`pi/unit-bridge.ts`](../../../pi/unit-bridge.ts)). The lead must know these rules and make two or three calls.
+- **Cause.** A second `spawn` of one unit revision with another placement is a conflict (`placement changed for this origin` in [`src/unit_request.rs`](../../../apps/dogsled/src/unit_request.rs)). pi-todo binds one revision to one execution and needs a `todo update` before another ([`crates/todo-core/src/provider.rs`](../../../crates/todo-core/src/provider.rs), [`operations.rs`](../../../crates/todo-core/src/operations.rs)). The spawn bridge has no retry path ([`pi/unit-bridge.ts`](../../../packages/pi-dogsled/pi/unit-bridge.ts)). The lead must know these rules and make two or three calls.
 - **Change.** `spawn {unit: {id}, retry: true}` takes the same placement arguments as `spawn`. The result depends on the earlier attempt:
 
   | Earlier attempt | Result of the call |
   | --- | --- |
-  | Queued, not admitted | The bridge cancels the ticket, applies the `not_started` settlement, takes a new revision, and dispatches. Cancellation is atomic against admission ([`work::cancel`](../../../src/work.rs)) |
+  | Queued, not admitted | The bridge cancels the ticket, applies the `not_started` settlement, takes a new revision, and dispatches. Cancellation is atomic against admission ([`work::cancel`](../../../apps/dogsled/src/work.rs)) |
   | Ended, and its binding is released | The bridge takes a new revision and dispatches |
   | Launched, and it can still run | Refused. The error names the child ID, its state, and the next call: `send` or `close`. This includes a stopped child that is open, a `closing` child, and a child on a host that does not answer |
   | The unit is completed or dropped | Refused. Completed and dropped units cannot restart ([`docs/todo-workflows.md`](../../todo-workflows.md)). The error says to add a follow-up unit |
@@ -149,12 +150,12 @@ Each step lists its cause in the source at `f821e4bf`, the change, and a pass co
 
 ### 6. An orphan reaches the owner in the portal
 
-- **Cause.** A child is an orphan when the pane of its custodian is gone or its session ended ([`custody::classify`](../../../src/custody.rs)). The service closes an orphan that is done or stopped ([`src/sweep.rs`](../../../src/sweep.rs)). A working, asking, or blocked orphan stays open. Its replies and questions go to no one ([`src/holds.rs`](../../../src/holds.rs), `child_event_undelivered`). Only `dogsled status` lists it. The portal has no row for a child without a lead ([`PRODUCT.md`](../../../PRODUCT.md), principle 7).
+- **Cause.** A child is an orphan when the pane of its custodian is gone or its session ended ([`custody::classify`](../../../apps/dogsled/src/custody.rs)). The service closes an orphan that is done or stopped ([`src/sweep.rs`](../../../apps/dogsled/src/sweep.rs)). A working, asking, or blocked orphan stays open. Its replies and questions go to no one ([`src/holds.rs`](../../../apps/dogsled/src/holds.rs), `child_event_undelivered`). Only `dogsled status` lists it. The portal has no row for a child without a lead ([`PRODUCT.md`](../../../PRODUCT.md), principle 7).
 - **Change.**
   1. The portal publication includes each orphan with its state, its last reply, and its open question.
   2. The portal shows the orphan under Needs you.
   3. **Answer** sends the text of the owner to the inbox of the child. An open `ask` form is answered as for any child.
-  4. **Hand to a lead** gives custody to a lead that the owner selects. The service makes the claim with the live pane and session of that lead ([`custody::claim`](../../../src/custody.rs)). Later replies go to that lead.
+  4. **Hand to a lead** gives custody to a lead that the owner selects. The service makes the claim with the live pane and session of that lead ([`custody::claim`](../../../apps/dogsled/src/custody.rs)). Later replies go to that lead.
   5. **Close** uses the close of step 1.
   6. `PRODUCT.md` principle 7 gets this exception.
 - **Wireframe first.** Draw the orphan item and its three actions in Squig, in `docs/plans/subagent-lifecycle/orphans.squig.json`. The owner reviews the wireframe before UI code starts.
@@ -196,7 +197,7 @@ Each step lists its cause in the source at `f821e4bf`, the change, and a pass co
 
 1. **Order.** Step 0 lands first. Step 3 owns separate files and can run at the same time as step 1. Steps 1, 2, and 4 run in sequence in one lead session. Step 5 follows step 3. Step 6 follows step 2, and its wireframe can start at once.
 2. **Checks for each step.** The pre-commit hook, and the tests of the changed files as a job on a fleet host. Then the pass condition on real hosts, with a disposable repository and disposable children. No new end-to-end suite. Full builds run only before a release.
-3. **Compatibility.** Each new peer operation has a capability check before a write, as `transfer` has (`TRANSFER_VERSION` in [`src/node.rs`](../../../src/node.rs)). Store changes are additive revisions ([`src/store.rs`](../../../src/store.rs)). Current arguments and result fields stay.
+3. **Compatibility.** Each new peer operation has a capability check before a write, as `transfer` has (`TRANSFER_VERSION` in [`src/node.rs`](../../../apps/dogsled/src/node.rs)). Store changes are additive revisions ([`src/store.rs`](../../../apps/dogsled/src/store.rs)). Current arguments and result fields stay.
 4. **Documentation.** Each step updates `README.md`, `docs/lifecycle.md` or `docs/transfer.md`, and the command reference of the Dogsled skill in the same change.
 5. **Measure.** A release and a fleet install need separate approval. One week after the install, run the step 0 command. The gate is zero failures in these classes:
    - Time budget and already gone, for `close`.
