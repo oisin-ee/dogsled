@@ -105,42 +105,6 @@
       "bold": false,
       "type": "text"
     },
-    "waiting-local": {
-      "seed": 1,
-      "id": "waiting-local",
-      "w": 105,
-      "h": 24,
-      "fontSize": 15,
-      "text": "local   4/12",
-      "x": 617,
-      "y": 15,
-      "groupIds": [
-        "waiting"
-      ],
-      "fixedW": true,
-      "bold": false,
-      "type": "text"
-    },
-    "waiting-health": {
-      "seed": 1,
-      "id": "waiting-health",
-      "w": 207,
-      "h": 36,
-      "x": 738,
-      "y": 8,
-      "groupIds": [
-        "waiting"
-      ],
-      "type": "component",
-      "kind": "button",
-      "props": {
-        "label": "2 hosts delayed   ▾",
-        "variant": "outline",
-        "size": "sm",
-        "icon": "none",
-        "glyph": "plus"
-      }
-    },
     "waiting-rail": {
       "seed": 1,
       "id": "waiting-rail",
@@ -512,42 +476,6 @@
       "bold": false,
       "type": "text"
     },
-    "details-local": {
-      "seed": 1,
-      "id": "details-local",
-      "w": 105,
-      "h": 24,
-      "fontSize": 15,
-      "text": "local   4/12",
-      "x": 1647,
-      "y": 15,
-      "groupIds": [
-        "details"
-      ],
-      "fixedW": true,
-      "bold": false,
-      "type": "text"
-    },
-    "details-health": {
-      "seed": 1,
-      "id": "details-health",
-      "w": 207,
-      "h": 36,
-      "x": 1768,
-      "y": 8,
-      "groupIds": [
-        "details"
-      ],
-      "type": "component",
-      "kind": "button",
-      "props": {
-        "label": "2 hosts delayed   ▾",
-        "variant": "outline",
-        "size": "sm",
-        "icon": "none",
-        "glyph": "plus"
-      }
-    },
     "details-rail": {
       "seed": 1,
       "id": "details-rail",
@@ -804,12 +732,12 @@
     "details-pop": {
       "seed": 1,
       "id": "details-pop",
-      "w": 405,
-      "h": 306,
+      "w": 381,
+      "h": 220,
       "shape": "rect",
       "fill": "paper",
-      "x": 1570,
-      "y": 48,
+      "x": 1552,
+      "y": 50,
       "groupIds": [
         "details"
       ],
@@ -820,11 +748,11 @@
       "seed": 1,
       "id": "details-popTitle",
       "w": 365,
-      "h": 31,
+      "h": 24.7,
       "fontSize": 19,
-      "text": "Host connections",
-      "x": 1589,
-      "y": 63,
+      "text": "netcup   ·   Updates delayed",
+      "x": 1569,
+      "y": 64,
       "groupIds": [
         "details"
       ],
@@ -832,84 +760,452 @@
       "bold": true,
       "type": "text"
     },
-    "details-netcup": {
+    "waiting-host1": {
       "seed": 1,
-      "id": "details-netcup",
-      "w": 367,
-      "h": 28,
-      "fontSize": 17,
-      "text": "netcup   ·   No response",
-      "x": 1589,
-      "y": 110,
-      "groupIds": [
-        "details"
-      ],
-      "fixedW": true,
-      "bold": true,
-      "type": "text"
-    },
-    "details-netretry": {
-      "seed": 1,
-      "id": "details-netretry",
-      "w": 368,
-      "h": 27,
-      "fontSize": 14,
-      "text": "Next check in 12s. Last update at 10:41.",
-      "x": 1589,
-      "y": 147,
-      "groupIds": [
-        "details"
-      ],
-      "fixedW": true,
-      "bold": false,
-      "type": "text"
-    },
-    "details-mom": {
-      "seed": 1,
-      "id": "details-mom",
-      "w": 360,
-      "h": 29,
-      "fontSize": 17,
-      "text": "momokaya-2   ·   No response",
-      "x": 1589,
-      "y": 191,
-      "groupIds": [
-        "details"
-      ],
-      "fixedW": true,
-      "bold": true,
-      "type": "text"
-    },
-    "details-momretry": {
-      "seed": 1,
-      "id": "details-momretry",
-      "w": 370,
-      "h": 28,
-      "fontSize": 14,
-      "text": "Next check in 8s. Last update at 10:42.",
-      "x": 1589,
-      "y": 225,
-      "groupIds": [
-        "details"
-      ],
-      "fixedW": true,
-      "bold": false,
-      "type": "text"
-    },
-    "details-advice": {
-      "seed": 1,
-      "id": "details-advice",
-      "w": 366,
-      "h": 39.75,
+      "id": "waiting-host1",
+      "w": 39,
+      "h": 22,
       "fontSize": 15,
-      "text": "If the delay continues, check your connection to the affected hosts.  Details…",
-      "x": 1589,
-      "y": 267,
+      "text": "local",
+      "x": 442,
+      "y": 9,
       "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-meter1": {
+      "seed": 1,
+      "id": "waiting-meter1",
+      "w": 56,
+      "h": 10,
+      "x": 481,
+      "y": 13,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 33,
+        "showValue": false
+      }
+    },
+    "waiting-value1": {
+      "seed": 1,
+      "id": "waiting-value1",
+      "w": 42,
+      "h": 21,
+      "fontSize": 14,
+      "text": "4/12",
+      "x": 542,
+      "y": 9,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-host2": {
+      "seed": 1,
+      "id": "waiting-host2",
+      "w": 50,
+      "h": 22,
+      "fontSize": 15,
+      "text": "netcup",
+      "x": 586,
+      "y": 9,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-meter2": {
+      "seed": 1,
+      "id": "waiting-meter2",
+      "w": 56,
+      "h": 10,
+      "x": 636,
+      "y": 13,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 50,
+        "showValue": false
+      }
+    },
+    "waiting-value2": {
+      "seed": 1,
+      "id": "waiting-value2",
+      "w": 42,
+      "h": 21,
+      "fontSize": 14,
+      "text": "8/16",
+      "x": 697,
+      "y": 9,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-stale2": {
+      "seed": 1,
+      "id": "waiting-stale2",
+      "w": 152,
+      "h": 21,
+      "fontSize": 13,
+      "text": "Delayed · last known",
+      "x": 586,
+      "y": 29,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-host3": {
+      "seed": 1,
+      "id": "waiting-host3",
+      "w": 79,
+      "h": 22,
+      "fontSize": 15,
+      "text": "momokaya-2",
+      "x": 766,
+      "y": 9,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-meter3": {
+      "seed": 1,
+      "id": "waiting-meter3",
+      "w": 56,
+      "h": 10,
+      "x": 845,
+      "y": 13,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 57,
+        "showValue": false
+      }
+    },
+    "waiting-value3": {
+      "seed": 1,
+      "id": "waiting-value3",
+      "w": 42,
+      "h": 21,
+      "fontSize": 14,
+      "text": "4/7",
+      "x": 906,
+      "y": 9,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-stale3": {
+      "seed": 1,
+      "id": "waiting-stale3",
+      "w": 152,
+      "h": 21,
+      "fontSize": 13,
+      "text": "Delayed · last known",
+      "x": 766,
+      "y": 29,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-host1": {
+      "seed": 1,
+      "id": "details-host1",
+      "w": 39,
+      "h": 22,
+      "fontSize": 15,
+      "text": "local",
+      "x": 1472,
+      "y": 9,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-meter1": {
+      "seed": 1,
+      "id": "details-meter1",
+      "w": 56,
+      "h": 10,
+      "x": 1511,
+      "y": 13,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 33,
+        "showValue": false
+      }
+    },
+    "details-value1": {
+      "seed": 1,
+      "id": "details-value1",
+      "w": 42,
+      "h": 21,
+      "fontSize": 14,
+      "text": "4/12",
+      "x": 1572,
+      "y": 9,
+      "groupIds": [
+        "desktop",
         "details"
       ],
       "fixedW": true,
       "bold": false,
+      "type": "text"
+    },
+    "details-host2": {
+      "seed": 1,
+      "id": "details-host2",
+      "w": 50,
+      "h": 22,
+      "fontSize": 15,
+      "text": "netcup",
+      "x": 1616,
+      "y": 9,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-meter2": {
+      "seed": 1,
+      "id": "details-meter2",
+      "w": 56,
+      "h": 10,
+      "x": 1666,
+      "y": 13,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 50,
+        "showValue": false
+      }
+    },
+    "details-value2": {
+      "seed": 1,
+      "id": "details-value2",
+      "w": 42,
+      "h": 21,
+      "fontSize": 14,
+      "text": "8/16",
+      "x": 1727,
+      "y": 9,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-stale2": {
+      "seed": 1,
+      "id": "details-stale2",
+      "w": 152,
+      "h": 21,
+      "fontSize": 13,
+      "text": "Delayed · last known",
+      "x": 1616,
+      "y": 29,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-host3": {
+      "seed": 1,
+      "id": "details-host3",
+      "w": 79,
+      "h": 22,
+      "fontSize": 15,
+      "text": "momokaya-2",
+      "x": 1796,
+      "y": 9,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-meter3": {
+      "seed": 1,
+      "id": "details-meter3",
+      "w": 56,
+      "h": 10,
+      "x": 1875,
+      "y": 13,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 57,
+        "showValue": false
+      }
+    },
+    "details-value3": {
+      "seed": 1,
+      "id": "details-value3",
+      "w": 42,
+      "h": 21,
+      "fontSize": 14,
+      "text": "4/7",
+      "x": 1936,
+      "y": 9,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-stale3": {
+      "seed": 1,
+      "id": "details-stale3",
+      "w": 152,
+      "h": 21,
+      "fontSize": 13,
+      "text": "Delayed · last known",
+      "x": 1796,
+      "y": 29,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-last": {
+      "seed": 1,
+      "id": "details-last",
+      "w": 354,
+      "h": 24,
+      "fontSize": 16,
+      "text": "Last update: 10:41. CPU then: 8/16.",
+      "x": 1570,
+      "y": 106,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-scope": {
+      "seed": 1,
+      "id": "details-scope",
+      "w": 354,
+      "h": 24,
+      "fontSize": 15,
+      "text": "Inbox and ownership may be out of date.",
+      "x": 1570,
+      "y": 143,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-next": {
+      "seed": 1,
+      "id": "details-next",
+      "w": 351,
+      "h": 26,
+      "fontSize": 15,
+      "text": "Next check in 12s.",
+      "x": 1570,
+      "y": 177,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-retry": {
+      "seed": 1,
+      "id": "details-retry",
+      "w": 349,
+      "h": 45,
+      "fontSize": 16,
+      "text": "To check now: dogsled retry netcup",
+      "x": 1570,
+      "y": 213,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
       "type": "text"
     }
   },
@@ -920,8 +1216,6 @@
     "waiting-wordmark",
     "waiting-new",
     "waiting-nav",
-    "waiting-local",
-    "waiting-health",
     "waiting-rail",
     "waiting-needs",
     "waiting-count",
@@ -945,8 +1239,6 @@
     "details-wordmark",
     "details-new",
     "details-nav",
-    "details-local",
-    "details-health",
     "details-rail",
     "details-needs",
     "details-count",
@@ -965,11 +1257,32 @@
     "details-delivery",
     "details-pop",
     "details-popTitle",
-    "details-netcup",
-    "details-netretry",
-    "details-mom",
-    "details-momretry",
-    "details-advice"
+    "waiting-host1",
+    "waiting-meter1",
+    "waiting-value1",
+    "waiting-host2",
+    "waiting-meter2",
+    "waiting-value2",
+    "waiting-stale2",
+    "waiting-host3",
+    "waiting-meter3",
+    "waiting-value3",
+    "waiting-stale3",
+    "details-host1",
+    "details-meter1",
+    "details-value1",
+    "details-host2",
+    "details-meter2",
+    "details-value2",
+    "details-stale2",
+    "details-host3",
+    "details-meter3",
+    "details-value3",
+    "details-stale3",
+    "details-last",
+    "details-scope",
+    "details-next",
+    "details-retry"
   ],
   "variations": [],
   "comments": [],
