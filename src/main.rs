@@ -751,6 +751,18 @@ fn metrics_command(ledger: &Ledger, args: &cli::MetricsArgs, json: bool) -> Resu
         &args.run_group,
         args.tool.as_deref(),
     )?;
+    if args.errors {
+        let tool = args
+            .tool
+            .as_deref()
+            .ok_or_else(|| Error::Invalid("--errors requires --tool".into()))?;
+        let report = metrics::errors(ledger, options.window, tool)?;
+        return print(json, &report, || report.render());
+    }
+    if args.children {
+        let report = metrics::children(ledger, options.window)?;
+        return print(json, &report, || report.render());
+    }
     let report = metrics::local(ledger, &options)?;
     print(json, &report, || metrics::report::render(&report))
 }

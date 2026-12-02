@@ -195,6 +195,8 @@ dogsled serve --interval 20        # change the interval, in seconds
 dogsled serve --once               # publish and run each action lane once
 dogsled metrics --window week     # local tool calls, owner waits, and runs
 dogsled metrics --json            # local metrics report for fleet aggregation
+dogsled metrics --tool close --errors # masked causes and counts for one tool
+dogsled metrics --children        # Pi child endings, refused done sessions, and orphans
 dogsled status                    # hosts, agents, and reservations
 dogsled status --json
 dogsled status --line              # one line for the tab row
@@ -205,6 +207,10 @@ dogsled place --host netcup --json # pin by host id or label
 dogsled place --branch feat/unit-a --base main --repo /path/to/repo --json
 dogsled place --resume REQUEST_ID --json # replay the original placement request
 ```
+
+The two detail reports are local only and support `--json`. Do not use `--errors` and `--children` together.
+The local index stores the first 240 characters of a failed result's first line in `error_text`.
+It stores the kind of each recognized `end_turn` call in `end_kind`.
 
 Exit codes: 0 success, 1 queued without waiting, 2 error. Job waits return the job's exit code.
 When every host is full, `place`, `agent`, and `run` print `{"queued":true,"ticket":"…"}`.

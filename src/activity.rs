@@ -1311,7 +1311,10 @@ fn tool_record(agent: &str, value: &Value, tool: &DecodedTool<'_>, offset: u64) 
 }
 
 /// The kind and message of an `end_turn` call. Codex sends its arguments as a JSON string.
-fn end_turn_call(name: Option<&str>, arguments: &Value) -> Option<(EndTurnKind, String)> {
+pub(crate) fn end_turn_call(
+    name: Option<&str>,
+    arguments: &Value,
+) -> Option<(EndTurnKind, String)> {
     if !name.is_some_and(is_end_turn_tool) {
         return None;
     }

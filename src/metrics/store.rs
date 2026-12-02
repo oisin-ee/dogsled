@@ -4,24 +4,25 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 use crate::error::{Error, Result};
 use crate::ledger::Ledger;
 
-// Rebuild the derived store so existing transcripts are replayed with size accounting.
-const VERSION: i64 = 2;
+// Rebuild the derived store to replay tool failures and child endings.
+const VERSION: i64 = 3;
 const SCHEMA: &str = "
 CREATE TABLE transcripts (
  path TEXT PRIMARY KEY NOT NULL,
  harness TEXT NOT NULL CHECK(harness IN ('pi','claude','codex')),
  file_id TEXT NOT NULL, offset INTEGER NOT NULL CHECK(offset >= 0),
  session TEXT, cwd TEXT, repository TEXT, pane TEXT, item TEXT, lead TEXT, model TEXT,
- indexed_ms INTEGER NOT NULL
+ indexed_ms INTEGER NOT NULL, last_activity_ms INTEGER
 ) STRICT;
 CREATE TABLE tool_calls (
  path TEXT NOT NULL REFERENCES transcripts(path) ON DELETE CASCADE,
  call_id TEXT NOT NULL, tool TEXT NOT NULL, model TEXT,
  started_ms INTEGER NOT NULL, ended_ms INTEGER, error INTEGER CHECK(error IN (0,1)),
- result_chars INTEGER CHECK(result_chars >= 0),
+ result_chars INTEGER CHECK(result_chars >= 0), error_text TEXT, end_kind TEXT,
  PRIMARY KEY(path,call_id)
 ) STRICT;
 CREATE INDEX tool_calls_started ON tool_calls(started_ms);
+CREATE INDEX tool_calls_end_turn ON tool_calls(path) WHERE end_kind IS NOT NULL;
 CREATE INDEX tool_calls_ended ON tool_calls(ended_ms) WHERE result_chars IS NOT NULL;
 CREATE TABLE injections (
  path TEXT NOT NULL REFERENCES transcripts(path) ON DELETE CASCADE,
@@ -45,6 +46,12 @@ CREATE TABLE runs (
  role TEXT, lead TEXT, repository TEXT, queued_ms INTEGER, created_ms INTEGER NOT NULL,
  confirmed_ms INTEGER, done_ms INTEGER, closed_ms INTEGER,
  outcome TEXT NOT NULL CHECK(outcome IN ('running','done','ask','blocked','closed','dropped'))
+) STRICT;
+CREATE TABLE orphans (
+ item TEXT PRIMARY KEY NOT NULL, host TEXT NOT NULL, since_ms INTEGER NOT NULL
+) STRICT;
+CREATE TABLE fleet_names (
+ name TEXT PRIMARY KEY NOT NULL, seen_ms INTEGER NOT NULL
 ) STRICT;
 ";
 
@@ -118,6 +125,8 @@ pub(super) fn retain(connection: &mut Connection, now: u64) -> Result<()> {
             ("injections", "at_ms"),
             ("owner_waits", "started_ms"),
             ("runs", "created_ms"),
+            ("orphans", "since_ms"),
+            ("fleet_names", "seen_ms"),
         ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE {column} < ?1"),
