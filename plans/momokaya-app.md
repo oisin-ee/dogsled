@@ -101,8 +101,9 @@ Lead, 2026-12-02, from the evidence below:
     email. The gateway also refuses any token whose `email` claim is not in `[gateway] owners`.
 16. **No Maestro flows.** The owner's rules forbid end-to-end tests. D2 deletes the generated `apps/e2e`. Copier leaves
     a deleted path out of later updates. This removes unit E1 of revision 3. The owner can overrule it.
-17. **The start gate of D1.** D1 moves every file. It starts when no feature pull request is open and no writer branch
-    of this repository holds work that the owner wants. Today only release pull request #532 is open.
+17. **D1 has no start gate.** Revision 4 held D1 until no other branch was open. In this repository that never
+    happens: 52 of 77 recent branches touch the moved paths. D1 moves files with `git mv` and changes no content, so
+    Git follows the renames when another branch rebases or merges.
 18. **Checks.** Each unit ends with an observation on a real system. The pre-commit hook runs the cheap checks. The
     heavy checks run on the release candidate in `ci.yml`. No unit runs a full build or a full test suite by hand.
 
@@ -300,20 +301,31 @@ time: the gateway (G1, G2, I1) and the core and web shell (F1, F2, S1).
 
 ### D1. Restructure
 
-- Move `src/`, `tests/`, `build.rs` and the `[package]` part of `Cargo.toml` to `apps/dogsled/`. The root `Cargo.toml`
-  becomes a virtual workspace with `members = ["apps/dogsled", "portal-types", "web", "crates/*"]`.
-- `apps/dogsled/src/web/assets.rs` and `apps/dogsled/build.rs`: the bundle path becomes `../../web/public/`.
-- Move `pi/` and `package.json` to `packages/pi-dogsled/`, and `plugins/dogsled/` to
-  `packages/pi-dogsled/plugins/dogsled/`.
-- Update the paths in `.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`,
-  `release-please-config.json`, `dist-workspace.toml` (`members`, `include`), `.github/workflows/publish-npm.yml`,
-  `.github/workflows/ci.yml`, `plugin/fetch.sh`, `.moon/workspace.yml`, `moon.yml`, `tests/plugins.rs`, `tsconfig.json`,
-  `pnpm-workspace.yaml`, and `README.md`.
-- No behaviour change.
-- First check: `gh pr list` and `dogsled status --all` satisfy the start gate (decision 17). If not, stop and report.
-- Check: `dist plan` lists the same artifacts as at `e1806365`. `pnpm --dir packages/pi-dogsled pack --dry-run` lists
-  the same files as `pnpm pack --dry-run` at `e1806365`. The pre-commit hook passes. `dogsled web` from the moved tree
-  serves the portal.
+The path inventory is [`plans/briefs/momokaya-d1-path-inventory.md`](briefs/momokaya-d1-path-inventory.md): every
+reference that changes, with its file, line and new value. D1 follows it. It corrects four points of this plan:
+
+- `dist-workspace.toml` keeps `members = ["cargo:."]` and its `include`. Both are relative to the workspace, not to the
+  binary crate.
+- The root `package.json` is also the tool manifest of the workspace (`oxfmt`, `oxlint`, `vitest`, `typescript`,
+  `@types/node`). The published package moves, and a private root manifest keeps the tools.
+- A virtual workspace has no root package. The root `Cargo.toml` sets `resolver = "3"` and
+  `default-members = ["apps/dogsled"]`, so `cargo build`, `cargo test` and `plugin/fetch.sh` keep their meaning.
+- `tests/plugins.rs` needs two bases: the workspace root and `packages/pi-dogsled`.
+
+Steps:
+
+- Move `src/`, `tests/`, `build.rs` and the package sections of `Cargo.toml` to `apps/dogsled/` with `git mv`. The root
+  `Cargo.toml` keeps the workspace, the lints, the shared dependencies and both profiles.
+- Move `pi/` and the published part of `package.json` to `packages/pi-dogsled/`, and `plugins/dogsled/` to
+  `packages/pi-dogsled/plugins/dogsled/`. Give the package its own `README.md` and `LICENSE`, so `pnpm pack` keeps
+  both.
+- Apply tables A and B of the inventory. Leave every row marked "same".
+- No behaviour change, and no content change in a moved file beyond its path strings.
+- D1 does not wait for other branches. The moves are renames, so a branch on an older `main` rebases across them.
+  The lead tells the other leads when D1 lands.
+- Check: `dist plan` lists the same artifacts as before the move. `pnpm --dir packages/pi-dogsled pack --dry-run` lists
+  the same files as `pnpm pack --dry-run` before it. The pre-commit hook passes. `cargo test -p dogsled --test plugins`
+  passes. `dogsled web` from the moved tree serves the portal, and a Pi session loads the moved extension.
 - At the next release: `dogsled update` on a host moves the Pi, Claude, Codex and Herdr plugins to the new version.
 
 ### D2. Copier baseline
