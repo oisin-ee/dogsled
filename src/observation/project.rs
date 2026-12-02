@@ -532,7 +532,7 @@ fn portal_views(
     gaps: &[Gap],
     peer_extensions: &PeerExtensions,
 ) -> Result<()> {
-    let (board, status) = board.unzip();
+    let status = board.map(|(_, status)| status);
     let views = &mut input.views;
     let mut agents = fleet_agents(local, reports, input.published_ms);
     let autonomy = autonomy::project(
@@ -559,7 +559,6 @@ fn portal_views(
         agents,
         autonomy.snapshot,
         board,
-        status,
         gaps,
         input.published_ms,
     );
@@ -926,23 +925,33 @@ fn scoped_views(
     insert_value(views, "empty_job_history", history_data(Vec::new()), gaps)
 }
 
+fn portal_board(
+    board: &Board,
+    status: &Status,
+    todos: &[TodoSections],
+    generated_ms: u64,
+) -> portal_types::BoardView {
+    let mut view = crate::web::board::view(board, &status.items, todos, generated_ms);
+    // Board hosts come from this same status in report order. Labels are display names,
+    // and ownership evidence is not needed to identify a report or retain its sample time.
+    for (host, report) in view.hosts.iter_mut().zip(&status.hosts) {
+        host.host_id = Some(report.host.id.clone());
+        host.sampled_ms = report.sampled_ms;
+    }
+    view
+}
+
 fn portal(
     local: &LocalInputs,
     agents: Option<Vec<AgentView>>,
     autonomy: Option<portal_types::autonomy::AutonomyView>,
-    board: Option<&Board>,
-    status: Option<&Status>,
+    board: Option<(&Board, &Status)>,
     gaps: &[Gap],
     published_ms: u64,
 ) -> portal_types::PortalSnapshot {
-    let portal_board = board.zip(local.todos.as_ref()).map(|(board, todos)| {
-        crate::web::board::view(
-            board,
-            status.map_or(&[][..], |status| status.items.as_slice()),
-            todos,
-            local.now,
-        )
-    });
+    let portal_board = board
+        .zip(local.todos.as_ref())
+        .map(|((board, status), todos)| portal_board(board, status, todos, local.now));
     portal_types::PortalSnapshot {
         version: portal_types::PORTAL_VERSION,
         dogsled: String::new(),
@@ -965,6 +974,37 @@ fn portal(
 #[cfg(test)]
 thread_local! {
     pub(super) static COMPOSE_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+mod portal_tests {
+    use super::*;
+
+    #[test]
+    fn offline_portal_hosts_keep_report_identity_and_last_sample_without_ownership() {
+        let status: Status = serde_json::from_value(json!({
+            "hosts": [
+                {"id": "peer-id", "label": "same label", "target": "peer-ssh",
+                 "service": "down", "reachable": false, "sampled_ms": 123, "jobs": []},
+                {"id": "other-id", "label": "same label", "target": "other-ssh",
+                 "service": "down", "reachable": false, "jobs": []}
+            ],
+            "items": [], "queue": [], "orphans": []
+        }))
+        .unwrap();
+        let board = board::build(&status, None, 456);
+        let view = portal_board(&board, &status, &[], 456);
+        let [peer, unsampled] = view.hosts.as_slice() else {
+            panic!("expected two portal hosts");
+        };
+        assert_eq!(peer.label, "same label");
+        assert_eq!(peer.host_id.as_deref(), Some("peer-id"));
+        assert_eq!(peer.sampled_ms, Some(123));
+        assert!(!peer.reachable);
+        assert_eq!(peer.hostname, None);
+        assert_eq!(unsampled.host_id.as_deref(), Some("other-id"));
+        assert_eq!(unsampled.sampled_ms, None);
+    }
 }
 
 #[cfg(test)]
