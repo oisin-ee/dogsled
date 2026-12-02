@@ -29,7 +29,7 @@
       "w": 1400,
       "h": 38,
       "fontSize": 14,
-      "text": "Plan: plans/momokaya-app.md, unit W1. The desktop frames redraw the portal as it is on main (c6ca56ab). Two things are new: sign-in, and Home as the composer (north-star decision 1, not built yet). The portal has no phone layout, so every phone frame is a new proposal. The work shown is invented.",
+      "text": "Plan: plans/momokaya-app.md, unit W1. The desktop frames redraw the portal as it is on main (95c62901). Two things are new: sign-in, and Home as the composer (north-star decision 1, not built yet). The portal has no phone layout, so every phone frame is a new proposal. The work shown is invented.",
       "x": 0,
       "y": -232,
       "groupIds": [
@@ -631,7 +631,7 @@
       "seed": 691283038,
       "id": "p2-ny0",
       "w": 366,
-      "h": 100,
+      "h": 68,
       "shape": "rect",
       "fill": "paper",
       "x": 522,
@@ -714,28 +714,6 @@
       "fixedW": true,
       "type": "text"
     },
-    "p2-ny0-b": {
-      "seed": 1517581659,
-      "id": "p2-ny0-b",
-      "w": 76,
-      "h": 32,
-      "x": 536,
-      "y": 152,
-      "groupIds": [
-        "momokaya-app",
-        "phone",
-        "p2"
-      ],
-      "type": "component",
-      "kind": "button",
-      "props": {
-        "label": "Answer",
-        "variant": "outline",
-        "size": "sm",
-        "icon": "none",
-        "glyph": "plus"
-      }
-    },
     "p2-ny1": {
       "seed": 1580405960,
       "id": "p2-ny1",
@@ -744,7 +722,7 @@
       "shape": "rect",
       "fill": "paper",
       "x": 522,
-      "y": 196,
+      "y": 164,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -760,7 +738,7 @@
       "fontSize": 13,
       "text": "Portal speed",
       "x": 536,
-      "y": 206,
+      "y": 174,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -778,7 +756,7 @@
       "fontSize": 11,
       "text": "9 m",
       "x": 840,
-      "y": 206,
+      "y": 174,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -796,7 +774,7 @@
       "fontSize": 11,
       "text": "Plan review",
       "x": 536,
-      "y": 224,
+      "y": 192,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -814,7 +792,7 @@
       "fontSize": 13,
       "text": "Portal speed: causes and fixes, revision 1",
       "x": 536,
-      "y": 240,
+      "y": 208,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -831,7 +809,7 @@
       "fontSize": 13,
       "text": "Leads",
       "x": 526,
-      "y": 280,
+      "y": 248,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -849,7 +827,7 @@
       "fontSize": 12,
       "text": "rondo",
       "x": 526,
-      "y": 308,
+      "y": 276,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -867,7 +845,7 @@
       "fontSize": 12,
       "text": "●",
       "x": 528,
-      "y": 332,
+      "y": 300,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -884,7 +862,7 @@
       "fontSize": 14,
       "text": "Tactic editor",
       "x": 550,
-      "y": 332,
+      "y": 300,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -901,7 +879,7 @@
       "fontSize": 11,
       "text": "3/5",
       "x": 850,
-      "y": 332,
+      "y": 300,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -919,7 +897,7 @@
       "fontSize": 12,
       "text": "Working",
       "x": 550,
-      "y": 352,
+      "y": 320,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -937,7 +915,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 528,
-      "y": 380,
+      "y": 348,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -954,7 +932,7 @@
       "fontSize": 14,
       "text": "Storyboard",
       "x": 550,
-      "y": 380,
+      "y": 348,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -972,7 +950,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 850,
-      "y": 380,
+      "y": 348,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -989,7 +967,7 @@
       "fontSize": 12,
       "text": "Which outline layout?",
       "x": 550,
-      "y": 400,
+      "y": 368,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -1007,7 +985,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 528,
-      "y": 428,
+      "y": 396,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -1024,7 +1002,7 @@
       "fontSize": 14,
       "text": "Squad sections",
       "x": 550,
-      "y": 428,
+      "y": 396,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -1042,7 +1020,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 850,
-      "y": 428,
+      "y": 396,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -1059,7 +1037,7 @@
       "fontSize": 12,
       "text": "Pull request 2368 is merged. All checks pass.",
       "x": 550,
-      "y": 448,
+      "y": 416,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -1077,7 +1055,7 @@
       "fontSize": 12,
       "text": "dogsled",
       "x": 526,
-      "y": 482,
+      "y": 450,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -1095,7 +1073,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 528,
-      "y": 506,
+      "y": 474,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -1112,7 +1090,7 @@
       "fontSize": 14,
       "text": "Portal speed",
       "x": 550,
-      "y": 506,
+      "y": 474,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -1130,7 +1108,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 850,
-      "y": 506,
+      "y": 474,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -1147,7 +1125,7 @@
       "fontSize": 12,
       "text": "The speed plan waits for your review.",
       "x": 550,
-      "y": 526,
+      "y": 494,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -1666,7 +1644,7 @@
       "seed": 829646035,
       "id": "d2-ny0",
       "w": 276,
-      "h": 96,
+      "h": 66,
       "shape": "rect",
       "fill": "paper",
       "x": 1608,
@@ -1749,28 +1727,6 @@
       "fixedW": true,
       "type": "text"
     },
-    "d2-ny0-b": {
-      "seed": 579160714,
-      "id": "d2-ny0-b",
-      "w": 76,
-      "h": 32,
-      "x": 1620,
-      "y": 1330,
-      "groupIds": [
-        "momokaya-app",
-        "desktop",
-        "d2"
-      ],
-      "type": "component",
-      "kind": "button",
-      "props": {
-        "label": "Answer",
-        "variant": "outline",
-        "size": "sm",
-        "icon": "none",
-        "glyph": "plus"
-      }
-    },
     "d2-ny1": {
       "seed": 1182028869,
       "id": "d2-ny1",
@@ -1779,7 +1735,7 @@
       "shape": "rect",
       "fill": "paper",
       "x": 1608,
-      "y": 1372,
+      "y": 1342,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -1795,7 +1751,7 @@
       "fontSize": 12,
       "text": "Portal speed",
       "x": 1620,
-      "y": 1380,
+      "y": 1350,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -1813,7 +1769,7 @@
       "fontSize": 11,
       "text": "9 m",
       "x": 1836,
-      "y": 1380,
+      "y": 1350,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -1831,7 +1787,7 @@
       "fontSize": 11,
       "text": "Plan review",
       "x": 1620,
-      "y": 1398,
+      "y": 1368,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -1849,7 +1805,7 @@
       "fontSize": 13,
       "text": "Portal speed: causes and fixes, revisi…",
       "x": 1620,
-      "y": 1414,
+      "y": 1384,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -1866,7 +1822,7 @@
       "fontSize": 12,
       "text": "Leads",
       "x": 1616,
-      "y": 1452,
+      "y": 1422,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -1884,7 +1840,7 @@
       "fontSize": 12,
       "text": "5",
       "x": 1862,
-      "y": 1452,
+      "y": 1422,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -1902,7 +1858,7 @@
       "fontSize": 12,
       "text": "rondo",
       "x": 1616,
-      "y": 1478,
+      "y": 1448,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -1920,7 +1876,7 @@
       "fontSize": 12,
       "text": "4",
       "x": 1862,
-      "y": 1478,
+      "y": 1448,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -1938,7 +1894,7 @@
       "fontSize": 12,
       "text": "●",
       "x": 1618,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -1955,7 +1911,7 @@
       "fontSize": 13,
       "text": "Tactic editor",
       "x": 1638,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -1972,7 +1928,7 @@
       "fontSize": 11,
       "text": "3/5",
       "x": 1844,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -1990,7 +1946,7 @@
       "fontSize": 12,
       "text": "Working",
       "x": 1638,
-      "y": 1520,
+      "y": 1490,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -2008,7 +1964,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 1618,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -2025,7 +1981,7 @@
       "fontSize": 13,
       "text": "Storyboard",
       "x": 1638,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -2043,7 +1999,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 1844,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -2060,7 +2016,7 @@
       "fontSize": 12,
       "text": "Which outline layout?",
       "x": 1638,
-      "y": 1566,
+      "y": 1536,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -2078,7 +2034,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 1618,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -2095,7 +2051,7 @@
       "fontSize": 13,
       "text": "Squad sections",
       "x": 1638,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -2113,7 +2069,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 1844,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -2130,7 +2086,7 @@
       "fontSize": 12,
       "text": "Pull request 2368 is merged. All checks…",
       "x": 1638,
-      "y": 1612,
+      "y": 1582,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -2148,7 +2104,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 1618,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -2165,7 +2121,7 @@
       "fontSize": 13,
       "text": "Onboarding audit",
       "x": 1638,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -2182,7 +2138,7 @@
       "fontSize": 11,
       "text": "2/7",
       "x": 1844,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -2200,7 +2156,7 @@
       "fontSize": 12,
       "text": "Four screens clip their primary button.",
       "x": 1638,
-      "y": 1658,
+      "y": 1628,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -2218,7 +2174,7 @@
       "fontSize": 12,
       "text": "dogsled",
       "x": 1616,
-      "y": 1694,
+      "y": 1664,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -2236,7 +2192,7 @@
       "fontSize": 12,
       "text": "1",
       "x": 1862,
-      "y": 1694,
+      "y": 1664,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -2254,7 +2210,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 1618,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -2271,7 +2227,7 @@
       "fontSize": 13,
       "text": "Portal speed",
       "x": 1638,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -2289,7 +2245,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 1844,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -2306,7 +2262,7 @@
       "fontSize": 12,
       "text": "The speed plan waits for your review.",
       "x": 1638,
-      "y": 1736,
+      "y": 1706,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -3634,7 +3590,7 @@
       "seed": 202591587,
       "id": "d3-ny0",
       "w": 276,
-      "h": 96,
+      "h": 66,
       "shape": "rect",
       "fill": "paper",
       "x": 3208,
@@ -3717,28 +3673,6 @@
       "fixedW": true,
       "type": "text"
     },
-    "d3-ny0-b": {
-      "seed": 82985278,
-      "id": "d3-ny0-b",
-      "w": 76,
-      "h": 32,
-      "x": 3220,
-      "y": 1330,
-      "groupIds": [
-        "momokaya-app",
-        "desktop",
-        "d3"
-      ],
-      "type": "component",
-      "kind": "button",
-      "props": {
-        "label": "Answer",
-        "variant": "outline",
-        "size": "sm",
-        "icon": "none",
-        "glyph": "plus"
-      }
-    },
     "d3-ny1": {
       "seed": 2064940533,
       "id": "d3-ny1",
@@ -3747,7 +3681,7 @@
       "shape": "rect",
       "fill": "paper",
       "x": 3208,
-      "y": 1372,
+      "y": 1342,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -3763,7 +3697,7 @@
       "fontSize": 12,
       "text": "Portal speed",
       "x": 3220,
-      "y": 1380,
+      "y": 1350,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -3781,7 +3715,7 @@
       "fontSize": 11,
       "text": "9 m",
       "x": 3436,
-      "y": 1380,
+      "y": 1350,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -3799,7 +3733,7 @@
       "fontSize": 11,
       "text": "Plan review",
       "x": 3220,
-      "y": 1398,
+      "y": 1368,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -3817,7 +3751,7 @@
       "fontSize": 13,
       "text": "Portal speed: causes and fixes, revisi…",
       "x": 3220,
-      "y": 1414,
+      "y": 1384,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -3834,7 +3768,7 @@
       "fontSize": 12,
       "text": "Leads",
       "x": 3216,
-      "y": 1452,
+      "y": 1422,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -3852,7 +3786,7 @@
       "fontSize": 12,
       "text": "6",
       "x": 3462,
-      "y": 1452,
+      "y": 1422,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -3870,7 +3804,7 @@
       "fontSize": 12,
       "text": "rondo",
       "x": 3216,
-      "y": 1478,
+      "y": 1448,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -3888,7 +3822,7 @@
       "fontSize": 12,
       "text": "4",
       "x": 3462,
-      "y": 1478,
+      "y": 1448,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -3906,7 +3840,7 @@
       "fontSize": 12,
       "text": "●",
       "x": 3218,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -3923,7 +3857,7 @@
       "fontSize": 13,
       "text": "Tactic editor",
       "x": 3238,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -3940,7 +3874,7 @@
       "fontSize": 11,
       "text": "3/5",
       "x": 3444,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -3958,7 +3892,7 @@
       "fontSize": 12,
       "text": "Working",
       "x": 3238,
-      "y": 1520,
+      "y": 1490,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -3976,7 +3910,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 3218,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -3993,7 +3927,7 @@
       "fontSize": 13,
       "text": "Storyboard",
       "x": 3238,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4011,7 +3945,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 3444,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4028,7 +3962,7 @@
       "fontSize": 12,
       "text": "Which outline layout?",
       "x": 3238,
-      "y": 1566,
+      "y": 1536,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4046,7 +3980,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 3218,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4063,7 +3997,7 @@
       "fontSize": 13,
       "text": "Squad sections",
       "x": 3238,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4081,7 +4015,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 3444,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4098,7 +4032,7 @@
       "fontSize": 12,
       "text": "Pull request 2368 is merged. All checks…",
       "x": 3238,
-      "y": 1612,
+      "y": 1582,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4116,7 +4050,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 3218,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4133,7 +4067,7 @@
       "fontSize": 13,
       "text": "Onboarding audit",
       "x": 3238,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4150,7 +4084,7 @@
       "fontSize": 11,
       "text": "2/7",
       "x": 3444,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4168,7 +4102,7 @@
       "fontSize": 12,
       "text": "Four screens clip their primary button.",
       "x": 3238,
-      "y": 1658,
+      "y": 1628,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4186,7 +4120,7 @@
       "fontSize": 12,
       "text": "dogsled",
       "x": 3216,
-      "y": 1694,
+      "y": 1664,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4204,7 +4138,7 @@
       "fontSize": 12,
       "text": "2",
       "x": 3462,
-      "y": 1694,
+      "y": 1664,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4222,7 +4156,7 @@
       "shape": "rect",
       "fill": "strong",
       "x": 3208,
-      "y": 1712,
+      "y": 1682,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4238,7 +4172,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 3218,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4255,7 +4189,7 @@
       "fontSize": 13,
       "text": "Add a release gate for mes…",
       "x": 3238,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4272,7 +4206,7 @@
       "fontSize": 11,
       "text": "",
       "x": 3444,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4290,7 +4224,7 @@
       "fontSize": 12,
       "text": "Starting",
       "x": 3238,
-      "y": 1736,
+      "y": 1706,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4308,7 +4242,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 3218,
-      "y": 1764,
+      "y": 1734,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4325,7 +4259,7 @@
       "fontSize": 13,
       "text": "Portal speed",
       "x": 3238,
-      "y": 1764,
+      "y": 1734,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4343,7 +4277,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 3444,
-      "y": 1764,
+      "y": 1734,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -4360,7 +4294,7 @@
       "fontSize": 12,
       "text": "The speed plan waits for your review.",
       "x": 3238,
-      "y": 1782,
+      "y": 1752,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -5644,7 +5578,7 @@
       "seed": 1043566963,
       "id": "d4-ny0",
       "w": 276,
-      "h": 96,
+      "h": 66,
       "shape": "rect",
       "fill": "paper",
       "x": 4808,
@@ -5727,28 +5661,6 @@
       "fixedW": true,
       "type": "text"
     },
-    "d4-ny0-b": {
-      "seed": 1096122288,
-      "id": "d4-ny0-b",
-      "w": 76,
-      "h": 32,
-      "x": 4820,
-      "y": 1330,
-      "groupIds": [
-        "momokaya-app",
-        "desktop",
-        "d4"
-      ],
-      "type": "component",
-      "kind": "button",
-      "props": {
-        "label": "Answer",
-        "variant": "outline",
-        "size": "sm",
-        "icon": "none",
-        "glyph": "plus"
-      }
-    },
     "d4-ny1": {
       "seed": 1228186085,
       "id": "d4-ny1",
@@ -5757,7 +5669,7 @@
       "shape": "rect",
       "fill": "paper",
       "x": 4808,
-      "y": 1372,
+      "y": 1342,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -5773,7 +5685,7 @@
       "fontSize": 12,
       "text": "Portal speed",
       "x": 4820,
-      "y": 1380,
+      "y": 1350,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -5791,7 +5703,7 @@
       "fontSize": 11,
       "text": "9 m",
       "x": 5036,
-      "y": 1380,
+      "y": 1350,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -5809,7 +5721,7 @@
       "fontSize": 11,
       "text": "Plan review",
       "x": 4820,
-      "y": 1398,
+      "y": 1368,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -5827,7 +5739,7 @@
       "fontSize": 13,
       "text": "Portal speed: causes and fixes, revisi…",
       "x": 4820,
-      "y": 1414,
+      "y": 1384,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -5844,7 +5756,7 @@
       "fontSize": 12,
       "text": "Leads",
       "x": 4816,
-      "y": 1452,
+      "y": 1422,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -5862,7 +5774,7 @@
       "fontSize": 12,
       "text": "5",
       "x": 5062,
-      "y": 1452,
+      "y": 1422,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -5880,7 +5792,7 @@
       "fontSize": 12,
       "text": "rondo",
       "x": 4816,
-      "y": 1478,
+      "y": 1448,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -5898,7 +5810,7 @@
       "fontSize": 12,
       "text": "4",
       "x": 5062,
-      "y": 1478,
+      "y": 1448,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -5916,7 +5828,7 @@
       "shape": "rect",
       "fill": "strong",
       "x": 4808,
-      "y": 1496,
+      "y": 1466,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -5932,7 +5844,7 @@
       "fontSize": 12,
       "text": "●",
       "x": 4818,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -5949,7 +5861,7 @@
       "fontSize": 13,
       "text": "Tactic editor",
       "x": 4838,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -5966,7 +5878,7 @@
       "fontSize": 11,
       "text": "3/5",
       "x": 5044,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -5984,7 +5896,7 @@
       "fontSize": 12,
       "text": "Working",
       "x": 4838,
-      "y": 1520,
+      "y": 1490,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -6002,7 +5914,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 4818,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -6019,7 +5931,7 @@
       "fontSize": 13,
       "text": "Storyboard",
       "x": 4838,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -6037,7 +5949,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 5044,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -6054,7 +5966,7 @@
       "fontSize": 12,
       "text": "Which outline layout?",
       "x": 4838,
-      "y": 1566,
+      "y": 1536,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -6072,7 +5984,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 4818,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -6089,7 +6001,7 @@
       "fontSize": 13,
       "text": "Squad sections",
       "x": 4838,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -6107,7 +6019,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 5044,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -6124,7 +6036,7 @@
       "fontSize": 12,
       "text": "Pull request 2368 is merged. All checks…",
       "x": 4838,
-      "y": 1612,
+      "y": 1582,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -6142,7 +6054,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 4818,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -6159,7 +6071,7 @@
       "fontSize": 13,
       "text": "Onboarding audit",
       "x": 4838,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -6176,7 +6088,7 @@
       "fontSize": 11,
       "text": "2/7",
       "x": 5044,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -6194,7 +6106,7 @@
       "fontSize": 12,
       "text": "Four screens clip their primary button.",
       "x": 4838,
-      "y": 1658,
+      "y": 1628,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -6212,7 +6124,7 @@
       "fontSize": 12,
       "text": "dogsled",
       "x": 4816,
-      "y": 1694,
+      "y": 1664,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -6230,7 +6142,7 @@
       "fontSize": 12,
       "text": "1",
       "x": 5062,
-      "y": 1694,
+      "y": 1664,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -6248,7 +6160,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 4818,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -6265,7 +6177,7 @@
       "fontSize": 13,
       "text": "Portal speed",
       "x": 4838,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -6283,7 +6195,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 5044,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -6300,7 +6212,7 @@
       "fontSize": 12,
       "text": "The speed plan waits for your review.",
       "x": 4838,
-      "y": 1736,
+      "y": 1706,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -7105,7 +7017,7 @@
       "w": 300,
       "h": 17,
       "fontSize": 12,
-      "text": "needs you · lead · pi",
+      "text": "Waiting for your answers · lead · pi",
       "x": 2076,
       "y": 80,
       "groupIds": [
@@ -7158,13 +7070,13 @@
         "active": 1
       }
     },
-    "p5-q": {
-      "seed": 1878213566,
-      "id": "p5-q",
-      "w": 358,
-      "h": 27,
-      "fontSize": 20,
-      "text": "Which outline layout?",
+    "p5-ft": {
+      "seed": 744469494,
+      "id": "p5-ft",
+      "w": 300,
+      "h": 23,
+      "fontSize": 17,
+      "text": "Outline layout",
       "x": 2056,
       "y": 158,
       "groupIds": [
@@ -7176,15 +7088,15 @@
       "bold": true,
       "type": "text"
     },
-    "p5-q-b": {
-      "seed": 1474081931,
-      "id": "p5-q-b",
-      "w": 358,
-      "h": 19,
-      "fontSize": 14,
-      "text": "The outline can sit beside the board or above it.",
+    "p5-fa": {
+      "seed": 1099061021,
+      "id": "p5-fa",
+      "w": 100,
+      "h": 17,
+      "fontSize": 12,
+      "text": "2 m",
       "x": 2056,
-      "y": 192,
+      "y": 184,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -7194,15 +7106,15 @@
       "fixedW": true,
       "type": "text"
     },
-    "p5-o1": {
-      "seed": 2066464160,
-      "id": "p5-o1",
-      "w": 366,
-      "h": 96,
+    "p5-r1": {
+      "seed": 71815612,
+      "id": "p5-r1",
+      "w": 358,
+      "h": 1,
       "shape": "rect",
       "fill": "strong",
-      "x": 2052,
-      "y": 228,
+      "x": 2056,
+      "y": 210,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -7210,13 +7122,51 @@
       ],
       "type": "shape"
     },
+    "p5-qn": {
+      "seed": 1421790746,
+      "id": "p5-qn",
+      "w": 28,
+      "h": 24,
+      "x": 2056,
+      "y": 228,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p5"
+      ],
+      "type": "component",
+      "kind": "badge",
+      "props": {
+        "label": "1",
+        "variant": "outline",
+        "dot": false
+      }
+    },
+    "p5-q": {
+      "seed": 1878213566,
+      "id": "p5-q",
+      "w": 320,
+      "h": 19,
+      "fontSize": 14,
+      "text": "Which outline layout?",
+      "x": 2094,
+      "y": 231,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p5"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
     "p5-o1-r": {
       "seed": 1143951603,
       "id": "p5-o1-r",
       "w": 190,
       "h": 24,
-      "x": 2064,
-      "y": 240,
+      "x": 2056,
+      "y": 274,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -7226,7 +7176,7 @@
       "kind": "radio",
       "props": {
         "label": "Storyboard column",
-        "checked": true
+        "checked": false
       }
     },
     "p5-o1-rec": {
@@ -7235,7 +7185,7 @@
       "w": 114,
       "h": 24,
       "x": 2292,
-      "y": 240,
+      "y": 274,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -7249,47 +7199,13 @@
         "dot": false
       }
     },
-    "p5-o1-b": {
-      "seed": 1503150231,
-      "id": "p5-o1-b",
-      "w": 314,
-      "h": 35,
-      "fontSize": 13,
-      "text": "Moments stay in order beside the board. It needs 240 px of width.",
-      "x": 2092,
-      "y": 272,
-      "groupIds": [
-        "momokaya-app",
-        "phone",
-        "p5"
-      ],
-      "ink": "muted",
-      "fixedW": true,
-      "type": "text"
-    },
-    "p5-o2": {
-      "seed": 1646455834,
-      "id": "p5-o2",
-      "w": 366,
-      "h": 96,
-      "shape": "rect",
-      "fill": "light",
-      "x": 2052,
-      "y": 334,
-      "groupIds": [
-        "momokaya-app",
-        "phone",
-        "p5"
-      ],
-      "type": "shape"
-    },
     "p5-o2-r": {
       "seed": 1181347498,
       "id": "p5-o2-r",
       "w": 220,
       "h": 24,
-      "x": 2064,
-      "y": 346,
+      "x": 2056,
+      "y": 324,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -7302,47 +7218,13 @@
         "checked": false
       }
     },
-    "p5-o2-b": {
-      "seed": 1541340878,
-      "id": "p5-o2-b",
-      "w": 314,
-      "h": 35,
-      "fontSize": 13,
-      "text": "The board keeps its full width. Only one moment name shows.",
-      "x": 2092,
-      "y": 378,
-      "groupIds": [
-        "momokaya-app",
-        "phone",
-        "p5"
-      ],
-      "ink": "muted",
-      "fixedW": true,
-      "type": "text"
-    },
-    "p5-o3": {
-      "seed": 354802828,
-      "id": "p5-o3",
-      "w": 366,
-      "h": 48,
-      "shape": "rect",
-      "fill": "light",
-      "x": 2052,
-      "y": 440,
-      "groupIds": [
-        "momokaya-app",
-        "phone",
-        "p5"
-      ],
-      "type": "shape"
-    },
     "p5-o3-r": {
       "seed": 1202422941,
       "id": "p5-o3-r",
       "w": 120,
       "h": 24,
-      "x": 2064,
-      "y": 452,
+      "x": 2056,
+      "y": 374,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -7355,13 +7237,29 @@
         "checked": false
       }
     },
-    "p5-note-in": {
-      "seed": 523738623,
-      "id": "p5-note-in",
+    "p5-r2": {
+      "seed": 491683846,
+      "id": "p5-r2",
       "w": 358,
-      "h": 96,
+      "h": 1,
+      "shape": "rect",
+      "fill": "strong",
       "x": 2056,
-      "y": 504,
+      "y": 420,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p5"
+      ],
+      "type": "shape"
+    },
+    "p5-rej-in": {
+      "seed": 418306220,
+      "id": "p5-rej-in",
+      "w": 358,
+      "h": 92,
+      "x": 2056,
+      "y": 438,
       "groupIds": [
         "momokaya-app",
         "phone",
@@ -7370,9 +7268,31 @@
       "type": "component",
       "kind": "textarea",
       "props": {
-        "label": "More context (optional)",
+        "label": "Reason for rejecting (optional)",
         "showLabel": true,
         "placeholder": ""
+      }
+    },
+    "p5-decline": {
+      "seed": 437555100,
+      "id": "p5-decline",
+      "w": 150,
+      "h": 40,
+      "x": 2056,
+      "y": 544,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p5"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Reject questions",
+        "variant": "outline",
+        "size": "md",
+        "icon": "none",
+        "glyph": "plus"
       }
     },
     "p5-dec": {
@@ -7391,34 +7311,30 @@
       ],
       "type": "shape"
     },
-    "p5-decline": {
-      "seed": 437555100,
-      "id": "p5-decline",
+    "p5-count": {
+      "seed": 1272996251,
+      "id": "p5-count",
       "w": 150,
-      "h": 40,
+      "h": 18,
+      "fontSize": 13,
+      "text": "0 of 1 answered",
       "x": 2056,
-      "y": 788,
+      "y": 800,
       "groupIds": [
         "momokaya-app",
         "phone",
         "p5"
       ],
-      "type": "component",
-      "kind": "button",
-      "props": {
-        "label": "Reject questions",
-        "variant": "outline",
-        "size": "md",
-        "icon": "none",
-        "glyph": "plus"
-      }
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
     },
     "p5-send": {
       "seed": 450205487,
       "id": "p5-send",
-      "w": 198,
+      "w": 138,
       "h": 40,
-      "x": 2216,
+      "x": 2276,
       "y": 788,
       "groupIds": [
         "momokaya-app",
@@ -7439,9 +7355,9 @@
       "seed": 1914394614,
       "id": "p5-note",
       "w": 390,
-      "h": 53,
+      "h": 70,
       "fontSize": 13,
-      "text": "The question form of main, in one column. It opens from its Needs you card and from the lead's Question tab. The buttons stay in place.",
+      "text": "The question form of main, in one column: the form title and its age, the numbered question, the reason to reject, and the bar with the count and Send answers. A tap on its Needs you card opens it.",
       "x": 2040,
       "y": 864,
       "groupIds": [
@@ -7846,7 +7762,7 @@
       "seed": 55818435,
       "id": "d5-ny0",
       "w": 276,
-      "h": 96,
+      "h": 66,
       "shape": "rect",
       "fill": "strong",
       "x": 6408,
@@ -7929,28 +7845,6 @@
       "fixedW": true,
       "type": "text"
     },
-    "d5-ny0-b": {
-      "seed": 1730311172,
-      "id": "d5-ny0-b",
-      "w": 76,
-      "h": 32,
-      "x": 6420,
-      "y": 1330,
-      "groupIds": [
-        "momokaya-app",
-        "desktop",
-        "d5"
-      ],
-      "type": "component",
-      "kind": "button",
-      "props": {
-        "label": "Answer",
-        "variant": "outline",
-        "size": "sm",
-        "icon": "none",
-        "glyph": "plus"
-      }
-    },
     "d5-ny1": {
       "seed": 1951696981,
       "id": "d5-ny1",
@@ -7959,7 +7853,7 @@
       "shape": "rect",
       "fill": "paper",
       "x": 6408,
-      "y": 1372,
+      "y": 1342,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -7975,7 +7869,7 @@
       "fontSize": 12,
       "text": "Portal speed",
       "x": 6420,
-      "y": 1380,
+      "y": 1350,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -7993,7 +7887,7 @@
       "fontSize": 11,
       "text": "9 m",
       "x": 6636,
-      "y": 1380,
+      "y": 1350,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8011,7 +7905,7 @@
       "fontSize": 11,
       "text": "Plan review",
       "x": 6420,
-      "y": 1398,
+      "y": 1368,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8029,7 +7923,7 @@
       "fontSize": 13,
       "text": "Portal speed: causes and fixes, revisi…",
       "x": 6420,
-      "y": 1414,
+      "y": 1384,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8046,7 +7940,7 @@
       "fontSize": 12,
       "text": "Leads",
       "x": 6416,
-      "y": 1452,
+      "y": 1422,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8064,7 +7958,7 @@
       "fontSize": 12,
       "text": "5",
       "x": 6662,
-      "y": 1452,
+      "y": 1422,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8082,7 +7976,7 @@
       "fontSize": 12,
       "text": "rondo",
       "x": 6416,
-      "y": 1478,
+      "y": 1448,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8100,7 +7994,7 @@
       "fontSize": 12,
       "text": "4",
       "x": 6662,
-      "y": 1478,
+      "y": 1448,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8118,7 +8012,7 @@
       "fontSize": 12,
       "text": "●",
       "x": 6418,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8135,7 +8029,7 @@
       "fontSize": 13,
       "text": "Tactic editor",
       "x": 6438,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8152,7 +8046,7 @@
       "fontSize": 11,
       "text": "3/5",
       "x": 6644,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8170,7 +8064,7 @@
       "fontSize": 12,
       "text": "Working",
       "x": 6438,
-      "y": 1520,
+      "y": 1490,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8188,7 +8082,7 @@
       "shape": "rect",
       "fill": "strong",
       "x": 6408,
-      "y": 1542,
+      "y": 1512,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8204,7 +8098,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 6418,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8221,7 +8115,7 @@
       "fontSize": 13,
       "text": "Storyboard",
       "x": 6438,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8239,7 +8133,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 6644,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8256,7 +8150,7 @@
       "fontSize": 12,
       "text": "Which outline layout?",
       "x": 6438,
-      "y": 1566,
+      "y": 1536,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8274,7 +8168,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 6418,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8291,7 +8185,7 @@
       "fontSize": 13,
       "text": "Squad sections",
       "x": 6438,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8309,7 +8203,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 6644,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8326,7 +8220,7 @@
       "fontSize": 12,
       "text": "Pull request 2368 is merged. All checks…",
       "x": 6438,
-      "y": 1612,
+      "y": 1582,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8344,7 +8238,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 6418,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8361,7 +8255,7 @@
       "fontSize": 13,
       "text": "Onboarding audit",
       "x": 6438,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8378,7 +8272,7 @@
       "fontSize": 11,
       "text": "2/7",
       "x": 6644,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8396,7 +8290,7 @@
       "fontSize": 12,
       "text": "Four screens clip their primary button.",
       "x": 6438,
-      "y": 1658,
+      "y": 1628,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8414,7 +8308,7 @@
       "fontSize": 12,
       "text": "dogsled",
       "x": 6416,
-      "y": 1694,
+      "y": 1664,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8432,7 +8326,7 @@
       "fontSize": 12,
       "text": "1",
       "x": 6662,
-      "y": 1694,
+      "y": 1664,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8450,7 +8344,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 6418,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8467,7 +8361,7 @@
       "fontSize": 13,
       "text": "Portal speed",
       "x": 6438,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8485,7 +8379,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 6644,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8502,7 +8396,7 @@
       "fontSize": 12,
       "text": "The speed plan waits for your review.",
       "x": 6438,
-      "y": 1736,
+      "y": 1706,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8554,7 +8448,7 @@
       "w": 340,
       "h": 17,
       "fontSize": 12,
-      "text": "needs you · lead · pi",
+      "text": "Waiting for your answers · lead · pi",
       "x": 6708,
       "y": 1276,
       "groupIds": [
@@ -8646,14 +8540,14 @@
       ],
       "type": "shape"
     },
-    "d5-q": {
-      "seed": 814252918,
-      "id": "d5-q",
-      "w": 640,
-      "h": 30,
-      "fontSize": 22,
-      "text": "Which outline layout?",
-      "x": 6772,
+    "d5-ft": {
+      "seed": 960463540,
+      "id": "d5-ft",
+      "w": 500,
+      "h": 23,
+      "fontSize": 17,
+      "text": "Outline layout",
+      "x": 6746,
       "y": 1330,
       "groupIds": [
         "momokaya-app",
@@ -8664,15 +8558,15 @@
       "bold": true,
       "type": "text"
     },
-    "d5-q-b": {
-      "seed": 1335620614,
-      "id": "d5-q-b",
-      "w": 640,
-      "h": 21,
-      "fontSize": 15,
-      "text": "The outline can sit beside the board or above it.",
-      "x": 6772,
-      "y": 1368,
+    "d5-fa": {
+      "seed": 1424123487,
+      "id": "d5-fa",
+      "w": 100,
+      "h": 17,
+      "fontSize": 12,
+      "text": "2 m",
+      "x": 6746,
+      "y": 1358,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8682,15 +8576,15 @@
       "fixedW": true,
       "type": "text"
     },
-    "d5-o1": {
-      "seed": 1850445026,
-      "id": "d5-o1",
-      "w": 652,
-      "h": 80,
+    "d5-r1": {
+      "seed": 287826174,
+      "id": "d5-r1",
+      "w": 640,
+      "h": 1,
       "shape": "rect",
       "fill": "strong",
-      "x": 6772,
-      "y": 1406,
+      "x": 6746,
+      "y": 1392,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8698,13 +8592,51 @@
       ],
       "type": "shape"
     },
+    "d5-qn": {
+      "seed": 1105133400,
+      "id": "d5-qn",
+      "w": 28,
+      "h": 24,
+      "x": 6746,
+      "y": 1420,
+      "groupIds": [
+        "momokaya-app",
+        "desktop",
+        "d5"
+      ],
+      "type": "component",
+      "kind": "badge",
+      "props": {
+        "label": "1",
+        "variant": "outline",
+        "dot": false
+      }
+    },
+    "d5-q": {
+      "seed": 814252918,
+      "id": "d5-q",
+      "w": 560,
+      "h": 19,
+      "fontSize": 14,
+      "text": "Which outline layout?",
+      "x": 6784,
+      "y": 1423,
+      "groupIds": [
+        "momokaya-app",
+        "desktop",
+        "d5"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
     "d5-o1-r": {
       "seed": 1472129070,
       "id": "d5-o1-r",
       "w": 190,
       "h": 24,
-      "x": 6788,
-      "y": 1420,
+      "x": 6746,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8714,7 +8646,7 @@
       "kind": "radio",
       "props": {
         "label": "Storyboard column",
-        "checked": true
+        "checked": false
       }
     },
     "d5-o1-rec": {
@@ -8722,8 +8654,8 @@
       "id": "d5-o1-rec",
       "w": 114,
       "h": 24,
-      "x": 6990,
-      "y": 1420,
+      "x": 6946,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8737,47 +8669,13 @@
         "dot": false
       }
     },
-    "d5-o1-b": {
-      "seed": 1242167370,
-      "id": "d5-o1-b",
-      "w": 580,
-      "h": 18,
-      "fontSize": 13,
-      "text": "Moments stay in order beside the board. It needs 240 px of width.",
-      "x": 6816,
-      "y": 1452,
-      "groupIds": [
-        "momokaya-app",
-        "desktop",
-        "d5"
-      ],
-      "ink": "muted",
-      "fixedW": true,
-      "type": "text"
-    },
-    "d5-o2": {
-      "seed": 2000870744,
-      "id": "d5-o2",
-      "w": 652,
-      "h": 80,
-      "shape": "rect",
-      "fill": "light",
-      "x": 6772,
-      "y": 1498,
-      "groupIds": [
-        "momokaya-app",
-        "desktop",
-        "d5"
-      ],
-      "type": "shape"
-    },
     "d5-o2-r": {
       "seed": 1442338423,
       "id": "d5-o2-r",
       "w": 220,
       "h": 24,
-      "x": 6788,
-      "y": 1512,
+      "x": 6746,
+      "y": 1526,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8790,47 +8688,13 @@
         "checked": false
       }
     },
-    "d5-o2-b": {
-      "seed": 1213154835,
-      "id": "d5-o2-b",
-      "w": 580,
-      "h": 18,
-      "fontSize": 13,
-      "text": "The board keeps its full width. Only one moment name shows.",
-      "x": 6816,
-      "y": 1544,
-      "groupIds": [
-        "momokaya-app",
-        "desktop",
-        "d5"
-      ],
-      "ink": "muted",
-      "fixedW": true,
-      "type": "text"
-    },
-    "d5-o3": {
-      "seed": 4582862,
-      "id": "d5-o3",
-      "w": 652,
-      "h": 48,
-      "shape": "rect",
-      "fill": "light",
-      "x": 6772,
-      "y": 1590,
-      "groupIds": [
-        "momokaya-app",
-        "desktop",
-        "d5"
-      ],
-      "type": "shape"
-    },
     "d5-o3-r": {
       "seed": 1413102656,
       "id": "d5-o3-r",
       "w": 120,
       "h": 24,
-      "x": 6788,
-      "y": 1602,
+      "x": 6746,
+      "y": 1580,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8843,13 +8707,29 @@
         "checked": false
       }
     },
-    "d5-note-in": {
-      "seed": 829602925,
-      "id": "d5-note-in",
-      "w": 652,
-      "h": 100,
-      "x": 6772,
-      "y": 1658,
+    "d5-r2": {
+      "seed": 137277764,
+      "id": "d5-r2",
+      "w": 640,
+      "h": 1,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 6746,
+      "y": 1626,
+      "groupIds": [
+        "momokaya-app",
+        "desktop",
+        "d5"
+      ],
+      "type": "shape"
+    },
+    "d5-rej-in": {
+      "seed": 1774373841,
+      "id": "d5-rej-in",
+      "w": 450,
+      "h": 92,
+      "x": 6762,
+      "y": 1660,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8858,7 +8738,7 @@
       "type": "component",
       "kind": "textarea",
       "props": {
-        "label": "More context (optional)",
+        "label": "Reason for rejecting (optional)",
         "showLabel": true,
         "placeholder": ""
       }
@@ -8866,10 +8746,10 @@
     "d5-decline": {
       "seed": 877768206,
       "id": "d5-decline",
-      "w": 144,
+      "w": 140,
       "h": 40,
-      "x": 7144,
-      "y": 1780,
+      "x": 7230,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8885,13 +8765,47 @@
         "glyph": "plus"
       }
     },
+    "d5-dec": {
+      "seed": 449929222,
+      "id": "d5-dec",
+      "w": 748,
+      "h": 68,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 6692,
+      "y": 2012,
+      "groupIds": [
+        "momokaya-app",
+        "desktop",
+        "d5"
+      ],
+      "type": "shape"
+    },
+    "d5-count": {
+      "seed": 856776266,
+      "id": "d5-count",
+      "w": 200,
+      "h": 18,
+      "fontSize": 13,
+      "text": "0 of 1 answered",
+      "x": 6746,
+      "y": 2038,
+      "groupIds": [
+        "momokaya-app",
+        "desktop",
+        "d5"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
     "d5-send": {
       "seed": 155463666,
       "id": "d5-send",
-      "w": 126,
+      "w": 122,
       "h": 40,
-      "x": 7298,
-      "y": 1780,
+      "x": 7264,
+      "y": 2026,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -8947,7 +8861,7 @@
       "w": 364,
       "h": 18,
       "fontSize": 13,
-      "text": "●  Asked you a question",
+      "text": "●  Waiting for your answers",
       "x": 7458,
       "y": 1272,
       "groupIds": [
@@ -8965,7 +8879,7 @@
       "w": 344,
       "h": 17,
       "fontSize": 12,
-      "text": "Storyboard",
+      "text": "Needs you",
       "x": 7478,
       "y": 1294,
       "groupIds": [
@@ -8977,49 +8891,13 @@
       "fixedW": true,
       "type": "text"
     },
-    "d5-now-c": {
-      "seed": 277010324,
-      "id": "d5-now-c",
-      "w": 344,
-      "h": 17,
-      "fontSize": 12,
-      "text": "4 thoughts · 6 tool calls",
-      "x": 7478,
-      "y": 1314,
-      "groupIds": [
-        "momokaya-app",
-        "desktop",
-        "d5"
-      ],
-      "ink": "muted",
-      "fixedW": true,
-      "type": "text"
-    },
-    "d5-now-e": {
-      "seed": 2044818081,
-      "id": "d5-now-e",
-      "w": 344,
-      "h": 25,
-      "fontSize": 18,
-      "text": "58s  last turn",
-      "x": 7478,
-      "y": 1340,
-      "groupIds": [
-        "momokaya-app",
-        "desktop",
-        "d5"
-      ],
-      "fixedW": true,
-      "bold": true,
-      "type": "text"
-    },
     "d5-ptabs": {
       "seed": 985117317,
       "id": "d5-ptabs",
       "w": 368,
       "h": 36,
       "x": 7456,
-      "y": 1384,
+      "y": 1336,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -9032,24 +8910,6 @@
         "active": 1
       }
     },
-    "d5-td-h": {
-      "seed": 1202924945,
-      "id": "d5-td-h",
-      "w": 300,
-      "h": 17,
-      "fontSize": 12,
-      "text": "Todos",
-      "x": 7458,
-      "y": 1442,
-      "groupIds": [
-        "momokaya-app",
-        "desktop",
-        "d5"
-      ],
-      "ink": "muted",
-      "fixedW": true,
-      "type": "text"
-    },
     "d5-td0": {
       "seed": 1838084729,
       "id": "d5-td0",
@@ -9058,7 +8918,7 @@
       "fontSize": 13,
       "text": "√  Read the board layout",
       "x": 7458,
-      "y": 1468,
+      "y": 1394,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -9076,7 +8936,7 @@
       "fontSize": 13,
       "text": "●  Choose the outline layout",
       "x": 7458,
-      "y": 1496,
+      "y": 1422,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -9090,9 +8950,9 @@
       "seed": 1636495147,
       "id": "d5-note",
       "w": 900,
-      "h": 18,
+      "h": 35,
       "fontSize": 13,
-      "text": "As on main: the form takes the place of the conversation, and the Needs you card carries Answer.",
+      "text": "As on main, from a sandbox portal of 95c62901: the form takes the place of the conversation. A click on its Needs you card opens it. The card has no button.",
       "x": 6400,
       "y": 2100,
       "groupIds": [
@@ -9952,7 +9812,7 @@
       "seed": 1156825619,
       "id": "d6-ny0",
       "w": 276,
-      "h": 96,
+      "h": 66,
       "shape": "rect",
       "fill": "paper",
       "x": 8008,
@@ -10035,28 +9895,6 @@
       "fixedW": true,
       "type": "text"
     },
-    "d6-ny0-b": {
-      "seed": 1456107161,
-      "id": "d6-ny0-b",
-      "w": 76,
-      "h": 32,
-      "x": 8020,
-      "y": 1330,
-      "groupIds": [
-        "momokaya-app",
-        "desktop",
-        "d6"
-      ],
-      "type": "component",
-      "kind": "button",
-      "props": {
-        "label": "Answer",
-        "variant": "outline",
-        "size": "sm",
-        "icon": "none",
-        "glyph": "plus"
-      }
-    },
     "d6-ny1": {
       "seed": 871690885,
       "id": "d6-ny1",
@@ -10065,7 +9903,7 @@
       "shape": "rect",
       "fill": "strong",
       "x": 8008,
-      "y": 1372,
+      "y": 1342,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10081,7 +9919,7 @@
       "fontSize": 12,
       "text": "Portal speed",
       "x": 8020,
-      "y": 1380,
+      "y": 1350,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10099,7 +9937,7 @@
       "fontSize": 11,
       "text": "9 m",
       "x": 8236,
-      "y": 1380,
+      "y": 1350,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10117,7 +9955,7 @@
       "fontSize": 11,
       "text": "Plan review",
       "x": 8020,
-      "y": 1398,
+      "y": 1368,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10135,7 +9973,7 @@
       "fontSize": 13,
       "text": "Portal speed: causes and fixes, revisi…",
       "x": 8020,
-      "y": 1414,
+      "y": 1384,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10152,7 +9990,7 @@
       "fontSize": 12,
       "text": "Leads",
       "x": 8016,
-      "y": 1452,
+      "y": 1422,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10170,7 +10008,7 @@
       "fontSize": 12,
       "text": "5",
       "x": 8262,
-      "y": 1452,
+      "y": 1422,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10188,7 +10026,7 @@
       "fontSize": 12,
       "text": "rondo",
       "x": 8016,
-      "y": 1478,
+      "y": 1448,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10206,7 +10044,7 @@
       "fontSize": 12,
       "text": "4",
       "x": 8262,
-      "y": 1478,
+      "y": 1448,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10224,7 +10062,7 @@
       "fontSize": 12,
       "text": "●",
       "x": 8018,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10241,7 +10079,7 @@
       "fontSize": 13,
       "text": "Tactic editor",
       "x": 8038,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10258,7 +10096,7 @@
       "fontSize": 11,
       "text": "3/5",
       "x": 8244,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10276,7 +10114,7 @@
       "fontSize": 12,
       "text": "Working",
       "x": 8038,
-      "y": 1520,
+      "y": 1490,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10294,7 +10132,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 8018,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10311,7 +10149,7 @@
       "fontSize": 13,
       "text": "Storyboard",
       "x": 8038,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10329,7 +10167,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 8244,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10346,7 +10184,7 @@
       "fontSize": 12,
       "text": "Which outline layout?",
       "x": 8038,
-      "y": 1566,
+      "y": 1536,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10364,7 +10202,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 8018,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10381,7 +10219,7 @@
       "fontSize": 13,
       "text": "Squad sections",
       "x": 8038,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10399,7 +10237,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 8244,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10416,7 +10254,7 @@
       "fontSize": 12,
       "text": "Pull request 2368 is merged. All checks…",
       "x": 8038,
-      "y": 1612,
+      "y": 1582,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10434,7 +10272,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 8018,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10451,7 +10289,7 @@
       "fontSize": 13,
       "text": "Onboarding audit",
       "x": 8038,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10468,7 +10306,7 @@
       "fontSize": 11,
       "text": "2/7",
       "x": 8244,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10486,7 +10324,7 @@
       "fontSize": 12,
       "text": "Four screens clip their primary button.",
       "x": 8038,
-      "y": 1658,
+      "y": 1628,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10504,7 +10342,7 @@
       "fontSize": 12,
       "text": "dogsled",
       "x": 8016,
-      "y": 1694,
+      "y": 1664,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10522,7 +10360,7 @@
       "fontSize": 12,
       "text": "1",
       "x": 8262,
-      "y": 1694,
+      "y": 1664,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10540,7 +10378,7 @@
       "shape": "rect",
       "fill": "strong",
       "x": 8008,
-      "y": 1712,
+      "y": 1682,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10556,7 +10394,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 8018,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10573,7 +10411,7 @@
       "fontSize": 13,
       "text": "Portal speed",
       "x": 8038,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10591,7 +10429,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 8244,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -10608,7 +10446,7 @@
       "fontSize": 12,
       "text": "The speed plan waits for your review.",
       "x": 8038,
-      "y": 1736,
+      "y": 1706,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12001,7 +11839,7 @@
       "seed": 2039737251,
       "id": "d7-ny0",
       "w": 276,
-      "h": 96,
+      "h": 66,
       "shape": "rect",
       "fill": "paper",
       "x": 9608,
@@ -12084,28 +11922,6 @@
       "fixedW": true,
       "type": "text"
     },
-    "d7-ny0-b": {
-      "seed": 1891460397,
-      "id": "d7-ny0-b",
-      "w": 76,
-      "h": 32,
-      "x": 9620,
-      "y": 1330,
-      "groupIds": [
-        "momokaya-app",
-        "desktop",
-        "d7"
-      ],
-      "type": "component",
-      "kind": "button",
-      "props": {
-        "label": "Answer",
-        "variant": "outline",
-        "size": "sm",
-        "icon": "none",
-        "glyph": "plus"
-      }
-    },
     "d7-ny1": {
       "seed": 244636469,
       "id": "d7-ny1",
@@ -12114,7 +11930,7 @@
       "shape": "rect",
       "fill": "paper",
       "x": 9608,
-      "y": 1372,
+      "y": 1342,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12130,7 +11946,7 @@
       "fontSize": 12,
       "text": "Portal speed",
       "x": 9620,
-      "y": 1380,
+      "y": 1350,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12148,7 +11964,7 @@
       "fontSize": 11,
       "text": "9 m",
       "x": 9836,
-      "y": 1380,
+      "y": 1350,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12166,7 +11982,7 @@
       "fontSize": 11,
       "text": "Plan review",
       "x": 9620,
-      "y": 1398,
+      "y": 1368,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12184,7 +12000,7 @@
       "fontSize": 13,
       "text": "Portal speed: causes and fixes, revisi…",
       "x": 9620,
-      "y": 1414,
+      "y": 1384,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12201,7 +12017,7 @@
       "fontSize": 12,
       "text": "Leads",
       "x": 9616,
-      "y": 1452,
+      "y": 1422,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12219,7 +12035,7 @@
       "fontSize": 12,
       "text": "5",
       "x": 9862,
-      "y": 1452,
+      "y": 1422,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12237,7 +12053,7 @@
       "fontSize": 12,
       "text": "rondo",
       "x": 9616,
-      "y": 1478,
+      "y": 1448,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12255,7 +12071,7 @@
       "fontSize": 12,
       "text": "4",
       "x": 9862,
-      "y": 1478,
+      "y": 1448,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12273,7 +12089,7 @@
       "shape": "rect",
       "fill": "strong",
       "x": 9608,
-      "y": 1496,
+      "y": 1466,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12289,7 +12105,7 @@
       "fontSize": 12,
       "text": "●",
       "x": 9618,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12306,7 +12122,7 @@
       "fontSize": 13,
       "text": "Tactic editor",
       "x": 9638,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12323,7 +12139,7 @@
       "fontSize": 11,
       "text": "3/5",
       "x": 9844,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12341,7 +12157,7 @@
       "fontSize": 12,
       "text": "Working",
       "x": 9638,
-      "y": 1520,
+      "y": 1490,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12359,7 +12175,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 9618,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12376,7 +12192,7 @@
       "fontSize": 13,
       "text": "Storyboard",
       "x": 9638,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12394,7 +12210,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 9844,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12411,7 +12227,7 @@
       "fontSize": 12,
       "text": "Which outline layout?",
       "x": 9638,
-      "y": 1566,
+      "y": 1536,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12429,7 +12245,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 9618,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12446,7 +12262,7 @@
       "fontSize": 13,
       "text": "Squad sections",
       "x": 9638,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12464,7 +12280,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 9844,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12481,7 +12297,7 @@
       "fontSize": 12,
       "text": "Pull request 2368 is merged. All checks…",
       "x": 9638,
-      "y": 1612,
+      "y": 1582,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12499,7 +12315,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 9618,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12516,7 +12332,7 @@
       "fontSize": 13,
       "text": "Onboarding audit",
       "x": 9638,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12533,7 +12349,7 @@
       "fontSize": 11,
       "text": "2/7",
       "x": 9844,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12551,7 +12367,7 @@
       "fontSize": 12,
       "text": "Four screens clip their primary button.",
       "x": 9638,
-      "y": 1658,
+      "y": 1628,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12569,7 +12385,7 @@
       "fontSize": 12,
       "text": "dogsled",
       "x": 9616,
-      "y": 1694,
+      "y": 1664,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12587,7 +12403,7 @@
       "fontSize": 12,
       "text": "1",
       "x": 9862,
-      "y": 1694,
+      "y": 1664,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12605,7 +12421,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 9618,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12622,7 +12438,7 @@
       "fontSize": 13,
       "text": "Portal speed",
       "x": 9638,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12640,7 +12456,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 9844,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -12657,7 +12473,7 @@
       "fontSize": 12,
       "text": "The speed plan waits for your review.",
       "x": 9638,
-      "y": 1736,
+      "y": 1706,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14310,7 +14126,7 @@
       "seed": 2076408946,
       "id": "d8-ny0",
       "w": 276,
-      "h": 96,
+      "h": 66,
       "shape": "rect",
       "fill": "paper",
       "x": 11208,
@@ -14393,28 +14209,6 @@
       "fixedW": true,
       "type": "text"
     },
-    "d8-ny0-b": {
-      "seed": 116725188,
-      "id": "d8-ny0-b",
-      "w": 76,
-      "h": 32,
-      "x": 11220,
-      "y": 1330,
-      "groupIds": [
-        "momokaya-app",
-        "desktop",
-        "d8"
-      ],
-      "type": "component",
-      "kind": "button",
-      "props": {
-        "label": "Answer",
-        "variant": "outline",
-        "size": "sm",
-        "icon": "none",
-        "glyph": "plus"
-      }
-    },
     "d8-ny1": {
       "seed": 214191332,
       "id": "d8-ny1",
@@ -14423,7 +14217,7 @@
       "shape": "rect",
       "fill": "paper",
       "x": 11208,
-      "y": 1372,
+      "y": 1342,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14439,7 +14233,7 @@
       "fontSize": 12,
       "text": "Portal speed",
       "x": 11220,
-      "y": 1380,
+      "y": 1350,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14457,7 +14251,7 @@
       "fontSize": 11,
       "text": "9 m",
       "x": 11436,
-      "y": 1380,
+      "y": 1350,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14475,7 +14269,7 @@
       "fontSize": 11,
       "text": "Plan review",
       "x": 11220,
-      "y": 1398,
+      "y": 1368,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14493,7 +14287,7 @@
       "fontSize": 13,
       "text": "Portal speed: causes and fixes, revisi…",
       "x": 11220,
-      "y": 1414,
+      "y": 1384,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14510,7 +14304,7 @@
       "fontSize": 12,
       "text": "Leads",
       "x": 11216,
-      "y": 1452,
+      "y": 1422,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14528,7 +14322,7 @@
       "fontSize": 12,
       "text": "5",
       "x": 11462,
-      "y": 1452,
+      "y": 1422,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14546,7 +14340,7 @@
       "fontSize": 12,
       "text": "rondo",
       "x": 11216,
-      "y": 1478,
+      "y": 1448,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14564,7 +14358,7 @@
       "fontSize": 12,
       "text": "4",
       "x": 11462,
-      "y": 1478,
+      "y": 1448,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14582,7 +14376,7 @@
       "fontSize": 12,
       "text": "●",
       "x": 11218,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14599,7 +14393,7 @@
       "fontSize": 13,
       "text": "Tactic editor",
       "x": 11238,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14616,7 +14410,7 @@
       "fontSize": 11,
       "text": "3/5",
       "x": 11444,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14634,7 +14428,7 @@
       "fontSize": 12,
       "text": "Working",
       "x": 11238,
-      "y": 1520,
+      "y": 1490,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14652,7 +14446,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 11218,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14669,7 +14463,7 @@
       "fontSize": 13,
       "text": "Storyboard",
       "x": 11238,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14687,7 +14481,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 11444,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14704,7 +14498,7 @@
       "fontSize": 12,
       "text": "Which outline layout?",
       "x": 11238,
-      "y": 1566,
+      "y": 1536,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14722,7 +14516,7 @@
       "shape": "rect",
       "fill": "strong",
       "x": 11208,
-      "y": 1588,
+      "y": 1558,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14738,7 +14532,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 11218,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14755,7 +14549,7 @@
       "fontSize": 13,
       "text": "Squad sections",
       "x": 11238,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14773,7 +14567,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 11444,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14790,7 +14584,7 @@
       "fontSize": 12,
       "text": "Pull request 2368 is merged. All checks…",
       "x": 11238,
-      "y": 1612,
+      "y": 1582,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14808,7 +14602,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 11218,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14825,7 +14619,7 @@
       "fontSize": 13,
       "text": "Onboarding audit",
       "x": 11238,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14842,7 +14636,7 @@
       "fontSize": 11,
       "text": "2/7",
       "x": 11444,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14860,7 +14654,7 @@
       "fontSize": 12,
       "text": "Four screens clip their primary button.",
       "x": 11238,
-      "y": 1658,
+      "y": 1628,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14878,7 +14672,7 @@
       "fontSize": 12,
       "text": "dogsled",
       "x": 11216,
-      "y": 1694,
+      "y": 1664,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14896,7 +14690,7 @@
       "fontSize": 12,
       "text": "1",
       "x": 11462,
-      "y": 1694,
+      "y": 1664,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14914,7 +14708,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 11218,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14931,7 +14725,7 @@
       "fontSize": 13,
       "text": "Portal speed",
       "x": 11238,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14949,7 +14743,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 11444,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -14966,7 +14760,7 @@
       "fontSize": 12,
       "text": "The speed plan waits for your review.",
       "x": 11238,
-      "y": 1736,
+      "y": 1706,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -16573,7 +16367,7 @@
       "seed": 1185109442,
       "id": "d9-ny0",
       "w": 276,
-      "h": 96,
+      "h": 66,
       "shape": "rect",
       "fill": "paper",
       "x": 12808,
@@ -16656,28 +16450,6 @@
       "fixedW": true,
       "type": "text"
     },
-    "d9-ny0-b": {
-      "seed": 545398384,
-      "id": "d9-ny0-b",
-      "w": 76,
-      "h": 32,
-      "x": 12820,
-      "y": 1330,
-      "groupIds": [
-        "momokaya-app",
-        "desktop",
-        "d9"
-      ],
-      "type": "component",
-      "kind": "button",
-      "props": {
-        "label": "Answer",
-        "variant": "outline",
-        "size": "sm",
-        "icon": "none",
-        "glyph": "plus"
-      }
-    },
     "d9-ny1": {
       "seed": 832857428,
       "id": "d9-ny1",
@@ -16686,7 +16458,7 @@
       "shape": "rect",
       "fill": "paper",
       "x": 12808,
-      "y": 1372,
+      "y": 1342,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -16702,7 +16474,7 @@
       "fontSize": 12,
       "text": "Portal speed",
       "x": 12820,
-      "y": 1380,
+      "y": 1350,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -16720,7 +16492,7 @@
       "fontSize": 11,
       "text": "9 m",
       "x": 13036,
-      "y": 1380,
+      "y": 1350,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -16738,7 +16510,7 @@
       "fontSize": 11,
       "text": "Plan review",
       "x": 12820,
-      "y": 1398,
+      "y": 1368,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -16756,7 +16528,7 @@
       "fontSize": 13,
       "text": "Portal speed: causes and fixes, revisi…",
       "x": 12820,
-      "y": 1414,
+      "y": 1384,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -16773,7 +16545,7 @@
       "fontSize": 12,
       "text": "Leads",
       "x": 12816,
-      "y": 1452,
+      "y": 1422,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -16791,7 +16563,7 @@
       "fontSize": 12,
       "text": "5",
       "x": 13062,
-      "y": 1452,
+      "y": 1422,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -16809,7 +16581,7 @@
       "fontSize": 12,
       "text": "rondo",
       "x": 12816,
-      "y": 1478,
+      "y": 1448,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -16827,7 +16599,7 @@
       "fontSize": 12,
       "text": "4",
       "x": 13062,
-      "y": 1478,
+      "y": 1448,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -16845,7 +16617,7 @@
       "fontSize": 12,
       "text": "●",
       "x": 12818,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -16862,7 +16634,7 @@
       "fontSize": 13,
       "text": "Tactic editor",
       "x": 12838,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -16879,7 +16651,7 @@
       "fontSize": 11,
       "text": "3/5",
       "x": 13044,
-      "y": 1502,
+      "y": 1472,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -16897,7 +16669,7 @@
       "fontSize": 12,
       "text": "Working",
       "x": 12838,
-      "y": 1520,
+      "y": 1490,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -16915,7 +16687,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 12818,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -16932,7 +16704,7 @@
       "fontSize": 13,
       "text": "Storyboard",
       "x": 12838,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -16950,7 +16722,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 13044,
-      "y": 1548,
+      "y": 1518,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -16967,7 +16739,7 @@
       "fontSize": 12,
       "text": "Which outline layout?",
       "x": 12838,
-      "y": 1566,
+      "y": 1536,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -16985,7 +16757,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 12818,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -17002,7 +16774,7 @@
       "fontSize": 13,
       "text": "Squad sections",
       "x": 12838,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -17020,7 +16792,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 13044,
-      "y": 1594,
+      "y": 1564,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -17037,7 +16809,7 @@
       "fontSize": 12,
       "text": "Pull request 2368 is merged. All checks…",
       "x": 12838,
-      "y": 1612,
+      "y": 1582,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -17055,7 +16827,7 @@
       "shape": "rect",
       "fill": "strong",
       "x": 12808,
-      "y": 1634,
+      "y": 1604,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -17071,7 +16843,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 12818,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -17088,7 +16860,7 @@
       "fontSize": 13,
       "text": "Onboarding audit",
       "x": 12838,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -17105,7 +16877,7 @@
       "fontSize": 11,
       "text": "2/7",
       "x": 13044,
-      "y": 1640,
+      "y": 1610,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -17123,7 +16895,7 @@
       "fontSize": 12,
       "text": "Four screens clip their primary button.",
       "x": 12838,
-      "y": 1658,
+      "y": 1628,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -17141,7 +16913,7 @@
       "fontSize": 12,
       "text": "dogsled",
       "x": 12816,
-      "y": 1694,
+      "y": 1664,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -17159,7 +16931,7 @@
       "fontSize": 12,
       "text": "1",
       "x": 13062,
-      "y": 1694,
+      "y": 1664,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -17177,7 +16949,7 @@
       "fontSize": 12,
       "text": "○",
       "x": 12818,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -17194,7 +16966,7 @@
       "fontSize": 13,
       "text": "Portal speed",
       "x": 12838,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -17212,7 +16984,7 @@
       "fontSize": 11,
       "text": "•",
       "x": 13044,
-      "y": 1718,
+      "y": 1688,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -17229,7 +17001,7 @@
       "fontSize": 12,
       "text": "The speed plan waits for your review.",
       "x": 12838,
-      "y": 1736,
+      "y": 1706,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -17943,7 +17715,6 @@
     "p2-ny0-a",
     "p2-ny0-k",
     "p2-ny0-t",
-    "p2-ny0-b",
     "p2-ny1",
     "p2-ny1-l",
     "p2-ny1-a",
@@ -18000,7 +17771,6 @@
     "d2-ny0-a",
     "d2-ny0-k",
     "d2-ny0-t",
-    "d2-ny0-b",
     "d2-ny1",
     "d2-ny1-l",
     "d2-ny1-a",
@@ -18107,7 +17877,6 @@
     "d3-ny0-a",
     "d3-ny0-k",
     "d3-ny0-t",
-    "d3-ny0-b",
     "d3-ny1",
     "d3-ny1-l",
     "d3-ny1-a",
@@ -18218,7 +17987,6 @@
     "d4-ny0-a",
     "d4-ny0-k",
     "d4-ny0-t",
-    "d4-ny0-b",
     "d4-ny1",
     "d4-ny1-l",
     "d4-ny1-a",
@@ -18297,20 +18065,20 @@
     "p5-meta",
     "p5-more",
     "p5-tabs",
+    "p5-ft",
+    "p5-fa",
+    "p5-r1",
+    "p5-qn",
     "p5-q",
-    "p5-q-b",
-    "p5-o1",
     "p5-o1-r",
     "p5-o1-rec",
-    "p5-o1-b",
-    "p5-o2",
     "p5-o2-r",
-    "p5-o2-b",
-    "p5-o3",
     "p5-o3-r",
-    "p5-note-in",
-    "p5-dec",
+    "p5-r2",
+    "p5-rej-in",
     "p5-decline",
+    "p5-dec",
+    "p5-count",
     "p5-send",
     "p5-note",
     "d5-frame",
@@ -18339,7 +18107,6 @@
     "d5-ny0-a",
     "d5-ny0-k",
     "d5-ny0-t",
-    "d5-ny0-b",
     "d5-ny1",
     "d5-ny1-l",
     "d5-ny1-a",
@@ -18379,28 +18146,26 @@
     "d5-h-herdr",
     "d5-h-close",
     "d5-h-rule",
+    "d5-ft",
+    "d5-fa",
+    "d5-r1",
+    "d5-qn",
     "d5-q",
-    "d5-q-b",
-    "d5-o1",
     "d5-o1-r",
     "d5-o1-rec",
-    "d5-o1-b",
-    "d5-o2",
     "d5-o2-r",
-    "d5-o2-b",
-    "d5-o3",
     "d5-o3-r",
-    "d5-note-in",
+    "d5-r2",
+    "d5-rej-in",
     "d5-decline",
+    "d5-dec",
+    "d5-count",
     "d5-send",
     "d5-panel",
     "d5-now-l",
     "d5-now",
     "d5-now-s",
-    "d5-now-c",
-    "d5-now-e",
     "d5-ptabs",
-    "d5-td-h",
     "d5-td0",
     "d5-td1",
     "d5-note",
@@ -18455,7 +18220,6 @@
     "d6-ny0-a",
     "d6-ny0-k",
     "d6-ny0-t",
-    "d6-ny0-b",
     "d6-ny1",
     "d6-ny1-l",
     "d6-ny1-a",
@@ -18569,7 +18333,6 @@
     "d7-ny0-a",
     "d7-ny0-k",
     "d7-ny0-t",
-    "d7-ny0-b",
     "d7-ny1",
     "d7-ny1-l",
     "d7-ny1-a",
@@ -18697,7 +18460,6 @@
     "d8-ny0-a",
     "d8-ny0-k",
     "d8-ny0-t",
-    "d8-ny0-b",
     "d8-ny1",
     "d8-ny1-l",
     "d8-ny1-a",
@@ -18822,7 +18584,6 @@
     "d9-ny0-a",
     "d9-ny0-k",
     "d9-ny0-t",
-    "d9-ny0-b",
     "d9-ny1",
     "d9-ny1-l",
     "d9-ny1-a",
@@ -18944,7 +18705,6 @@
         "p2-ny0-a",
         "p2-ny0-k",
         "p2-ny0-t",
-        "p2-ny0-b",
         "p2-ny1",
         "p2-ny1-l",
         "p2-ny1-a",
@@ -19008,7 +18768,6 @@
         "d2-ny0-a",
         "d2-ny0-k",
         "d2-ny0-t",
-        "d2-ny0-b",
         "d2-ny1",
         "d2-ny1-l",
         "d2-ny1-a",
@@ -19129,7 +18888,6 @@
         "d3-ny0-a",
         "d3-ny0-k",
         "d3-ny0-t",
-        "d3-ny0-b",
         "d3-ny1",
         "d3-ny1-l",
         "d3-ny1-a",
@@ -19254,7 +19012,6 @@
         "d4-ny0-a",
         "d4-ny0-k",
         "d4-ny0-t",
-        "d4-ny0-b",
         "d4-ny1",
         "d4-ny1-l",
         "d4-ny1-a",
@@ -19340,20 +19097,20 @@
         "p5-meta",
         "p5-more",
         "p5-tabs",
+        "p5-ft",
+        "p5-fa",
+        "p5-r1",
+        "p5-qn",
         "p5-q",
-        "p5-q-b",
-        "p5-o1",
         "p5-o1-r",
         "p5-o1-rec",
-        "p5-o1-b",
-        "p5-o2",
         "p5-o2-r",
-        "p5-o2-b",
-        "p5-o3",
         "p5-o3-r",
-        "p5-note-in",
-        "p5-dec",
+        "p5-r2",
+        "p5-rej-in",
         "p5-decline",
+        "p5-dec",
+        "p5-count",
         "p5-send",
         "p5-note"
       ]
@@ -19389,7 +19146,6 @@
         "d5-ny0-a",
         "d5-ny0-k",
         "d5-ny0-t",
-        "d5-ny0-b",
         "d5-ny1",
         "d5-ny1-l",
         "d5-ny1-a",
@@ -19429,28 +19185,26 @@
         "d5-h-herdr",
         "d5-h-close",
         "d5-h-rule",
+        "d5-ft",
+        "d5-fa",
+        "d5-r1",
+        "d5-qn",
         "d5-q",
-        "d5-q-b",
-        "d5-o1",
         "d5-o1-r",
         "d5-o1-rec",
-        "d5-o1-b",
-        "d5-o2",
         "d5-o2-r",
-        "d5-o2-b",
-        "d5-o3",
         "d5-o3-r",
-        "d5-note-in",
+        "d5-r2",
+        "d5-rej-in",
         "d5-decline",
+        "d5-dec",
+        "d5-count",
         "d5-send",
         "d5-panel",
         "d5-now-l",
         "d5-now",
         "d5-now-s",
-        "d5-now-c",
-        "d5-now-e",
         "d5-ptabs",
-        "d5-td-h",
         "d5-td0",
         "d5-td1",
         "d5-note"
@@ -19519,7 +19273,6 @@
         "d6-ny0-a",
         "d6-ny0-k",
         "d6-ny0-t",
-        "d6-ny0-b",
         "d6-ny1",
         "d6-ny1-l",
         "d6-ny1-a",
@@ -19647,7 +19400,6 @@
         "d7-ny0-a",
         "d7-ny0-k",
         "d7-ny0-t",
-        "d7-ny0-b",
         "d7-ny1",
         "d7-ny1-l",
         "d7-ny1-a",
@@ -19789,7 +19541,6 @@
         "d8-ny0-a",
         "d8-ny0-k",
         "d8-ny0-t",
-        "d8-ny0-b",
         "d8-ny1",
         "d8-ny1-l",
         "d8-ny1-a",
@@ -19928,7 +19679,6 @@
         "d9-ny0-a",
         "d9-ny0-k",
         "d9-ny0-t",
-        "d9-ny0-b",
         "d9-ny1",
         "d9-ny1-l",
         "d9-ny1-a",

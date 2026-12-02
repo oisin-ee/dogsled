@@ -113,7 +113,7 @@ Lead, 2026-12-02, after the owner's correction of the first canvas:
     | --- | --- | --- |
     | A finished lead ends with a "Landed in main" receipt in its thread. | Removed. Merged pull requests are in the PRs tab (#510, `492f960e`). | `main` |
     | A decision card for branches with no lead sits in the lead's thread. | Removed from threads. The cards are on the home screen only (#510). | `main` |
-    | Needs you cards are in the centre of Home. | Needs you is the top of the list. A question card has an Answer button (`web/src/app.rs:1200`, #521, `d9cc244b`, in v0.46.0). The plan that names the button is recorded as approved on 2026-12-01 09:21 UTC (review `e8acd719` on netcup, no notes). The owner disputed the button on 2026-12-02. | `main`; the owner decides |
+    | Needs you cards are in the centre of Home. | Needs you is the top of the list (#521, `d9cc244b`). A click on a card opens its form or plan. The owner removed the Answer button of a question card on 2026-12-02 (#542, `95c62901`). | `main` |
     | Workers and jobs in two flat lists. | The Team tab groups Needs you, Working and Done (#521). | `main` |
     | Panel tabs: Todos, Team, PRs, Files. | A fifth tab, Decisions, and the Autonomous switches (#452). | `main` |
     | Home is the composer, with "Since you left". | Not built. Home says "Select a lead", and New opens the composer. Nothing reversed the decision. | the book |
@@ -223,7 +223,7 @@ sign-in. The loopback entrance never answers 401, so the desktop never sees sign
 390 × 844 and at 1440 × 900. Each frame is also a named variation (`p1` to `p9`, `d1` to `d9`). Open it with
 `pnpm squig serve <absolute path>` from a Squig checkout. No slice starts before the owner approves its frames.
 
-The nine desktop frames redraw the portal as it is on `main` (`c6ca56ab`, with #540), from its source and from the
+The nine desktop frames redraw the portal as it is on `main` (`95c62901`, with #540 and #542), from its source and from the
 running portal (v0.46.0) at 1440 × 900. Two things in them are new: sign-in, and Home as the composer with "Since you left" (decision 19).
 
 The portal has no phone layout: at 390 px its list does not fold and the thread is cut off. So the phone frames are
@@ -273,7 +273,7 @@ time: the gateway (G1, G2, I1) and the core and web shell (F1, F2, S1).
 - Frames: sign-in, home, start a lead, lead at work, question, plan review, a lead's team, a finished lead, and
   hosts with one delayed. Each has a phone frame and a desktop frame.
 - Check: the owner approves the canvas in the editor. The approved file is committed beside this plan.
-- State, 2026-12-02: redrawn after the owner's correction, 18 frames, 987 nodes. No text overflows, and no frame
+- State, 2026-12-02: redrawn after the owner's correction, 18 frames, 976 nodes. No text overflows, and no frame
   clips its content (`squig_measure_text`, and a bounds check of every node against its frame). The owner has not
   approved it yet.
 
