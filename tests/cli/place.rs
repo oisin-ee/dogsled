@@ -964,9 +964,9 @@ fn request_authority(rig: &Rig, id: &str) -> Value {
 
 fn placement_envelope(rig: &Rig, id: &str) -> Value {
     json!({"version":3,"expected_grant":null,"reservation":id,"host":{"id":"local","label":"local"},
-        "request":{"id":id,"validity":request_authority(rig,id),"action":{"type":"place"},"host":null,"branch":null,"base":null,
+        "request":{"id":id,"validity":{"version":1,"created_ms":rig.now_ms()},"action":{"type":"place"},"host":null,"branch":null,"base":null,
             "cwd":rig.dir.join("home"),"repository":null,"workspace":null,"workspace_name":null,
-            "owner":"w1:p1","owner_host":null}})
+            "owner":"w1:p1","owner_host":"origin"}})
 }
 
 fn reserve_delivery(rig: &Rig, envelope: &Value) -> (i32, Value) {

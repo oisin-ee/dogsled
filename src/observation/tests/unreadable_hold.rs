@@ -101,6 +101,58 @@ fn lead_validity_is_owned_by_its_pane_and_publishes_no_gap() {
 }
 
 #[test]
+fn placement_ingress_records_owner_even_when_no_capacity_is_granted() {
+    let root = std::env::temp_dir().join(crate::ledger::new_id());
+    let ledger = Ledger::new(root.clone());
+    let shell = shell();
+    let policy = crate::config::Policy::default();
+    let node = crate::node::Node::new(&shell, &ledger, &policy, "/home");
+    let validity = crate::jobs::origin_validity(&ledger).unwrap();
+    let id = "placement";
+    let replay: crate::node::PlacementReplay = serde_json::from_value(serde_json::json!({
+        "version": crate::node::PLACEMENT_VERSION,
+        "reservation": id,
+        "host": {"id":"worker", "label":"worker", "target":"worker"},
+        "request": {"id":id, "validity":validity, "action":{"type":"place"},
+            "cwd":"/home/repo", "owner":"w1:p1", "owner_host":"origin"}
+    }))
+    .unwrap();
+    for _ in 0..2 {
+        let outcome = node
+            .reserve_placement(&replay, validity.created_ms)
+            .unwrap();
+        assert!(!outcome.reserved);
+    }
+    let mut changed = replay;
+    changed.envelope.request["owner_host"] = "different-origin".into();
+    assert!(
+        node.reserve_placement(&changed, validity.created_ms)
+            .is_err()
+    );
+    assert_eq!(
+        crate::job_store::reservations(&ledger).unwrap(),
+        [] as [crate::ledger::Reservation; 0]
+    );
+    assert_eq!(
+        crate::jobs::request_validity(&ledger, id).unwrap(),
+        Some(validity)
+    );
+    assert_eq!(
+        crate::job_store::owner(&ledger, id).unwrap(),
+        ("w1:p1".into(), "origin".into())
+    );
+    let mut collector = collect::Collector::with_scripted_shell();
+    let captured = collector.collect(&node, validity.created_ms);
+    captured.sample.unwrap();
+    assert_eq!(captured.input.gaps, []);
+    let hold = &captured.input.local["host"]["holds"][0];
+    assert_eq!(hold["resource"], "job-validity/placement");
+    assert_eq!(hold["owner_pane"], "w1:p1");
+    assert!(!crate::work::settled(&ledger, id, validity.created_ms).unwrap());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn ownerless_ingress_hold_is_counted_with_a_gap_while_host_facts_stay_fresh() {
     let root = std::env::temp_dir().join(crate::ledger::new_id());
     let ledger = Ledger::new(root.clone());
@@ -112,7 +164,7 @@ fn ownerless_ingress_hold_is_counted_with_a_gap_while_host_facts_stay_fresh() {
     let mut collector = collect::Collector::with_scripted_shell();
     collector.collect(&node, now).sample.unwrap();
 
-    // Real ingress commits authority before Node::reserve records its owner.
+    // A genuinely ownerless ingress still has a visible hold and no release proof.
     crate::jobs::receive_request_validity(&ledger, "newcomer", Some(validity)).unwrap();
     assert!(crate::job_store::owners(&ledger).unwrap().is_empty());
     assert!(crate::work::queue(&ledger).unwrap().is_empty());
@@ -201,4 +253,46 @@ fn ownerless_ingress_hold_is_counted_with_a_gap_while_host_facts_stay_fresh() {
         assert_eq!(hold["owner_pane"], "owner");
     }
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_retry_cannot_turn_a_historical_ownerless_hold_into_release_proof() {
+    let ledger = Ledger::temporary();
+    let shell = crate::shell::System::default();
+    let policy = crate::config::Policy::default();
+    let node = crate::node::Node::new(&shell, &ledger, &policy, "/home");
+    let validity = crate::jobs::origin_validity(&ledger).unwrap();
+    let proof = crate::jobs::UnstartedRelease {
+        id: "historical".into(),
+        validity,
+        owner: "owner".into(),
+        owner_host: "origin".into(),
+    };
+    crate::jobs::receive_request_validity(&ledger, &proof.id, Some(validity)).unwrap();
+    let reservations = [crate::ledger::Reservation {
+        id: proof.id.clone(),
+        created_ms: validity.created_ms,
+    }];
+    crate::job_store::put_reservations(&ledger, &reservations).unwrap();
+    assert!(crate::jobs::release_unstarted(&ledger, &proof).is_err());
+    assert!(
+        node.reserve(
+            &proof.id,
+            validity.created_ms,
+            Some(validity),
+            &proof.owner,
+            &proof.owner_host
+        )
+        .is_err()
+    );
+    assert_eq!(
+        crate::job_store::unstarted_finished(&ledger, &proof.id).unwrap(),
+        None
+    );
+    assert!(crate::job_store::owner(&ledger, &proof.id).is_err());
+    assert_eq!(
+        crate::job_store::reservations(&ledger).unwrap(),
+        reservations
+    );
+    std::fs::remove_dir_all(ledger.dir).unwrap();
 }
