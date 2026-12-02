@@ -668,7 +668,7 @@ fn retry_attempts_coalesce_before_take_and_split_during_inflight_refresh() {
             tokens
                 .lock()
                 .unwrap()
-                .push(queue.enqueue(fixture.host.id.clone()));
+                .push(queue.enqueue(fixture.host.id.clone(), false));
         }
         // Retry resets the ledger while the old request is still in flight.
         let mut cached = crate::host_store::peer(&fixture.ledger, &fixture.host.id)
@@ -692,19 +692,20 @@ fn retry_attempts_coalesce_before_take_and_split_during_inflight_refresh() {
     let calls = fixture.shell.calls.lock().unwrap().len();
     let third = std::sync::Mutex::new(None);
     gated_refresh(&fixture, &mut ingestion, 102, false, || {
-        *third.lock().unwrap() = Some(queue.enqueue(fixture.host.id.clone()));
+        *third.lock().unwrap() = Some(queue.enqueue(fixture.host.id.clone(), false));
     });
     assert_eq!(fixture.shell.calls.lock().unwrap().len(), calls + 1);
     let third = third.into_inner().unwrap().unwrap();
     assert_ne!(attempt, third);
     let mut first = ingestion.source.clone().unwrap();
-    super::super::peers_runtime::receipt(&mut first, None, Some(attempt));
+    super::super::peers_runtime::receipt(&mut first, None, Some(attempt.clone()));
     assert!(
         tokens
             .iter()
             .all(|token| first.retry_tokens.contains(token))
     );
     assert!(!first.retry_tokens.contains(&third));
+    assert!(queue.finish(&fixture.host.id, &attempt));
     assert_eq!(queue.take(&fixture.host.id), Some(third.clone()));
     ingestion.reset();
     let next = peers::Export::of(&publisher.replace(input(103)).unwrap());

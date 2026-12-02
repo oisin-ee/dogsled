@@ -8,6 +8,7 @@ mod autonomy;
 pub mod board;
 mod branches;
 pub mod guard;
+mod hosts;
 pub mod inbox;
 mod live;
 mod metrics;
@@ -283,6 +284,7 @@ fn router(state: AppState) -> Router {
             state.token.clone(),
         )))
         .merge(producer::owner_routes())
+        .merge(hosts::router())
         .merge(inbox::routes())
         .merge(questions::routes())
         .merge(reviews::routes())
