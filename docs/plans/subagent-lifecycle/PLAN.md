@@ -17,6 +17,7 @@ The owner made these decisions on 2 December 2026.
 | Retry | `spawn {unit, retry: true}` is part of this plan. If the earlier attempt is still queued, the call cancels it and starts the new one |
 | Orphans | The portal shows an orphan under Needs you with its last reply or question. The owner can answer it, hand it to another lead, or close it |
 | Children without `done` | This plan diagnoses why children end without a `done` reply |
+| Fresh base | Preparation fetches an `origin/<branch>` base before it makes the worktree (owner, third form of 2 December) |
 | Kept out | Follow-up to a finished child, native resume for Claude and Codex, idempotency keys, and host checks at admission |
 
 ## Steps
@@ -31,6 +32,7 @@ The owner made these decisions on 2 December 2026.
 | 5 | One call starts a new attempt of a unit | 49 repeat-dispatch failures |
 | 6 | An orphan reaches the owner in the portal | 4 orphans now. No Pi session on the Mac called `claim` in 30 days |
 | 7 | Each child that ends without `done` has a known cause | 56 of 140 children in the last 14 days |
+| 8 | A new worktree starts from the current remote base | 2 of the 6 children of this plan stopped at startup on a host with an old `origin/main` |
 
 Placement, custody rules, and the loss rule do not change. The portal changes only in step 6.
 
@@ -174,6 +176,13 @@ Each step lists its cause in the source at `f821e4bf`, the change, and a pass co
   4. Report the groups to the owner. A cause that needs a product choice goes to the owner as a form. A defect gets its own fix.
 - **Pass.** Each child of that week that ended without `done` is in a group with a cause. No child that called `done` with success is still open after its turn ended.
 
+### 8. A new worktree starts from the current remote base
+
+- **Cause.** Preparation fetches an `origin/<branch>` base only when the ref does not resolve ([`prepare.rs`](../../../apps/dogsled/src/prepare.rs), `local_guarded`). A ref from an earlier fetch resolves, so a peer uses it as it is. On 2 December a worktree on momokaya-2 started one commit behind `origin/main` and did not contain its brief. The agent read the missing file, and Pi 1.5.2 then stopped with an uncaught `AbortError`. An earlier child stopped in the same way on the same host. Children on netcup had a current ref and started.
+- **Change.** For an `origin/<branch>` base, preparation fetches that one branch before it resolves the base, each time. A fetch that cannot run or that fails refuses the preparation. Dogsled does not use the older ref.
+- **No change.** A base that is a local branch or a commit is not fetched. The Pi fault is in third-party code, and this plan does not change it.
+- **Pass.** With real repositories: a clone that is one commit behind its remote prepares a branch at the commit of the remote. With the remote out of reach, the preparation is refused and makes no branch and no worktree.
+
 ## Not in this plan
 
 - **Follow-up to a finished child, and native resume for Claude and Codex.** The owner kept these out. Leads sent to a finished child 8 times in 30 days, and all 665 `spawn` calls asked for a Pi child.
@@ -194,6 +203,7 @@ Each step lists its cause in the source at `f821e4bf`, the change, and a pass co
 | 5 | `pi/unit-bridge.ts`, `pi/unit-protocol.ts`, the provider capability in `pi/todo/src/` and `crates/todo-core/`, `src/unit_request.rs` | Steps 2 and 3 |
 | 6 | The wireframe, `portal-types/`, `web/`, `src/web/`, the hand-over path of `src/custody.rs`, `PRODUCT.md` | Steps 1 and 2 |
 | 7 | No source file. It is a read-only diagnosis | Step 0 and a release that contains `f5664148` |
+| 8 | `apps/dogsled/src/prepare.rs` and its tests | Nothing |
 
 1. **Order.** Step 0 lands first. Step 3 owns separate files and can run at the same time as step 1. Steps 1, 2, and 4 run in sequence in one lead session. Step 5 follows step 3. Step 6 follows step 2, and its wireframe can start at once.
 2. **Checks for each step.** The pre-commit hook, and the tests of the changed files as a job on a fleet host. Then the pass condition on real hosts, with a disposable repository and disposable children. No new end-to-end suite. Full builds run only before a release.
