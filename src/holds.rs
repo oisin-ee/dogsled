@@ -167,6 +167,12 @@ const RULES: &[Rule] = &[
         command: &["dogsled", "close", "{pane}", "--host", "{host}"],
     },
     Rule {
+        code: "landed_dirty",
+        evidence: &[],
+        reason: "commits are landed; uncommitted changes remain in the checkout",
+        command: &["dogsled", "doctor", "--host", "{host}"],
+    },
+    Rule {
         code: "unlinked",
         evidence: &[],
         reason: "checkout registration cannot prove safe removal",
@@ -247,6 +253,12 @@ const RULES: &[Rule] = &[
         code: "unsaved_work",
         evidence: &["unsaved work", "unique content", "local-only commits"],
         reason: "unsaved work keeps the checkout, lock, and panes",
+        command: &["dogsled", "doctor", "--host", "{host}"],
+    },
+    Rule {
+        code: "owner_close_pending",
+        evidence: &[],
+        reason: "an unfinished owner close holds this checkout; inspect it before resuming the owner close",
         command: &["dogsled", "doctor", "--host", "{host}"],
     },
     Rule {
@@ -1061,65 +1073,54 @@ fn completion_holds(
 }
 
 fn preservation_holds(ledger: &Ledger, host: &str) -> Result<Vec<Hold>> {
+    use crate::preservation::{CloseMode, Stage};
+    use std::fmt::Write as _;
     let mut holds = Vec::new();
-    for (name, value) in crate::preservation::operations(ledger)?
-        .into_iter()
-        .map(|operation| Ok((operation.id.clone(), Some(serde_json::to_value(operation)?))))
-        .collect::<Result<Vec<_>>>()?
-    {
-        let Some(value) = value else {
-            holds.push(report(
-                "unreadable",
-                host,
-                format!("preservation {name}"),
-                "unrecorded",
-                "",
-                "",
-            ));
-            continue;
-        };
-        if value["stage"] == "finished" {
+    for op in crate::preservation::operations(ledger)? {
+        if op.stage == Stage::Finished {
             continue;
         }
-        let code = if value["stage"] == "teardown_entered" {
+        let expected = &op.expectation;
+        let request = expected.request.as_ref();
+        let item = request
+            .map(|r| r.item.as_str())
+            .or(expected.launch.as_deref());
+        // A remote caller has no local pane. The operation, not that caller, holds the checkout.
+        let owner = request
+            .map(|r| r.owner_pane.as_str())
+            .filter(|p| !p.is_empty());
+        let code = if op.stage == Stage::TeardownEntered {
             "teardown_unknown"
+        } else if expected.mode == CloseMode::Owner {
+            "owner_close_pending"
         } else {
             "preservation_pending"
         };
         let mut hold = report(
             code,
             host,
-            format!(
-                "checkout {} (operation {})",
-                text(&value, "/expectation/tree/path"),
-                text(&value, "/id")
-            ),
-            text(&value, "/expectation/caller/pane"),
-            "",
-            text(&value, "/expectation/pane"),
+            format!("checkout {} (operation {})", expected.tree.path, op.id),
+            owner.unwrap_or("preservation operation"),
+            item.unwrap_or(""),
+            &expected.pane,
         );
-        if let Some(reason) = value["blocker"].as_str() {
+        hold.owner_pane = owner.map(str::to_owned);
+        if let Some(reason) = &op.blocker {
             hold = hold.with_reason(reason);
         }
-        // Inspect pinned content rather than rerun a hook with an unknown outcome.
-        if let Some(snapshot) = value
-            .get("latest")
-            .filter(|v| !v.is_null())
-            .or_else(|| value.get("initial").filter(|v| !v.is_null()))
-            && let (Some(id), Some(repo)) = (
-                snapshot["id"].as_str(),
-                value
-                    .pointer("/expectation/tree/repo")
-                    .and_then(Value::as_str),
-            )
-        {
+        let _ = write!(
+            hold.reason,
+            " (pane {}, stage {:?})",
+            expected.pane, op.stage
+        );
+        if let Some(snapshot) = op.latest.as_ref().or(op.initial.as_ref()) {
             hold.command_argv = vec![
                 "dogsled".into(),
                 "recovery".into(),
                 "show".into(),
-                id.into(),
+                snapshot.id.clone(),
                 "--repo".into(),
-                repo.into(),
+                expected.tree.repo.clone(),
             ];
             hold.next_command = command_line(&hold.command_argv);
         }
@@ -1558,11 +1559,11 @@ pub fn owner(status: &crate::commands::Status) -> Vec<Hold> {
             .chain(&sweep.applied.landed_dirty)
         {
             let mut hold = report(
-                "unlinked",
+                entry.kind.as_deref().unwrap_or("unlinked"),
                 "local",
                 format!("checkout {}", entry.id),
                 "unrecorded",
-                &entry.id,
+                "",
                 "",
             );
             hold.reason.clone_from(&entry.detail);
@@ -1873,12 +1874,12 @@ mod tests {
                 "teardown_failed",
             ),
             ("teardown_entered", None, "teardown_unknown"),
-            ("normalizing", None, "preservation_pending"),
+            ("normalizing", None, "owner_close_pending"),
         ] {
             let ledger = fixture();
             let operation = serde_json::from_value(serde_json::json!({
                 "id":"operation", "initial_id":"snapshot", "stage":stage, "blocker":blocker,
-                "expectation":{"pane":"w2:p1","owners":[],"mode":{"kind":"owner"},"caller":{"pane":"w1:p1"},"tree":{"path":"/tmp/checkout","repo":"/tmp/repo","branch":"feature"}},
+                "expectation":{"pane":"w2:p1","request":{"item":"child","owner_pane":"w1:p1","host":"worker","created_ms":1},"owners":[],"mode":{"kind":"owner"},"caller":{},"tree":{"path":"/tmp/checkout","repo":"/tmp/repo","branch":"feature"}},
                 "initial":{"id":"snapshot","ref_name":"refs/dogsled/recovery/snapshot","commit":"commit","head":{"kind":"detached","commit":"head"},"index_tree":"index","worktree_tree":"working","raw_worktree_bytes":true,"created_ms":1,"ignored_files_captured":false}
             })).unwrap();
             crate::host_store::put_operations(
@@ -1902,6 +1903,8 @@ mod tests {
             );
             assert_eq!(hold.command_host, "worker");
             assert!(hold.resource.contains("/tmp/checkout"));
+            assert_eq!(hold.request_id.as_deref(), Some("child"));
+            assert_eq!(hold.owner_pane.as_deref(), Some("w1:p1"));
             crate::cli::Cli::try_parse_from(&hold.command_argv).unwrap();
             assert_eq!(before, saved_files(&ledger.dir));
             std::fs::remove_dir_all(ledger.dir).unwrap();

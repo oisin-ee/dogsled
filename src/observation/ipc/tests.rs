@@ -43,6 +43,43 @@ fn a_long_missing_state_directory_reads_as_not_running() {
     assert!(error.contains("dogsled serve is not running"), "{error}");
 }
 
+#[tokio::test]
+async fn idle_detail_stream_releases_replaced_publications() {
+    use crate::observation::{Domains, Publication, Publisher, Sources, Views, details::Collector};
+
+    let collector = Collector::default();
+    let mut publisher = Publisher::new().unwrap();
+    publisher.details(collector.payloads.clone());
+    let mut receiver = publisher.subscribe();
+    let mut input = Publication {
+        published_ms: 1,
+        sources: Sources::default(),
+        local: Domains::new(),
+        views: Views::default(),
+        gaps: vec![],
+    };
+    let opening = Arc::downgrade(&publisher.replace(input.clone()).unwrap());
+    let (server, client) = tokio::net::UnixStream::pair().unwrap();
+    let stream = detail_connection(
+        &server,
+        &mut receiver,
+        collector.interests.clone(),
+        None,
+        "pane",
+    );
+    tokio::pin!(stream);
+    assert!(futures_util::poll!(&mut stream).is_pending());
+    input.local.insert("branches".into(), serde_json::json!([]));
+    publisher.replace(input).unwrap();
+    assert!(
+        opening.upgrade().is_none(),
+        "idle detail stream pinned a replaced publication"
+    );
+    assert!(futures_util::poll!(&mut stream).is_pending());
+    drop(client);
+    stream.await.unwrap();
+}
+
 #[test]
 fn publication_shutdown_unlocks_even_with_an_inherited_descriptor() {
     let state = std::env::temp_dir().join(crate::ledger::new_id());

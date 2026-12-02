@@ -1311,6 +1311,18 @@ fn a_host_launch_that_expires_during_the_pane_allocation_dispatches_nothing() {
     let now = clock(&rig);
     set_clock(&rig, now);
     rig.snapshot("state", now, 0.0, 8);
+    let created = now.to_string();
+    let (code, reserved) = rig.json(&[
+        "host",
+        "reserve",
+        "--id",
+        "job-1",
+        "--job-validity",
+        "2",
+        "--job-created-ms",
+        &created,
+    ]);
+    assert_eq!(code, 0, "{reserved}");
     // The worktree this launch would run in, and the preparation it would release.
     let tree = rig.dir.join("tree");
     let repo = rig.dir.join("home");
@@ -1366,6 +1378,7 @@ fn a_host_launch_that_expires_during_the_pane_allocation_dispatches_nothing() {
         &json!({"version":1,"high_water_ms":now + WINDOW_MS + 1}),
     );
     let mut request = request_at(&rig, now);
+    request["owner_host"] = json!("origin");
     request["cwd"] = json!(tree);
     request["preparation"] =
         rig.preparation_record("state", "receipt", "job-1").read()["binding"].clone();

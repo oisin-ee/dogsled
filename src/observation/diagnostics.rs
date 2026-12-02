@@ -9,6 +9,8 @@ type Key = (String, &'static str);
 #[derive(Default)]
 pub(crate) struct Diagnostics {
     failures: BTreeMap<Key, Backoff>,
+    // These are inspected resource records, not failed probes with a retry schedule.
+    ownership: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Diagnostics {
@@ -48,6 +50,29 @@ impl Diagnostics {
                     .insert(&gap.detail);
             }
         }
+        let mut ownership = BTreeMap::new();
+        current.retain(|(domain, _), details| {
+            if !domain.starts_with("holds/") {
+                return true;
+            }
+            let facts: BTreeSet<_> = details.iter().map(|detail| (*detail).to_owned()).collect();
+            if self.ownership.get(domain) != Some(&facts) {
+                write(format!(
+                    "dogsled service: {domain}: {}",
+                    details.iter().copied().collect::<Vec<_>>().join("; ")
+                ));
+            }
+            ownership.insert(domain.clone(), facts);
+            false
+        });
+        for domain in self
+            .ownership
+            .keys()
+            .filter(|domain| !ownership.contains_key(*domain))
+        {
+            write(format!("dogsled service: {domain} recovered"));
+        }
+        self.ownership = ownership;
         let old_domains: BTreeSet<_> = self.failures.keys().map(|key| key.0.clone()).collect();
         let domains: BTreeSet<_> = current.keys().map(|key| key.0.clone()).collect();
         let mut remaining = std::mem::take(&mut self.failures);
@@ -239,6 +264,32 @@ mod tests {
             [
                 "dogsled service: todo intake recovered",
                 "dogsled service: todo intake failed: new failure",
+            ]
+        );
+    }
+
+    #[test]
+    fn ownership_gap_reports_transitions_not_retry_reminders() {
+        let mut diagnostics = Diagnostics::default();
+        let mut lines = Vec::new();
+        for (now, detail) in [
+            (0, "no owner"),
+            (900_000, "no owner"),
+            (900_001, "invalid owner"),
+        ] {
+            diagnostics.record(
+                &[failure("holds/job-validity/example", detail)],
+                now,
+                |line| lines.push(line),
+            );
+        }
+        diagnostics.record(&[], 900_002, |line| lines.push(line));
+        assert_eq!(
+            lines,
+            [
+                "dogsled service: holds/job-validity/example: no owner",
+                "dogsled service: holds/job-validity/example: invalid owner",
+                "dogsled service: holds/job-validity/example recovered"
             ]
         );
     }
