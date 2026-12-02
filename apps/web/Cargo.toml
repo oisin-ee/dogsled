@@ -9,6 +9,11 @@ publish.workspace = true
 # Dioxus 0.8 is a pre-release. Keep the exact version so that a later alpha
 # cannot enter through a lockfile update.
 dioxus = { version = "=0.8.0-alpha.3", features = ["router"] }
+# The component primitives and icons of the upstream branch that matches Dioxus
+# 0.8.0-alpha.3, pinned to a revision. The primitives' time dependency comes from
+# the same branch; Cargo.lock records its revision.
+dioxus-primitives = { git = "https://github.com/DioxusLabs/components", rev = "9db1d9a8a60a7e05bc1284ad6bd1d16ea74bbed3" }
+dioxus-icons = { git = "https://github.com/DioxusLabs/dioxus-icons", rev = "f06e3332b34bad46e097b7e4af70fb68885947c7" }
 dogsled-core = { path = "../../crates/dogsled-core" }
 crux_core.workspace = true
 crux_http.workspace = true
@@ -29,4 +34,4 @@ web-sys = { version = "0.3", features = [
 
 [features]
 default = ["web"]
-web = ["dioxus/web"]
+web = ["dioxus/web", "dioxus-primitives/web"]

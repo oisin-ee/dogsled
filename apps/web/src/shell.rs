@@ -54,6 +54,10 @@ impl Shell {
         shell
     }
 
+    #[expect(
+        dead_code,
+        reason = "only the sample sign-in screen reads it until F2-C"
+    )]
     pub fn view(&self) -> Signal<ViewModel> {
         self.0.view
     }
