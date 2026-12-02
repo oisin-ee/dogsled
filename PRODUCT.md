@@ -21,7 +21,7 @@ Success: in one glance the owner sees what waits for them, acts on it in place, 
 The first screen serves five jobs:
 
 1. Answer what needs the owner: agent questions (`interview`), plan reviews (`submit_plan`), and blocked agents (key prompts).
-2. See what landed. Leads land their own work (owner, 2026-11-02), and a finished lead ends with a "Landed in main" receipt in its thread. A branch with commits and no lead is one decision per repository, not a row (owner, 2026-11-27; `plans/lead-work.md`).
+2. See what landed. Leads land their own work (owner, 2026-11-02), and a finished lead's merged pull requests are in its PRs tab. A thread holds only its conversation, with no receipt and no decision card (#510). A branch with commits and no lead is one decision per repository on the home screen, not a row (owner, 2026-11-27; `plans/lead-work.md`).
 3. Watch and steer running agents: read the conversation and send a message.
 4. Follow each lead's todo progress per repository.
 5. Check capacity. Machines are capacity, not places: a machine name appears only in the capacity panel and on a thread's "Herdr · <machine> ↗" control (owner, 2026-11-27).
