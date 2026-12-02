@@ -80,7 +80,7 @@ dogsled send CHILD --message "Use the repository API."
 ```
 
 For managed agents, use the native `end_turn` tool, not the shell commands, for final completion.
-The native tool preserves the harness handoff boundary.
+If the worker has an imported unit, close the unit with `todo` first. Until then, Pi refuses `end_turn` with kind `done`.
 Call `end_turn` with kind `done` as the last action of the final turn, with the final reply as its message.
 
 `done` refuses open children, pending or admitting child tickets, and uncommitted work in a managed agent checkout.

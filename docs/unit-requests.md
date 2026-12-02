@@ -173,8 +173,12 @@ Dogsled validates the seal entry's identity and ordering, not task state. The pr
 
 ### `done` before the unit returns
 
-A seeded worker can call native `end_turn` with kind `done` before its unit is sealed.
-The worker host does not treat that mark as finished until the launch has a terminal receipt.
+A seeded Pi worker must close its imported unit with `todo` before it calls native `end_turn` with kind `done`.
+An early `done` names the open unit, writes no mark, and leaves the turn running.
+The worker can supply its acceptance evidence and retry in that turn.
+
+Older workers could record a `done` mark before sealing their unit.
+The host does not treat a mark as finished until the launch has a terminal receipt.
 Until then, the pane stays open, `done` is false in the host snapshot, and the board shows `finishing`.
 Managed workers use the native `end_turn` tool for the final handoff, not shell `dogsled done`.
 The terminal receipt accepts either a final assistant text or a final `end_turn` call with kind `done`; its message is the reply.

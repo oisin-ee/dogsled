@@ -76,6 +76,11 @@ export class UnitWorker {
 			return false;
 		}
 	}
+	/** A successful done ends the run. Refuse before the host records it if the worker still owes its unit. */
+	requireSeal(ctx: ExtensionContext): void {
+		const imported = this.imported(ctx);
+		if (imported && !imported.seal) throw new Error(`Unit ${imported.unitRef.unitId} is still open. Complete it with todo done and your acceptance evidence before end_turn done.`);
+	}
 	async settled(ctx: ExtensionContext): Promise<void> {
 		const imported = this.imported(ctx);
 		if (!imported?.seal) return;
