@@ -10,6 +10,7 @@ The owner made these decisions on 2 December 2026.
 | --- | --- |
 | Order | Work from the measured order of revision 2, not from revision 1 (`eca1fecf`) |
 | Close | The `close` tool returns `closing` after 30 seconds. The service finishes the close, and the result goes to the inbox |
+| Close on a peer | The service of the origin finishes a slow close on a peer. It calls the peer, as it does for a `done` child. The peer gets no queue of its own (owner, second form of 2 December) |
 | `repositoryId` | Optional. pi-todo derives it from the origin of the checkout |
 | Files | `run` and `spawn` accept `files` at launch. A launch does not carry commits or uncommitted work |
 | Metrics | `metrics.db` keeps the first line of each failed tool result, on its own host, masked in reports |
@@ -91,7 +92,7 @@ Each step lists its cause in the source at `f821e4bf`, the change, and a pass co
   3. The operation saves the start time of each stage. The next slow close then shows which stage took the time.
 - **Change, part B: duration.**
   1. The call runs the refusal checks and saves the close request. It waits for the result for at most the 30-second call budget (`budget::CALL_LIMIT`). After that, it returns `closing` with the operation ID.
-  2. The service finishes the saved operation, as it does for `done` handoffs and stopped orphans ([`src/sweep.rs`](../../../apps/dogsled/src/sweep.rs)). It reuses `preservation::Operation` ([`src/preservation.rs`](../../../apps/dogsled/src/preservation.rs)). There is no second close path. For a child on a peer, the peer saves the request and its service finishes the close.
+  2. The service finishes the saved operation, as it does for `done` handoffs and stopped orphans ([`src/sweep.rs`](../../../apps/dogsled/src/sweep.rs)). It reuses `preservation::Operation` ([`src/preservation.rs`](../../../apps/dogsled/src/preservation.rs)). There is no second close path. For a child on a peer, the service of the origin calls the peer, as `sweep::close` does for a `done` child. The peer keeps its saved operation, so a repeat replays it.
   3. The service continues only from a stage that a repeated close continues today. An entered teardown with an unknown outcome still waits for `--rerun-teardown`.
   4. The owner gets one inbox record with the result: closed, with the branch and recovery ID, or held, with the typed fields. `read` shows the same result. A repeat during `closing` returns the same operation.
 - **No change.** The loss rule, preservation, and the busy check stay. The CLI command still waits and prints the result. A `closing` child counts as open for the `done` of its owner.
