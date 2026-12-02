@@ -29,7 +29,7 @@
       "w": 1400,
       "h": 38,
       "fontSize": 14,
-      "text": "Plan: plans/momokaya-app.md, unit W1. The desktop frames redraw the portal as it is on main (v0.46.0). Two things are new: sign-in, and Home as the composer (north-star decision 1, not built yet). The portal has no phone layout, so every phone frame is a new proposal. The work shown is invented.",
+      "text": "Plan: plans/momokaya-app.md, unit W1. The desktop frames redraw the portal as it is on main (c6ca56ab). Two things are new: sign-in, and Home as the composer (north-star decision 1, not built yet). The portal has no phone layout, so every phone frame is a new proposal. The work shown is invented.",
       "x": 0,
       "y": -232,
       "groupIds": [
@@ -2358,7 +2358,7 @@
       "w": 760,
       "h": 18,
       "fontSize": 13,
-      "text": "Describe the task. A lead starts on the host with the most room.",
+      "text": "Describe the task. Choose a host or let Dogsled pick one.",
       "x": 2086,
       "y": 1304,
       "groupIds": [
@@ -2407,7 +2407,7 @@
     "d2-repo": {
       "seed": 1869520504,
       "id": "d2-repo",
-      "w": 220,
+      "w": 200,
       "h": 32,
       "x": 2098,
       "y": 1444,
@@ -2431,7 +2431,7 @@
       "id": "d2-model",
       "w": 86,
       "h": 32,
-      "x": 2326,
+      "x": 2306,
       "y": 1444,
       "groupIds": [
         "momokaya-app",
@@ -2453,7 +2453,7 @@
       "id": "d2-effort",
       "w": 106,
       "h": 32,
-      "x": 2420,
+      "x": 2400,
       "y": 1444,
       "groupIds": [
         "momokaya-app",
@@ -2464,6 +2464,28 @@
       "kind": "button",
       "props": {
         "label": "Pi default ▼",
+        "variant": "outline",
+        "size": "sm",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "d2-location": {
+      "seed": 797848837,
+      "id": "d2-location",
+      "w": 74,
+      "h": 32,
+      "x": 2514,
+      "y": 1444,
+      "groupIds": [
+        "momokaya-app",
+        "desktop",
+        "d2"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Auto ▼",
         "variant": "outline",
         "size": "sm",
         "icon": "none",
@@ -2518,7 +2540,7 @@
       "w": 500,
       "h": 17,
       "fontSize": 12,
-      "text": "Starts on netcup · most room now: 11 of 16 cores busy",
+      "text": "Likely host   netcup",
       "x": 2086,
       "y": 1502,
       "groupIds": [
@@ -2536,7 +2558,7 @@
       "w": 760,
       "h": 17,
       "fontSize": 12,
-      "text": "Enter start    Tab repository, model, effort    Shift Enter new line",
+      "text": "Enter start    Tab repository, model, effort, location    Shift Enter new line",
       "x": 2086,
       "y": 1526,
       "groupIds": [
@@ -3063,6 +3085,24 @@
       "fixedW": true,
       "type": "text"
     },
+    "p3-st-p": {
+      "seed": 283538894,
+      "id": "p3-st-p",
+      "w": 358,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Launch phase: prompting",
+      "x": 1036,
+      "y": 276,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p3"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
     "p3-comp": {
       "seed": 552935877,
       "id": "p3-comp",
@@ -3189,7 +3229,7 @@
       "w": 390,
       "h": 53,
       "fontSize": 13,
-      "text": "As on main since #464: Send opens the thread at once. The states are Saving, Starting and Ready. A failed start says \"Start failed\" here and keeps the message.",
+      "text": "As on main (#464, #540): Send puts the conversation under its repository and opens it at once. The states are Saving, Starting and Ready. A failed start says \"Start failed\" here.",
       "x": 1020,
       "y": 864,
       "groupIds": [
@@ -4460,6 +4500,24 @@
       "text": "The service will start the lead.",
       "x": 3572,
       "y": 1454,
+      "groupIds": [
+        "momokaya-app",
+        "desktop",
+        "d3"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d3-st-p": {
+      "seed": 58182931,
+      "id": "d3-st-p",
+      "w": 400,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Launch phase: prompting",
+      "x": 3572,
+      "y": 1480,
       "groupIds": [
         "momokaya-app",
         "desktop",
@@ -17982,6 +18040,7 @@
     "d2-repo",
     "d2-model",
     "d2-effort",
+    "d2-location",
     "d2-attach",
     "d2-send",
     "d2-on",
@@ -18014,6 +18073,7 @@
     "p3-m-w",
     "p3-st",
     "p3-st-s",
+    "p3-st-p",
     "p3-comp",
     "p3-comp-ph",
     "p3-comp-model",
@@ -18092,6 +18152,7 @@
     "d3-m-w",
     "d3-st",
     "d3-st-s",
+    "d3-st-p",
     "d3-comp",
     "d3-comp-ph",
     "d3-comp-model",
@@ -18987,6 +19048,7 @@
         "d2-repo",
         "d2-model",
         "d2-effort",
+        "d2-location",
         "d2-attach",
         "d2-send",
         "d2-on",
@@ -19026,6 +19088,7 @@
         "p3-m-w",
         "p3-st",
         "p3-st-s",
+        "p3-st-p",
         "p3-comp",
         "p3-comp-ph",
         "p3-comp-model",
@@ -19111,6 +19174,7 @@
         "d3-m-w",
         "d3-st",
         "d3-st-s",
+        "d3-st-p",
         "d3-comp",
         "d3-comp-ph",
         "d3-comp-model",
