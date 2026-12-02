@@ -11,4 +11,6 @@
       cargo binstall --no-confirm --locked dioxus-cli@0.7.10
     fi
 - name: Bundle the web portal UI
-  run: dx bundle --web --release --package web
+  # web/ is its own Cargo workspace until apps/web replaces it. dist copies only
+  # `run` into release.yml, so the command changes folder itself.
+  run: cd web && dx bundle --web --release

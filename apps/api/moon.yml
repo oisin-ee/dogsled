@@ -1,0 +1,34 @@
+language: rust
+tags: [rust]
+dependsOn: [contract, migration]
+toolchains:
+  default: system
+tasks:
+  build:
+    extends: rust-build-base
+    args: [-p, api, --bin, api-cli]
+    inputs: ["$BUILD_SHA", "$GITHUB_SHA"]
+    outputs: [/target/debug/api-cli]
+    options:
+      internal: false
+      runFromWorkspaceRoot: true
+  # Real containers use the checkout's test Compose project.
+  # Stop them with moon run dev-reset after the tests.
+  test:
+    command: cargo test -p api
+    options:
+      cache: false
+      runFromWorkspaceRoot: true
+  # moon run api:fault -- /api/greeting ServiceUnavailable
+  # moon run dev owns the environment file and the running API.
+  fault:
+    command:
+      - bash
+      - -c
+      - >-
+        exec curl --fail-with-body --silent --show-error --json "$(printf '{"path":"%s","error":"%s"}' "$1" "$2")" "http://127.0.0.1:${DOGSLED_API_PORT}/_dev/faults"
+      - fault
+    preset: utility
+    options:
+      shell: false
+      envFile: /.dev-environment/.env

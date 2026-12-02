@@ -65,6 +65,11 @@ jobs:
   ci:
     needs: prepare
     if: needs.prepare.outputs.release-pr != '' && needs.prepare.outputs.tested != 'true'
+    # A called workflow can only lower these. The ci.yml jobs that install the
+    # momokaya template packages read GitHub Packages.
+    permissions:
+      contents: read
+      packages: read
     uses: ./.github/workflows/ci.yml
 
   publish:

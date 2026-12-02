@@ -1,0 +1,3 @@
+$schema: https://moonrepo.dev/schemas/tasks.json
+# The shared code generation policy is managed by the template.
+extends: ../momokaya-tasks-codegen.yml

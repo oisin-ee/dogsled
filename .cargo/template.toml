@@ -1,0 +1,9 @@
+[build]
+incremental = false
+build-dir = "{workspace-root}/target"
+
+# Linux links store DWARF compressed. A dev test executable is about half the
+# size, and panic backtraces still show file and line. Rust's backtrace reader
+# cannot read zstd sections: with zstd, backtraces lose file and line.
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))']
+rustflags = ["-C", "link-arg=-Wl,--compress-debug-sections=zlib"]

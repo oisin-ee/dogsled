@@ -1,0 +1,11 @@
+{
+  "name": "dogsled",
+  "apps": {
+    "apps/api": {
+      "name": "api.dogsled",
+      "command": ["cargo", "run", "-p", "api", "--", "start"]
+    },
+
+    "apps/web": { "name": "dogsled", "command": ["moon", "run", "web:dev"] }
+  }
+}

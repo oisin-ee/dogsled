@@ -1,0 +1,92 @@
+# Shared Moon task policy for code generation.
+# Copier manages this file. A generated project extends it from
+# `.moon/tasks/codegen.yml`.
+#
+# The task is internal: only another task may depend on it. Its command and
+# inputs are the common part of every code generator. A concrete generator
+# keeps its own crate, features, and arguments in the project that owns it.
+$schema: https://moonrepo.dev/schemas/tasks.json
+inheritedBy:
+  tag: rust
+# `sources` holds the files a generator reads in its own project. The
+# `project://^` input adds the sources of the projects the project depends on,
+# so a change in a declared dependency invalidates the generator. A project
+# declares its dependency in `dependsOn`. The reusable policy holds no
+# dependency path of a project.
+fileGroups:
+  sources:
+    - "src/**/*"
+    - "build.rs"
+    - "Cargo.toml"
+    - "*.toml"
+    - "fixtures/**/*"
+tasks:
+  codegen-base:
+    command: cargo run --locked
+    inputs:
+      - "group://sources"
+      - "project://^?group=sources"
+      - "/Cargo.toml"
+      - "/Cargo.lock"
+      - "/.cargo/**/*"
+      - "/.cargo/config.toml"
+      - "/rust-toolchain.toml"
+      - "/.prototools"
+      - "/.protolock"
+      - "/.moon/momokaya-*.yml"
+      - "/.config/momokaya/**/*"
+      - "/rust-toolchain*"
+      - "$RUSTC"
+      - "$RUSTC_WRAPPER"
+      - "$RUSTC_WORKSPACE_WRAPPER"
+      - "$CARGO_BUILD_RUSTC"
+      - "$CARGO_BUILD_RUSTC_WRAPPER"
+      - "$CARGO_BUILD_RUSTC_*"
+      - "$CARGO_PROFILE_*"
+      - "$CARGO_INCREMENTAL"
+      - "$CARGO_BUILD_INCREMENTAL"
+      - "$RUSTFLAGS"
+      - "$CARGO_ENCODED_RUSTFLAGS"
+      - "$RUSTUP_TOOLCHAIN"
+      - "$CARGO_BUILD_TARGET"
+      - "$CARGO_BUILD_RUSTFLAGS"
+      - "$CARGO_TARGET_*"
+      - "$CC"
+      - "$CC_*"
+      - "$CXX"
+      - "$CXX_*"
+      - "$AR"
+      - "$AR_*"
+      - "$CFLAGS"
+      - "$CFLAGS_*"
+      - "$CXXFLAGS"
+      - "$CXXFLAGS_*"
+      - "$LDFLAGS"
+      - "$LDFLAGS_*"
+      - "$TARGET_CC"
+      - "$TARGET_CXX"
+      - "$TARGET_AR"
+      - "$TARGET_CFLAGS"
+      - "$TARGET_CXXFLAGS"
+      - "$HOST_CC"
+      - "$HOST_CXX"
+      - "$HOST_AR"
+      - "$HOST_CFLAGS"
+      - "$HOST_CXXFLAGS"
+    # The check observes process toolchain versions and per-target C variables.
+    # Only declared inputs bind task-local compiler context before restore.
+    checks:
+      - check: fingerprint
+        script: |
+          set -eu
+          "${RUSTC:-${CARGO_BUILD_RUSTC:-rustc}}" --version --verbose
+          cargo --version
+          cc --version
+          uname -srm
+          env | LC_ALL=C grep -E '^(CC|CXX|AR|CFLAGS|CXXFLAGS|LDFLAGS)_[A-Za-z0-9_.-]+=' | LC_ALL=C sort || true
+        hash: stdout
+    options:
+      cache: local
+      shell: false
+      internal: true
+      runFromWorkspaceRoot: true

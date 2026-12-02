@@ -1,0 +1,109 @@
+# Shared Moon task policy for Rust projects.
+# Copier manages this file. A generated project extends it from
+# `.moon/tasks/rust.yml`.
+$schema: https://moonrepo.dev/schemas/tasks.json
+inheritedBy:
+  tag: rust
+tasks:
+  # Application producers add their crate, profile, outputs and platform inputs.
+  # Each project's dependsOn must list all direct and transitive path dependencies
+  # so project://^?group=sources covers them without hashing unrelated projects.
+  # Keep compiler intermediates in .cargo/template.toml's worktree-local build-dir.
+  rust-build-base:
+    command: cargo build --locked
+    inputs:
+      - "group://sources"
+      - "project://^?group=sources"
+      - "/Cargo.toml"
+      - "/Cargo.lock"
+      - "/.cargo/**/*"
+      - "/.cargo/config.toml"
+      - "/rust-toolchain.toml"
+      - "/rust-toolchain*"
+      - "/.prototools"
+      - "/.protolock"
+      - "/.moon/momokaya-*.yml"
+      - "/.config/momokaya/**/*"
+      - "$RUSTC"
+      - "$RUSTC_WRAPPER"
+      - "$RUSTC_WORKSPACE_WRAPPER"
+      - "$CARGO_BUILD_RUSTC"
+      - "$CARGO_BUILD_RUSTC_WRAPPER"
+      - "$CARGO_BUILD_RUSTC_*"
+      - "$CARGO_PROFILE_*"
+      - "$CARGO_INCREMENTAL"
+      - "$CARGO_BUILD_INCREMENTAL"
+      - "$RUSTFLAGS"
+      - "$CARGO_ENCODED_RUSTFLAGS"
+      - "$RUSTUP_TOOLCHAIN"
+      - "$CARGO_BUILD_TARGET"
+      - "$CARGO_BUILD_RUSTFLAGS"
+      - "$CC"
+      - "$CC_*"
+      - "$CXX"
+      - "$CXX_*"
+      - "$AR"
+      - "$AR_*"
+      - "$CFLAGS"
+      - "$CFLAGS_*"
+      - "$CXXFLAGS"
+      - "$CXXFLAGS_*"
+      - "$LDFLAGS"
+      - "$LDFLAGS_*"
+      - "$CARGO_TARGET_*"
+      - "$TARGET_CC"
+      - "$TARGET_CXX"
+      - "$TARGET_AR"
+      - "$TARGET_CFLAGS"
+      - "$TARGET_CXXFLAGS"
+      - "$HOST_CC"
+      - "$HOST_CXX"
+      - "$HOST_AR"
+      - "$HOST_CFLAGS"
+      - "$HOST_CXXFLAGS"
+    # The check observes process toolchain versions and per-target C variables.
+    # Only declared inputs bind task-local compiler context before restore.
+    checks:
+      - check: fingerprint
+        script: |
+          set -eu
+          "${RUSTC:-${CARGO_BUILD_RUSTC:-rustc}}" --version --verbose
+          cargo --version
+          cc --version
+          uname -srm
+          env | LC_ALL=C grep -E '^(CC|CXX|AR|CFLAGS|CXXFLAGS|LDFLAGS)_[A-Za-z0-9_.-]+=' | LC_ALL=C sort || true
+        hash: stdout
+    options:
+      cache: local
+      internal: true
+      runFromWorkspaceRoot: true
+      shell: false
+  # Clippy checks every target of the project's own package. `moon run :lint`
+  # runs it with the lint tasks of the other languages.
+  lint:
+    extends: rust-build-base
+    command: cargo
+    args:
+      [
+        clippy,
+        --locked,
+        --manifest-path,
+        $projectRoot/Cargo.toml,
+        --all-targets,
+        --,
+        -D,
+        warnings,
+      ]
+    options:
+      mergeArgs: replace
+      internal: false
+  fmt:
+    command: cargo fmt --check --manifest-path $projectRoot/Cargo.toml
+    inputs: ["**/*.rs", "Cargo.toml"]
+    tags: [precommit]
+  policy:
+    command: ast-grep scan $projectSource --threads 2
+    inputs: ["**/*.rs", "/sgconfig.yml", "/.ast-grep/**/*"]
+    tags: [precommit]
+    options:
+      runFromWorkspaceRoot: true

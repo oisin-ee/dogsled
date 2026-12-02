@@ -1,0 +1,18 @@
+# The API integration tests' containers. Their Compose project is
+# `dogsled_test_<id>`, which `moon run dev-reset` removes.
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: dogsled
+      POSTGRES_PASSWORD: dogsled
+      POSTGRES_USER: dogsled
+    ports:
+      - "127.0.0.1::5432"
+    tmpfs:
+      - /var/lib/postgresql:size=512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dogsled -d dogsled"]
+      interval: 2s
+      timeout: 5s
+      retries: 30

@@ -1,0 +1,64 @@
+language: rust
+tags: [rust]
+# The build reads the brand output through `brand:tokens`. Brand is not a Rust
+# project, so it has no `sources` group for the Rust policy's inputs.
+dependsOn: [core, contract]
+toolchains:
+  default: system
+fileGroups:
+  # The Rust task policy's inputs, with the app's assets and Tailwind input.
+  sources:
+    - "src/**/*"
+    - "Cargo.toml"
+    - "*.toml"
+    - "assets/**/*"
+    - "tailwind.css"
+tasks:
+  # The shell runs in the browser, so Clippy checks the Wasm target.
+  clippy:
+    extends: rust-build-base
+    command: cargo
+    args:
+      [
+        clippy,
+        --locked,
+        -p,
+        dogsled-web,
+        --target,
+        wasm32-unknown-unknown,
+        --,
+        -D,
+        warnings,
+      ]
+    options:
+      mergeArgs: replace
+      internal: false
+  test:
+    extends: rust-build-base
+    command: cargo
+    args: [test, --locked, -p, dogsled-web]
+    options:
+      mergeArgs: replace
+      internal: false
+  # dx compiles the Tailwind input with the brand tokens and bundles the app.
+  # WEB_API_URL, WEB_AUTH_URL, and WEB_SUPABASE_PUBLISHABLE_KEY set its services.
+  build:
+    extends: rust-build-base
+    command: dx
+    # The root workspace sets default-members, so dx must name the package.
+    args: [build, --package, dogsled-web, --platform, web, --release, --locked]
+    deps: [brand:tokens]
+    inputs:
+      - "/brand/generated/web/**/*"
+      - "$WEB_API_URL"
+      - "$WEB_AUTH_URL"
+      - "$WEB_SUPABASE_PUBLISHABLE_KEY"
+    outputs: [/target/dx/dogsled-web/release/web/public]
+    options:
+      mergeArgs: replace
+      internal: false
+      runFromWorkspaceRoot: false
+  dev:
+    script: dx serve --package dogsled-web --platform web --locked --addr 127.0.0.1 --port "${PORT:-8080}" --open false --interactive false
+    deps: [brand:tokens]
+    preset: server

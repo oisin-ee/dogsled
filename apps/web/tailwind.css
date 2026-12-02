@@ -1,0 +1,75 @@
+@import "tailwindcss";
+/* Style Dictionary writes these files (`moon run brand:tokens`). */
+@import "../../brand/generated/web/theme.css";
+@import "../../brand/generated/web/theme-dark.css";
+
+/* The brand roles as Tailwind colors, for example `text-error`. */
+@theme inline {
+  --color-text: var(--text);
+  --color-text-muted: var(--text-muted);
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-error: var(--error);
+  --color-focus: var(--focus);
+}
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+  body {
+    font-family: var(--font-body);
+    margin: 0;
+    color: var(--text);
+    background: var(--background);
+  }
+  h1 {
+    font-size: 2em;
+    font-weight: bold;
+    margin-block: 0.67em;
+  }
+  h2 {
+    font-size: 1.5em;
+    font-weight: bold;
+    margin-block: 0.83em;
+  }
+  h3 {
+    font-size: 1.17em;
+    font-weight: bold;
+    margin-block: 1em;
+  }
+  p {
+    margin-block: 1em;
+  }
+  label {
+    color: var(--text-muted);
+  }
+  input,
+  button {
+    font: inherit;
+    padding: var(--spacing-small);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  input {
+    color: var(--text);
+    background: var(--surface);
+  }
+  button {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--on-primary);
+    cursor: pointer;
+  }
+  button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+  }
+  :focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 3px;
+  }
+}

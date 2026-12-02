@@ -1,0 +1,155 @@
+language: rust
+tags: [rust]
+dependsOn: [contract]
+toolchains:
+  default: system
+tasks:
+  clippy-codegen:
+    extends: rust-build-base
+    command: cargo
+    args:
+      [
+        clippy,
+        --locked,
+        -p,
+        dogsled-core,
+        --features,
+        codegen,
+        --bin,
+        codegen,
+        --,
+        -D,
+        warnings,
+      ]
+    options:
+      mergeArgs: replace
+      internal: false
+  test-codegen:
+    extends: rust-build-base
+    command: cargo
+    args:
+      [test, --locked, -p, dogsled-core, --features, codegen, --bin, codegen]
+    options:
+      mergeArgs: replace
+      internal: false
+  app-codegen:
+    extends: codegen-base
+    args:
+      [
+        -p,
+        dogsled-core,
+        --bin,
+        codegen,
+        --features,
+        codegen,
+        --target-dir,
+        target/moon/core-codegen,
+      ]
+  generate-swift:
+    extends: app-codegen
+    args: [--, swift, "@out(0)"]
+    outputs: [/apps/ios/Generated/types]
+    options:
+      internal: false
+  generate-kotlin:
+    extends: app-codegen
+    args: [--, kotlin, "@out(0)"]
+    outputs: [/apps/android/generated/core/codegen]
+    options:
+      internal: false
+  android-pack-base:
+    extends: rust-build-base
+    inputs:
+      - "$ANDROID_HOME"
+      - "$ANDROID_SDK_ROOT"
+      - "$ANDROID_NDK_HOME"
+      - "$JAVA_HOME"
+      - "/.config/android/**/*"
+    # Inherit compiler identity inputs from rust-build-base. envFile bytes
+    # are file inputs; this check does not resolve the final task environment.
+    checks:
+      - check: fingerprint
+        script: |
+          set -eu
+          "${RUSTC:-${CARGO_BUILD_RUSTC:-rustc}}" --version --verbose
+          cc --version
+          boltffi --version
+          proto exec --tools-from-config -- java -version 2>&1
+          proto exec --tools-from-config -- python -c 'import os, pathlib, sys, tomllib; sdk = pathlib.Path(os.environ.get("ANDROID_HOME", os.environ.get("ANDROID_SDK_ROOT", pathlib.Path.home() / ("Library/Android/sdk" if sys.platform == "darwin" else "Android/Sdk")))); version = tomllib.loads(pathlib.Path("boltffi.toml").read_text())["targets"]["android"]["ndk_version"]; ndk = pathlib.Path(os.environ.get("ANDROID_NDK_HOME", sdk / "ndk" / version)); print("sdk=" + str(sdk.resolve())); print("ndk=" + str(ndk.resolve())); print((ndk / "source.properties").read_text())'
+          env | LC_ALL=C grep -E '^(CC|CXX|AR|CFLAGS|CXXFLAGS|LDFLAGS)_[A-Za-z0-9_.-]+=' | LC_ALL=C sort || true
+        hash: stdout
+    options:
+      envFile: /.config/android/$os.env
+      runFromWorkspaceRoot: false
+      internal: true
+  pack-android-debug:
+    extends: android-pack-base
+    command: proto exec --tools-from-config -- boltffi pack android --cargo-arg --locked --cargo-arg --profile --cargo-arg native-dev
+    outputs: [/apps/android/generated/core/debug]
+    options:
+      mergeArgs: replace
+      internal: false
+  pack-android-release:
+    extends: android-pack-base
+    command: proto exec --tools-from-config -- boltffi --overlay boltffi.android-release.toml pack android --release --cargo-arg --locked
+    outputs: [/apps/android/generated/core/release]
+    options:
+      mergeArgs: replace
+      internal: false
+  apple-pack-base:
+    extends: rust-build-base
+    inputs:
+      - "$DEVELOPER_DIR"
+      - "$SDKROOT"
+      - "$MACOSX_DEPLOYMENT_TARGET"
+      - "$IPHONEOS_DEPLOYMENT_TARGET"
+    # Inherit compiler identity inputs from rust-build-base. This check sees
+    # the process toolchain, not the final task-local compiler context.
+    checks:
+      - check: fingerprint
+        script: |
+          set -eu
+          "${RUSTC:-${CARGO_BUILD_RUSTC:-rustc}}" --version --verbose
+          boltffi --version
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          xcrun clang --version
+          env | LC_ALL=C grep -E '^(CC|CXX|AR|CFLAGS|CXXFLAGS|LDFLAGS)_[A-Za-z0-9_.-]+=' | LC_ALL=C sort || true
+        hash: stdout
+    options:
+      os: macos
+      runInCI: false
+      runFromWorkspaceRoot: false
+      internal: true
+  # The default package includes device and simulator slices for Xcode GUI use.
+  pack-apple:
+    extends: apple-pack-base
+    command: boltffi pack apple --cargo-arg --locked --cargo-arg --profile --cargo-arg native-dev
+    outputs: [/apps/ios/Packages/DogsledCore/Generated/bridge]
+    options:
+      mergeArgs: replace
+      internal: false
+  pack-apple-simulator:
+    extends: apple-pack-base
+    command: boltffi --overlay boltffi.apple-simulator.toml pack apple --cargo-arg --locked --cargo-arg --profile --cargo-arg native-dev
+    outputs: [/apps/ios/Packages/DogsledCore/Generated/bridge-simulator]
+    options:
+      mergeArgs: replace
+      internal: false
+  pack-apple-device:
+    extends: apple-pack-base
+    command: boltffi --overlay boltffi.apple-device.toml pack apple --cargo-arg --locked --cargo-arg --profile --cargo-arg native-dev
+    outputs: [/apps/ios/Packages/DogsledCore/Generated/bridge-device]
+    options:
+      mergeArgs: replace
+      internal: false
+  pack-apple-release:
+    extends: apple-pack-base
+    command: boltffi --overlay boltffi.apple-release.toml pack apple --release --cargo-arg --locked
+    outputs: [/apps/ios/Packages/DogsledCore/Generated/bridge-release]
+    options:
+      mergeArgs: replace
+      internal: false
+  test:
+    command: cargo test -p dogsled-core

@@ -1,5 +1,8 @@
 {
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "$schema": "../node_modules/oxlint/configuration_schema.json",
+  // The lint policy of the Pi packages. It lives here, not at the root: Oxlint
+  // allows one config per folder, and the root holds the momokaya template's
+  // `oxlint.config.ts`. Paths are relative to this folder.
   // Every category at error, with no preset. A rule is off only where another
   // enabled rule or a pi requirement contradicts it, and each one says why.
   // Options that only name third-party APIs keep a rule on for this code.
@@ -25,7 +28,7 @@
     "denyWarnings": true,
     "reportUnusedDisableDirectives": "error"
   },
-  "ignorePatterns": ["packages/*/src/generated/**", "packages/pi-dogsled/pi/todo/src/generated/**"],
+  "ignorePatterns": ["*/src/generated/**", "pi-dogsled/pi/todo/src/generated/**"],
   "rules": {
     // Contradicts import/no-default-export, which stays on.
     "import/no-named-export": "off",
@@ -129,16 +132,16 @@
   "overrides": [
     {
       // Node open flags require bitwise composition to avoid blocking on a seed FIFO.
-      "files": ["packages/pi-dogsled/pi/todo/src/source.ts"],
+      "files": ["pi-dogsled/pi/todo/src/source.ts"],
       "rules": { "eslint/no-bitwise": ["error", { "allow": ["|"] }] }
     },
     {
       // pi loads an extension through its default export (docs/extensions.md),
       // and a tool's `execute` has five parameters, the last being the context.
       "files": [
-        "packages/*/src/index.ts",
-        "packages/pi-guardrails/src/pi/index.ts",
-        "packages/pi-dogsled/pi/todo/src/index.ts"
+        "*/src/index.ts",
+        "pi-guardrails/src/pi/index.ts",
+        "pi-dogsled/pi/todo/src/index.ts"
       ],
       "rules": { "import/no-default-export": "off", "eslint/max-params": "off" }
     },
@@ -147,20 +150,20 @@
       // real path of a tool's source. The extension factory is synchronous, so
       // the core loads synchronously.
       "files": [
-        "packages/*/src/wasm.ts",
-        "packages/*/src/config.ts",
-        "packages/*/src/source.ts",
-        "packages/pi-dogsled/pi/todo/src/wasm.ts",
-        "packages/pi-dogsled/pi/todo/src/source.ts"
+        "*/src/wasm.ts",
+        "*/src/config.ts",
+        "*/src/source.ts",
+        "pi-dogsled/pi/todo/src/wasm.ts",
+        "pi-dogsled/pi/todo/src/source.ts"
       ],
       "rules": { "import/no-nodejs-modules": "off", "node/no-sync": "off" }
     },
     {
       // The test makes a real symlink, the case `source.ts` exists for.
       "files": [
-        "packages/pi-dogsled/pi/todo/src/source.test.ts",
-        "packages/pi-dogsled/pi/todo/src/import-fixture.ts",
-        "packages/pi-tiers/src/source.test.ts"
+        "pi-dogsled/pi/todo/src/source.test.ts",
+        "pi-dogsled/pi/todo/src/import-fixture.ts",
+        "pi-tiers/src/source.test.ts"
       ],
       "rules": { "import/no-nodejs-modules": "off" }
     },
@@ -170,7 +173,7 @@
       // follows the policies it encodes. The style and structure rules below
       // are off for it; the correctness, type-aware, and unsafe-type rules
       // stay on.
-      "files": ["packages/pi-guardrails/src/**/*.ts"],
+      "files": ["pi-guardrails/src/**/*.ts"],
       "rules": {
         "eslint/capitalized-comments": "off",
         "eslint/complexity": "off",
@@ -223,7 +226,7 @@
     },
     {
       // Its table-driven tests run real Git and shfmt in loops.
-      "files": ["packages/pi-guardrails/src/**/*.test.ts"],
+      "files": ["pi-guardrails/src/**/*.test.ts"],
       "plugins": ["vitest"],
       "rules": {
         "eslint/no-await-in-loop": "off",

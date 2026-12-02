@@ -1,0 +1,3 @@
+// Supply deployment URLs and the public Auth key through Xcode build settings.
+APP_API_URL = $(DEPLOY_API_URL)
+APP_AUTH_URL = $(DEPLOY_AUTH_URL)

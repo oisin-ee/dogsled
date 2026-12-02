@@ -1,0 +1,21 @@
+# Shared Moon workspace policy for Momokaya applications.
+# Copier manages this file. A generated project extends it from
+# `.moon/workspace.yml`, which keeps the project's own project mappings.
+$schema: https://moonrepo.dev/schemas/workspace.json
+versionConstraint: "=2.6.1"
+experiments:
+  casOutputsCache: true
+cache:
+  unstable_sharedWorktreeCache: true
+  # Per-repository local budget; hosts may set MOON_CACHE_CAS_MAX_SIZE.
+  cas:
+    maxSize: 10gb
+vcs:
+  defaultBranch: main
+  hooks:
+    pre-commit:
+      - env -u GIT_DIR moon run :#precommit --affected --status staged
+pipeline:
+  syncProjects: false
+  killProcessThreshold: 0
+telemetry: false

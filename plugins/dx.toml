@@ -1,7 +1,9 @@
 format = "2"
 
+# The Dioxus CLI from its release binaries. A source build of `dioxus-cli`
+# takes many minutes on each new machine.
 [metadata]
-name = "Dioxus CLI (dx)"
+name = "dx"
 type = "command-line"
 
 [resolve]
