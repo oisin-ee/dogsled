@@ -9,7 +9,8 @@ dogsled lead owner/name "Plan the next release" --json
 
 The repository argument is a GitHub slug, such as `oisin-ee/dogsled`. Paths and repository URLs are not valid arguments.
 
-Dogsled chooses the reachable fleet host with the most free room from the service publication. You do not select a host.
+By default, Dogsled chooses the reachable fleet host with the most free room from the service publication.
+In the portal, use **Location** to choose a host instead. Dogsled does not switch hosts if that host becomes unavailable.
 The score and tie breakers match worker placement. Leads do not use capacity, reservations, or the queue.
 When every reachable host exceeds its admission limit, Dogsled still chooses the host with the most room.
 An unavailable publication or a fleet without published headroom returns an error.
@@ -36,6 +37,9 @@ The tool returns the same lead result as the CLI.
 ```json
 {"repo":"owner/name","prompt":"Plan the next release"}
 ```
+
+Set the optional `host` field to a published host label for explicit placement. Omit it for automatic placement.
+An unknown label returns `400`. A known host without reachable headroom data returns `503`.
 
 The request must include one `Idempotency-Key` header with 1 to 128 visible ASCII characters.
 The endpoint returns `202 Accepted` as soon as it saves the request. The response contains a lead start receipt, not the prompt.

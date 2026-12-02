@@ -7,8 +7,8 @@ import { readFile } from "node:fs/promises";
 import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI, ExtensionContext, ToolCallEvent, ToolCallEventResult } from "@earendil-works/pi-coding-agent";
 import { Key } from "@earendil-works/pi-tui";
-import { openInBrowser, type PortalClient, portalUrl, sleep, startOneShot } from "./portal-client.ts";
-import { ServeClient, ServeDown } from "./serve-client.ts";
+import { type PortalClient, portalUrl, sleep } from "./portal-client.ts";
+import { ServeClient } from "./serve-client.ts";
 
 /** The custom message the framing note joins the conversation as. */
 const PLAN_MODE_MESSAGE = "dogsled:plan-mode";
@@ -106,28 +106,25 @@ function planningBlock(event: ToolCallEvent, cwd: string): string | undefined {
 	return undefined;
 }
 
-interface ReviewCreated { id: string; revision: number; approved?: boolean }
+interface ReviewCreated { id: string; revision: number }
 
 /** The plan-mode state of one Pi session. */
 export class PlanMode {
 	private readonly pi: PlanHost;
 	private readonly client: PortalClient;
-	private readonly open: (url: string) => void;
 	private readonly approved: (plan: PlanApproved, ctx: ExtensionContext) => void;
 	private planning = false;
 	private framed = false;
 	private watching: AbortController | undefined;
-	private readonly pending = new Set<AbortController>();
 	/** The reviews this session already delivered, so a reconnect never delivers one twice. */
 	private readonly delivered = new Set<string>();
 	/** The reviews the portal acknowledged. A review that was delivered but not acked is acked again, not delivered again. */
 	private readonly acked = new Set<string>();
 
-	constructor(pi: PlanHost, approved: (plan: PlanApproved, ctx: ExtensionContext) => void, client: PortalClient = new ServeClient(), open: (url: string) => void = openInBrowser) {
+	constructor(pi: PlanHost, approved: (plan: PlanApproved, ctx: ExtensionContext) => void, client: PortalClient = new ServeClient()) {
 		this.pi = pi;
 		this.approved = approved;
 		this.client = client;
-		this.open = open;
 	}
 
 	/** Whether the model is planning. */
@@ -163,48 +160,19 @@ export class PlanMode {
 	}
 
 	/** Send a plan to the portal and start waiting for its decision. */
-	async submit(filePath: string, ctx: ExtensionContext): Promise<(ReviewCreated & { url: string }) | { fallback: true }> {
+	async submit(filePath: string, ctx: ExtensionContext): Promise<ReviewCreated & { url: string }> {
 		const path = isAbsolute(filePath) ? filePath : resolve(ctx.cwd, filePath);
 		const content = await readFile(path, "utf8");
-		let created: ReviewCreated;
-		try {
-			created = await this.client.json<ReviewCreated>("POST", "/api/reviews", {
-				path, content, pane: process.env["HERDR_PANE_ID"] ?? "",
-				session: ctx.sessionManager.getSessionId(), cwd: ctx.cwd,
-			});
-		} catch (error) {
-			if (!(error instanceof ServeDown)) throw error;
-			await this.fallback(path, ctx);
-			return { fallback: true };
-		}
+		const created = await this.client.json<ReviewCreated>("POST", "/api/reviews", {
+			path, content, pane: process.env["HERDR_PANE_ID"] ?? "",
+			session: ctx.sessionManager.getSessionId(), cwd: ctx.cwd,
+		});
 		const id = typeof created?.id === "string" ? created.id : "";
 		const revision = Number(created?.revision);
 		if (!id || !Number.isFinite(revision)) throw new Error("dogsled web did not return a review id and revision");
 		const url = portalUrl(`/?review=${encodeURIComponent(id)}`, this.client.env);
-		// A plan that autonomous mode approved waits for nobody, so it opens no browser tab.
-		if (revision === 1 && created.approved !== true) this.open(url);
 		this.watch(ctx);
 		return { id, revision, url };
-	}
-
-	/** Start a temporary review server without holding the tool call open. */
-	private async fallback(path: string, ctx: ExtensionContext): Promise<void> {
-		const controller = new AbortController();
-		this.pending.add(controller);
-		const command = startOneShot([
-			"review", "--file", path, "--pane", process.env["HERDR_PANE_ID"] ?? "",
-			"--session", ctx.sessionManager.getSessionId(), "--cwd", ctx.cwd,
-		], this.client.env, controller.signal);
-		try { await command.started; }
-		catch (error) { this.pending.delete(controller); throw error; }
-		void command.result.then(stdout => this.decision(stdout, ctx, false))
-			.catch(error => {
-				if (!controller.signal.aborted) {
-					const message = `Plan review did not finish: ${error instanceof Error ? error.message : String(error)}`;
-					this.pi.sendUserMessage(message, ctx.isIdle() ? undefined : { deliverAs: "steer" });
-				}
-			})
-			.finally(() => { this.pending.delete(controller); });
 	}
 
 	/** Hold one decisions stream open until the session ends. */
@@ -220,8 +188,6 @@ export class PlanMode {
 	stopWatching(): void {
 		this.watching?.abort();
 		this.watching = undefined;
-		for (const controller of this.pending) controller.abort();
-		this.pending.clear();
 	}
 
 	private async stream(session: string, signal: AbortSignal, ctx: ExtensionContext): Promise<void> {
@@ -245,17 +211,13 @@ export class PlanMode {
 	}
 
 	/** Deliver one decision, acknowledge it, and hand the approved plan on. */
-	async decision(payload: string, ctx: ExtensionContext, acknowledge = true): Promise<void> {
+	async decision(payload: string, ctx: ExtensionContext): Promise<void> {
 		let decision: Partial<Decision> | null;
 		try { decision = JSON.parse(payload) as Partial<Decision> | null; }
-		catch {
-			if (!acknowledge) throw new Error("dogsled review returned invalid decision JSON");
-			return;
-		}
+		catch { return; }
 		if (!decision || typeof decision.review_id !== "string" || !decision.review_id
 			|| (decision.decision !== "approved" && decision.decision !== "changes_requested")
 			|| typeof decision.path !== "string" || typeof decision.message !== "string" || typeof decision.plan_content !== "string") {
-			if (!acknowledge) throw new Error("dogsled review returned an unexpected decision shape");
 			return;
 		}
 		const review = decision.review_id;
@@ -279,20 +241,19 @@ export class PlanMode {
 				this.stop();
 			}
 		}
-		// The one-shot command acknowledges its own decision before exiting.
-		if (!acknowledge || this.acked.has(review)) return;
+		if (this.acked.has(review)) return;
 		await this.client.json<unknown>("POST", `/api/decisions/${encodeURIComponent(review)}/ack`).catch(() => undefined);
 		this.acked.add(review);
 	}
 }
 
 /** Register the plan mode: the submit tool, the command, and the shortcut. */
-export function registerPlanMode(pi: ExtensionAPI, approved: (plan: PlanApproved, ctx: ExtensionContext) => void, client: PortalClient = new ServeClient(), open: (url: string) => void = openInBrowser): PlanMode {
-	const mode = new PlanMode(pi, approved, client, open);
+export function registerPlanMode(pi: ExtensionAPI, approved: (plan: PlanApproved, ctx: ExtensionContext) => void, client: PortalClient = new ServeClient()): PlanMode {
+	const mode = new PlanMode(pi, approved, client);
 	pi.registerTool({
 		name: "submit_plan",
 		label: "Submit plan",
-		description: "Send the plan file to the portal for review. Write the plan as one markdown file in the working directory, then call this with its path. The decision arrives later as a message.",
+		description: "Send the plan file to the Dogsled inbox without opening a browser tab. Write the plan as one markdown file in the working directory, then call this with its path. The decision arrives later as a message.",
 		promptSnippet: "Send a written plan for review and wait for the decision.",
 		parameters: {
 			type: "object",
@@ -305,7 +266,7 @@ export function registerPlanMode(pi: ExtensionAPI, approved: (plan: PlanApproved
 			if (typeof filePath !== "string" || !filePath) throw new Error("submit_plan needs the path of the plan file");
 			const review = await mode.submit(filePath, ctx);
 			return {
-				content: [{ type: "text", text: `${"fallback" in review ? "Started a review in a browser tab" : `Pushed as revision ${review.revision}: ${review.url}`}; the decision arrives later as a message; end your turn.` }],
+				content: [{ type: "text", text: `Submitted revision ${review.revision}: ${review.url}. The decision arrives later as a message; end your turn.` }],
 				details: review,
 			};
 		},

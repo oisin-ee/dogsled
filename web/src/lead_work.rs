@@ -290,7 +290,9 @@ pub(crate) fn decision_body(decision: &RepositoryDecision) -> Option<CreateLeadB
         let count = commit_count(branch.ahead);
         let _ = writeln!(prompt, "- {} on {}: {count}", branch.name, branch.host);
     }
-    Some(crate::api::create_lead_body(slug, &prompt, None, None))
+    Some(crate::api::create_lead_body(
+        slug, &prompt, None, None, None,
+    ))
 }
 
 /// Every branch of the card must be recorded in this origin's ledger, or none is offered.

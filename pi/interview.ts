@@ -1,11 +1,9 @@
 // Interviews live in the portal inbox. The owner opens the portal; asking a
 // question never opens a browser or starts a temporary form server.
 import { readFileSync } from "node:fs";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { AgentToolResult, AgentToolUpdateCallback, ExtensionAPI, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import { type PortalClient, PortalDown, portalUrl, sleep, startOneShot } from "./portal-client.ts";
+import { type PortalClient, PortalDown, portalUrl, sleep } from "./portal-client.ts";
 import { ServeClient, ServeDown } from "./serve-client.ts";
 
 /** How long the tool waits between two polls for the answers, and before it reconnects. */
@@ -243,22 +241,16 @@ export class InterviewTool {
 		if (params.timeout !== undefined && (!Number.isFinite(params.timeout) || params.timeout < 1 || params.timeout > 2_147_483)) {
 			throw new Error("Interview timeout must be between 1 and 2147483 seconds.");
 		}
-		let response: Response;
-		try {
-			let form = file;
-			if (this.hasLocalImages(file["questions"])) {
-				const status = await this.client.json<{ autonomous?: unknown }>("GET", `/api/questions/autonomy?pane=${encodeURIComponent(pane)}`, undefined, signal);
-				if (status?.autonomous === true) return interviewResult(autonomousOutcome());
-				if (status?.autonomous !== false) throw new Error("dogsled did not return the interview autonomy status");
-				form = await this.uploadMedia(file, cwd, signal);
-			}
-			response = await this.client.request("POST", "/api/questions", {
-				body: { questions: form, pane, session, cwd }, signal,
-			});
-		} catch (error) {
-			if (!(error instanceof ServeDown)) throw error;
-			return this.fallback(file, params, cwd, pane, session, signal);
+		let form = file;
+		if (this.hasLocalImages(file["questions"])) {
+			const status = await this.client.json<{ autonomous?: unknown }>("GET", `/api/questions/autonomy?pane=${encodeURIComponent(pane)}`, undefined, signal);
+			if (status?.autonomous === true) return interviewResult(autonomousOutcome());
+			if (status?.autonomous !== false) throw new Error("dogsled did not return the interview autonomy status");
+			form = await this.uploadMedia(file, cwd, signal);
 		}
+		const response = await this.client.request("POST", "/api/questions", {
+			body: { questions: form, pane, session, cwd }, signal,
+		});
 		if (!response.ok) {
 			const detail = (await response.text()).trim();
 			if (response.status === 409) {
@@ -295,32 +287,6 @@ export class InterviewTool {
 			};
 		}
 		return interviewResult(await answer, url);
-	}
-
-	/** Keep the existing CLI one-shot transport when this host has no serve. */
-	private async fallback(file: QuestionsFile, params: { timeout?: number; async?: boolean }, cwd: string, pane: string, session: string, signal: AbortSignal | undefined): Promise<AgentToolResult<InterviewDetails>> {
-		const directory = await mkdtemp(join(tmpdir(), "dogsled-interview-"));
-		const path = join(directory, "questions.json");
-		await writeFile(path, JSON.stringify(file));
-		const own = new AbortController();
-		const operation = params.async || !signal ? own.signal : AbortSignal.any([own.signal, signal]);
-		const args = ["interview", "--file", path, "--pane", pane, "--session", session, "--cwd", cwd];
-		args.push("--timeout", params.timeout === undefined ? "0" : String(Math.ceil(params.timeout)));
-		const command = startOneShot(args, this.client.env, operation);
-		const answer = command.result.then(text => this.outcome(JSON.parse(text)))
-			.catch((error): Outcome => {
-				if (!operation.aborted) throw error;
-				return { status: "aborted", responses: [], text: "Interview was aborted." };
-			})
-			.finally(async () => { this.pending.delete(own); await rm(directory, { recursive: true, force: true }); });
-		this.pending.set(own, answer);
-		try { await command.started; } catch (error) { await answer.catch(() => undefined); throw error; }
-		if (params.async) {
-			void answer.then(outcome => { if (!own.signal.aborted) this.deliver(`Interview ${outcome.status}.\n\n${outcome.text}`); })
-				.catch(error => { if (!own.signal.aborted) this.deliver(`Interview did not finish: ${String(error)}`); });
-			return { content: [{ type: "text", text: "The one-shot interview is open. Its outcome arrives later; keep working and do not poll." }], details: { status: "started", responses: [], url: "" } };
-		}
-		return interviewResult(await answer);
 	}
 
 	/** Finish withdrawal before the extension runtime exits or is replaced. */

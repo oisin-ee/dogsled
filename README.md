@@ -147,8 +147,8 @@ A partial publication can leave conflicting assets and requires review before a 
 ## Web portal
 
 Run the portal with `dogsled web`, then open `http://127.0.0.1:7465`.
-The server listens only on the loopback address.
-The port defaults to 7465. Set `[web] port` in `dogsled.toml`, or pass `dogsled web --port PORT`.
+The browser entrance listens only on the loopback address.
+The port defaults to 7465. Set `[web] port` in the Dogsled host config, or pass `dogsled web --port PORT`.
 If the portal uses another port, set `DOGSLED_WEB_PORT` for Pi so its links open the correct portal.
 
 Pi sessions send activity, model settings, interviews, plan reviews, and images to their own host's `dogsled serve`.
@@ -164,14 +164,28 @@ After an update, `serve` restarts itself before new Pi sessions need it. A runni
 The portal creates its token at `~/.local/state/dogsled/web/token`, or `$DOGSLED_STATE/web/token` with a custom state directory.
 Only the owner can read the token file. Older Pi sessions still use the unqualified portal routes with this Bearer credential.
 The private `serve` socket needs no token.
+
+For a trusted gateway, set a separate port in the Dogsled host config (`~/.config/dogsled/config.toml` by default):
+
+```toml
+[web]
+gateway_port = 7466
+```
+
+Leave `gateway_port` unset to disable this entrance. When set, `dogsled web` also listens on `127.0.0.1:7466` in this example.
+The gateway must send `Authorization: Bearer <token>` on every request, including the `/api/live` WebSocket upgrade.
+Missing or invalid credentials get HTTP 401. The browser entrance keeps its existing Host and Origin checks.
+Keep the gateway listener private. Use an encrypted private transport for any traffic that leaves the host.
+
 Release archives include `dev.dogsled.web.plist` for the macOS login service.
 It runs `dogsled web`, and launchd starts it again after it exits.
 
-If `serve` cannot be reached, Pi falls back to the one-shot interview or review command.
-These temporary servers listen on the session host, so a remote fallback is not available through the Mac portal.
-`dogsled interview --file questions.json` opens a temporary server and prints the answers as JSON.
-`dogsled review --file plan.md --pane PANE --session SESSION --cwd DIR` opens a temporary server and prints the decision as JSON.
-Both commands close their server after the interaction ends.
+Pi sends plans and questions to the existing portal inbox. Neither submission opens a browser tab.
+If Pi cannot reach `dogsled serve`, it reports the error instead of starting a separate portal.
+
+For a standalone interview or review, run `dogsled interview --file questions.json` or `dogsled review --file plan.md --pane PANE --session SESSION --cwd DIR`.
+The command prints a temporary URL to stderr. Open it manually in your existing tab.
+After the interaction, the command prints the result as JSON to stdout and closes its server.
 
 ## Commands
 

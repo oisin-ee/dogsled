@@ -128,7 +128,7 @@ Each glyph has an `aria-label`.
 | Kind | Glyph | Where |
 | --- | --- | --- |
 | `reply` | Blue unread dot | Right edge of the row |
-| `ask` | Yellow disc with `?` | Needs you card with an **Answer** button, lead row, pinned reply |
+| `ask` | Yellow disc with `?` | Needs you card, lead row, pinned reply |
 | `blocked` | Yellow square with `!` | Needs you card, Workers tab, pinned reply |
 | `waiting` | Green ring with a centre dot, and one pip for each worker | Lead row, Now panel, pinned reply |
 | `done` | Indigo disc with a check | Workers tab Done group, lead row, pinned reply |

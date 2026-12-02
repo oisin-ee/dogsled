@@ -297,15 +297,15 @@ async function until(condition: () => boolean): Promise<void> {
 	assert.ok(condition(), "the background operation completed");
 }
 
-for (const async of [false, true]) test(`an unreachable portal reports the problem without a fallback (async=${async})`, async t => {
+for (const async of [false, true]) test(`an unreachable serve reports the problem without a fallback (async=${async})`, async t => {
 	const dir = mkdtempSync(join(tmpdir(), "dogsled-no-fallback-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const calls = join(dir, "launched");
 	for (const name of ["dogsled", "open", "xdg-open"]) {
 		writeFileSync(join(dir, name), `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(calls)}, 'launched');`, { mode: 0o755 });
 	}
-	const tool = new InterviewTool(new PortalClient({ PATH: dir, DOGSLED_STATE: join(dir, "missing") }));
-	await assert.rejects(() => tool.run({ questions, async }, context(), undefined), /dogsled web is not running/);
+	const tool = new InterviewTool(new ServeClient({ PATH: dir, DOGSLED_STATE: dir }));
+	await assert.rejects(() => tool.run({ questions, async }, context(), undefined), /dogsled serve is not running/);
 	assert.equal(existsSync(calls), false);
 });
 

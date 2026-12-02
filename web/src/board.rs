@@ -19,13 +19,14 @@ pub struct Navigation {
 
 #[derive(Clone, PartialEq)]
 pub struct NavigationRepo {
+    pub(crate) starting: Vec<crate::new_lead::LeadThread>,
     pub repository: Option<String>,
     pub rows: Vec<NavigationRow>,
 }
 
 impl NavigationRepo {
     pub fn agent_count(&self) -> usize {
-        self.rows.len()
+        self.rows.len() + self.starting.len()
     }
 }
 
@@ -47,6 +48,15 @@ pub struct NavigationRow {
 }
 
 impl NavigationRow {
+    pub(crate) fn represents(&self, view: &portal_types::agents::LeadStartView) -> bool {
+        if let Some(id) = &self.lead_id {
+            return id == &view.id;
+        }
+        view.address.as_ref().is_some_and(|address| {
+            self.host == address.host && self.pane.as_ref() == Some(&address.pane)
+        })
+    }
+
     pub fn address(&self) -> Option<AgentAddress> {
         Some(AgentAddress {
             host: self.host.clone(),
@@ -170,7 +180,12 @@ pub fn navigation_groups(
                 pips: Vec::new(),
             });
     }
-    navigation.repos.sort_by_cached_key(|repo| {
+    sort_repos(&mut navigation.repos);
+    navigation
+}
+
+fn sort_repos(repos: &mut [NavigationRepo]) {
+    repos.sort_by_cached_key(|repo| {
         repo.repository
             .as_deref()
             .map_or((true, String::new(), String::new()), |repository| {
@@ -181,7 +196,32 @@ pub fn navigation_groups(
                 )
             })
     });
-    navigation
+}
+
+impl Navigation {
+    /// A locally submitted conversation belongs in its repository before inventory knows its pane.
+    pub(crate) fn add_starting(&mut self, threads: Vec<crate::new_lead::LeadThread>) {
+        if threads.is_empty() {
+            return;
+        }
+        for thread in threads.into_iter().rev() {
+            if let Some(view) = thread.view()
+                && !matches!(
+                    view.state,
+                    portal_types::agents::LeadStartState::Failed
+                        | portal_types::agents::LeadStartState::Uncertain
+                )
+            {
+                for repo in &mut self.repos {
+                    repo.rows.retain(|row| !row.represents(view));
+                }
+            }
+            let group = repository_group(&mut self.repos, Some(thread.repository.clone()));
+            group.starting.push(thread);
+        }
+        self.repos.retain(|repo| repo.agent_count() > 0);
+        sort_repos(&mut self.repos);
+    }
 }
 
 /// Give each waiting lead one pip per member of its team.
@@ -266,6 +306,7 @@ fn repository_group(
         .position(|group| group.repository == repository)
         .unwrap_or_else(|| {
             groups.push(NavigationRepo {
+                starting: Vec::new(),
                 repository,
                 rows: Vec::new(),
             });
@@ -329,7 +370,12 @@ fn folder(cwd: &str) -> Option<&str> {
 }
 
 #[component]
-pub fn RepoGroup(group: NavigationRepo, #[props(default)] active_lead: Option<String>) -> Element {
+pub fn RepoGroup(
+    group: NavigationRepo,
+    #[props(default)] active_lead: Option<String>,
+    #[props(default)] active_start: Option<String>,
+    #[props(default)] on_start: EventHandler<String>,
+) -> Element {
     let repository = group.repository.as_deref();
     let group_name = repository.map(repository_name).unwrap_or("Other");
     let count = group.agent_count();
@@ -337,6 +383,26 @@ pub fn RepoGroup(group: NavigationRepo, #[props(default)] active_lead: Option<St
         SidebarGroup {
             SidebarGroupLabel { title: repository.unwrap_or("Leads without a repository"), span { "{group_name}" } span { "{count}" } }
             SidebarGroupContent { SidebarMenu {
+                for thread in group.starting {
+                    { let active = active_start.as_ref() == Some(&thread.key);
+                      let title = thread.title();
+                      let (label, _) = thread.status();
+                      let key = thread.key;
+                      rsx! { SidebarMenuItem { key: "{key}",
+                        SidebarMenuButton { is_active: active, title: "{title}", "data-lead-row": true,
+                            r#as: move |attributes: Vec<Attribute>| {
+                                let key = key.clone();
+                                rsx! { button { r#type: "button", aria_current: active.then_some("true"),
+                                    onclick: move |_| on_start.call(key.clone()), ..attributes,
+                                    span { class: "agent-dot", "data-status": "muted", aria_hidden: "true" }
+                                    span { class: "agent-label", span { class: "agent-title", "{title}" } }
+                                    span { class: "agent-now", "{label}" }
+                                } }
+                            }
+                        }
+                      } }
+                    }
+                }
                 for row in group.rows { SidebarMenuItem { key: "{row.host}:{row.pane:?}", NavigationAgent { row, active_lead: active_lead.clone() } } }
             } }
         }
