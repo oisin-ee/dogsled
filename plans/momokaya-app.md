@@ -223,24 +223,33 @@ sign-in. The loopback entrance never answers 401, so the desktop never sees sign
 
 ### Wireframes
 
-[`momokaya-app.squig.json`](momokaya-app.squig.json) holds the screens of the new shell: nine screens, each at
-390 × 844 and at 1440 × 900. Each frame is also a named variation (`p1` to `p9`, `d1` to `d9`). Open it with
+[`momokaya-app.squig.json`](momokaya-app.squig.json) holds the screens of the new shell: ten phone frames at 390 × 844
+(`p1` to `p10`) and two desktop frames at 1440 × 900 (`d1`, `d2`). Each frame is also a named variation. Open it with
 `pnpm squig serve <absolute path>` from a Squig checkout. No slice starts before the owner approves its frames.
 
-The nine desktop frames redraw the portal as it is on `main` (`95c62901`, with #540 and #542), from its source and from the
-running portal (v0.46.0) at 1440 × 900. Two things in them are new: sign-in, and Home as the composer with "Since you left" (decision 19).
+The source is `web/src` on `main` (decision 19). A source review of the first redraw (`briefs/momokaya-canvas-review.md`)
+found 5 P1 and 39 P2 defects, and this canvas corrects them. Every label in a frame is in `web/src`, except in the
+three new things: the phone layout, sign-in, and Home as the composer.
+
+The portal on `main` is the desktop layout, and the new shell moves the `web/src` components unchanged. So the
+canvas draws only the two desktop screens that `main` lacks: sign-in (`d1`), and Home as the composer with "Since you
+left" (`d2`, owner decision of 2026-11-27, not built). On `main` today, the composer and the repository decision cards
+are separate views: "Select a lead" with the cards, and + New for the composer.
 
 The portal has no phone layout: at 390 px its list does not fold and the thread is cut off. So the phone frames are
-new proposals:
+new proposals, built from the components and words of `main`:
 
 - One column. The bar stays on top. The composer or the decision bar is docked at the bottom. Only the middle scrolls.
-- Home is the list of the desktop: Needs you, then the leads by repository, then the repository decisions. The
-  composer is docked under it.
-- The bar keeps the need-you count. Hosts opens a sheet with the three meters. Metrics and the Autonomous switch move
-  into a menu.
-- The panel tabs join Chat in one row, as `main` already does at a narrow width. "Now" is one line under them.
-- In a thread, the Autonomous switch, the Herdr control and Close session move into a menu.
-- "Your notes" of a plan is a tab, and a note also shows under its line.
+- Home (`p2`) is the list of the desktop: Needs you, then the leads by repository in name order. The docked composer
+  is the New view of `main`, with the repository combobox, model, effort, location, attach, and the likely host.
+- The bar keeps the need-you count. Hosts opens a sheet with the meters and the details of a delayed host (`p9`).
+- The bar menu holds Metrics and the fleet Autonomous switch. The thread menu (`···`) holds the agent's Autonomous
+  switch, Interrupt, Herdr, Close session, and "Show conversation" while a form is open (`p10`).
+- The panel tabs join Chat in one row, and Now sits above the composer, as `main` does at a narrow width.
+- Before a lead is bound (`p3`), the screen shows only its title and the pending record, as `main` does.
+- A question form takes the place of Chat (`p5`). A plan review has its own header, with the Plan and Notes tabs and
+  the note for the whole plan in its footer (`p6`).
+- A lead on a delayed host is last known: Now says Disconnected, and its composer and actions are disabled (`p9`).
 
 ## Units
 
@@ -274,12 +283,13 @@ time: the gateway (G1, G2, I1) and the core and web shell (F1, F2, S1).
 ### W1. Wireframes
 
 - Draw `plans/momokaya-app.squig.json` with the `squig` skill, from the portal on `main` (decision 19).
-- Frames: sign-in, home, start a lead, lead at work, question, plan review, a lead's team, a finished lead, and
-  hosts with one delayed. Each has a phone frame and a desktop frame.
+- Frames: on the phone, sign-in, home, start a lead, lead at work, question, plan review, a lead's team, a finished
+  lead, hosts with one delayed, and the two menus. On the desktop, sign-in and Home as the composer only.
 - Check: the owner approves the canvas in the editor. The approved file is committed beside this plan.
-- State, 2026-12-02: redrawn after the owner's correction, 18 frames, 976 nodes. No text overflows, and no frame
-  clips its content (`squig_measure_text`, and a bounds check of every node against its frame). The owner has not
-  approved it yet.
+- State, 2026-12-03: corrected from the source review (`briefs/momokaya-canvas-review.md`). The desktop frames that
+  redrew `main` (d3 to d9) are deleted, and a phone frame for the menus is added: 12 frames, 461 nodes. No text
+  overflows, no node leaves its frame, and no two nodes overlap (`squig_measure_text` and a bounds check). The owner
+  has not approved it yet.
 
 ### B1. Gateway entrance
 
