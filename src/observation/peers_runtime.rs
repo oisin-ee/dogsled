@@ -497,11 +497,12 @@ impl Driver<'_> {
 
     fn once(&self) {
         let mut ingestion = Ingestion::default();
+        let retry = self.dirty.take_peer(&self.host.id);
         let now = now_ms();
         let result = crate::store::observing(|| {
             ingestion.refresh(self.fleet, self.host, now, self.interests(now)?, false)
         });
-        self.publish(&mut ingestion, result, self.dirty.take_peer(&self.host.id));
+        self.publish(&mut ingestion, result, retry);
     }
 
     pub(super) fn run(&self, mut start: impl FnMut() -> Result<Start>) {
@@ -537,6 +538,9 @@ impl Driver<'_> {
                     crate::store::observing(|| ingestion.disconnected(self.fleet, self.host, now));
                 self.publish(&mut ingestion, result, retry.take());
             }
+        }
+        if let Some(token) = retry {
+            self.dirty.finish_peer(&self.host.id, &token);
         }
         self.channels.remove(self.host);
     }
@@ -647,7 +651,7 @@ impl Driver<'_> {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let previous = state.sources.get(&self.host.id).cloned();
         if let Some(source) = &mut ingestion.source {
-            receipt(source, previous.as_ref(), retry);
+            receipt(source, previous.as_ref(), retry.clone());
         }
         state.cached.clone_from(&ingestion.cached);
         let ownership_changed = state.ownership != ingestion.ownership;
@@ -667,6 +671,9 @@ impl Driver<'_> {
         state.gaps = gaps;
         if let Some(source) = &ingestion.source {
             state.sources.insert(self.host.id.clone(), source.clone());
+        }
+        if let Some(token) = retry {
+            self.dirty.finish_peer(&self.host.id, &token);
         }
         if result.as_ref().is_ok_and(|changed| *changed)
             || previous.as_ref() != ingestion.source.as_ref()

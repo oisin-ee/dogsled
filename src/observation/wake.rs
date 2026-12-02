@@ -29,17 +29,29 @@ pub(crate) fn notify(ledger: &Ledger) {
     }
 }
 
-/// One pending canonical attempt per host. Enqueue and worker take share this lock.
+/// One pending and one active attempt per canonical peer. Only its observer takes work.
 #[derive(Debug, Default)]
-pub(crate) struct PeerRetries(std::sync::Mutex<BTreeMap<String, String>>);
+pub(crate) struct PeerRetries(std::sync::Mutex<BTreeMap<String, PeerRetry>>);
+
+#[derive(Debug, Default)]
+struct PeerRetry {
+    pending: Option<String>,
+    active: Option<String>,
+}
 
 impl PeerRetries {
-    pub(crate) fn enqueue(&self, host: String) -> String {
-        self.0
+    pub(crate) fn enqueue(&self, host: String, join_active: bool) -> String {
+        let mut retries = self
+            .0
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .entry(host)
-            .or_insert_with(crate::ledger::new_id)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let retry = retries.entry(host).or_default();
+        if join_active && let Some(token) = &retry.active {
+            return token.clone();
+        }
+        retry
+            .pending
+            .get_or_insert_with(crate::ledger::new_id)
             .clone()
     }
 
@@ -47,16 +59,44 @@ impl PeerRetries {
         self.0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .keys()
-            .cloned()
+            .iter()
+            .filter(|(_, retry)| retry.pending.is_some() && retry.active.is_none())
+            .map(|(host, _)| host.clone())
             .collect()
     }
 
     pub(crate) fn take(&self, host: &str) -> Option<String> {
-        self.0
+        let mut retries = self
+            .0
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(host)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let retry = retries.get_mut(host)?;
+        if retry.active.is_some() {
+            return None;
+        }
+        let token = retry.pending.take()?;
+        retry.active = Some(token.clone());
+        Some(token)
+    }
+
+    /// Release only the attempt the worker completed, without clearing a queued successor.
+    pub(crate) fn finish(&self, host: &str, token: &str) -> bool {
+        let mut retries = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(retry) = retries.get_mut(host) else {
+            return false;
+        };
+        if retry.active.as_deref() != Some(token) {
+            return false;
+        }
+        if retry.pending.is_some() {
+            retry.active = None;
+            return true;
+        }
+        retries.remove(host);
+        false
     }
 }
 
@@ -76,8 +116,8 @@ impl Dirty {
         }
     }
 
-    pub(crate) fn retry_peer(&self, host: String) -> String {
-        let token = self.peers.enqueue(host);
+    pub(crate) fn retry_peer(&self, host: String, join_active: bool) -> String {
+        let token = self.peers.enqueue(host, join_active);
         self.mark(PEERS);
         token
     }
@@ -87,9 +127,15 @@ impl Dirty {
         self.peers.hosts()
     }
 
-    /// Shares the enqueue lock: arrivals after this take belong to the next attempt.
+    /// Shares the enqueue lock: portal requests can join this attempt until it finishes.
     pub(crate) fn take_peer(&self, host: &str) -> Option<String> {
         self.peers.take(host)
+    }
+
+    pub(crate) fn finish_peer(&self, host: &str, token: &str) {
+        if self.peers.finish(host, token) {
+            self.mark(PEERS);
+        }
     }
 
     pub(crate) fn mark(&self, domains: u8) {
@@ -321,6 +367,8 @@ mod tests {
         assert_eq!(dirty.take_peer("peer"), Some(first.clone()));
         let third = client.retry("peer").unwrap();
         assert_ne!(first, third);
+        assert_eq!(dirty.take_peer("peer"), None);
+        dirty.finish_peer("peer", &first);
         assert_eq!(dirty.take_peer("peer"), Some(third));
         assert_eq!(dirty.take_peer("peer"), None);
         drop(server);

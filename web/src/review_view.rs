@@ -6,14 +6,13 @@ use std::ops::Range;
 use dioxus::prelude::*;
 use dioxus_primitives::dioxus_attributes::attributes;
 use futures_util::StreamExt;
-use gloo_net::http::{Request, RequestBuilder, Response};
+use gloo_net::http::{Request, RequestBuilder};
 use js_sys::wasm_bindgen::JsCast;
 use portal_types::reviews::{
     Annotation, AnnotationsBody, ApproveBody, ChangeKind, Decision, DiffView, GeneralBody, Review,
     plan_title,
 };
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd, html};
-use serde::de::DeserializeOwned;
 
 use dioxus_icons::lucide::{Pencil, Trash, X};
 
@@ -38,29 +37,17 @@ fn segment(value: &str) -> String {
     api::encode(value)
 }
 
-async fn response<T: DeserializeOwned>(response: Response) -> Result<T, String> {
-    if !response.ok() {
-        let status = response.status();
-        let body = response.json::<serde_json::Value>().await.ok();
-        return Err(body
-            .as_ref()
-            .and_then(|body| body["error"].as_str())
-            .map_or_else(
-                || format!("The review request failed ({status}). Try again."),
-                str::to_owned,
-            ));
-    }
-    response.json().await.map_err(|error| error.to_string())
-}
-
-async fn get<T: DeserializeOwned>(url: &str) -> Result<T, String> {
-    response(
-        Request::get(url)
-            .send()
-            .await
-            .map_err(|error| error.to_string())?,
+async fn written_review(
+    response: Result<gloo_net::http::Response, gloo_net::Error>,
+) -> Result<Review, String> {
+    api::write_response(
+        response,
+        "Change not confirmed. Check this review before submitting again.",
     )
+    .await?
+    .json()
     .await
+    .map_err(|error| error.to_string())
 }
 
 async fn put<T: serde::Serialize>(
@@ -80,15 +67,8 @@ async fn put<T: serde::Serialize>(
 }
 
 async fn send<T: serde::Serialize>(request: RequestBuilder, body: &T) -> Result<Review, String> {
-    response(
-        request
-            .json(body)
-            .map_err(|error| error.to_string())?
-            .send()
-            .await
-            .map_err(|error| error.to_string())?,
-    )
-    .await
+    let request = request.json(body).map_err(|error| error.to_string())?;
+    written_review(request.send().await).await
 }
 
 #[component]
@@ -98,6 +78,8 @@ pub fn ReviewView(
     revision: u64,
     #[props(default)] embedded: bool,
     #[props(default)] recorded: bool,
+    window: Option<Memo<Option<u64>>>,
+    can_submit: Option<Memo<bool>>,
     #[props(default)] lead: String,
     #[props(default)] role: String,
     #[props(default)] repository: String,
@@ -106,9 +88,16 @@ pub fn ReviewView(
     // Another review mounts a fresh loader, without the previous review or its error.
     crate::keyed(rsx! {
         ReviewLoader {
-            key: "{host}:{review_id}", host, id: review_id, revision, embedded, recorded, lead, role, repository, on_close,
+            key: "{host}:{review_id}", host, id: review_id, revision, embedded, recorded, window, can_submit, lead, role, repository, on_close,
         }
     })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ReviewRead {
+    epoch: u64,
+    revision: u64,
+    attempt: u64,
 }
 
 #[component]
@@ -118,37 +107,70 @@ fn ReviewLoader(
     revision: u64,
     embedded: bool,
     recorded: bool,
+    window: Option<Memo<Option<u64>>>,
+    can_submit: Option<Memo<bool>>,
     lead: String,
     role: String,
     repository: String,
     on_close: EventHandler<()>,
 ) -> Element {
-    let mut review = use_signal(|| None::<Review>);
-    let mut error = use_signal(|| None::<String>);
-    let loader_host = host.clone();
-    use_resource(use_reactive((&id, &revision), move |(id, _)| {
-        let host = loader_host.clone();
+    let mut review = use_signal(|| None::<(ReviewRead, Review)>);
+    let mut error = use_signal(|| None::<(ReviewRead, String)>);
+    let mut retry = use_signal(|| 0_u64);
+    let read = use_memo(use_reactive(&revision, move |revision| {
+        Some(ReviewRead {
+            epoch: window.map_or(Some(0), |window| window())?,
+            revision,
+            attempt: retry(),
+        })
+    }));
+    let url = api::host_url(&host, &format!("reviews/{}", segment(&id)));
+    use_resource(move || {
+        let key = read();
+        let url = url.clone();
         async move {
-            match get::<Review>(&api::host_url(&host, &format!("reviews/{}", segment(&id)))).await {
+            let Some(key) = key else { return };
+            let result = api::get_json(&url).await;
+            if read.peek().as_ref() != Some(&key) {
+                return;
+            }
+            match result {
                 Ok(value) => {
-                    review.set(Some(value));
+                    review.set(Some((key, value)));
                     error.set(None);
                 }
-                Err(message) => error.set(Some(message)),
+                Err(message) => error.set(Some((key, message))),
             }
         }
-    }));
+    });
+    let permit = use_memo(move || {
+        let current = read()?;
+        (can_submit.is_none_or(|can_submit| can_submit())
+            && review
+                .read()
+                .as_ref()
+                .is_some_and(|(loaded, _)| loaded == &current))
+        .then_some(current)
+    });
+    let failure = error().and_then(|(key, message)| (Some(key) == read()).then_some(message));
     rsx! {
-        if let Some(message) = error() { Alert { "{message}" } }
-        if let Some(value) = review() {
+        if let Some(message) = &failure {
+            Alert { "Plan unavailable: {message}" }
+            Button { variant: ButtonVariant::Outline, r#type: "button", onclick: move |_| retry += 1, "Try again" }
+        }
+        if let Some((_, value)) = review() {
             if recorded {
                 RecordedReview { review: value, host: host.clone() }
             } else if value.decision.is_some() {
                 Status { "This review is closed." }
             } else {
-                ReviewEditor { key: "{value.id}-{value.revisions.last().map_or(0, |r| r.n)}", initial: value, host: host.clone(), embedded, lead, role, repository, on_close }
+                ReviewEditor { key: "{value.session}:{value.id}-{value.revisions.last().map_or(0, |r| r.n)}", initial: value, host: host.clone(), embedded, window, permit: Some(permit), lead, role, repository, on_close }
             }
-        } else { Status { "Loading plan…" } }
+        } else if read().is_none() {
+            p { "Waiting for {host} to load this plan." }
+        } else if failure.is_none() {
+            Status { "Loading plan…" }
+        }
     }
 }
 
@@ -562,6 +584,7 @@ fn plan_block(node: &web_sys::Node) -> Option<web_sys::Element> {
 #[derive(Clone, Copy, PartialEq)]
 struct ReviewControls {
     busy: Signal<bool>,
+    stale: bool,
     editing: Signal<Option<Annotation>>,
     can_request: Memo<bool>,
     decide: EventHandler<bool>,
@@ -572,11 +595,11 @@ fn ReviewDecisionActions(controls: ReviewControls) -> Element {
     rsx! {
         ItemActions {
             Button { variant: ButtonVariant::Outline,
-                r#type: "button", disabled: (controls.busy)() || (controls.editing)().is_some() || !(controls.can_request)(),
+                r#type: "button", disabled: controls.stale || (controls.busy)() || (controls.editing)().is_some() || !(controls.can_request)(),
                 onclick: move |_| controls.decide.call(false), "Request changes"
             }
             Button { class: "send-button",
-                r#type: "button", disabled: (controls.busy)() || (controls.editing)().is_some(),
+                r#type: "button", disabled: controls.stale || (controls.busy)() || (controls.editing)().is_some(),
                 onclick: move |_| controls.decide.call(true), "Approve plan"
             }
         }
@@ -599,6 +622,8 @@ pub(crate) fn ReviewEditor(
     #[props(default = "local".to_owned())] host: String,
     initial: Review,
     embedded: bool,
+    window: Option<Memo<Option<u64>>>,
+    permit: Option<Memo<Option<ReviewRead>>>,
     #[props(default)] lead: String,
     #[props(default)] role: String,
     #[props(default)] repository: String,
@@ -606,8 +631,30 @@ pub(crate) fn ReviewEditor(
 ) -> Element {
     use_context_provider(|| api::InteractionHost(host.clone()));
     let queue_host = host.clone();
-    let mut review = use_signal(|| initial);
+    let mut review = use_signal(|| initial.clone());
     let mut general = use_signal(|| review.peek().general.clone());
+    use_effect(use_reactive(&initial, move |initial| {
+        let previous = review.peek();
+        if *previous == initial {
+            return;
+        }
+        if *general.peek() == previous.general {
+            general.set(initial.general.clone());
+        }
+        drop(previous);
+        review.set(initial);
+    }));
+    let authorization = move || {
+        permit.map_or(
+            Some(ReviewRead {
+                epoch: 0,
+                revision: 0,
+                attempt: 0,
+            }),
+            |permit| permit(),
+        )
+    };
+    let stale = move || authorization().is_none();
     let mut notes = use_signal(String::new);
     let mut busy = use_signal(|| false);
     let uploading = use_signal(|| false);
@@ -617,109 +664,120 @@ pub(crate) fn ReviewEditor(
     let width = try_use_context::<crate::app::ConsoleWidth>();
     let narrow = width.is_some_and(|width| (width.0)() < 1100);
     let mut diff = use_signal(|| None::<DiffView>);
+    let mut diff_error = use_signal(|| None::<String>);
     // One queue owns all writes. A blur save must finish before a decision,
     // and cannot replace newer annotations with an older response.
-    let actions = use_coroutine(move |mut queue: UnboundedReceiver<ReviewAction>| {
-        let host = queue_host.clone();
-        async move {
-            while let Some(action) = queue.next().await {
-                let foreground = !matches!(action, ReviewAction::SaveGeneral(_));
-                let closes_editor = matches!(action, ReviewAction::SaveAnnotation(_));
-                error.set(None);
-                let current = review();
-                let result = async {
-                    match action {
-                        ReviewAction::SaveAnnotation(annotation) => {
-                            let mut annotations = current.annotations;
-                            if let Some(item) = annotations
-                                .iter_mut()
-                                .find(|item| !annotation.id.is_empty() && item.id == annotation.id)
-                            {
-                                *item = annotation;
-                            } else {
-                                annotations.push(annotation);
-                            }
-                            put(
-                                &host,
-                                &current.id,
-                                "annotations",
-                                &AnnotationsBody { annotations },
-                            )
-                            .await
+    let actions = use_coroutine(
+        move |mut queue: UnboundedReceiver<(ReviewRead, ReviewAction)>| {
+            let host = queue_host.clone();
+            async move {
+                while let Some((stamp, action)) = queue.next().await {
+                    let foreground = !matches!(action, ReviewAction::SaveGeneral(_));
+                    if authorization() != Some(stamp) {
+                        error.set(Some(
+                            "The plan is out of date. Review it before sending again.".into(),
+                        ));
+                        if foreground {
+                            busy.set(false);
                         }
-                        ReviewAction::DeleteAnnotation(id) => {
-                            let annotations = current
-                                .annotations
-                                .into_iter()
-                                .filter(|item| item.id != id)
-                                .collect();
-                            put(
-                                &host,
-                                &current.id,
-                                "annotations",
-                                &AnnotationsBody { annotations },
-                            )
-                            .await
-                        }
-                        ReviewAction::SaveGeneral(general) => {
-                            put(&host, &current.id, "general", &GeneralBody { general }).await
-                        }
-                        ReviewAction::Decide {
-                            approve,
-                            general,
-                            notes,
-                        } => {
-                            put(&host, &current.id, "general", &GeneralBody { general }).await?;
-                            let url = format!(
-                                "reviews/{}/{}",
-                                segment(&current.id),
-                                if approve {
-                                    "approve"
+                        continue;
+                    }
+                    let closes_editor = matches!(action, ReviewAction::SaveAnnotation(_));
+                    error.set(None);
+                    let current = review();
+                    let result = async {
+                        match action {
+                            ReviewAction::SaveAnnotation(annotation) => {
+                                let mut annotations = current.annotations;
+                                if let Some(item) = annotations.iter_mut().find(|item| {
+                                    !annotation.id.is_empty() && item.id == annotation.id
+                                }) {
+                                    *item = annotation;
                                 } else {
-                                    "request-changes"
+                                    annotations.push(annotation);
                                 }
-                            );
-                            let url = api::host_url(&host, &url);
-                            if approve {
-                                send(
-                                    Request::post(&url),
-                                    &ApproveBody {
-                                        notes: if notes.trim().is_empty() {
-                                            None
-                                        } else {
-                                            Some(notes)
-                                        },
-                                    },
-                                )
-                                .await
-                            } else {
-                                response(
-                                    Request::post(&url)
-                                        .send()
-                                        .await
-                                        .map_err(|error| error.to_string())?,
+                                put(
+                                    &host,
+                                    &current.id,
+                                    "annotations",
+                                    &AnnotationsBody { annotations },
                                 )
                                 .await
                             }
+                            ReviewAction::DeleteAnnotation(id) => {
+                                let annotations = current
+                                    .annotations
+                                    .into_iter()
+                                    .filter(|item| item.id != id)
+                                    .collect();
+                                put(
+                                    &host,
+                                    &current.id,
+                                    "annotations",
+                                    &AnnotationsBody { annotations },
+                                )
+                                .await
+                            }
+                            ReviewAction::SaveGeneral(general) => {
+                                put(&host, &current.id, "general", &GeneralBody { general }).await
+                            }
+                            ReviewAction::Decide {
+                                approve,
+                                general,
+                                notes,
+                            } => {
+                                put(&host, &current.id, "general", &GeneralBody { general })
+                                    .await?;
+                                if authorization() != Some(stamp) {
+                                    return Err(
+                                        "The plan is out of date. No decision was sent.".into()
+                                    );
+                                }
+                                let url = format!(
+                                    "reviews/{}/{}",
+                                    segment(&current.id),
+                                    if approve {
+                                        "approve"
+                                    } else {
+                                        "request-changes"
+                                    }
+                                );
+                                let url = api::host_url(&host, &url);
+                                if approve {
+                                    send(
+                                        Request::post(&url),
+                                        &ApproveBody {
+                                            notes: if notes.trim().is_empty() {
+                                                None
+                                            } else {
+                                                Some(notes)
+                                            },
+                                        },
+                                    )
+                                    .await
+                                } else {
+                                    written_review(Request::post(&url).send().await).await
+                                }
+                            }
                         }
                     }
-                }
-                .await;
-                match result {
-                    Ok(value) => {
-                        if closes_editor {
-                            editing.set(None);
+                    .await;
+                    match result {
+                        Ok(value) => {
+                            if closes_editor {
+                                editing.set(None);
+                            }
+                            review.set(value);
                         }
-                        review.set(value);
+                        Err(message) => error.set(Some(message)),
                     }
-                    Err(message) => error.set(Some(message)),
-                }
-                if foreground {
-                    busy.set(false);
+                    if foreground {
+                        busy.set(false);
+                    }
                 }
             }
-        }
-    });
+        },
+    );
     let value = review();
     let latest = value.revisions.last().cloned();
     let n = latest.as_ref().map_or(0, |revision| revision.n);
@@ -733,7 +791,7 @@ pub(crate) fn ReviewEditor(
     }
     let rendered = render_plan(content, &marked);
     let mut select = move || {
-        if busy() || editing().is_some() {
+        if stale() || busy() || editing().is_some() {
             return;
         }
         if let Some(selection) =
@@ -751,21 +809,25 @@ pub(crate) fn ReviewEditor(
         }
     };
     let decide = move |approve: bool| {
-        if busy() {
+        let Some(stamp) = authorization().filter(|_| !busy()) else {
             return;
-        }
+        };
         busy.set(true);
-        actions.send(ReviewAction::Decide {
-            approve,
-            general: general(),
-            notes: notes(),
-        });
+        actions.send((
+            stamp,
+            ReviewAction::Decide {
+                approve,
+                general: general(),
+                notes: notes(),
+            },
+        ));
     };
     let can_request =
         use_memo(move || !review().annotations.is_empty() || !general().trim().is_empty());
     let decide = use_hook(|| EventHandler::new(decide));
     let controls = ReviewControls {
         busy,
+        stale: stale(),
         editing,
         can_request,
         decide,
@@ -781,16 +843,22 @@ pub(crate) fn ReviewEditor(
     let diff_tab = active.clone();
     use_resource(use_reactive(
         (&diff_id, &diff_tab, &n, &host),
-        move |(id, tab, n, host)| async move {
-            if tab == "changes" {
-                match get::<DiffView>(&api::host_url(
-                    &host,
-                    &format!("reviews/{}/diff?from={}&to={n}", segment(&id), n - 1),
-                ))
-                .await
-                {
-                    Ok(value) => diff.set(Some(value)),
-                    Err(message) => error.set(Some(message)),
+        move |(id, tab, n, host)| {
+            let live = window.is_none_or(|window| window().is_some());
+            async move {
+                if live && tab == "changes" && n > 1 {
+                    match api::get_json::<DiffView>(&api::host_url(
+                        &host,
+                        &format!("reviews/{}/diff?from={}&to={n}", segment(&id), n - 1),
+                    ))
+                    .await
+                    {
+                        Ok(value) => {
+                            diff.set(Some(value));
+                            diff_error.set(None);
+                        }
+                        Err(message) => diff_error.set(Some(message)),
+                    }
                 }
             }
         },
@@ -807,16 +875,16 @@ pub(crate) fn ReviewEditor(
                 Images { paths: annotation.images.clone() }
                 div { class: "review-note-actions",
                     Button { class: "icon-button", variant: ButtonVariant::Ghost, r#type: "button",
-                        aria_label: "Edit note", disabled: busy() || editing().is_some(),
+                        aria_label: "Edit note", disabled: stale() || busy() || editing().is_some(),
                         onclick: { let annotation = annotation.clone(); move |_| editing.set(Some(annotation.clone())) },
                         Pencil { size: 16, attributes: attributes!(svg { "aria-hidden": "true" }) }
                     }
                     Button { class: "icon-button", variant: ButtonVariant::Ghost, r#type: "button",
-                        aria_label: "Delete note", disabled: busy() || editing().is_some(),
+                        aria_label: "Delete note", disabled: stale() || busy() || editing().is_some(),
                         onclick: move |_| {
-                            if busy() { return; }
+                            let Some(stamp) = authorization().filter(|_| !busy()) else { return };
                             busy.set(true);
-                            actions.send(ReviewAction::DeleteAnnotation(annotation.id.clone()));
+                            actions.send((stamp, ReviewAction::DeleteAnnotation(annotation.id.clone())));
                         },
                         Trash { size: 16, attributes: attributes!(svg { "aria-hidden": "true" }) }
                     }
@@ -863,6 +931,9 @@ pub(crate) fn ReviewEditor(
                     }
                     if has_changes {
                         TabContent { class: "review-document console-scroll", value: "changes", index: 1usize,
+                            if window.is_none_or(|window| window().is_some()) {
+                                if let Some(message) = diff_error() { Alert { "Changes unavailable: {message}" } }
+                            }
                             if let Some(diff) = diff() {
                                 pre { class: "review-diff", tabindex: "0", aria_label: "Revision changes",
                                     {diff.changes.iter().map(|line| format!("{} {} {} {}",
@@ -871,7 +942,9 @@ pub(crate) fn ReviewEditor(
                                         line.new.map_or(String::new(), |n| n.to_string()), line.text,
                                     )).collect::<Vec<_>>().join("\n")}
                                 }
-                            } else { Status { "Loading changes…" } }
+                            } else if window.is_some_and(|window| window().is_none()) {
+                                p { "Waiting for {host} to load these changes." }
+                            } else if diff_error().is_none() { Status { "Loading changes…" } }
                         }
                     }
                     if narrow {
@@ -882,12 +955,15 @@ pub(crate) fn ReviewEditor(
                 }
                 footer { class: "review-decision",
                     if let Some(message) = error() { Alert { "{message}" } }
+                    if stale() { p { "Last known plan. Review actions are disabled until it is confirmed." } }
                     if busy() { Status { "Saving…" } }
                     div { class: "review-decision-controls",
                         Textarea { id: "review-general", aria_label: "Note for the whole plan", name: "general", rows: "1",
                             value: "{general}", disabled: busy(), oninput: move |event: FormEvent| general.set(event.value()),
                             onblur: move |_| {
-                                if general() != review.peek().general { actions.send(ReviewAction::SaveGeneral(general())); }
+                                if let Some(stamp) = authorization().filter(|_| general() != review.peek().general) {
+                                    actions.send((stamp, ReviewAction::SaveGeneral(general())));
+                                }
                             },
                         }
                         ReviewDecisionActions { controls }
@@ -903,12 +979,12 @@ pub(crate) fn ReviewEditor(
                 if let Some(annotation) = editing() {
                     AnnotationEditor {
                         key: "{annotation.id}-{annotation.start_line}-{annotation.end_line}", annotation,
-                        busy: busy(), uploading,
+                        busy: busy(), uploading, stale: stale(),
                         on_close: move |_| editing.set(None),
                         on_save: move |annotation: Annotation| {
-                            if busy() { return; }
+                            let Some(stamp) = authorization().filter(|_| !busy()) else { return };
                             busy.set(true);
-                            actions.send(ReviewAction::SaveAnnotation(annotation));
+                            actions.send((stamp, ReviewAction::SaveAnnotation(annotation)));
                         },
                     }
                 }
@@ -964,6 +1040,7 @@ fn Images(paths: Vec<String>) -> Element {
 fn AnnotationEditor(
     annotation: Annotation,
     busy: bool,
+    stale: bool,
     mut uploading: Signal<bool>,
     on_save: EventHandler<Annotation>,
     on_close: EventHandler<()>,
@@ -1054,7 +1131,7 @@ fn AnnotationEditor(
                         if !text.is_empty() { text.push_str("\n\n"); }
                         text.push_str(&message); draft.set(text); on_close.call(());
                     }, "Quote in message" }
-                    Button { r#type: "button", disabled: busy || uploading(), onclick: move |_| {
+                    Button { r#type: "button", disabled: stale || busy || uploading(), onclick: move |_| {
                         let mut value = save.clone(); value.comment = comment(); value.images = images(); on_save.call(value);
                     }, "Save note" }
                 }
@@ -1087,7 +1164,7 @@ mod tests {
         );
     }
 
-    fn decision_controls_fixture(props: (bool, bool, bool)) -> Element {
+    fn decision_controls_fixture(props: (bool, bool, bool, bool)) -> Element {
         let busy = use_signal(|| props.0);
         let editing = use_signal(|| {
             props.1.then(|| Annotation {
@@ -1102,16 +1179,17 @@ mod tests {
         });
         let can_request = use_memo(move || props.2);
         let decide = use_callback(|_| {});
-        rsx! { ReviewDecisionActions { controls: ReviewControls { busy, editing, can_request, decide } } }
+        rsx! { ReviewDecisionActions { controls: ReviewControls { busy, editing, can_request, decide, stale: props.3 } } }
     }
 
     #[test]
     fn official_decision_buttons_preserve_disabled_states() {
         for (state, disabled) in [
-            ((false, false, true), 0),
-            ((false, false, false), 1),
-            ((true, false, true), 2),
-            ((false, true, true), 2),
+            ((false, false, true, false), 0),
+            ((false, false, false, false), 1),
+            ((true, false, true, false), 2),
+            ((false, true, true, false), 2),
+            ((false, false, true, true), 2),
         ] {
             let mut dom = VirtualDom::new_with_props(decision_controls_fixture, state);
             dom.rebuild_in_place();

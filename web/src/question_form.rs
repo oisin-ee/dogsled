@@ -41,22 +41,36 @@ use crate::notice::{Alert, Status};
 type Values = Signal<BTreeMap<String, Value>>;
 
 #[component]
-pub fn QuestionForm(question: Pending, on_done: EventHandler<String>) -> Element {
+pub fn QuestionForm(
+    question: Pending,
+    can_submit: Option<Memo<bool>>,
+    on_done: EventHandler<String>,
+) -> Element {
     let mut now = use_signal(clock_ms);
     use_interval(Duration::from_secs(2), move |()| now.set(clock_ms()));
     let elapsed_ms = now().saturating_sub(question.created_ms);
-    keyed_form(question, elapsed_ms, on_done)
+    question_form(question, elapsed_ms, can_submit, on_done)
 }
 
 /// The form of one question. Each question owns its answers and its sending state, so a
 /// different question mounts a fresh form.
+#[cfg(test)]
 pub(crate) fn keyed_form(
     question: Pending,
     elapsed_ms: u64,
     on_done: EventHandler<String>,
 ) -> Element {
+    question_form(question, elapsed_ms, None, on_done)
+}
+
+fn question_form(
+    question: Pending,
+    elapsed_ms: u64,
+    can_submit: Option<Memo<bool>>,
+    on_done: EventHandler<String>,
+) -> Element {
     crate::keyed(rsx! {
-        AskForm { key: "{question.host}:{question.id}", elapsed_ms, pending: question, on_done }
+        AskForm { key: "{question.host}:{question.session}:{question.id}", elapsed_ms, pending: question, can_submit, on_done }
     })
 }
 
@@ -70,40 +84,40 @@ enum Sent {
 
 /// Send the answers of one question.
 async fn send_answer(host: &str, id: &str, responses: Vec<ResponseItem>) -> Result<Sent, String> {
-    let response = Request::post(&crate::api::host_url(
-        host,
-        &format!("questions/{}/answer", crate::api::encode(id)),
-    ))
-    .json(&AnswerBody { responses })
-    .map_err(|error| error.to_string())?
-    .send()
-    .await
-    .map_err(|error| error.to_string())?;
-    match response.status() {
-        200..=299 => Ok(Sent::Saved),
-        409 | 410 => Ok(Sent::Closed),
-        status => Err(format!("the answer was refused with {status}")),
-    }
+    send_resolution(host, id, "answer", &AnswerBody { responses }).await
 }
 
 /// Reject the form separately from its draft answers.
 async fn send_rejection(host: &str, id: &str, reason: String) -> Result<Sent, String> {
+    send_resolution(host, id, "reject", &Rejection { reason }).await
+}
+
+async fn send_resolution(
+    host: &str,
+    id: &str,
+    action: &str,
+    body: &impl serde::Serialize,
+) -> Result<Sent, String> {
     let response = Request::post(&crate::api::host_url(
         host,
-        &format!("questions/{}/reject", crate::api::encode(id)),
+        &format!("questions/{}/{action}", crate::api::encode(id)),
     ))
-    .json(&Rejection { reason })
+    .json(body)
     .map_err(|error| error.to_string())?
     .send()
-    .await
-    .map_err(|error| error.to_string())?;
-    match response.status() {
-        200..=299 => Ok(Sent::Saved),
-        409 | 410 => Ok(Sent::Closed),
-        status => Err(format!(
-            "Could not reject the interview (HTTP {status}). Try again."
-        )),
+    .await;
+    if response
+        .as_ref()
+        .is_ok_and(|response| matches!(response.status(), 409 | 410))
+    {
+        return Ok(Sent::Closed);
     }
+    crate::api::write_response(
+        response,
+        "Response not confirmed. Check the question before submitting again.",
+    )
+    .await
+    .map(|_| Sent::Saved)
 }
 
 /// The title of a form, or its first question when it has none.
@@ -135,6 +149,7 @@ fn age(ms: u64) -> String {
 pub(crate) fn AskForm(
     pending: Pending,
     #[props(default)] elapsed_ms: u64,
+    can_submit: Option<Memo<bool>>,
     on_done: EventHandler<String>,
 ) -> Element {
     use_context_provider(|| crate::api::InteractionHost(pending.host.clone()));
@@ -149,6 +164,7 @@ pub(crate) fn AskForm(
     let questions = pending.questions.questions.clone();
     let heading = form_title(&pending);
     let age = age(elapsed_ms);
+    let stale = move || can_submit.is_some_and(|can_submit| !can_submit());
     let description = pending.questions.description.clone();
     let total = pending
         .questions
@@ -163,7 +179,7 @@ pub(crate) fn AskForm(
                 // The page answers the form itself, so the browser must not
                 // send it.
                 event.prevent_default();
-                if busy() { return; }
+                if busy() || stale() { return; }
                 busy.set(true);
                 error.set(None);
                 let id = id.clone();
@@ -208,9 +224,9 @@ pub(crate) fn AskForm(
                             ItemActions {
                                 Button {
                                     variant: ButtonVariant::Outline,
-                                    r#type: "button", disabled: busy(),
+                                    r#type: "button", disabled: busy() || stale(),
                                     onclick: move |_| {
-                                        if busy() { return; }
+                                        if busy() || stale() { return; }
                                         busy.set(true);
                                         error.set(None);
                                         let id = reject_id.clone();
@@ -233,9 +249,10 @@ pub(crate) fn AskForm(
             }
             footer { class: "question-decision",
                 if let Some(message) = error() { Alert { "{message}" } }
+                if stale() { p { "Last known question. Answers are disabled until it is confirmed." } }
                 div { class: "question-decision-controls",
                     p { "{answered_count(&questions, &values.read())} of {total} answered" }
-                    Button { class: "send-button", r#type: "submit", disabled: busy(), "Send answers" }
+                    Button { class: "send-button", r#type: "submit", disabled: busy() || stale(), "Send answers" }
                 }
             }
         }

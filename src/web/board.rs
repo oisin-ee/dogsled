@@ -165,6 +165,8 @@ impl From<&board::HostLine> for HostView {
     fn from(host: &board::HostLine) -> Self {
         Self {
             label: host.label.clone(),
+            host_id: None,
+            sampled_ms: None,
             hostname: None,
             os: (host.label == crate::hosts::LOCAL).then(|| std::env::consts::OS.into()),
             service: host.service.clone(),

@@ -396,7 +396,10 @@ fn closed_branch_has_no_cli_pane_but_keeps_portal_identity() {
     let todos =
         serde_json::from_value::<Vec<crate::board::TodoSections>>(input.local["todos"].clone())
             .unwrap();
-    let expected = crate::web::board::view(&previous, &[], &todos, NOW);
+    let mut expected = crate::web::board::view(&previous, &[], &todos, NOW);
+    assert_eq!(expected.hosts.len(), 1);
+    expected.hosts[0].host_id = Some(fixture.local.host.id.clone());
+    expected.hosts[0].sampled_ms = fixture.local.sampled_ms;
     assert_eq!(*portal, serde_json::to_value(expected).unwrap());
 }
 
