@@ -26,6 +26,7 @@ macro_rules! endpoint {
 
 pub mod agents;
 pub mod autonomy;
+pub mod endpoints;
 pub mod errors;
 pub mod files;
 pub mod inbox;
@@ -38,6 +39,7 @@ pub mod reviews;
 #[cfg(test)]
 mod tests;
 
+pub use endpoints::GetBoard;
 pub use errors::CommonError;
 
 /// The closed set of domain errors declared by an endpoint.

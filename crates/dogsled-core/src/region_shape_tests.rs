@@ -78,6 +78,10 @@ fn check(shape: &'static Shape, seen: &mut HashSet<facet::ConstTypeId>) -> Resul
 #[test]
 fn views_have_no_loose_failure_strings_or_busy_flags() {
     assert_eq!(check(ViewModel::SHAPE, &mut HashSet::new()), Ok(()));
+    assert_eq!(
+        check(crate::app::ViewModel::SHAPE, &mut HashSet::new()),
+        Ok(())
+    );
 }
 
 #[test]

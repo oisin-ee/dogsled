@@ -31,6 +31,10 @@ pub enum Region {
     Greeting,
     SignIn,
     SignOut,
+    /// The `Dogsled` app's first read, `GET /api/board`.
+    Board,
+    /// The `Dogsled` app's live stream.
+    Live,
 }
 
 /// The case is independent of its display copy. Server messages are data, not UI instructions.
