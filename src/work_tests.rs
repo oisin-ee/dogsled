@@ -549,6 +549,51 @@ fn shared_and_owner_settlement_evidence(ledger: &Ledger) {
     })).unwrap()]).unwrap();
 }
 
+#[test]
+fn host_backfills_only_exact_ordinary_closure_without_releasing() {
+    let ledger = Ledger::temporary();
+    let cases = [
+        ("exact", "exact", "exact", Some(1000)),
+        ("wrong-request", "another", "wrong-request", None),
+        ("wrong-pane", "wrong-pane", "another-pane", None),
+    ];
+    let mut marks = std::collections::BTreeMap::new();
+    for (id, mark_id, mark_pane, _) in cases {
+        let request = settlement_request(id);
+        crate::launch_store::put_progress_value(&ledger, id, &json!({
+            "request":{"id":id,"action":request.action,"host":"local","cwd":"/","owner":"owner","owner_host":"origin","validity":request.validity},
+            "pane":id,"terminal":"terminal","attempted":true,"confirmed":true,"result":{}
+        })).unwrap();
+        marks.insert(id.into(), serde_json::from_value(json!({
+            "pane":mark_pane,"item":mark_id,"closed_ms":1000,"sealed":1,"native_done":true,"marked_ms":1000,
+            "reply":{"seq":1,"text":"done","captured_ms":1000,"done":true},
+            "branch":{"repo":"/repo","name":"feature","ahead":1,"landed":false}
+        })).unwrap());
+    }
+    crate::host_store::put_marks(&ledger, &marks).unwrap();
+
+    let check = work::settlements(&ledger, cases.map(|(id, ..)| id), 2000).unwrap();
+    assert_eq!(check.backfilled.len(), 1);
+    assert_eq!(check.backfilled["exact"], Some(1000));
+    for (id, _, _, expected) in cases {
+        let progress = crate::launch_store::progress(&ledger, id).unwrap().unwrap();
+        assert_eq!(
+            (progress.closed_ms, progress.finished_ms),
+            (expected, expected)
+        );
+        assert!(matches!(
+            check.decisions[id],
+            Ok(work::Settlement::Pending(_))
+        ));
+        assert!(crate::launch_store::release(&ledger, id).unwrap().is_none());
+        assert!(crate::launch::retained_execution(&ledger, id).unwrap());
+    }
+    let second = work::settlements(&ledger, cases.map(|(id, ..)| id), 2000).unwrap();
+    assert!(second.backfilled.is_empty());
+    assert_eq!(crate::done::list(&ledger).unwrap().len(), marks.len());
+    std::fs::remove_dir_all(ledger.dir).unwrap();
+}
+
 pub(super) fn assert_settlement_backfills_progress_only_once() {
     let single = Ledger::temporary();
     let batch = Ledger::temporary();
