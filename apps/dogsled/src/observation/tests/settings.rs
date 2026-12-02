@@ -1,6 +1,6 @@
 use super::*;
 use crate::observation::{Domains, Publisher, Sources};
-use portal_types::models::{ModelChoice, ThinkingLevel};
+use dogsled_contract::models::{ModelChoice, ThinkingLevel};
 use serde_json::json;
 
 pub(crate) fn selection() -> AgentSettings {

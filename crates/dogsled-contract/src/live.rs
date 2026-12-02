@@ -1,5 +1,7 @@
 //! Browser live socket. Portal publications include the inbox projection.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use crate::PortalEvent;
@@ -8,7 +10,8 @@ use crate::inbox::InboxView;
 
 /// Replace the selected-agent subscription. The browser assigns a fresh ID even when
 /// returning to the same address, so already-sent frames cannot reach the new view.
-#[derive(Debug, Serialize, Deserialize)]
+/// `Authenticate` carries a credential for the gateway; `dogsled web` never accepts it.
+#[derive(Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ClientFrame {
     Open {
@@ -17,6 +20,30 @@ pub enum ClientFrame {
         #[serde(default)]
         conversation: Option<ConversationCursor>,
     },
+    Authenticate {
+        token: String,
+    },
+}
+
+/// Never prints the token of an `Authenticate` frame.
+impl fmt::Debug for ClientFrame {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Open {
+                id,
+                address,
+                conversation,
+            } => formatter
+                .debug_struct("Open")
+                .field("id", id)
+                .field("address", address)
+                .field("conversation", conversation)
+                .finish(),
+            Self::Authenticate { .. } => formatter
+                .debug_struct("Authenticate")
+                .finish_non_exhaustive(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]

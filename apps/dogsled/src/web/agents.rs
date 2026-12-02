@@ -12,7 +12,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use portal_types::agents::{AgentEvent, AgentView, KeysBody, PromptBody};
+use dogsled_contract::agents::{AgentEvent, AgentView, KeysBody, PromptBody};
 use serde_json::{Value, json};
 
 use crate::herdr_socket::Client;
@@ -74,14 +74,14 @@ pub(crate) enum PeerOperation {
     Event,
     Activity,
     Settings,
-    ChangeSettings(portal_types::models::SettingsChange),
-    SetFleetAutonomy(portal_types::autonomy::SwitchBody),
-    SetAgentAutonomy(portal_types::autonomy::SwitchBody),
+    ChangeSettings(dogsled_contract::models::SettingsChange),
+    SetFleetAutonomy(dogsled_contract::autonomy::SwitchBody),
+    SetAgentAutonomy(dogsled_contract::autonomy::SwitchBody),
     Interactive(super::producer::Interactive),
     Inbox,
     Metrics(crate::metrics::Options),
-    Register(portal_types::agents::RegisterProducer),
-    Publish(portal_types::agents::PublishActivity),
+    Register(dogsled_contract::agents::RegisterProducer),
+    Publish(dogsled_contract::agents::PublishActivity),
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -280,7 +280,7 @@ pub(crate) async fn peer_read(
             detail_response(
                 state,
                 pane,
-                |detail| matches!(detail.files, portal_types::files::FilesState::Pending),
+                |detail| matches!(detail.files, dogsled_contract::files::FilesState::Pending),
                 |detail| Json(&detail.files).into_response(),
             )
             .await
@@ -445,7 +445,7 @@ pub(super) async fn peer_conversation(
     state: AppState,
     host: String,
     pane: String,
-) -> std::result::Result<portal_types::agents::Conversation, String> {
+) -> std::result::Result<dogsled_contract::agents::Conversation, String> {
     let unavailable = format!("host {host}: agent detail unavailable");
     let reply = read_peer(state, host, pane, PeerOperation::Conversation)
         .await
@@ -645,7 +645,7 @@ async fn repos(State(state): State<AppState>) -> Response {
     let directory = state.web.dir.clone();
     match tokio::task::spawn_blocking(move || {
         let published = ipc::Client::at(&directory).current(&ipc::Select::views(["repos"]))?;
-        crate::observation::read::view::<portal_types::agents::RepoList>(&published, "repos")
+        crate::observation::read::view::<dogsled_contract::agents::RepoList>(&published, "repos")
     })
     .await
     {
@@ -660,7 +660,9 @@ async fn models(State(state): State<AppState>) -> Response {
     let directory = state.web.dir.clone();
     match tokio::task::spawn_blocking(move || {
         let published = ipc::Client::at(&directory).current(&ipc::Select::views(["models"]))?;
-        crate::observation::read::view::<portal_types::models::ModelCatalogue>(&published, "models")
+        crate::observation::read::view::<dogsled_contract::models::ModelCatalogue>(
+            &published, "models",
+        )
     })
     .await
     {
@@ -675,7 +677,7 @@ async fn create_lead(
     State(state): State<AppState>,
     headers: HeaderMap,
     body: std::result::Result<
-        Json<portal_types::agents::CreateLeadBody>,
+        Json<dogsled_contract::agents::CreateLeadBody>,
         axum::extract::rejection::JsonRejection,
     >,
 ) -> Response {
@@ -780,7 +782,7 @@ async fn list(State(state): State<AppState>) -> Response {
         snapshot
             .agents
             .clone()
-            .map(|agents| portal_types::agents::AgentList { agents })
+            .map(|agents| dogsled_contract::agents::AgentList { agents })
     })
 }
 
@@ -788,7 +790,7 @@ fn view_of(
     agent: &Value,
     title: Option<String>,
     repository: Option<String>,
-    blocked: Option<portal_types::agents::BlockedPrompt>,
+    blocked: Option<dogsled_contract::agents::BlockedPrompt>,
 ) -> AgentView {
     AgentView {
         host: crate::hosts::LOCAL.into(),
@@ -858,7 +860,7 @@ async fn files(
     detail_response(
         state,
         pane,
-        |detail| matches!(detail.files, portal_types::files::FilesState::Pending),
+        |detail| matches!(detail.files, dogsled_contract::files::FilesState::Pending),
         |detail| Json(&detail.files).into_response(),
     )
     .await
@@ -1080,12 +1082,12 @@ pub(super) fn agent_event(
     let agent = publication.agent.as_ref();
     Ok(AgentEvent {
         revisions: publication.parts.clone(),
-        pending: Some(portal_types::agents::PendingParts {
+        pending: Some(dogsled_contract::agents::PendingParts {
             conversation: matches!(publication.detail.conversation, Content::Pending),
             screen: matches!(publication.detail.screen, Content::Pending),
             files: matches!(
                 publication.detail.files,
-                portal_types::files::FilesState::Pending
+                dogsled_contract::files::FilesState::Pending
             ),
         }),
         kind: "pane.agent_status_changed".into(),
@@ -1096,9 +1098,9 @@ pub(super) fn agent_event(
         )),
         blocked: agent.and_then(|agent| agent.blocked.clone()),
         session: if publication.detail.session.is_some() {
-            portal_types::agents::DetailSession::Available(publication.detail.key()?)
+            dogsled_contract::agents::DetailSession::Available(publication.detail.key()?)
         } else {
-            portal_types::agents::DetailSession::Unavailable
+            dogsled_contract::agents::DetailSession::Unavailable
         },
     })
 }
@@ -1224,8 +1226,8 @@ mod tests {
     use crate::herdr_socket::fake;
     use axum::body::Body;
     use axum::http::{Method, Request};
-    use portal_types::agents::AgentAddress;
-    use portal_types::live::ServerFrame;
+    use dogsled_contract::agents::AgentAddress;
+    use dogsled_contract::live::ServerFrame;
     use std::sync::Arc;
     use tokio::sync::watch;
     use tower::ServiceExt;
@@ -1919,7 +1921,7 @@ mod tests {
     #[tokio::test]
     async fn portal_peer_reads_and_two_tabs_share_the_held_channel() {
         use crate::observation::details::fixture::{Fixture, Repository};
-        use portal_types::live::ConversationUpdate;
+        use dogsled_contract::live::ConversationUpdate;
         use std::io::Write as _;
         use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -2022,7 +2024,7 @@ mod tests {
     async fn peer_conversation_frame(
         socket: &mut live::Socket,
         selection: u64,
-    ) -> portal_types::live::ConversationUpdate {
+    ) -> dogsled_contract::live::ConversationUpdate {
         live::next(socket, |frame| match frame {
             ServerFrame::Conversation { id, update } if id == selection => Some(*update),
             _ => None,
@@ -2147,7 +2149,7 @@ mod tests {
         });
         live::next(&mut stream, |frame| match frame {
             ServerFrame::Portal {
-                event: portal_types::PortalEvent::Status(status),
+                event: dogsled_contract::PortalEvent::Status(status),
             } if status.error == "new portal status" => Some(()),
             _ => None,
         })
@@ -2158,9 +2160,9 @@ mod tests {
     async fn remote_settings_applies_on_the_named_host() {
         let fixture = PeerFixture::new();
         let settings = crate::observation::settings::tests::selection();
-        let change = portal_types::models::SettingsChange {
+        let change = dogsled_contract::models::SettingsChange {
             model: None,
-            thinking: Some(portal_types::models::ThinkingLevel::Low),
+            thinking: Some(dogsled_contract::models::ThinkingLevel::Low),
         };
         let body = serde_json::to_string(&change).unwrap();
         fixture.shell.on(
@@ -2181,9 +2183,9 @@ mod tests {
             body_json(response).await,
             serde_json::to_value(&settings).unwrap()
         );
-        let operation = PeerOperation::ChangeSettings(portal_types::models::SettingsChange {
+        let operation = PeerOperation::ChangeSettings(dogsled_contract::models::SettingsChange {
             model: None,
-            thinking: Some(portal_types::models::ThinkingLevel::High),
+            thinking: Some(dogsled_contract::models::ThinkingLevel::High),
         });
         fixture.shell.on(&fixture.command("w1:p1", &operation), &json!({"status":409,"body":{"code":"settings_refused","error":"no credentials for provider"}}).to_string());
         let response = call(
@@ -2207,24 +2209,24 @@ mod tests {
         let fixture = PeerFixture::new();
         let mut state = fixture.state.clone();
         state.token = crate::web::guard::Token::new("secret".into());
-        let registration = portal_types::agents::RegisterProducer {
+        let registration = dogsled_contract::agents::RegisterProducer {
             version: 1,
             epoch: None,
             expected_generation: 0,
             producer_id: "producer".into(),
-            evidence: portal_types::agents::ProducerEvidence {
+            evidence: dogsled_contract::agents::ProducerEvidence {
                 session_file: "/peer/session".into(),
                 session_id: "native-id".into(),
             },
         };
-        let update = portal_types::agents::PublishActivity {
+        let update = dogsled_contract::agents::PublishActivity {
             version: 1,
             epoch: "peer-serve".into(),
             generation: 1,
             producer_id: "producer".into(),
             session: "peer-session".into(),
             sequence: 1,
-            payload: portal_types::agents::ProducerPayload::Closed,
+            payload: dogsled_contract::agents::ProducerPayload::Closed,
         };
         for (method, route, body, operation) in [
             (
@@ -2868,14 +2870,14 @@ mod tests {
     #[test]
     fn agent_event_serializes_pending_parts_from_detail() {
         use crate::observation::details::Session;
-        use portal_types::files::FilesState;
+        use dogsled_contract::files::FilesState;
 
         let mut publication = DetailFrame {
             version: 1,
             epoch: "serve".into(),
             revision: 1,
             found: true,
-            parts: Some(portal_types::agents::DetailRevisions {
+            parts: Some(dogsled_contract::agents::DetailRevisions {
                 conversation: 1,
                 screen: 1,
                 files: 1,

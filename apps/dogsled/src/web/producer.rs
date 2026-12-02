@@ -17,7 +17,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use portal_types::agents::{ActivityCode, ProducerEvidence, PublishActivity, RegisterProducer};
+use dogsled_contract::agents::{ActivityCode, ProducerEvidence, PublishActivity, RegisterProducer};
 use tokio_stream::StreamExt as _;
 use tokio_util::sync::CancellationToken;
 
@@ -47,11 +47,11 @@ pub(crate) enum Interactive {
     Reviews,
     Answer {
         id: String,
-        body: portal_types::questions::AnswerBody,
+        body: dogsled_contract::questions::AnswerBody,
     },
     Reject {
         id: String,
-        body: portal_types::questions::Rejection,
+        body: dogsled_contract::questions::Rejection,
     },
     Show {
         id: String,
@@ -62,15 +62,15 @@ pub(crate) enum Interactive {
     },
     Annotations {
         id: String,
-        body: portal_types::reviews::AnnotationsBody,
+        body: dogsled_contract::reviews::AnnotationsBody,
     },
     General {
         id: String,
-        body: portal_types::reviews::GeneralBody,
+        body: dogsled_contract::reviews::GeneralBody,
     },
     Approve {
         id: String,
-        body: portal_types::reviews::ApproveBody,
+        body: dogsled_contract::reviews::ApproveBody,
     },
     RequestChanges {
         id: String,
@@ -786,7 +786,7 @@ mod tests {
             .as_mut()
             .unwrap()
             .hosts
-            .push(portal_types::HostView {
+            .push(dogsled_contract::HostView {
                 label: "offline-host".into(),
                 host_id: None,
                 sampled_ms: None,
@@ -801,8 +801,8 @@ mod tests {
                 retry_ms: None,
             });
         // `serve` merges the inbox and publishes the unreachable host's gap.
-        publication.snapshot.as_mut().unwrap().inbox = Some(portal_types::inbox::InboxView {
-            gaps: vec![portal_types::inbox::HostGap {
+        publication.snapshot.as_mut().unwrap().inbox = Some(dogsled_contract::inbox::InboxView {
+            gaps: vec![dogsled_contract::inbox::HostGap {
                 host: "offline-host".into(),
                 error: "connection refused".into(),
             }],
@@ -825,7 +825,7 @@ mod tests {
             let origin = format!("http://127.0.0.1:{port}");
             let (status, inbox) = portal_exchange(port, "GET", "/api/inbox", "", &origin);
             assert_eq!(status, 200);
-            let inbox: portal_types::inbox::InboxView = serde_json::from_str(&inbox).unwrap();
+            let inbox: dogsled_contract::inbox::InboxView = serde_json::from_str(&inbox).unwrap();
             assert_eq!(inbox.gaps[0].host, "offline-host");
             assert_eq!(inbox.gaps[0].error, "connection refused");
             let body = serde_json::json!({"questions":{"questions":[]}}).to_string();
@@ -886,7 +886,7 @@ mod tests {
             .to_owned();
         let operation = super::super::agents::PeerOperation::Interactive(Interactive::Answer {
             id: peer_id.clone(),
-            body: portal_types::questions::AnswerBody {
+            body: dogsled_contract::questions::AnswerBody {
                 responses: Vec::new(),
             },
         });
@@ -934,15 +934,15 @@ mod tests {
             let command = if rejected {
                 Interactive::Reject {
                     id: id.clone(),
-                    body: portal_types::questions::Rejection {
+                    body: dogsled_contract::questions::Rejection {
                         reason: "Use the other plan".into(),
                     },
                 }
             } else {
                 Interactive::Answer {
                     id: id.clone(),
-                    body: portal_types::questions::AnswerBody {
-                        responses: vec![portal_types::questions::ResponseItem {
+                    body: dogsled_contract::questions::AnswerBody {
+                        responses: vec![dogsled_contract::questions::ResponseItem {
                             id: "q".into(),
                             value: serde_json::json!("B"),
                             attachments: None,
@@ -1031,7 +1031,7 @@ mod tests {
             assert_eq!(
                 host.command(Interactive::Annotations {
                     id: id.clone(),
-                    body: portal_types::reviews::AnnotationsBody {
+                    body: dogsled_contract::reviews::AnnotationsBody {
                         annotations: Vec::new()
                     }
                 })
@@ -1041,7 +1041,7 @@ mod tests {
             assert_eq!(
                 host.command(Interactive::General {
                     id: id.clone(),
-                    body: portal_types::reviews::GeneralBody {
+                    body: dogsled_contract::reviews::GeneralBody {
                         general: "Please simplify".into()
                     }
                 })
@@ -1069,7 +1069,7 @@ mod tests {
             let command = if approve {
                 Interactive::Approve {
                     id: id.clone(),
-                    body: portal_types::reviews::ApproveBody::default(),
+                    body: dogsled_contract::reviews::ApproveBody::default(),
                 }
             } else {
                 Interactive::RequestChanges { id: id.clone() }
@@ -1166,7 +1166,7 @@ mod tests {
             "",
         );
         assert_eq!(status, 200, "{reply}");
-        let view: portal_types::agents::ActivityView = serde_json::from_str(&reply).unwrap();
+        let view: dogsled_contract::agents::ActivityView = serde_json::from_str(&reply).unwrap();
         assert_eq!(view.pane, "w1:p1");
     }
 }

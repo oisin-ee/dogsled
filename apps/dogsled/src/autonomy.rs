@@ -1,6 +1,6 @@
 //! Host-local switches and decisions, and the rules for resolving their fleet view.
 
-use portal_types::autonomy::{AutonomyCause, DecideBody, DecisionSource, DecisionView};
+use dogsled_contract::autonomy::{AutonomyCause, DecideBody, DecisionSource, DecisionView};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -491,7 +491,7 @@ pub(crate) fn test_publication(
 
 #[cfg(test)]
 mod tests {
-    use portal_types::questions::{Pending, ResponseItem};
+    use dogsled_contract::questions::{Pending, ResponseItem};
     use serde_json::json;
 
     use super::*;
@@ -728,10 +728,11 @@ mod tests {
             },
             1,
         )?;
-        let body: portal_types::questions::AskBody = serde_json::from_value(serde_json::json!({
-            "pane": "w1:p1", "session": "session", "cwd": "/repo",
-            "questions": { "questions": [{ "id": "q", "type": "text", "question": "Which?" }] },
-        }))?;
+        let body: dogsled_contract::questions::AskBody =
+            serde_json::from_value(serde_json::json!({
+                "pane": "w1:p1", "session": "session", "cwd": "/repo",
+                "questions": { "questions": [{ "id": "q", "type": "text", "question": "Which?" }] },
+            }))?;
         let startup = questions.create(body.clone()).await?;
         let on = Panes::from([("w1:p1".into(), AutonomyCause::Agent)]);
         apply_changes(&ledger, &shell, &questions, None, &on, 2)?;
@@ -745,7 +746,7 @@ mod tests {
         let plan = crate::web::reviews::submit_plan(
             &ledger,
             &shell,
-            &portal_types::reviews::SubmitBody {
+            &dogsled_contract::reviews::SubmitBody {
                 pane: "w1:p1".into(),
                 session: "session".into(),
                 cwd: "/repo".into(),

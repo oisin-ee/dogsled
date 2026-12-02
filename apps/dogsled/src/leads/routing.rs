@@ -12,9 +12,9 @@ pub(super) struct Delivery {
     pub repo: String,
     pub prompt: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model: Option<portal_types::models::ModelRef>,
+    pub model: Option<dogsled_contract::models::ModelRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub thinking: Option<portal_types::models::ThinkingLevel>,
+    pub thinking: Option<dogsled_contract::models::ThinkingLevel>,
     pub validity: crate::jobs::Validity,
     pub host: String,
     // Origin-only request intent for idempotent replay.
@@ -49,8 +49,8 @@ pub(super) fn create(
     context: &CreateContext<'_>,
     slug: &str,
     prompt: &str,
-    model: Option<portal_types::models::ModelRef>,
-    thinking: Option<portal_types::models::ThinkingLevel>,
+    model: Option<dogsled_contract::models::ModelRef>,
+    thinking: Option<dogsled_contract::models::ThinkingLevel>,
 ) -> std::result::Result<Started, Failure> {
     let placed = place(context, slug, prompt, model, thinking, None)?;
     let delivery = crate::store::write(context.ledger, |tx| placed.record_in(tx))
@@ -63,8 +63,8 @@ pub(super) struct Placement {
     id: String,
     repo: String,
     prompt: String,
-    model: Option<portal_types::models::ModelRef>,
-    thinking: Option<portal_types::models::ThinkingLevel>,
+    model: Option<dogsled_contract::models::ModelRef>,
+    thinking: Option<dogsled_contract::models::ThinkingLevel>,
     floor: u64,
     requested_host: Option<String>,
     host: String,
@@ -75,8 +75,8 @@ pub(super) fn place(
     context: &CreateContext<'_>,
     slug: &str,
     prompt: &str,
-    model: Option<portal_types::models::ModelRef>,
-    thinking: Option<portal_types::models::ThinkingLevel>,
+    model: Option<dogsled_contract::models::ModelRef>,
+    thinking: Option<dogsled_contract::models::ThinkingLevel>,
     requested_host: Option<&str>,
 ) -> std::result::Result<Placement, Failure> {
     let invalid = |error| super::failure(FailureKind::Invalid, error);

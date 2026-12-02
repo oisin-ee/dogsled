@@ -2,7 +2,7 @@
 
 use super::super::{Availability, Gap};
 use crate::{done::Branch, error::Result, hosts::LOCAL, ledger::Ledger};
-use portal_types::lead_work::{PullRequestIndex, RepositoryDecision, UnledBranch};
+use dogsled_contract::lead_work::{PullRequestIndex, RepositoryDecision, UnledBranch};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -144,7 +144,7 @@ impl Candidate {
         &self,
         repository: Option<&str>,
         index: &'a PullRequestIndex,
-    ) -> Option<&'a portal_types::lead_work::PullRequestRow> {
+    ) -> Option<&'a dogsled_contract::lead_work::PullRequestRow> {
         let slug = repository?.strip_prefix("github.com/")?;
         index
             .repositories
@@ -162,8 +162,8 @@ impl Candidate {
                 (
                     matches!(
                         row.state,
-                        portal_types::lead_work::PullRequestState::Draft
-                            | portal_types::lead_work::PullRequestState::Open
+                        dogsled_contract::lead_work::PullRequestState::Draft
+                            | dogsled_contract::lead_work::PullRequestState::Open
                     ),
                     row.number,
                 )
@@ -176,9 +176,10 @@ impl Candidate {
         &self,
         repository: Option<&str>,
         index: &'a PullRequestIndex,
-    ) -> Option<&'a portal_types::lead_work::PullRequestRow> {
+    ) -> Option<&'a dogsled_contract::lead_work::PullRequestRow> {
         self.pull_request(repository, index).filter(|row| {
-            self.head.is_none() && row.state == portal_types::lead_work::PullRequestState::Merged
+            self.head.is_none()
+                && row.state == dogsled_contract::lead_work::PullRequestState::Merged
         })
     }
 
@@ -193,7 +194,7 @@ impl Candidate {
         // A merged pull request that holds every commit of the branch means the work
         // landed: no decision is left.
         if matched.is_some_and(|row| {
-            row.state == portal_types::lead_work::PullRequestState::Merged
+            row.state == dogsled_contract::lead_work::PullRequestState::Merged
                 && (self.head.as_ref() == Some(&row.head_oid) || (self.head.is_none() && contained))
         }) {
             return None;
@@ -217,7 +218,7 @@ impl Candidate {
 pub(in crate::observation) fn merge<'a>(
     local: Option<&'a HostDecisions>,
     peers: impl Iterator<Item = (&'a str, &'a HostDecisions)>,
-    teams: Option<&[portal_types::lead_work::LeadTeam]>,
+    teams: Option<&[dogsled_contract::lead_work::LeadTeam]>,
     gaps: &mut Vec<Gap>,
 ) -> Option<Vec<RepositoryDecision>> {
     let led: BTreeSet<_> = teams

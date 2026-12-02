@@ -2,7 +2,7 @@
 
 use dioxus::prelude::*;
 use dioxus_primitives::scroll_area::ScrollDirection;
-use portal_types::files::{Change, Entry, FilesState, by_stage};
+use dogsled_contract::files::{Change, Entry, FilesState, by_stage};
 
 use crate::components::{
     accordion::{Accordion, AccordionContent, AccordionItem, AccordionTrigger},
@@ -12,7 +12,7 @@ use crate::components::{
 };
 use crate::notice::Status;
 
-fn snapshot(state: Option<&FilesState>) -> Option<&portal_types::files::Files> {
+fn snapshot(state: Option<&FilesState>) -> Option<&dogsled_contract::files::Files> {
     match state {
         Some(FilesState::Current(files) | FilesState::Stale { files, .. }) => Some(files),
         _ => None,

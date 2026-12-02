@@ -13,10 +13,10 @@ use std::time::Duration;
 use dioxus::prelude::*;
 use dioxus_primitives::checkbox::CheckboxState;
 use dioxus_sdk_time::use_interval;
-use gloo_net::http::Request;
-use portal_types::questions::{
+use dogsled_contract::questions::{
     AnswerBody, Media, MediaPosition, Pending, Question, QuestionKind, Rejection, ResponseItem,
 };
+use gloo_net::http::Request;
 use serde_json::Value;
 
 use crate::app::clock_ms;
@@ -688,7 +688,7 @@ fn MediaView(media: Media) -> Element {
 }
 
 /// The source of a chart, as the text the portal shows.
-fn chart_source(chart: &portal_types::questions::ChartMedia) -> String {
+fn chart_source(chart: &dogsled_contract::questions::ChartMedia) -> String {
     let data = serde_json::to_string_pretty(&chart.data).unwrap_or_else(|_| chart.data.to_string());
     match &chart.options {
         Some(options) => {

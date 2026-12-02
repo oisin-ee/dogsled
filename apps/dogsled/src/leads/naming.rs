@@ -2,7 +2,7 @@
 
 use crate::error::{Error, Result};
 use crate::shell::Shell;
-use portal_types::models::ModelRef;
+use dogsled_contract::models::ModelRef;
 use std::time::Duration;
 
 const NAME_LIMIT: usize = 32;

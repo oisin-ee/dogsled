@@ -3,9 +3,9 @@
 use dioxus::prelude::*;
 use dioxus_icons::lucide::ChevronLeft;
 use dioxus_primitives::scroll_area::ScrollDirection;
-use portal_types::agents::AgentAddress;
-use portal_types::agents::EndTurnKind;
-use portal_types::lead_work::{
+use dogsled_contract::agents::AgentAddress;
+use dogsled_contract::agents::EndTurnKind;
+use dogsled_contract::lead_work::{
     LeadTeam, TeamMember, TeamMemberKind as Kind, TeamMemberState as State,
 };
 
@@ -61,7 +61,7 @@ pub(crate) fn Team(
     team: Option<LeadTeam>,
     inbox: Vec<InboxItem>,
     gap: Option<String>,
-    #[props(default)] rows: Vec<portal_types::RowView>,
+    #[props(default)] rows: Vec<dogsled_contract::RowView>,
 ) -> Element {
     let mut selected = use_context::<Signal<Option<AgentAddress>>>();
     let mut selection = use_context::<Signal<Option<InboxSelection>>>();
@@ -143,9 +143,9 @@ pub(crate) fn Team(
 
 /// The board row of a member, when the board has one.
 fn member_row<'a>(
-    rows: &'a [portal_types::RowView],
+    rows: &'a [dogsled_contract::RowView],
     member: &TeamMember,
-) -> Option<&'a portal_types::RowView> {
+) -> Option<&'a dogsled_contract::RowView> {
     let address = member.address.as_ref()?;
     rows.iter().find(|row| {
         row.id == member.item_id
@@ -155,7 +155,11 @@ fn member_row<'a>(
 }
 
 /// The member has an unread reply or an item in Needs you.
-fn waiting(row: Option<&portal_types::RowView>, member: &TeamMember, inbox: &[InboxItem]) -> bool {
+fn waiting(
+    row: Option<&dogsled_contract::RowView>,
+    member: &TeamMember,
+    inbox: &[InboxItem],
+) -> bool {
     row.is_some_and(|row| row.unseen)
         || member.address.as_ref().is_some_and(|address| {
             inbox.iter().any(|item| {

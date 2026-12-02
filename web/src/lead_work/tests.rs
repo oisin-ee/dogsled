@@ -221,14 +221,14 @@ fn repository_decision_offers_drop_only_when_every_branch_has_an_origin_item()
     Ok(())
 }
 
-fn control_root((hosts, selected): (Vec<portal_types::HostView>, String)) -> Element {
+fn control_root((hosts, selected): (Vec<dogsled_contract::HostView>, String)) -> Element {
     let machine = crate::board::herdr_machine(&hosts, &selected).to_owned();
     rsx! { crate::agent_view::HerdrControl { machine, disabled: false, on_focus: |_| {} } }
 }
 
 #[test]
 fn herdr_control_names_the_selected_machine_or_this_mac() -> Result<(), serde_json::Error> {
-    let hosts: Vec<portal_types::HostView> = serde_json::from_value(json!([
+    let hosts: Vec<dogsled_contract::HostView> = serde_json::from_value(json!([
         {"label":"local","hostname":"MacBook","os":"macos","service":"up","reachable":true,"cores":1,"eligible":true},
         {"label":"peer","hostname":"Build Mac","os":"macos","service":"up","reachable":true,"cores":1,"eligible":true}
     ]))?;

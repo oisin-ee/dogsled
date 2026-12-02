@@ -154,7 +154,7 @@ fn activity_input() -> super::super::Publication {
 
 #[test]
 fn activity_refusals_preserve_typed_codes_without_native_reads() {
-    use portal_types::agents::ActivityCode;
+    use dogsled_contract::agents::ActivityCode;
     let state = std::env::temp_dir().join(crate::ledger::new_id());
     let mut publisher = super::super::Publisher::new().unwrap();
     let mut server = Server::new(&state).unwrap();
@@ -205,7 +205,7 @@ fn activity_refusals_preserve_typed_codes_without_native_reads() {
 
 #[test]
 fn retained_activity_never_renews_its_relative_validity_or_leaks_into_general_frames() {
-    use portal_types::agents::{
+    use dogsled_contract::agents::{
         ActivityDetail, ActivityProducer, ActivityView, LivePhase, LiveState,
     };
     let state = std::env::temp_dir().join(crate::ledger::new_id());

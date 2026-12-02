@@ -379,7 +379,7 @@ fn signal_refuses_missing_session_and_nonworking_agents() {
 
 #[test]
 fn end_turn_routes_each_kind_and_a_refusal_records_nothing() {
-    use portal_types::agents::EndTurnKind;
+    use dogsled_contract::agents::EndTurnKind;
     let ledger = ledger();
     let shell = Fake::new();
     let child = agent("working");
@@ -448,7 +448,7 @@ fn end_turn_routes_each_kind_and_a_refusal_records_nothing() {
 }
 
 /// A form of the interview shape, with one question.
-fn form() -> portal_types::questions::QuestionSet {
+fn form() -> dogsled_contract::questions::QuestionSet {
     serde_json::from_value(json!({
         "title": "Format",
         "questions": [{"id": "q", "type": "single", "question": "Which one?", "options": ["CSV", "JSON"]}]
@@ -483,7 +483,7 @@ fn open_questions(ledger: &Ledger, pane: &str) -> usize {
 
 #[test]
 fn end_turn_ask_posts_its_form_and_signal_together() {
-    use portal_types::agents::EndTurnKind;
+    use dogsled_contract::agents::EndTurnKind;
     let ledger = ledger();
     let shell = Fake::new();
     let child = agent("working");
@@ -545,7 +545,7 @@ fn end_turn_ask_posts_its_form_and_signal_together() {
 
 #[test]
 fn a_lead_ask_posts_the_form_without_a_signal() {
-    use portal_types::agents::EndTurnKind;
+    use dogsled_contract::agents::EndTurnKind;
     let ledger = ledger();
     let shell = Fake::new();
     let lead = agent("working");
@@ -608,7 +608,7 @@ fn a_lead_ask_posts_the_form_without_a_signal() {
 
 #[test]
 fn autonomous_mode_refuses_end_turn_ask() {
-    use portal_types::agents::EndTurnKind;
+    use dogsled_contract::agents::EndTurnKind;
     let ledger = ledger();
     let shell = Fake::new();
     let child = agent("working");
@@ -635,7 +635,7 @@ fn autonomous_mode_refuses_end_turn_ask() {
 
 #[test]
 fn end_turn_done_keeps_its_message_as_the_final_reply() {
-    use portal_types::agents::EndTurnKind;
+    use dogsled_contract::agents::EndTurnKind;
     let ledger = ledger();
     let shell = Fake::new();
     live_signal_agent(&shell, &agent("working"));

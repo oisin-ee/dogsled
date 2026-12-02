@@ -4,8 +4,8 @@ use super::PortalState;
 use crate::error::Result;
 use crate::ledger::Ledger;
 use crate::observation::{Domains, Publication, Publisher, Sources};
-use portal_types::BoardView;
-use portal_types::agents::AgentView;
+use dogsled_contract::BoardView;
+use dogsled_contract::agents::AgentView;
 
 pub(super) fn publish(
     publisher: &mut Publisher,
@@ -20,8 +20,8 @@ pub(super) fn publish(
         &agents,
         board.generated_ms,
     );
-    let snapshot = portal_types::PortalSnapshot {
-        version: portal_types::PORTAL_VERSION,
+    let snapshot = dogsled_contract::PortalSnapshot {
+        version: dogsled_contract::PORTAL_VERSION,
         dogsled: String::new(),
         epoch: String::new(),
         revision: 0,

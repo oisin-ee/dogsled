@@ -6,7 +6,7 @@ use super::super::{Published, ipc, peers, read};
 use crate::herdr_socket::fake;
 use crate::probe::Agent;
 use crate::test_support::WAIT_DEADLINE;
-use portal_types::files::FilesState;
+use dogsled_contract::files::FilesState;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -169,7 +169,7 @@ fn detail_subscribers_receive_worker_captures_without_another_publication() {
 #[test]
 fn activity_wakes_only_its_viewed_pane() {
     use super::super::live_activity::ActivityPublisher;
-    use portal_types::agents::{
+    use dogsled_contract::agents::{
         ActivityDetail, ActivityProducer, ActivityView, LivePhase, LiveState,
     };
     use std::collections::BTreeSet;
@@ -674,7 +674,7 @@ fn symlink_retarget_does_not_inherit_another_roots_stale_files() {
 
 #[test]
 fn older_part_revisions_default_files_to_zero() {
-    let revisions: portal_types::agents::DetailRevisions =
+    let revisions: dogsled_contract::agents::DetailRevisions =
         serde_json::from_value(json!({"conversation":4,"screen":7})).unwrap();
     assert_eq!(revisions.files, 0);
 }
@@ -733,7 +733,7 @@ fn empty_unavailable_and_failed_are_distinct_and_do_not_poison_portal() {
     let frame = fixture.wait(|frame| {
         detail(frame).is_some_and(|detail| matches!(detail.conversation, ReadState::Failed(_)))
     });
-    let portal: portal_types::PortalSnapshot = read::view(&frame, "portal").unwrap();
+    let portal: dogsled_contract::PortalSnapshot = read::view(&frame, "portal").unwrap();
     assert!(portal.board.is_some());
     assert_eq!(portal.agents.unwrap().len(), 1);
     assert!(portal.inbox.is_some());
@@ -810,7 +810,8 @@ async fn conversation_content_loads_only_through_detail_route() {
     )
     .await
     .unwrap();
-    let conversation: portal_types::agents::Conversation = serde_json::from_slice(&bytes).unwrap();
+    let conversation: dogsled_contract::agents::Conversation =
+        serde_json::from_slice(&bytes).unwrap();
     assert_eq!(conversation.turns.len(), 1);
     assert_eq!(conversation.turns[0].text.len(), text.len());
     assert_eq!(conversation.turns[0].text, text);
@@ -858,7 +859,7 @@ fn a_slow_detail_capture_does_not_delay_portal_publication() {
     fixture.rename_agent("renamed while capture is blocked");
     // Wait for the rename itself: the viewer's own publication can land after any revision read here.
     let renamed = |frame: &Published| {
-        read::view::<portal_types::PortalSnapshot>(frame, "portal")
+        read::view::<dogsled_contract::PortalSnapshot>(frame, "portal")
             .ok()
             .and_then(|portal| portal.agents)
             .and_then(|agents| agents.into_iter().next())
@@ -867,7 +868,7 @@ fn a_slow_detail_capture_does_not_delay_portal_publication() {
             == Some("renamed while capture is blocked")
     };
     let frame = fixture.wait(renamed);
-    let portal: portal_types::PortalSnapshot = read::view(&frame, "portal").unwrap();
+    let portal: dogsled_contract::PortalSnapshot = read::view(&frame, "portal").unwrap();
     assert!(portal.board.is_some());
     assert_eq!(
         portal.agents.unwrap()[0].name.as_deref(),
@@ -896,7 +897,7 @@ fn json_escaping_uses_the_derived_wire_ceiling_and_read_limit_is_unchanged() {
     assert_eq!(complete.turns.len(), 1);
     assert!(!complete.truncated);
     let cut = crate::activity::conversation_with_limit("pi", path, line.len() as u64 - 1).unwrap();
-    assert_eq!(cut.turns, Vec::<portal_types::agents::Turn>::new());
+    assert_eq!(cut.turns, Vec::<dogsled_contract::agents::Turn>::new());
     assert!(cut.truncated);
 }
 

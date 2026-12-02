@@ -3,7 +3,7 @@
 use axum::extract::State;
 use axum::response::Response;
 use axum::{Router, routing::get};
-use portal_types::inbox::InboxView;
+use dogsled_contract::inbox::InboxView;
 
 #[cfg(test)]
 pub(crate) use crate::observation::project::inbox::view;
@@ -83,7 +83,7 @@ pub(super) async fn published(
     })
     .await
     .map_err(|error| crate::error::Error::Invalid(error.to_string()))??;
-    let snapshot: portal_types::PortalSnapshot =
+    let snapshot: dogsled_contract::PortalSnapshot =
         crate::observation::read::view(&published, "portal")?;
     let mut inbox = snapshot
         .inbox
@@ -106,11 +106,11 @@ mod tests {
     use crate::error::{Error, Result};
     use axum::body::Body;
     use axum::http::{Request, StatusCode, header};
-    use portal_types::BoardView;
-    use portal_types::agents::{AgentView, BlockedPrompt};
-    use portal_types::inbox::InboxKind;
-    use portal_types::questions::{AskBody, Pending};
-    use portal_types::reviews::Review;
+    use dogsled_contract::BoardView;
+    use dogsled_contract::agents::{AgentView, BlockedPrompt};
+    use dogsled_contract::inbox::InboxKind;
+    use dogsled_contract::questions::{AskBody, Pending};
+    use dogsled_contract::reviews::Review;
     use serde_json::json;
     use tower::ServiceExt;
 
@@ -133,7 +133,7 @@ mod tests {
             session: "session".into(),
             cwd: "/repo".into(),
             path: "plans/change.md".into(),
-            revisions: vec![portal_types::reviews::Revision {
+            revisions: vec![dogsled_contract::reviews::Revision {
                 n: 1,
                 content: "Plan".into(),
                 submitted_ms: 3,
@@ -216,7 +216,7 @@ mod tests {
     #[test]
     fn inbox_revision_counts_submitted_reviews_and_is_zero_for_questions() -> Result<()> {
         let mut review = review();
-        review.revisions.push(portal_types::reviews::Revision {
+        review.revisions.push(dogsled_contract::reviews::Revision {
             n: 3,
             content: "Updated plan".into(),
             submitted_ms: 12,
@@ -245,7 +245,7 @@ mod tests {
         let mut review = review();
         review.path = "/tmp/work/plans/change.md".to_owned();
         review.revisions[0].content = "# Old title".to_owned();
-        review.revisions.push(portal_types::reviews::Revision {
+        review.revisions.push(dogsled_contract::reviews::Revision {
             n: 3,
             content: "# Typed **SQLite** state store".to_owned(),
             submitted_ms: 12,
@@ -339,7 +339,7 @@ mod tests {
 
     async fn next_inbox(socket: &mut super::super::live::tests::Socket) -> InboxView {
         super::super::live::tests::next(socket, |frame| match frame {
-            portal_types::live::ServerFrame::Inbox { result } => {
+            dogsled_contract::live::ServerFrame::Inbox { result } => {
                 Some(result.expect("available inbox"))
             }
             _ => None,
@@ -349,10 +349,10 @@ mod tests {
 
     async fn next_snapshot(
         socket: &mut super::super::live::tests::Socket,
-    ) -> portal_types::PortalSnapshot {
+    ) -> dogsled_contract::PortalSnapshot {
         super::super::live::tests::next(socket, |frame| match frame {
-            portal_types::live::ServerFrame::Portal {
-                event: portal_types::PortalEvent::Snapshot(snapshot),
+            dogsled_contract::live::ServerFrame::Portal {
+                event: dogsled_contract::PortalEvent::Snapshot(snapshot),
             } => Some(*snapshot),
             _ => None,
         })
@@ -529,7 +529,7 @@ mod tests {
         assert_eq!(served.count, 3);
         assert_eq!(served.count, served.items.len());
         state.questions.answer(&id, vec![]).await?;
-        review.decision = Some(portal_types::reviews::Decision::Approved { notes: None });
+        review.decision = Some(dogsled_contract::reviews::Decision::Approved { notes: None });
         save_review(&review)?;
         sender.send_replace(super::super::test_support::publish(
             &mut publisher,

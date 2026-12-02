@@ -1,4 +1,4 @@
-use portal_types::questions::{Pending, Rejection, ResponseItem};
+use dogsled_contract::questions::{Pending, Rejection, ResponseItem};
 use rusqlite::Transaction;
 use rusqlite::types::Value as Sql;
 

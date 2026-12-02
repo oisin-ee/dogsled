@@ -1,8 +1,8 @@
 //! Host connection state lives on the existing CPU meter; only its disclosure has controls.
 
 use dioxus::prelude::*;
+use dogsled_contract::HostView;
 use gloo_net::http::Request;
-use portal_types::HostView;
 
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::progress::Progress;

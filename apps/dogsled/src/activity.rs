@@ -1,5 +1,5 @@
 //! Bounded, display-only transcript activity. Unknown formats fall back to pane text.
-use portal_types::agents::{
+use dogsled_contract::agents::{
     BlockedPrompt, EndTurnKind, PromptOption, Role, Source, TimeMeaning, Timestamp, ToolStatus,
     ToolSummary, Turn, is_end_turn_tool,
 };
@@ -1706,7 +1706,7 @@ mod tests {
         );
         let path = transcript(&lines);
         let history = conversation("pi", &path);
-        let edge = portal_types::agents::reply_edge(&history.turns).unwrap();
+        let edge = dogsled_contract::agents::reply_edge(&history.turns).unwrap();
         assert_eq!(edge.pinned(), Some(EndTurnKind::Reply));
         assert_eq!(edge.text, "I added `dogsled prune --path`.");
         assert_eq!(recent("pi", &path).as_deref(), Some(edge.text.as_str()));

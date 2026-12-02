@@ -1,9 +1,9 @@
 //! Repository navigation, joined by the server's explicit owner relationships.
 
 use dioxus::prelude::*;
-use portal_types::agents::{AgentAddress, AgentView, EndTurnKind};
-use portal_types::lead_work::{LeadTeam, TeamMemberKind};
-use portal_types::{BoardView, HostView, TodoView};
+use dogsled_contract::agents::{AgentAddress, AgentView, EndTurnKind};
+use dogsled_contract::lead_work::{LeadTeam, TeamMemberKind};
+use dogsled_contract::{BoardView, HostView, TodoView};
 
 use crate::app::{InboxItem, InboxSelection};
 use crate::components::badge::{Badge, BadgeVariant};
@@ -48,7 +48,7 @@ pub struct NavigationRow {
 }
 
 impl NavigationRow {
-    pub(crate) fn represents(&self, view: &portal_types::agents::LeadStartView) -> bool {
+    pub(crate) fn represents(&self, view: &dogsled_contract::agents::LeadStartView) -> bool {
         if let Some(id) = &self.lead_id {
             return id == &view.id;
         }
@@ -208,8 +208,8 @@ impl Navigation {
             if let Some(view) = thread.view()
                 && !matches!(
                     view.state,
-                    portal_types::agents::LeadStartState::Failed
-                        | portal_types::agents::LeadStartState::Uncertain
+                    dogsled_contract::agents::LeadStartState::Failed
+                        | dogsled_contract::agents::LeadStartState::Uncertain
                 )
             {
                 for repo in &mut self.repos {
@@ -291,7 +291,7 @@ fn todo_progress(todo: Option<&TodoView>) -> Option<(usize, usize)> {
     let completed = todo
         .sections
         .iter()
-        .filter(|section| section.status == portal_types::TodoStatusView::Completed)
+        .filter(|section| section.status == dogsled_contract::TodoStatusView::Completed)
         .map(|section| section.count)
         .sum();
     Some((completed, total))
@@ -465,14 +465,14 @@ fn state_phrase(state: &str) -> String {
 #[cfg(test)]
 mod shell_tests {
     use super::*;
-    use portal_types::RowView;
+    use dogsled_contract::RowView;
     use serde_json::json;
 
     fn board(rows: Vec<RowView>) -> BoardView {
         BoardView {
             hosts: vec![],
             generated_ms: 0,
-            repos: vec![portal_types::RepoGroup {
+            repos: vec![dogsled_contract::RepoGroup {
                 repository: Some("github.com/owner/repo".to_owned()),
                 rows,
                 todos: vec![],

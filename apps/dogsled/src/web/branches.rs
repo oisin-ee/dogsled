@@ -4,7 +4,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router, routing::post};
-use portal_types::lead_work::{DropBranchBody, DropBranchReply};
+use dogsled_contract::lead_work::{DropBranchBody, DropBranchReply};
 use serde_json::json;
 
 use super::AppState;

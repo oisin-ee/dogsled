@@ -791,7 +791,7 @@ fn put_snapshot_probe_agent_panes(
         value
             .session
             .ended
-            .map(portal_types::agents::EndTurnKind::as_str),
+            .map(dogsled_contract::agents::EndTurnKind::as_str),
     );
     columns.flag("worktree_present", value.worktree.is_some());
     if let Some(value) = &value.worktree {
