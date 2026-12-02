@@ -1,6 +1,14 @@
 # One status for a host outage
 
-**Proposal for review · Portal v0.46.0.** [Editable wireframe](portal-connection-status.squig.json): the normal chat during a delay, then the same screen with connection details open. Times and requests in the sketch are examples.
+**While you work:** Two hosts stop responding. Chat stays readable. One **2 hosts delayed** control replaces the repeated warnings.
+
+![Chat remains visible during a host delay. The header shows “2 hosts delayed” and the inbox marks its request count as partial.](/api/attachments/cbea1b2e2c7caa4d7a7531cc9e9c3bf7.png)
+
+**When you open the status:** Each host shows its last update and next check. If message delivery is uncertain, the composer keeps the draft and explains what to do.
+
+![The open status lists netcup and momokaya-2. Beside the draft, a message says “Delivery unknown. Check the chat before sending again.”](/api/attachments/8bee3ab0495bdeceb297edc345edbc00.png)
+
+The times and requests in these wireframes are examples.
 
 ## What the screenshot tells us
 
