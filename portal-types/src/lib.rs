@@ -203,6 +203,12 @@ pub enum CleanupAction {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HostView {
+    /// Stable host ID in this publication, distinct from the display label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_id: Option<String>,
+    /// Time of the last known sample, in Unix milliseconds, even if the host is offline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sampled_ms: Option<u64>,
     /// Name reported by the machine, independent of the viewer’s routing alias.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hostname: Option<String>,
@@ -219,6 +225,23 @@ pub struct HostView {
     pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_ms: Option<u64>,
+}
+
+#[cfg(test)]
+#[test]
+fn legacy_host_view_has_no_id_or_sample_time() -> Result<(), serde_json::Error> {
+    let payload = serde_json::json!({
+        "label": "peer",
+        "service": "down",
+        "reachable": false,
+        "cores": 0,
+        "eligible": false,
+    });
+    let host: HostView = serde_json::from_value(payload.clone())?;
+    assert_eq!(host.host_id, None);
+    assert_eq!(host.sampled_ms, None);
+    assert_eq!(serde_json::to_value(host)?, payload);
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

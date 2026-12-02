@@ -207,9 +207,18 @@ textarea {
 .console-provider .console-shell .console-host {
   display: grid;
   grid-template-columns: auto 64px auto;
+  flex: none;
   gap: 8px;
   align-items: center;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   white-space: nowrap;
+  cursor: pointer;
 }
 .console-provider .console-shell .console-host .host-label {
   color: var(--console-text);
@@ -227,6 +236,50 @@ textarea {
 }
 .console-provider .console-shell .console-host [role="progressbar"] > * {
   background: var(--console-running);
+}
+.console-provider .console-shell .console-host[data-stale="true"] [role="progressbar"] {
+  background: repeating-linear-gradient(120deg, #354158 0 2px, #20293b 2px 6px);
+}
+.console-provider .console-shell .console-host[data-stale="true"] [role="progressbar"] > * {
+  background: repeating-linear-gradient(120deg, #aeb9cd 0 2px, #4c5972 2px 6px);
+  transition: none;
+}
+.console-provider .console-shell .host-details {
+  position: fixed;
+  inset: auto;
+  top: 44px;
+  right: 12px;
+  /* A native popover escapes the scrolling meter strip. Use its implicit invoker anchor. */
+  left: clamp(8px, calc(anchor(right) - 302px), calc(100vw - 310px));
+  box-sizing: border-box;
+  width: min(302px, calc(100vw - 16px));
+  max-height: calc(100dvh - 60px);
+  margin: 0;
+  padding: 14px 16px;
+  overflow: auto;
+  border: 1px solid var(--console-line-strong);
+  border-radius: 8px;
+  background: var(--console-raised);
+  color: var(--console-text);
+  box-shadow: 0 6px 24px #060b1877;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.host-details header, .host-details dl { display: flex; justify-content: space-between; gap: 6px; }
+.host-details dl { display: grid; grid-template-columns: 1fr auto; }
+.host-details dt, .host-details header span { color: var(--console-muted); }
+.host-details dd { margin: 0; text-align: end; }
+.host-details summary { cursor: pointer; }
+.host-details summary, .host-details button { margin-top: 8px; }
+.host-health-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .console-provider .console-shell .console-agents[data-slot="sidebar"] {
   grid-column: 1;

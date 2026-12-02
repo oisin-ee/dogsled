@@ -49,6 +49,16 @@ async fn read_json<T: DeserializeOwned>(response: gloo_net::http::Response) -> R
     response.json().await.map_err(|error| error.to_string())
 }
 
+pub(crate) async fn get_json<T: DeserializeOwned>(url: &str) -> Result<T, String> {
+    read_json(
+        Request::get(url)
+            .send()
+            .await
+            .map_err(|error| error.to_string())?,
+    )
+    .await
+}
+
 /// The reason a response failed: the `error` field of its body, else its status.
 async fn failure(response: gloo_net::http::Response) -> String {
     let status = response.status();
@@ -164,7 +174,15 @@ pub async fn send_prompt(
         text: text.to_owned(),
         reply,
     };
-    post(&agent_url(address, "prompt"), &body).await
+    let request = Request::post(&agent_url(address, "prompt"))
+        .json(&body)
+        .map_err(|error| error.to_string())?;
+    write_response(
+        request.send().await,
+        "Delivery unknown. Check the chat before sending again.",
+    )
+    .await
+    .map(|_| ())
 }
 
 /// Read the serve-owned model catalogue for new conversations.
@@ -347,6 +365,25 @@ pub(crate) async fn drop_branch(
     } else {
         Err(failure(response).await)
     }
+}
+
+/// A transport failure or 5xx cannot prove whether the owning host applied a write.
+/// The user must inspect the result; neither this path nor read recovery retries it.
+pub(crate) async fn write_response(
+    response: Result<gloo_net::http::Response, gloo_net::Error>,
+    uncertain: &str,
+) -> Result<gloo_net::http::Response, String> {
+    let response = response.map_err(|_| uncertain.to_owned())?;
+    if response.ok() {
+        return Ok(response);
+    }
+    let status = response.status();
+    let reason = failure(response).await;
+    Err(if status >= 500 {
+        uncertain.to_owned()
+    } else {
+        reason
+    })
 }
 
 async fn post<T: serde::Serialize>(url: &str, body: &T) -> Result<(), String> {

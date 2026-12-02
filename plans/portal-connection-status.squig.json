@@ -1,0 +1,2269 @@
+{
+  "fileName": "portal-connection-status",
+  "look": {
+    "theme": "internet-blue",
+    "paper": "subtle",
+    "font": "hand",
+    "grid": true
+  },
+  "nodes": {
+    "waiting-title": {
+      "seed": 1,
+      "id": "waiting-title",
+      "w": 950,
+      "h": 36,
+      "fontSize": 21,
+      "text": "Host connection  /  01  While you work    ·    Desktop  960 × 500",
+      "x": 0,
+      "y": -44,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-frame": {
+      "seed": 1,
+      "id": "waiting-frame",
+      "w": 960,
+      "h": 500,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 0,
+      "y": 0,
+      "groupIds": [
+        "waiting"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "waiting-top": {
+      "seed": 1,
+      "id": "waiting-top",
+      "w": 960,
+      "h": 52,
+      "shape": "rect",
+      "fill": "light",
+      "x": 0,
+      "y": 0,
+      "groupIds": [
+        "waiting"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "waiting-wordmark": {
+      "seed": 1,
+      "id": "waiting-wordmark",
+      "w": 105,
+      "h": 30,
+      "fontSize": 19,
+      "text": "Dogsled",
+      "x": 16,
+      "y": 13,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-new": {
+      "seed": 1,
+      "id": "waiting-new",
+      "w": 78,
+      "h": 32,
+      "x": 125,
+      "y": 10,
+      "groupIds": [
+        "waiting"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "+ New",
+        "variant": "outline",
+        "size": "sm",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "waiting-nav": {
+      "seed": 1,
+      "id": "waiting-nav",
+      "w": 295,
+      "h": 25,
+      "fontSize": 15,
+      "text": "Metrics      Autonomous      3 working",
+      "x": 228,
+      "y": 15,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-rail": {
+      "seed": 1,
+      "id": "waiting-rail",
+      "w": 237,
+      "h": 448,
+      "shape": "rect",
+      "fill": "light",
+      "x": 0,
+      "y": 52,
+      "groupIds": [
+        "waiting"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "waiting-needs": {
+      "seed": 1,
+      "id": "waiting-needs",
+      "w": 200,
+      "h": 30,
+      "fontSize": 19,
+      "text": "Needs you",
+      "x": 16,
+      "y": 71,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-count": {
+      "seed": 1,
+      "id": "waiting-count",
+      "w": 210,
+      "h": 25,
+      "fontSize": 14,
+      "text": "1 known request · partial",
+      "x": 16,
+      "y": 106,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-item": {
+      "seed": 1,
+      "id": "waiting-item",
+      "w": 213,
+      "h": 74,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 12,
+      "y": 140,
+      "groupIds": [
+        "waiting"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "waiting-itemTitle": {
+      "seed": 1,
+      "id": "waiting-itemTitle",
+      "w": 194,
+      "h": 28,
+      "fontSize": 15,
+      "text": "Review checkout changes",
+      "x": 23,
+      "y": 150,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-itemMeta": {
+      "seed": 1,
+      "id": "waiting-itemMeta",
+      "w": 180,
+      "h": 25,
+      "fontSize": 13,
+      "text": "local  ·  Plan review",
+      "x": 23,
+      "y": 178,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-leads": {
+      "seed": 1,
+      "id": "waiting-leads",
+      "w": 195,
+      "h": 32,
+      "fontSize": 19,
+      "text": "Leads",
+      "x": 16,
+      "y": 250,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-project": {
+      "seed": 1,
+      "id": "waiting-project",
+      "w": 200,
+      "h": 25,
+      "fontSize": 14,
+      "text": "dogsled",
+      "x": 16,
+      "y": 292,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-lead": {
+      "seed": 1,
+      "id": "waiting-lead",
+      "w": 204,
+      "h": 62,
+      "fontSize": 16,
+      "text": "Fix cleanup and release loops",
+      "x": 20,
+      "y": 330,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-heading": {
+      "seed": 1,
+      "id": "waiting-heading",
+      "w": 445,
+      "h": 33,
+      "fontSize": 22,
+      "text": "Fix cleanup and release loops",
+      "x": 258,
+      "y": 69,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-meta": {
+      "seed": 1,
+      "id": "waiting-meta",
+      "w": 490,
+      "h": 28,
+      "fontSize": 15,
+      "text": "Chat      Todos      Team      PRs      Files",
+      "x": 258,
+      "y": 110,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-who": {
+      "seed": 1,
+      "id": "waiting-who",
+      "w": 230,
+      "h": 24,
+      "fontSize": 14,
+      "text": "Lead   ·   last received at 10:41",
+      "x": 268,
+      "y": 168,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-msg": {
+      "seed": 1,
+      "id": "waiting-msg",
+      "w": 635,
+      "h": 55,
+      "fontSize": 18,
+      "text": "The cleanup plan is ready for review.",
+      "x": 268,
+      "y": 203,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-composer": {
+      "seed": 1,
+      "id": "waiting-composer",
+      "w": 687,
+      "h": 101,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 256,
+      "y": 377,
+      "groupIds": [
+        "waiting"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "waiting-draft": {
+      "seed": 1,
+      "id": "waiting-draft",
+      "w": 605,
+      "h": 27,
+      "fontSize": 16,
+      "text": "Keep the cleanup check.",
+      "x": 271,
+      "y": 390,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-delivery": {
+      "seed": 1,
+      "id": "waiting-delivery",
+      "w": 488,
+      "h": 27,
+      "fontSize": 15,
+      "text": "Draft",
+      "x": 271,
+      "y": 438,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-send": {
+      "seed": 1,
+      "id": "waiting-send",
+      "w": 72,
+      "h": 32,
+      "x": 851,
+      "y": 430,
+      "groupIds": [
+        "waiting"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Send",
+        "variant": "outline",
+        "size": "sm",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "details-title": {
+      "seed": 1,
+      "id": "details-title",
+      "w": 950,
+      "h": 36,
+      "fontSize": 21,
+      "text": "Host connection  /  02  Details on request    ·    Desktop  960 × 500",
+      "x": 1030,
+      "y": -44,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-frame": {
+      "seed": 1,
+      "id": "details-frame",
+      "w": 960,
+      "h": 500,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 1030,
+      "y": 0,
+      "groupIds": [
+        "details"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "details-top": {
+      "seed": 1,
+      "id": "details-top",
+      "w": 960,
+      "h": 52,
+      "shape": "rect",
+      "fill": "light",
+      "x": 1030,
+      "y": 0,
+      "groupIds": [
+        "details"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "details-wordmark": {
+      "seed": 1,
+      "id": "details-wordmark",
+      "w": 105,
+      "h": 30,
+      "fontSize": 19,
+      "text": "Dogsled",
+      "x": 1046,
+      "y": 13,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-new": {
+      "seed": 1,
+      "id": "details-new",
+      "w": 78,
+      "h": 32,
+      "x": 1155,
+      "y": 10,
+      "groupIds": [
+        "details"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "+ New",
+        "variant": "outline",
+        "size": "sm",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "details-nav": {
+      "seed": 1,
+      "id": "details-nav",
+      "w": 295,
+      "h": 25,
+      "fontSize": 15,
+      "text": "Metrics      Autonomous      3 working",
+      "x": 1258,
+      "y": 15,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-rail": {
+      "seed": 1,
+      "id": "details-rail",
+      "w": 237,
+      "h": 448,
+      "shape": "rect",
+      "fill": "light",
+      "x": 1030,
+      "y": 52,
+      "groupIds": [
+        "details"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "details-needs": {
+      "seed": 1,
+      "id": "details-needs",
+      "w": 200,
+      "h": 30,
+      "fontSize": 19,
+      "text": "Needs you",
+      "x": 1046,
+      "y": 71,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-count": {
+      "seed": 1,
+      "id": "details-count",
+      "w": 210,
+      "h": 25,
+      "fontSize": 14,
+      "text": "1 known request · partial",
+      "x": 1046,
+      "y": 106,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-item": {
+      "seed": 1,
+      "id": "details-item",
+      "w": 213,
+      "h": 74,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 1042,
+      "y": 140,
+      "groupIds": [
+        "details"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "details-itemTitle": {
+      "seed": 1,
+      "id": "details-itemTitle",
+      "w": 194,
+      "h": 28,
+      "fontSize": 15,
+      "text": "Review checkout changes",
+      "x": 1053,
+      "y": 150,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-itemMeta": {
+      "seed": 1,
+      "id": "details-itemMeta",
+      "w": 180,
+      "h": 25,
+      "fontSize": 13,
+      "text": "local  ·  Plan review",
+      "x": 1053,
+      "y": 178,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-leads": {
+      "seed": 1,
+      "id": "details-leads",
+      "w": 195,
+      "h": 32,
+      "fontSize": 19,
+      "text": "Leads",
+      "x": 1046,
+      "y": 250,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-project": {
+      "seed": 1,
+      "id": "details-project",
+      "w": 200,
+      "h": 25,
+      "fontSize": 14,
+      "text": "dogsled",
+      "x": 1046,
+      "y": 292,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-lead": {
+      "seed": 1,
+      "id": "details-lead",
+      "w": 204,
+      "h": 62,
+      "fontSize": 16,
+      "text": "Fix cleanup and release loops",
+      "x": 1050,
+      "y": 330,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-heading": {
+      "seed": 1,
+      "id": "details-heading",
+      "w": 445,
+      "h": 33,
+      "fontSize": 22,
+      "text": "Fix cleanup and release loops",
+      "x": 1288,
+      "y": 69,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-meta": {
+      "seed": 1,
+      "id": "details-meta",
+      "w": 490,
+      "h": 28,
+      "fontSize": 15,
+      "text": "Chat      Todos      Team      PRs      Files",
+      "x": 1288,
+      "y": 110,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-who": {
+      "seed": 1,
+      "id": "details-who",
+      "w": 230,
+      "h": 24,
+      "fontSize": 14,
+      "text": "Lead   ·   last received at 10:41",
+      "x": 1298,
+      "y": 168,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-msg": {
+      "seed": 1,
+      "id": "details-msg",
+      "w": 635,
+      "h": 55,
+      "fontSize": 18,
+      "text": "The cleanup plan is ready for review.",
+      "x": 1298,
+      "y": 203,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-composer": {
+      "seed": 1,
+      "id": "details-composer",
+      "w": 687,
+      "h": 101,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 1286,
+      "y": 377,
+      "groupIds": [
+        "details"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "details-draft": {
+      "seed": 1,
+      "id": "details-draft",
+      "w": 605,
+      "h": 27,
+      "fontSize": 16,
+      "text": "Keep the cleanup check.",
+      "x": 1301,
+      "y": 390,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-delivery": {
+      "seed": 1,
+      "id": "details-delivery",
+      "w": 488,
+      "h": 27,
+      "fontSize": 15,
+      "text": "Delivery unknown. Check the chat before sending again.",
+      "x": 1301,
+      "y": 438,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-pop": {
+      "seed": 1,
+      "id": "details-pop",
+      "w": 381,
+      "h": 220,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 1552,
+      "y": 50,
+      "groupIds": [
+        "details"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "details-popTitle": {
+      "seed": 1,
+      "id": "details-popTitle",
+      "w": 365,
+      "h": 24.7,
+      "fontSize": 19,
+      "text": "netcup   ·   Updates delayed",
+      "x": 1569,
+      "y": 64,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-host1": {
+      "seed": 1,
+      "id": "waiting-host1",
+      "w": 39,
+      "h": 22,
+      "fontSize": 15,
+      "text": "local",
+      "x": 442,
+      "y": 15,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-meter1": {
+      "seed": 1,
+      "id": "waiting-meter1",
+      "w": 56,
+      "h": 6,
+      "x": 481,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 33,
+        "showValue": false
+      }
+    },
+    "waiting-value1": {
+      "seed": 1,
+      "id": "waiting-value1",
+      "w": 42,
+      "h": 21,
+      "fontSize": 14,
+      "text": "4/12",
+      "x": 542,
+      "y": 15,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text",
+      "ink": "ink"
+    },
+    "waiting-host2": {
+      "seed": 1,
+      "id": "waiting-host2",
+      "w": 50,
+      "h": 22,
+      "fontSize": 15,
+      "text": "netcup",
+      "x": 586,
+      "y": 15,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-meter2": {
+      "seed": 1,
+      "id": "waiting-meter2",
+      "w": 56,
+      "h": 6,
+      "x": 636,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 50,
+        "showValue": false
+      }
+    },
+    "waiting-value2": {
+      "seed": 1,
+      "id": "waiting-value2",
+      "w": 42,
+      "h": 21,
+      "fontSize": 14,
+      "text": "8/16",
+      "x": 697,
+      "y": 15,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text",
+      "ink": "muted"
+    },
+    "waiting-host3": {
+      "seed": 1,
+      "id": "waiting-host3",
+      "w": 79,
+      "h": 22,
+      "fontSize": 15,
+      "text": "momokaya-2",
+      "x": 766,
+      "y": 15,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-meter3": {
+      "seed": 1,
+      "id": "waiting-meter3",
+      "w": 56,
+      "h": 6,
+      "x": 845,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 57,
+        "showValue": false
+      }
+    },
+    "waiting-value3": {
+      "seed": 1,
+      "id": "waiting-value3",
+      "w": 42,
+      "h": 21,
+      "fontSize": 14,
+      "text": "4/7",
+      "x": 906,
+      "y": 15,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text",
+      "ink": "muted"
+    },
+    "details-host1": {
+      "seed": 1,
+      "id": "details-host1",
+      "w": 39,
+      "h": 22,
+      "fontSize": 15,
+      "text": "local",
+      "x": 1472,
+      "y": 15,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-meter1": {
+      "seed": 1,
+      "id": "details-meter1",
+      "w": 56,
+      "h": 6,
+      "x": 1511,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 33,
+        "showValue": false
+      }
+    },
+    "details-value1": {
+      "seed": 1,
+      "id": "details-value1",
+      "w": 42,
+      "h": 21,
+      "fontSize": 14,
+      "text": "4/12",
+      "x": 1572,
+      "y": 15,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text",
+      "ink": "ink"
+    },
+    "details-host2": {
+      "seed": 1,
+      "id": "details-host2",
+      "w": 50,
+      "h": 22,
+      "fontSize": 15,
+      "text": "netcup",
+      "x": 1616,
+      "y": 15,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-meter2": {
+      "seed": 1,
+      "id": "details-meter2",
+      "w": 56,
+      "h": 6,
+      "x": 1666,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 50,
+        "showValue": false
+      }
+    },
+    "details-value2": {
+      "seed": 1,
+      "id": "details-value2",
+      "w": 42,
+      "h": 21,
+      "fontSize": 14,
+      "text": "8/16",
+      "x": 1727,
+      "y": 15,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text",
+      "ink": "muted"
+    },
+    "details-host3": {
+      "seed": 1,
+      "id": "details-host3",
+      "w": 79,
+      "h": 22,
+      "fontSize": 15,
+      "text": "momokaya-2",
+      "x": 1796,
+      "y": 15,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-meter3": {
+      "seed": 1,
+      "id": "details-meter3",
+      "w": 56,
+      "h": 6,
+      "x": 1875,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 57,
+        "showValue": false
+      }
+    },
+    "details-value3": {
+      "seed": 1,
+      "id": "details-value3",
+      "w": 42,
+      "h": 21,
+      "fontSize": 14,
+      "text": "4/7",
+      "x": 1936,
+      "y": 15,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text",
+      "ink": "muted"
+    },
+    "details-last": {
+      "seed": 1,
+      "id": "details-last",
+      "w": 354,
+      "h": 24,
+      "fontSize": 16,
+      "text": "Last update: 10:41. CPU then: 8/16.",
+      "x": 1570,
+      "y": 106,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-scope": {
+      "seed": 1,
+      "id": "details-scope",
+      "w": 354,
+      "h": 24,
+      "fontSize": 15,
+      "text": "Inbox and ownership may be out of date.",
+      "x": 1570,
+      "y": 143,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-next": {
+      "seed": 1,
+      "id": "details-next",
+      "w": 351,
+      "h": 26,
+      "fontSize": 15,
+      "text": "Next check in 12s.",
+      "x": 1570,
+      "y": 177,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-hatch2-0": {
+      "seed": 1,
+      "id": "waiting-hatch2-0",
+      "w": 3,
+      "h": 6,
+      "x": 638,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "waiting-hatch2-1": {
+      "seed": 1,
+      "id": "waiting-hatch2-1",
+      "w": 3,
+      "h": 6,
+      "x": 643,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "waiting-hatch2-2": {
+      "seed": 1,
+      "id": "waiting-hatch2-2",
+      "w": 3,
+      "h": 6,
+      "x": 648,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "waiting-hatch2-3": {
+      "seed": 1,
+      "id": "waiting-hatch2-3",
+      "w": 3,
+      "h": 6,
+      "x": 653,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "waiting-hatch2-4": {
+      "seed": 1,
+      "id": "waiting-hatch2-4",
+      "w": 3,
+      "h": 6,
+      "x": 658,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "waiting-hatch2-5": {
+      "seed": 1,
+      "id": "waiting-hatch2-5",
+      "w": 3,
+      "h": 6,
+      "x": 663,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "faint",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "waiting-hatch2-6": {
+      "seed": 1,
+      "id": "waiting-hatch2-6",
+      "w": 3,
+      "h": 6,
+      "x": 668,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "faint",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "waiting-hatch2-7": {
+      "seed": 1,
+      "id": "waiting-hatch2-7",
+      "w": 3,
+      "h": 6,
+      "x": 673,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "faint",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "waiting-hatch2-8": {
+      "seed": 1,
+      "id": "waiting-hatch2-8",
+      "w": 3,
+      "h": 6,
+      "x": 678,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "faint",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "waiting-hatch2-9": {
+      "seed": 1,
+      "id": "waiting-hatch2-9",
+      "w": 3,
+      "h": 6,
+      "x": 683,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "faint",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "waiting-hatch3-0": {
+      "seed": 1,
+      "id": "waiting-hatch3-0",
+      "w": 3,
+      "h": 6,
+      "x": 847,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "waiting-hatch3-1": {
+      "seed": 1,
+      "id": "waiting-hatch3-1",
+      "w": 3,
+      "h": 6,
+      "x": 852,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "waiting-hatch3-2": {
+      "seed": 1,
+      "id": "waiting-hatch3-2",
+      "w": 3,
+      "h": 6,
+      "x": 857,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "waiting-hatch3-3": {
+      "seed": 1,
+      "id": "waiting-hatch3-3",
+      "w": 3,
+      "h": 6,
+      "x": 862,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "waiting-hatch3-4": {
+      "seed": 1,
+      "id": "waiting-hatch3-4",
+      "w": 3,
+      "h": 6,
+      "x": 867,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "waiting-hatch3-5": {
+      "seed": 1,
+      "id": "waiting-hatch3-5",
+      "w": 3,
+      "h": 6,
+      "x": 872,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "waiting-hatch3-6": {
+      "seed": 1,
+      "id": "waiting-hatch3-6",
+      "w": 3,
+      "h": 6,
+      "x": 877,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "faint",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "waiting-hatch3-7": {
+      "seed": 1,
+      "id": "waiting-hatch3-7",
+      "w": 3,
+      "h": 6,
+      "x": 882,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "faint",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "waiting-hatch3-8": {
+      "seed": 1,
+      "id": "waiting-hatch3-8",
+      "w": 3,
+      "h": 6,
+      "x": 887,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "faint",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "waiting-hatch3-9": {
+      "seed": 1,
+      "id": "waiting-hatch3-9",
+      "w": 3,
+      "h": 6,
+      "x": 892,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "waiting"
+      ],
+      "stroke": "light",
+      "ink": "faint",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch2-0": {
+      "seed": 1,
+      "id": "details-hatch2-0",
+      "w": 3,
+      "h": 6,
+      "x": 1668,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch2-1": {
+      "seed": 1,
+      "id": "details-hatch2-1",
+      "w": 3,
+      "h": 6,
+      "x": 1673,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch2-2": {
+      "seed": 1,
+      "id": "details-hatch2-2",
+      "w": 3,
+      "h": 6,
+      "x": 1678,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch2-3": {
+      "seed": 1,
+      "id": "details-hatch2-3",
+      "w": 3,
+      "h": 6,
+      "x": 1683,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch2-4": {
+      "seed": 1,
+      "id": "details-hatch2-4",
+      "w": 3,
+      "h": 6,
+      "x": 1688,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch2-5": {
+      "seed": 1,
+      "id": "details-hatch2-5",
+      "w": 3,
+      "h": 6,
+      "x": 1693,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "faint",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch2-6": {
+      "seed": 1,
+      "id": "details-hatch2-6",
+      "w": 3,
+      "h": 6,
+      "x": 1698,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "faint",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch2-7": {
+      "seed": 1,
+      "id": "details-hatch2-7",
+      "w": 3,
+      "h": 6,
+      "x": 1703,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "faint",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch2-8": {
+      "seed": 1,
+      "id": "details-hatch2-8",
+      "w": 3,
+      "h": 6,
+      "x": 1708,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "faint",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch2-9": {
+      "seed": 1,
+      "id": "details-hatch2-9",
+      "w": 3,
+      "h": 6,
+      "x": 1713,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "faint",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch3-0": {
+      "seed": 1,
+      "id": "details-hatch3-0",
+      "w": 3,
+      "h": 6,
+      "x": 1877,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch3-1": {
+      "seed": 1,
+      "id": "details-hatch3-1",
+      "w": 3,
+      "h": 6,
+      "x": 1882,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch3-2": {
+      "seed": 1,
+      "id": "details-hatch3-2",
+      "w": 3,
+      "h": 6,
+      "x": 1887,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch3-3": {
+      "seed": 1,
+      "id": "details-hatch3-3",
+      "w": 3,
+      "h": 6,
+      "x": 1892,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch3-4": {
+      "seed": 1,
+      "id": "details-hatch3-4",
+      "w": 3,
+      "h": 6,
+      "x": 1897,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch3-5": {
+      "seed": 1,
+      "id": "details-hatch3-5",
+      "w": 3,
+      "h": 6,
+      "x": 1902,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "ink",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch3-6": {
+      "seed": 1,
+      "id": "details-hatch3-6",
+      "w": 3,
+      "h": 6,
+      "x": 1907,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "faint",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch3-7": {
+      "seed": 1,
+      "id": "details-hatch3-7",
+      "w": 3,
+      "h": 6,
+      "x": 1912,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "faint",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch3-8": {
+      "seed": 1,
+      "id": "details-hatch3-8",
+      "w": 3,
+      "h": 6,
+      "x": 1917,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "faint",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-hatch3-9": {
+      "seed": 1,
+      "id": "details-hatch3-9",
+      "w": 3,
+      "h": 6,
+      "x": 1922,
+      "y": 20,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "stroke": "light",
+      "ink": "faint",
+      "points": [
+        [
+          0,
+          6
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "type": "draw"
+    },
+    "details-check": {
+      "seed": 1,
+      "id": "details-check",
+      "w": 115,
+      "h": 32,
+      "x": 1570,
+      "y": 211,
+      "groupIds": [
+        "desktop",
+        "details"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Check now",
+        "variant": "outline",
+        "size": "sm",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    }
+  },
+  "order": [
+    "waiting-title",
+    "waiting-frame",
+    "waiting-top",
+    "waiting-wordmark",
+    "waiting-new",
+    "waiting-nav",
+    "waiting-rail",
+    "waiting-needs",
+    "waiting-count",
+    "waiting-item",
+    "waiting-itemTitle",
+    "waiting-itemMeta",
+    "waiting-leads",
+    "waiting-project",
+    "waiting-lead",
+    "waiting-heading",
+    "waiting-meta",
+    "waiting-who",
+    "waiting-msg",
+    "waiting-composer",
+    "waiting-draft",
+    "waiting-delivery",
+    "waiting-send",
+    "details-title",
+    "details-frame",
+    "details-top",
+    "details-wordmark",
+    "details-new",
+    "details-nav",
+    "details-rail",
+    "details-needs",
+    "details-count",
+    "details-item",
+    "details-itemTitle",
+    "details-itemMeta",
+    "details-leads",
+    "details-project",
+    "details-lead",
+    "details-heading",
+    "details-meta",
+    "details-who",
+    "details-msg",
+    "details-composer",
+    "details-draft",
+    "details-delivery",
+    "details-pop",
+    "details-popTitle",
+    "waiting-host1",
+    "waiting-meter1",
+    "waiting-value1",
+    "waiting-host2",
+    "waiting-meter2",
+    "waiting-value2",
+    "waiting-host3",
+    "waiting-meter3",
+    "waiting-value3",
+    "details-host1",
+    "details-meter1",
+    "details-value1",
+    "details-host2",
+    "details-meter2",
+    "details-value2",
+    "details-host3",
+    "details-meter3",
+    "details-value3",
+    "details-last",
+    "details-scope",
+    "details-next",
+    "waiting-hatch2-0",
+    "waiting-hatch2-1",
+    "waiting-hatch2-2",
+    "waiting-hatch2-3",
+    "waiting-hatch2-4",
+    "waiting-hatch2-5",
+    "waiting-hatch2-6",
+    "waiting-hatch2-7",
+    "waiting-hatch2-8",
+    "waiting-hatch2-9",
+    "waiting-hatch3-0",
+    "waiting-hatch3-1",
+    "waiting-hatch3-2",
+    "waiting-hatch3-3",
+    "waiting-hatch3-4",
+    "waiting-hatch3-5",
+    "waiting-hatch3-6",
+    "waiting-hatch3-7",
+    "waiting-hatch3-8",
+    "waiting-hatch3-9",
+    "details-hatch2-0",
+    "details-hatch2-1",
+    "details-hatch2-2",
+    "details-hatch2-3",
+    "details-hatch2-4",
+    "details-hatch2-5",
+    "details-hatch2-6",
+    "details-hatch2-7",
+    "details-hatch2-8",
+    "details-hatch2-9",
+    "details-hatch3-0",
+    "details-hatch3-1",
+    "details-hatch3-2",
+    "details-hatch3-3",
+    "details-hatch3-4",
+    "details-hatch3-5",
+    "details-hatch3-6",
+    "details-hatch3-7",
+    "details-hatch3-8",
+    "details-hatch3-9",
+    "details-check"
+  ],
+  "variations": [],
+  "comments": [],
+  "app": "squig",
+  "version": 1
+}

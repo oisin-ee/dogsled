@@ -20,7 +20,6 @@ use crate::api;
 use crate::board::{RepoGroup, WaitingAgent, navigation_groups, owner_id, waiting_agents};
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonVariant};
-use crate::components::progress::Progress;
 use crate::components::scroll_area::ScrollArea;
 use crate::components::sidebar::{
     Sidebar, SidebarCollapsible, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu,
@@ -29,6 +28,7 @@ use crate::components::sidebar::{
 use crate::components::skeleton::Skeleton;
 use crate::components::tabs::{TabContent, Tabs};
 use crate::conversations::{Conversations, UpdateResult};
+use crate::host_meter::HostMeter;
 use crate::new_lead::{LeadOpening, NewConversation, NewLead};
 use dioxus_icons::lucide::Plus;
 
@@ -38,7 +38,19 @@ pub struct AgentPortal {
     pub agents: Memo<Option<Vec<Agent>>>,
     pub agent_error: Memo<Option<String>>,
     pub board: Memo<Option<BoardView>>,
-    pub board_error: Memo<Option<String>>,
+    paused: Memo<bool>,
+}
+
+impl AgentPortal {
+    pub(crate) fn updates_delayed(&self, host: &str) -> bool {
+        (self.paused)()
+            || self.board.read().as_ref().is_some_and(|board| {
+                board
+                    .hosts
+                    .iter()
+                    .any(|entry| entry.label == host && !entry.reachable)
+            })
+    }
 }
 
 /// Latest data from the current selection on the tab's socket.
@@ -346,26 +358,44 @@ impl InboxState {
     fn update(&mut self, result: Result<InboxView, String>, now: u64) {
         match result {
             Ok(view) => {
+                self.error = None;
                 self.snapshot = Some(view);
                 self.received_ms = now;
-                self.error = self.snapshot.as_ref().and_then(|view| {
-                    (!view.gaps.is_empty()).then(|| {
-                        view.gaps
-                            .iter()
-                            .map(|gap| format!("{}: {}", gap.host, gap.error))
-                            .collect::<Vec<_>>()
-                            .join(" · ")
-                    })
-                });
             }
             Err(message) => self.error = Some(message),
         }
     }
 
+    fn partial(&self) -> bool {
+        self.error.is_some() || self.snapshot.as_ref().is_some_and(|v| !v.gaps.is_empty())
+    }
+
+    fn visible_error(
+        &self,
+        delayed: &std::collections::BTreeSet<String>,
+        paused: bool,
+    ) -> Option<String> {
+        if paused {
+            return None;
+        }
+        if let Some(error) = &self.error {
+            return Some(format!("Inbox unavailable: {error}"));
+        }
+        let errors: Vec<_> = self
+            .snapshot
+            .as_ref()?
+            .gaps
+            .iter()
+            .filter(|g| !delayed.contains(&g.host))
+            .map(|g| format!("{}: {}", g.host, g.error))
+            .collect();
+        (!errors.is_empty()).then(|| errors.join(" · "))
+    }
+
     fn count(&self) -> Option<usize> {
         self.snapshot
             .as_ref()
-            .filter(|_| self.error.is_none())
+            .filter(|_| !self.partial())
             .map(|view| view.count)
     }
 
@@ -455,6 +485,7 @@ pub(crate) struct CataloguePortal(pub Memo<CatalogueState>);
 pub(crate) struct PortalState {
     board: Option<BoardView>,
     board_error: Option<String>,
+    ownership: std::collections::BTreeMap<String, String>,
     agents: Vec<Agent>,
     agents_received: bool,
     agent_error: Option<String>,
@@ -514,15 +545,29 @@ impl PortalState {
                 };
                 match snapshot.board {
                     Some(view) => {
-                        self.board = Some(view);
+                        self.ownership.clear();
                         let missing = snapshot
                             .gaps
                             .iter()
-                            .filter(|gap| gap.domain.starts_with("ownership:"))
-                            .map(|gap| gap.detail.as_str())
+                            .filter_map(|gap| {
+                                let id = gap.domain.strip_prefix("ownership:")?;
+                                if let Some(host) = view
+                                    .hosts
+                                    .iter()
+                                    .find(|h| h.host_id.as_deref().unwrap_or(&h.label) == id)
+                                {
+                                    self.ownership
+                                        .insert(host.label.clone(), gap.detail.clone());
+                                    if !host.reachable {
+                                        return None;
+                                    }
+                                }
+                                Some(gap.detail.as_str())
+                            })
                             .collect::<Vec<_>>()
                             .join("; ");
                         self.board_error = (!missing.is_empty()).then_some(missing);
+                        self.board = Some(view);
                     }
                     None => self.board_error = Some(missing()),
                 }
@@ -618,13 +663,13 @@ pub fn App() -> Element {
     let agent_error = use_memo(move || publication.read().agent_error.clone());
     let received_agents =
         use_memo(move || publication.read().received_agents().map(<[Agent]>::to_vec));
-    use_context_provider(|| AgentPortal {
+    let agent_portal = use_context_provider(|| AgentPortal {
         agents: received_agents,
         agent_error,
         board,
-        board_error,
+        paused: stream_paused,
     });
-    let mut now = use_signal(|| 0_u64);
+    let mut now = use_signal(clock_ms);
     let link = use_hook(DeepLink::read);
     let mut recorded_review = use_signal(|| {
         link.recorded_review
@@ -768,10 +813,10 @@ pub fn App() -> Element {
                 link_error.set(None);
                 linked.set(true);
             }
-            Ok(None) => link_error.set(Some(state.error.as_ref().map_or_else(
-                || "This question or review is no longer pending.".to_owned(),
-                |error| format!("Cannot find this item while a host is unavailable: {error}"),
-            ))),
+            Ok(None) if state.partial() || current.paused => link_error.set(None),
+            Ok(None) => {
+                link_error.set(Some("This question or review is no longer pending.".into()))
+            }
             Err(error) => {
                 selected.set(None);
                 selection.set(None);
@@ -783,6 +828,32 @@ pub fn App() -> Element {
     let view = board();
     let items = inbox();
     let state = publication.read().inbox.clone();
+    let delayed: std::collections::BTreeSet<_> = view
+        .iter()
+        .flat_map(|v| &v.hosts)
+        .filter(|h| !h.reachable)
+        .map(|h| h.label.clone())
+        .collect();
+    let paused = stream_paused();
+    let health_notice = if paused || delayed.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "Updates delayed: {}",
+            delayed
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    let partial = state.partial() || paused;
+    let known = state
+        .snapshot
+        .as_ref()
+        .map(|view| view.count)
+        .filter(|n| *n > 0);
+    let inbox_error = state.visible_error(&delayed, paused);
     let elapsed_ms = now().saturating_sub(state.received_ms);
     let work = lead_work();
     let teams = work.teams.as_deref().unwrap_or_default();
@@ -840,6 +911,13 @@ pub fn App() -> Element {
     let unavailable =
         selected().and_then(
             |address| match (&view, publication.read().received_agents()) {
+                // A retained, session-fenced conversation can still be read during an outage.
+                // Do not infer a routable agent from a stale row alone.
+                _ if agent_portal.updates_delayed(&address.host)
+                    && live.transcript(&address).0.is_some() =>
+                {
+                    None
+                }
                 (Some(board), Some(agents)) => crate::board::status_only(board, agents, &address),
                 _ => Some("Loading ownership…"),
             },
@@ -847,13 +925,13 @@ pub fn App() -> Element {
     let navigation = rsx! {
             Sidebar { class: "console-agents", collapsible: SidebarCollapsible::None, aria_label: "Repositories and agents",
                 ScrollArea { class: "console-scroll", direction: ScrollDirection::Vertical,
-                    NeedsYou { count: state.count(), error: link_error().or(state.error.clone()), waiting,
-                        elapsed_ms, agents: agents(), reachable: agent_error().is_none() }
+                    NeedsYou { count: if partial { known } else { state.count() }, partial, error: link_error().or(inbox_error), waiting,
+                        delayed: delayed.clone(), elapsed_ms, agents: agents(), reachable: !paused && agent_error().is_none() }
                     h2 { class: "sidebar-section", "Leads" span { "{agent_count}" } }
-                    if let Some(message) = board_error() { Alert { "Board updates unavailable: {message}" } }
+                    if let Some(message) = board_error().filter(|_| !paused) { Alert { "Board updates unavailable: {message}" } }
                     // The agent list comes from the observation, not from Herdr. Show its own
                     // error, once when the board has the same one.
-                    if let Some(message) = agent_error().filter(|message| board_error().as_ref() != Some(message)) { Alert { "Agents unavailable: {message}" } }
+                    if let Some(message) = agent_error().filter(|message| !paused && board_error().as_ref() != Some(message)) { Alert { "Agents unavailable: {message}" } }
                     match groups {
                         Some(groups) => rsx! {
                             for (index, group) in groups.repos.into_iter().enumerate() {
@@ -923,27 +1001,21 @@ pub fn App() -> Element {
                     }
                 }
                 p { class: "console-tally", aria_label: "Fleet",
-                    if let Some(count) = state.count().filter(|count| *count > 0) {
+                    if let Some(count) = state.count().filter(|count| !partial && *count > 0) {
                         span { class: "tally-waiting", b { "{count}" } " need you" }
                     }
                     span { class: "tally-working", b { "{working}" } " working" }
                     span { b { "{idle}" } " idle" }
                 }
-                if stream_paused() { Status { "Live updates paused, retrying" } }
+                if paused { Status { "Live updates paused" } }
+                span { class: "host-health-announcement", role: "status", "{health_notice}" }
                 div { class: "console-hosts", aria_label: "Host load",
                     if let Some(view) = &view {
                         for host in &view.hosts {
                             {
-                                let busy = host.busy.filter(|busy| busy.is_finite());
-                                let load = busy.map_or(0.0, |busy| if host.cores == 0 { 0.0 } else { (busy / f64::from(host.cores) * 100.0).clamp(0.0, 100.0) });
-                                let value = busy.map_or_else(|| format!("—/{}", host.cores), |busy| format!("{busy:.0}/{}", host.cores));
-                                rsx! {
-                                    div { class: "console-host", key: "{host.label}", title: "{host.label}: {host.service}, CPU {value}",
-                                        span { class: "host-label", "{host.label}" }
-                                        Progress { value: Some(load), max: 100.0, aria_label: "{host.label} CPU load" }
-                                        span { class: "host-value", "{value}" }
-                                    }
-                                }
+                                let mut diagnostics: Vec<_> = publication.read().ownership.get(&host.label).cloned().into_iter().collect();
+                                diagnostics.extend(state.snapshot.iter().flat_map(|v| &v.gaps).filter(|gap| gap.host == host.label).map(|gap| format!("Inbox: {}", gap.error)));
+                                rsx! { HostMeter { key: "{host.label}", host: host.clone(), paused, now: now(), diagnostics } }
                             }
                         }
                     }
@@ -995,6 +1067,8 @@ pub fn App() -> Element {
 #[component]
 pub(crate) fn NeedsYou(
     count: Option<usize>,
+    #[props(default)] partial: bool,
+    #[props(default)] delayed: std::collections::BTreeSet<String>,
     error: Option<String>,
     waiting: Vec<WaitingAgent>,
     elapsed_ms: u64,
@@ -1006,16 +1080,21 @@ pub(crate) fn NeedsYou(
     let mut panel = use_context::<Signal<LeadPanel>>();
     let mut busy = use_signal(|| false);
     let mut key_error = use_signal(|| None::<String>);
-    if waiting.is_empty() && error.is_none() {
+    if waiting.is_empty() && error.is_none() && !partial {
         return rsx! {};
     }
-    let label = count.map_or_else(|| "—".to_owned(), |count| count.to_string());
+    let label = match (partial, count) {
+        (true, Some(n)) => format!("{n} known · partial"),
+        (true, None) => "Partial".to_owned(),
+        (false, Some(n)) => n.to_string(),
+        (false, None) => "—".to_owned(),
+    };
     rsx! {
         SidebarGroup { class: "needs-you", aria_label: "Needs you",
             SidebarGroupLabel { span { "Needs you" }
                 Badge { "data-part": "inbox-count", variant: BadgeVariant::Secondary, "data-waiting": !waiting.is_empty(), "{label}" }
             }
-            if let Some(message) = &error { Alert { "Inbox unavailable: {message}. Reload to retry." } }
+            if let Some(message) = &error { Alert { "{message}" } }
             if let Some(message) = key_error() { Alert { "{message}" } }
             SidebarGroupContent {
                 SidebarMenu {
@@ -1032,6 +1111,7 @@ pub(crate) fn NeedsYou(
                             let prompt_address = address.clone();
                             let answer_pick = item.selection.clone();
                             let is_lead = owner.as_ref() == Some(&address);
+                            let reachable = reachable && !delayed.contains(&address.host);
                             let options = agents.iter().find(|agent| agent.host == address.host && agent.pane == address.pane)
                                 .and_then(|agent| agent.blocked.as_ref()).map(|prompt| prompt.options.clone()).unwrap_or_default();
                             let summary = format!("{} · {}: {}", agent.row.title, kind.label(), item.title);
@@ -1146,6 +1226,28 @@ fn age(ms: u64) -> String {
 mod shell_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn ownership_gaps_follow_peer_identity_not_display_text() -> Result<(), serde_json::Error> {
+        let event = |reachable| {
+            serde_json::from_value(json!({
+                "version":portal_types::PORTAL_VERSION,"epoch":"serve","revision":1,"published_ms":1,
+                "board":{"generated_ms":1,"repos":[],"hosts":[{"host_id":"host-id","label":"workstation",
+                    "service":"up","reachable":reachable,"busy":4.0,"cores":8,"eligible":false}]},
+                "agents":[],"inbox":null,"repos":null,"gaps":[{"domain":"ownership:host-id","availability":"stale","detail":"No current owner"}]
+            }))
+        };
+        let mut state = PortalState::default();
+        state.update(Ok(event(false)?), 1);
+        assert_eq!(state.board_error, None);
+        assert_eq!(
+            state.ownership.get("workstation").map(String::as_str),
+            Some("No current owner")
+        );
+        state.update(Ok(event(true)?), 2);
+        assert_eq!(state.board_error.as_deref(), Some("No current owner"));
+        Ok(())
+    }
 
     #[test]
     fn catalogue_keeps_refresh_and_observation_failures_separate_until_recovery() {
@@ -1568,11 +1670,23 @@ mod shell_tests {
             1,
         );
         assert_eq!(state.count(), None);
+        assert!(state.partial());
+        let delayed = std::collections::BTreeSet::from(["netcup".to_owned()]);
+        assert_eq!(state.visible_error(&delayed, false), None);
         assert!(
             state
-                .error
-                .as_deref()
+                .visible_error(&Default::default(), false)
                 .is_some_and(|error| error.contains("netcup: unreachable"))
+        );
+        let mut view = state.snapshot.clone().unwrap_or_default();
+        view.gaps.push(portal_types::inbox::HostGap {
+            host: "local".into(),
+            error: "upgrade this host".into(),
+        });
+        state.update(Ok(view), 2);
+        assert_eq!(
+            state.visible_error(&delayed, false).as_deref(),
+            Some("local: upgrade this host")
         );
     }
 

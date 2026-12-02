@@ -11,13 +11,11 @@ use dioxus_icons::lucide::{ArrowUp, Paperclip, Square, X};
 use dioxus_primitives::dioxus_attributes::attributes;
 use dioxus_primitives::scroll_area::ScrollDirection;
 use dioxus_sdk_time::use_interval;
-use gloo_net::http::Request;
 use js_sys::wasm_bindgen::JsCast;
 use portal_types::agents::{self as wire, BlockedPrompt, EndTurnKind, Role, Turn, current_turn};
 use portal_types::questions::{Pending, PendingList};
 use portal_types::reviews::{ReviewList, ReviewSummary};
 use portal_types::{TodoStatusView, TodoView};
-use serde::de::DeserializeOwned;
 
 use crate::activity::{Gap, Live, use_live_activity};
 use crate::api;
@@ -125,11 +123,24 @@ impl ComposerState {
                         }
                     }
                     Err(failure) => {
-                        outbox.write().retain(|item| item.id != sent.id);
-                        // The text comes back unless the owner has started a new message.
                         if draft.peek().is_empty() && images.peek().is_empty() {
+                            outbox.write().retain(|item| item.id != sent.id);
                             draft.set(sent.text);
                             images.set(sent.images);
+                        } else {
+                            // Keep the new draft untouched. The failed text stays in history
+                            // for inspection or recall; it must never reenter the send queue.
+                            let mut pending = outbox.write();
+                            if let Some(item) = pending.iter_mut().find(|item| item.id == sent.id) {
+                                item.delivery = Delivery::Unconfirmed;
+                            } else {
+                                pending.push(Outgoing {
+                                    id: sent.id,
+                                    text: sent.message,
+                                    delivery: Delivery::Unconfirmed,
+                                    after: None,
+                                });
+                            }
                         }
                         error.set(Some(failure));
                     }
@@ -188,6 +199,8 @@ pub(crate) enum Delivery {
     Queued,
     /// The agent has the message and has not recorded it yet.
     Sent,
+    /// A failed send whose original text a newer draft must not displace.
+    Unconfirmed,
 }
 
 impl Delivery {
@@ -196,6 +209,7 @@ impl Delivery {
             Self::Sending => "Sending…",
             Self::Queued => "Queued",
             Self::Sent => "Sent",
+            Self::Unconfirmed => "Not confirmed",
         }
     }
 
@@ -206,6 +220,7 @@ impl Delivery {
                 "The agent is working. It reads this message when its current step ends."
             }
             Self::Sent => "The agent has this message. It shows here until the agent records it.",
+            Self::Unconfirmed => "Check the conversation before sending again.",
         }
     }
 }
@@ -434,6 +449,9 @@ fn AgentSession(
         pane: pane.clone(),
     };
     let portal = use_context::<crate::app::AgentPortal>();
+    let status_host = host.clone();
+    let window = use_read_window(move || portal.updates_delayed(&status_host));
+    let delayed = move || window().is_none();
     let composer = use_composer(&format!("{host}:{pane}"));
     let mut awaiting_lead_inventory = composer.awaiting_lead_inventory;
     let mut latest_event = use_signal(|| None::<wire::AgentEvent>);
@@ -482,8 +500,8 @@ fn AgentSession(
         }
         AgentMetadata::Unreachable { message, .. } => Some(message.clone()),
     });
-    let mut reviews = use_signal(|| None::<Vec<ReviewSummary>>);
-    let mut questions = use_signal(|| None::<Vec<Pending>>);
+    let mut reviews = use_signal(PendingRead::<ReviewSummary>::default);
+    let mut questions = use_signal(PendingRead::<Pending>::default);
     let mut selection = use_context::<Signal<Option<crate::app::InboxSelection>>>();
     let socket = use_context::<crate::app::LivePortal>();
     let transcript_address = address.clone();
@@ -499,7 +517,7 @@ fn AgentSession(
     let mut screen = use_signal(|| None::<wire::Screen>);
     let mut files = use_signal(|| None::<portal_types::files::FilesState>);
     let mut screen_error = use_signal(|| None::<String>);
-    let mut pending_error = use_signal(|| None::<String>);
+    let mut pending_retry = use_signal(|| 0_u64);
     let mut stream_error = use_signal(|| None::<String>);
     let mut action_error = use_signal(|| None::<String>);
     let mut switch_busy = use_signal(|| false);
@@ -513,6 +531,7 @@ fn AgentSession(
     let mut settings_busy = use_signal(|| false);
     let settings_pane = address.clone();
     use_resource(move || {
+        let started_in = window();
         let trigger = settings_trigger();
         let is_pi = agent
             .read()
@@ -521,11 +540,12 @@ fn AgentSession(
         let pane = settings_pane.clone();
         let session = detail_session.peek().clone();
         async move {
-            if !is_pi || *settings_busy.peek() {
+            if started_in.is_none() || !is_pi || *settings_busy.peek() {
                 return;
             }
             let result = api::agent_settings(&pane).await;
-            if *detail_session.peek() != session
+            if *window.peek() != started_in
+                || *detail_session.peek() != session
                 || *settings_trigger.peek() != trigger
                 || *settings_busy.peek()
             {
@@ -545,7 +565,7 @@ fn AgentSession(
     });
     let settings_target = address.clone();
     let change_settings = move |change: portal_types::models::SettingsChange| {
-        if settings_busy() {
+        if delayed() || settings_busy() {
             return;
         }
         settings_busy.set(true);
@@ -597,14 +617,16 @@ fn AgentSession(
 
     let screen_pane = address.clone();
     use_resource(move || {
+        let started_in = window();
         let trigger = screen_trigger();
+        let session = detail_session.peek().clone();
         let blocked = latest_event.peek().as_ref().map_or_else(
             || agent.peek().as_ref().is_some_and(is_blocked),
             |event| event_is_blocked(event, agent.peek().as_ref().is_some_and(is_blocked)),
         );
         let pane = screen_pane.clone();
         async move {
-            if trigger == 0 {
+            if started_in.is_none() || trigger == 0 {
                 return;
             }
             // A failed or pending transcript must not hide the prompt needed to reply.
@@ -623,13 +645,18 @@ fn AgentSession(
             } else {
                 Ok(None)
             };
+            if *window.peek() != started_in
+                || *detail_session.peek() != session
+                || *screen_trigger.peek() != trigger
+            {
+                return;
+            }
             match result {
                 Ok(value) => {
                     screen.set(value);
                     screen_error.set(None);
                 }
                 Err(message) => {
-                    screen.set(None);
                     screen_error.set(Some(message));
                 }
             }
@@ -638,15 +665,19 @@ fn AgentSession(
 
     let files_pane = address.clone();
     use_resource(move || {
+        let started_in = window();
         let trigger = files_trigger();
         let session = detail_session.peek().clone();
         let pane = files_pane.clone();
         async move {
-            if trigger == 0 {
+            if started_in.is_none() || trigger == 0 {
                 return;
             }
             let result = api::fetch_files(&pane).await;
-            if *detail_session.peek() != session {
+            if *window.peek() != started_in
+                || *detail_session.peek() != session
+                || *files_trigger.peek() != trigger
+            {
                 return;
             }
             use portal_types::files::FilesState;
@@ -671,34 +702,61 @@ fn AgentSession(
     let inbox_ids = use_memo(use_reactive(&inbox, move |inbox| {
         agent_inbox_ids(&inbox, &pending_address)
     }));
+    let event_address = address.clone();
+    let updates = use_memo(move || socket.agent(&event_address));
+    let pending_key = use_memo(move || {
+        let epoch = window()?;
+        Some(PendingKey {
+            epoch,
+            session: detail_session(),
+            ids: inbox_ids(),
+            retry: pending_retry(),
+        })
+    });
     use_resource(move || {
-        let _ = inbox_ids();
+        let key = pending_key();
         let host = pending_host.clone();
         async move {
+            let Some(key) = key else { return };
+            let review_url = api::host_url(&host, "reviews");
+            let question_url = api::host_url(&host, "questions");
             let (review_result, question_result) = futures_util::join!(
-                pending_list::<ReviewList>(&host, "reviews"),
-                pending_list::<PendingList>(&host, "questions")
+                api::get_json::<ReviewList>(&review_url),
+                api::get_json::<PendingList>(&question_url)
             );
-            let mut errors = Vec::new();
-            match review_result {
-                Ok(list) => reviews.set(Some(list.reviews)),
-                Err(message) => errors.push(message),
+            if pending_key.peek().as_ref() != Some(&key) {
+                return;
             }
-            match question_result {
-                Ok(mut list) => {
+            reviews.write().complete(
+                key.clone(),
+                review_result.and_then(|list| complete_list(&host, &list.gaps, list.reviews)),
+            );
+            questions.write().complete(
+                key,
+                question_result.and_then(|mut list| {
                     for question in &mut list.pending {
                         question.host.clone_from(&host);
                     }
-                    questions.set(Some(list.pending));
-                }
-                Err(message) => errors.push(message),
-            }
-            pending_error.set((!errors.is_empty()).then(|| errors.join(" · ")));
+                    complete_list(&host, &list.gaps, list.pending)
+                }),
+            );
         }
     });
-
-    let event_address = address.clone();
-    let updates = use_memo(move || socket.agent(&event_address));
+    // The form's write guard reads this memo at event time, not the last rendered prop.
+    let can_act = use_memo(move || {
+        !delayed()
+            && matches!(&*metadata.read(), AgentMetadata::Present(_))
+            && updates.read().as_ref().is_some_and(|update| {
+                update.as_ref().is_ok_and(|event| {
+                    matches!(&event.session, wire::DetailSession::Available(_))
+                        && detail_session.read().as_ref() == Some(&event.session)
+                })
+            })
+    });
+    let can_answer =
+        use_memo(move || can_act() && questions.read().confirmed(pending_key.read().as_ref()));
+    let can_review =
+        use_memo(move || can_act() && reviews.read().confirmed(pending_key.read().as_ref()));
     use_effect(move || match updates() {
         Some(Ok(event)) => {
             stream_error.set(None);
@@ -744,7 +802,6 @@ fn AgentSession(
         }
         Some(Err(error)) => {
             stream_error.set(Some(error));
-            latest_event.set(None);
         }
         None => {}
     });
@@ -754,7 +811,12 @@ fn AgentSession(
         let text = draft();
         let sent_images = if prompt_reply { Vec::new() } else { images() };
         let message = message_with_images(&text, &sent_images);
-        if uploading() || !reachable() || message.trim().is_empty() {
+        if uploading()
+            || delayed()
+            || !reachable()
+            || (prompt_reply && !can_act())
+            || message.trim().is_empty()
+        {
             return;
         }
         // The box clears at once and the message shows where it is until the transcript has it.
@@ -806,7 +868,7 @@ fn AgentSession(
     let key_pane = address.clone();
     let send_key = move |key: String| {
         let pane = key_pane.clone();
-        if busy() || !reachable() || !allowed_key(&key) {
+        if busy() || !can_act() || !allowed_key(&key) {
             return;
         }
         busy.set(true);
@@ -819,8 +881,11 @@ fn AgentSession(
     let mut interrupt = send_key.clone();
     let current = agent();
     let (retained, transcript_error) = transcript();
-    let transcript_loading =
-        retained.is_none() && transcript_error.is_none() && stream_error().is_none();
+    let details_delayed = delayed();
+    let transcript_loading = !details_delayed
+        && retained.is_none()
+        && transcript_error.is_none()
+        && stream_error().is_none();
     let board_view = (portal.board)();
     let row = board_view.as_ref().and_then(|board| {
         board
@@ -907,12 +972,15 @@ fn AgentSession(
             .and_then(|agent| agent.agent.as_deref())
             .and_then(nonempty)
     });
+    let session = detail_session();
+    let review_rows = reviews.read().rows(&session).map(<[ReviewSummary]>::to_vec);
+    let question_rows = questions.read().rows(&session).map(<[Pending]>::to_vec);
     let pending = pending_tab(
         &pane,
         review.as_deref(),
         question.as_deref(),
-        reviews().as_deref(),
-        questions().as_deref(),
+        review_rows.as_deref(),
+        question_rows.as_deref(),
         current.as_ref().is_some_and(is_blocked),
     );
     let identity = pending
@@ -944,11 +1012,11 @@ fn AgentSession(
             .unwrap_or("Loading…")
     }
     .to_owned();
-    let disabled = busy() || !reachable() || current.is_none();
+    let disabled = busy() || details_delayed || !reachable() || current.is_none();
     let plan_open = tab == Tab::Pending && matches!(pending, Some(RequestTab::Review(_)));
     let focus_pane = address.clone();
     let close_pane = address.clone();
-    let close_unavailable = close_disabled(busy(), &metadata.read());
+    let close_unavailable = details_delayed || close_disabled(busy(), &metadata.read());
     let mut selected = use_context::<Signal<Option<wire::AgentAddress>>>();
     let mut panel = use_context::<Signal<crate::app::LeadPanel>>();
     use_effect(use_reactive(&identity, move |identity| {
@@ -960,7 +1028,8 @@ fn AgentSession(
     let mut detail = use_context::<crate::app::LeadDetail>().0;
     let worker_view = root.is_none() && (row.is_some() || lead.is_some());
     let switch_pane = address.clone();
-    let switch_disabled = !matches!(&*metadata.read(), AgentMetadata::Present(_)) || switch_busy();
+    let switch_disabled =
+        details_delayed || !matches!(&*metadata.read(), AgentMetadata::Present(_)) || switch_busy();
     let placeholder = worker_view.then(|| "Message the worker…".to_owned());
     let completed: usize = todos
         .iter()
@@ -1027,16 +1096,18 @@ fn AgentSession(
         if harness == Some("pi") {
             if let Some(value) = settings() {
                 crate::model_picker::ModelPicker { choices: value.models, selected_model: value.model,
-                    selected_level: Some(value.thinking), busy: settings_busy(), on_change: change_settings }
+                    selected_level: Some(value.thinking), busy: settings_busy() || details_delayed, on_change: change_settings }
             }
         }
     };
     let wide = width() >= 1400;
     let decisions_open =
         !plan_open && (if wide { detail() } else { panel() }) == crate::app::LeadPanel::Decisions;
-    let decision_request = decisions_open.then(|| (address.clone(), decision_mark));
+    let decision_request = window()
+        .filter(|_| decisions_open)
+        .map(|epoch| (address.clone(), decision_mark, session.clone(), epoch));
     let decisions = use_resource(use_reactive(&decision_request, |request| async move {
-        if let Some((address, _)) = request.as_ref() {
+        if let Some((address, _, _, _)) = request.as_ref() {
             let result = api::decisions(address).await;
             Some((request, result))
         } else {
@@ -1057,44 +1128,54 @@ fn AgentSession(
         .unwrap_or_default();
     let now = rsx! {
         LiveActivity { live, snapshot: retained.clone(), coarse: coarse.clone(),
-            connected: loading() || (reachable() && stream_error().is_none()),
+            connected: !details_delayed && (loading() || (reachable() && stream_error().is_none())),
             waiting: pending.as_ref().map(|pending| pending.state().to_owned()),
             step: todo_title.map(str::to_owned), ending, pips }
     };
     let read_edge = current
         .as_ref()
-        .filter(|_| reachable() && tab == Tab::Conversation)
+        .filter(|_| !details_delayed && reachable() && tab == Tab::Conversation)
         .and_then(|agent| crate::unread::matching_reply(agent, retained.as_deref()?));
     let chat = rsx! {
         div { class: "lead-chat",
                 if tab == Tab::Pending {
                     match &pending {
                         Some(RequestTab::Questions(id, _)) => rsx! {
-                            if let Some(question) = questions().and_then(|items| items.into_iter().find(|item| item.id == *id)) {
-                                QuestionForm { question, on_done: move |id: String| {
-                                    if let Some(pending) = questions.write().as_mut() { pending.retain(|item| item.id != id); }
+                            if let Some(question) = question_rows.as_ref().and_then(|items| items.iter().find(|item| item.id == *id && item.pane == pane)).cloned() {
+                                QuestionForm { question, can_submit: Some(can_answer), on_done: move |id: String| {
+                                    questions.write().remove(|item| item.id == id);
                                     if selection.peek().as_ref().is_some_and(|item| item.kind == crate::app::InboxKind::Question && item.id == id) { selection.set(None); }
                                 } }
-                            } else {
-                                Status { "This question is loading, answered, or no longer available." }
+                            } else if details_delayed {
+                                p { "Waiting for {host} to load this question." }
+                            } else if questions.read().error(pending_key.read().as_ref()).is_none() {
+                                Status { "Loading question…" }
                             }
                         },
                         Some(RequestTab::Prompt) => rsx! {
+                            if let Some(message) = delivery_error() { Alert { "{message}" } }
                             BlockedPanel { prompt: current.as_ref().and_then(|agent| agent.blocked.clone()), screen: screen().filter(|value| detail_session.peek().as_ref().is_none_or(|session| session == &wire::DetailSession::Available(value.session.clone()))).map(|value| value.text),
-                                disabled, on_key: send_key, draft, on_send: move |_| reply_send(true) }
+                                disabled: disabled || !can_act(), on_key: send_key, draft, on_send: move |_| reply_send(true) }
                         },
                         _ => rsx! {},
                     }
                 } else {
                     ScrollArea { class: "conversation-scroll", direction: ScrollDirection::Vertical, attributes: tracking,
-                        Conversation { snapshot: retained.clone(), loading: transcript_loading, assistant,
-                            live, coarse: coarse.clone(), unsent: unsent.clone(), read_edge: read_edge.clone() }
+                        if details_delayed {
+                            if retained.is_some() { p { "Last known conversation" } }
+                            else { p { "Waiting for {host} to load this conversation." } }
+                        }
+                        if !details_delayed || retained.is_some() {
+                            Conversation { snapshot: retained.clone(), loading: transcript_loading, assistant,
+                                live, coarse: coarse.clone(), unsent: unsent.clone(), read_edge: read_edge.clone() }
+                        }
                     }
                 }
             if tab == Tab::Conversation {
                 footer { class: "conversation-footer",
                     // A wide console shows Now in its right column instead.
                     if !wide { {now.clone()} }
+                    if let Some(message) = delivery_error() { Alert { "{message}" } }
                     Composer { draft, images, uploading, disabled, busy: busy(), placeholder: placeholder.clone(), history: history.clone(), on_error: move |message| action_error.set(Some(message)),
                         model_picker: picker.clone(), on_send: { let mut send = conversation_send.clone(); move |_| send(false) } }
                 }
@@ -1141,7 +1222,7 @@ fn AgentSession(
                     on_change: move |on| {
                         let pane = switch_pane.clone();
                         async move {
-                            if switch_disabled || switch_busy() { return; }
+                            if delayed() || switch_disabled || switch_busy() { return; }
                             switch_busy.set(true);
                             action_error.set(None);
                             action_error.set(api::switch_agent(&pane, on).await.err());
@@ -1167,7 +1248,7 @@ fn AgentSession(
                         on_focus: move |_| {
                             let pane = focus_pane.clone();
                             async move {
-                                if busy() || !reachable() { return; }
+                                if busy() || delayed() || !reachable() { return; }
                                 busy.set(true);
                                 action_error.set(api::focus_agent(&pane).await.err());
                                 busy.set(false);
@@ -1177,7 +1258,7 @@ fn AgentSession(
                     Button { class: "icon-button", variant: ButtonVariant::Outline, r#type: "button", disabled: close_unavailable,
                         aria_label: "Close session", title: "Close session",
                         onclick: move |_| {
-                            if close_disabled(busy(), &metadata.read()) { return; }
+                            if delayed() || close_disabled(busy(), &metadata.read()) { return; }
                             let pane = close_pane.clone();
                             busy.set(true);
                             action_error.set(None);
@@ -1193,25 +1274,33 @@ fn AgentSession(
             }
             }
             div { class: "lead-notices",
-                if matches!(&*metadata.read(), AgentMetadata::Unreachable { .. }) {
-                    Status { "Herdr is not reachable. The board still works; conversation and messages do not." }
+                if let Some(message) = settings_error() { Alert { "{message}" } }
+                if !details_delayed {
+                    if let Some(message) = metadata_error().filter(|_| !matches!(&*metadata.read(), AgentMetadata::Unreachable { .. })) { Alert { "{message}" } }
+                    if let Some(message) = screen_error() { Alert { "{message}" } }
+                    if !awaiting_lead_inventory() {
+                        if let Some(message) = transcript_error { Alert { "{message}" } }
+                    }
+                    if let Some(message) = reviews.read().error(pending_key.read().as_ref()) {
+                        Alert { "Reviews unavailable: {message}" }
+                    }
+                    if let Some(message) = questions.read().error(pending_key.read().as_ref()) {
+                        Alert { "Questions unavailable: {message}" }
+                    }
+                    if reviews.read().error(pending_key.read().as_ref()).is_some() || questions.read().error(pending_key.read().as_ref()).is_some() {
+                        Button { variant: ButtonVariant::Outline, r#type: "button", onclick: move |_| pending_retry += 1, "Try again" }
+                    }
+                    if let Some(message) = stream_error() { Alert { "Could not follow this agent: {message}" } }
+                    if let Some(message) = settings_load_error() { Alert { "{message}" } }
                 }
-                if let Some(message) = metadata_error() { Alert { "{message}" } }
-                if let Some(message) = screen_error() { Alert { "{message}" } }
-                if !awaiting_lead_inventory() {
-                    if let Some(message) = transcript_error { Alert { "{message}" } }
-                }
-                if let Some(message) = pending_error() { Alert { "{message}" } }
-                if let Some(message) = (portal.board_error)() { Alert { "{message}" } }
-                if stream_error().is_some() { Status { "Live updates paused. Reconnecting." } }
-                if let Some(message) = settings_error().or(settings_load_error()) { Alert { "{message}" } }
-                if let Some(message) = action_error().or(delivery_error()) { Alert { "{message}" } }
+                if let Some(message) = action_error() { Alert { "{message}" } }
                 if let Some(message) = follow_error() { Alert { "Could not follow the conversation: {message}" } }
             }
             if plan_open {
                 div { class: "pending-review",
                     if let Some(RequestTab::Review(id)) = &pending {
-                        ReviewView { host: address.host.clone(), review_id: id.clone(),
+                        ReviewView { key: "{session:?}:{id}", host: address.host.clone(), review_id: id.clone(),
+                            window: Some(window), can_submit: Some(can_review),
                             revision: inbox.iter().find(|item| item.selection.host == address.host && item.selection.pane == address.pane && item.selection.kind == crate::app::InboxKind::Review && item.selection.id == *id).map_or(0, |item| item.revision),
                             embedded: true,
                             lead: title.clone(), role: role.to_owned(),
@@ -1260,7 +1349,7 @@ fn AgentSession(
                                 crate::files::Files { state: files() }
                             }
                             TabContent { class: "detail-content", value: "decisions", index: 4usize,
-                                if decisions_open { Decisions { address: address.clone(), autonomous: autonomy_cause.is_some(), result: decision_result.clone() } }
+                                if decisions_open && details_delayed { p { "Waiting for {host} to load decisions." } } else if decisions_open { Decisions { address: address.clone(), autonomous: autonomy_cause.is_some(), result: decision_result.clone() } }
                             }
                         }
                     }
@@ -1268,6 +1357,7 @@ fn AgentSession(
                     TabContent { class: "chat-tab", value: "chat", index: 0usize, {chat.clone()} }
                     TabContent { class: "todos-tab", value: "todos", index: 1usize,
                         div { class: "todo-tab-body", Todos { todos: todos.clone(), workers: workers.clone() } }
+                        if let Some(message) = delivery_error() { Alert { "{message}" } }
                         Composer { draft, images, uploading, disabled, busy: busy(), placeholder: placeholder.clone(), history, on_error: move |message| action_error.set(Some(message)),
                             model_picker: picker.clone(), on_send: move |_| conversation_send(false) }
                     }
@@ -1281,7 +1371,7 @@ fn AgentSession(
                         crate::files::Files { state: files() }
                     }
                     TabContent { class: "decisions-tab", value: "decisions", index: 5usize,
-                        if decisions_open { Decisions { address: address.clone(), autonomous: autonomy_cause.is_some(), result: decision_result } }
+                        if decisions_open && details_delayed { p { "Waiting for {host} to load decisions." } } else if decisions_open { Decisions { address: address.clone(), autonomous: autonomy_cause.is_some(), result: decision_result } }
                     }
                 }
             }
@@ -1374,18 +1464,90 @@ fn nonempty(value: &str) -> Option<&str> {
     (!value.trim().is_empty()).then_some(value)
 }
 
-async fn pending_list<T: DeserializeOwned>(host: &str, kind: &str) -> Result<T, String> {
-    let response = Request::get(&api::host_url(host, kind))
-        .send()
-        .await
-        .map_err(|error| error.to_string())?;
-    if !response.ok() {
-        return Err(format!(
-            "Could not load {kind} ({}). Retrying shortly.",
-            response.status()
-        ));
+/// A new read window opens once after an observed delay. It never makes data
+/// from the previous window current again, even if all other inputs match.
+fn use_read_window(mut delayed: impl FnMut() -> bool + 'static) -> Memo<Option<u64>> {
+    let mut epoch = 0;
+    let mut was_delayed = false;
+    use_memo(move || {
+        let current = delayed();
+        if was_delayed && !current {
+            epoch += 1;
+        }
+        was_delayed = current;
+        (!current).then_some(epoch)
+    })
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PendingKey {
+    epoch: u64,
+    session: Option<wire::DetailSession>,
+    ids: std::collections::BTreeSet<(String, u64)>,
+    retry: u64,
+}
+
+struct PendingRead<T> {
+    retained: Option<(PendingKey, Vec<T>)>,
+    failure: Option<(PendingKey, String)>,
+}
+
+impl<T> Default for PendingRead<T> {
+    fn default() -> Self {
+        Self {
+            retained: None,
+            failure: None,
+        }
     }
-    response.json().await.map_err(|error| error.to_string())
+}
+
+impl<T> PendingRead<T> {
+    fn complete(&mut self, key: PendingKey, result: Result<Vec<T>, String>) {
+        match result {
+            Ok(rows) => {
+                self.retained = Some((key, rows));
+                self.failure = None;
+            }
+            Err(error) => self.failure = Some((key, error)),
+        }
+    }
+
+    fn rows(&self, session: &Option<wire::DetailSession>) -> Option<&[T]> {
+        let (key, rows) = self.retained.as_ref()?;
+        (&key.session == session).then_some(rows.as_slice())
+    }
+
+    fn confirmed(&self, current: Option<&PendingKey>) -> bool {
+        current.is_some_and(|key| {
+            self.error(Some(key)).is_none()
+                && self
+                    .retained
+                    .as_ref()
+                    .is_some_and(|(loaded, _)| loaded == key)
+        })
+    }
+
+    fn error(&self, current: Option<&PendingKey>) -> Option<&str> {
+        let (key, error) = self.failure.as_ref()?;
+        (Some(key) == current).then_some(error.as_str())
+    }
+
+    fn remove(&mut self, mut matches: impl FnMut(&T) -> bool) {
+        if let Some((_, rows)) = &mut self.retained {
+            rows.retain(|row| !matches(row));
+        }
+    }
+}
+
+fn complete_list<T>(
+    host: &str,
+    gaps: &[portal_types::inbox::HostGap],
+    rows: Vec<T>,
+) -> Result<Vec<T>, String> {
+    match gaps.iter().find(|gap| gap.host == host) {
+        Some(gap) => Err(gap.error.clone()),
+        None => Ok(rows),
+    }
 }
 
 fn pending_tab(
@@ -1410,13 +1572,17 @@ fn pending_tab(
             reviews.is_none_or(|items| {
                 items
                     .iter()
-                    .any(|item| item.id == *id && item.decision.is_none())
+                    .any(|item| item.id == *id && item.pane == pane && item.decision.is_none())
             })
         })
         .map(review_tab)
         .or_else(|| {
             question
-                .filter(|id| questions.is_none_or(|items| items.iter().any(|item| item.id == *id)))
+                .filter(|id| {
+                    questions.is_none_or(|items| {
+                        items.iter().any(|item| item.id == *id && item.pane == pane)
+                    })
+                })
                 .map(question_tab)
         })
         .or_else(|| {
@@ -2577,6 +2743,31 @@ pub(crate) fn allowed_key(key: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovered_pending_read_requires_new_confirmation() {
+        let first = PendingKey {
+            epoch: 0,
+            session: None,
+            ids: Default::default(),
+            retry: 0,
+        };
+        let next = PendingKey {
+            epoch: 1,
+            ..first.clone()
+        };
+        let mut read = PendingRead::default();
+        read.complete(first.clone(), Ok(vec!["first"]));
+        assert!(read.confirmed(Some(&first)));
+        assert!(!read.confirmed(None));
+        read.complete(next.clone(), Err("read failed".into()));
+        assert_eq!(read.rows(&None), Some(["first"].as_slice()));
+        assert!(!read.confirmed(Some(&next)));
+        assert!(read.rows(&Some(wire::DetailSession::Unavailable)).is_none());
+        read.complete(next.clone(), Ok(Vec::new()));
+        assert!(read.confirmed(Some(&next)));
+        assert_eq!(read.rows(&None), Some([].as_slice()));
+    }
 
     fn metadata_agent() -> wire::AgentView {
         wire::AgentView {
