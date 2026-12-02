@@ -43,9 +43,9 @@
       "seed": 1181397926,
       "id": "legend",
       "w": 1500,
-      "h": 53,
+      "h": 52,
       "fontSize": 13,
-      "text": "Kept from main: a thread holds only its conversation, with no receipt and no decision card (#510). A Needs you card opens its form or plan and has no button (#542). The Team tab groups Needs you, Working, Done and Ended (#521). Each host keeps its own meter. Glyph stand-ins for icons the Squig font lacks: ? in a disc is the ask glyph, √ is the done glyph, ◊ ● ○ are the needs-you, running and idle team pips, • is the unread-reply dot, and a striped meter is a delayed host.",
+      "text": "Kept from main: a thread holds only its conversation, with no receipt and no decision card (#510). A question or plan-review card in Needs you is itself the button that opens its form or plan; main has no separate Answer button (#542). A Prompt card can still show its key buttons, and a lead with more items lists them as buttons. The Team tab groups Needs you, Working, Done and Ended (#521). Each host keeps its own meter. Glyph stand-ins for icons the Squig font lacks: ? in a disc is the ask glyph, √ is the done glyph, ◊ ● ○ are the needs-you, running and idle team pips, • is the unread-reply dot, and a striped meter is a delayed host.",
       "x": 0,
       "y": -196,
       "groupIds": [
@@ -1295,24 +1295,6 @@
       "fixedW": true,
       "type": "text"
     },
-    "p2-l-rondo-3-r": {
-      "seed": 1413898646,
-      "id": "p2-l-rondo-3-r",
-      "w": 34,
-      "h": 15,
-      "fontSize": 11,
-      "text": "2/7",
-      "x": 850,
-      "y": 494,
-      "groupIds": [
-        "momokaya-app",
-        "phone",
-        "p2"
-      ],
-      "ink": "muted",
-      "fixedW": true,
-      "type": "text"
-    },
     "p2-l-rondo-3-l": {
       "seed": 776559861,
       "id": "p2-l-rondo-3-l",
@@ -1397,34 +1379,14 @@
       ],
       "type": "shape"
     },
-    "p2-comp-repo-s": {
-      "seed": 1242122772,
-      "id": "p2-comp-repo-s",
-      "w": 14,
-      "h": 14,
-      "x": 530,
-      "y": 727,
-      "groupIds": [
-        "momokaya-app",
-        "phone",
-        "p2"
-      ],
-      "type": "component",
-      "kind": "icon",
-      "props": {
-        "name": "magnifying-glass",
-        "weight": "regular",
-        "shape": "none"
-      }
-    },
     "p2-comp-repo-v": {
       "seed": 979615387,
       "id": "p2-comp-repo-v",
-      "w": 314,
-      "h": 18,
+      "w": 346,
+      "h": 16.900000000000002,
       "fontSize": 13,
       "text": "oisin-ee/rondo",
-      "x": 550,
+      "x": 532,
       "y": 725.5,
       "groupIds": [
         "momokaya-app",
@@ -1433,26 +1395,6 @@
       ],
       "fixedW": true,
       "type": "text"
-    },
-    "p2-comp-repo-c": {
-      "seed": 1472092784,
-      "id": "p2-comp-repo-c",
-      "w": 12,
-      "h": 12,
-      "x": 868,
-      "y": 728,
-      "groupIds": [
-        "momokaya-app",
-        "phone",
-        "p2"
-      ],
-      "type": "component",
-      "kind": "icon",
-      "props": {
-        "name": "caret-down",
-        "weight": "regular",
-        "shape": "none"
-      }
     },
     "p2-comp-model": {
       "seed": 882071334,
@@ -1470,28 +1412,6 @@
       "kind": "button",
       "props": {
         "label": "Pi default",
-        "variant": "outline",
-        "size": "sm",
-        "icon": "none",
-        "glyph": "plus"
-      }
-    },
-    "p2-comp-effort": {
-      "seed": 1162862236,
-      "id": "p2-comp-effort",
-      "w": 104,
-      "h": 32,
-      "x": 614,
-      "y": 758,
-      "groupIds": [
-        "momokaya-app",
-        "phone",
-        "p2"
-      ],
-      "type": "component",
-      "kind": "button",
-      "props": {
-        "label": "Pi default ▼",
         "variant": "outline",
         "size": "sm",
         "icon": "none",
@@ -1618,9 +1538,9 @@
       "seed": 1864263502,
       "id": "p2-note",
       "w": 390,
-      "h": 192,
+      "h": 262.6,
       "fontSize": 13,
-      "text": "The desktop list is the phone's Home: Needs you with its count, then the leads by repository in name order. The docked composer is main's New view: the searchable repository combobox, model, effort, location, the paperclip (Attach images) and Send, then Likely host with its load (Starts on, once a host is chosen). Below the leads, out of view: the repository decisions, as on main's empty screen. Not placed yet: \"Already running in {repository}\" (the lead list shows the same rows). The bar's menu button opens the bar menu (p10): Metrics and the fleet Autonomous switch. Open question: docked composer, or + New only, as on main?",
+      "text": "The desktop list is the phone's Home: Needs you with its count, then the leads by repository in name order. A lead shows todo progress (3/5) only on local; Onboarding audit runs on netcup, so it has none. The bar's \"2 need you\" shows only while the count is known, above zero and not partial. The docked composer reuses the controls of main's New view: the \"GitHub repository\" search input (typing opens its suggestion list), the model, Effort (disabled while the model is Pi default, which has no level list), Location, the paperclip (Attach images) and Send, then Likely host with its load (Starts on, once a host is chosen). Below the leads, out of view: the repository decisions, as on main's empty screen. Not placed yet: \"Already running in {repository}\" (the lead list shows the same rows). The bar's menu button opens the bar menu (p10): Metrics and the fleet Autonomous switch. Open question: docked composer, or + New only, as on main?",
       "x": 510,
       "y": 864,
       "groupIds": [
@@ -2631,24 +2551,6 @@
       "fixedW": true,
       "type": "text"
     },
-    "d2-l-rondo-3-r": {
-      "seed": 727241441,
-      "id": "d2-l-rondo-3-r",
-      "w": 32,
-      "h": 15,
-      "fontSize": 11,
-      "text": "2/7",
-      "x": 1844,
-      "y": 1688,
-      "groupIds": [
-        "momokaya-app",
-        "desktop",
-        "d2"
-      ],
-      "ink": "muted",
-      "fixedW": true,
-      "type": "text"
-    },
     "d2-l-rondo-3-l": {
       "seed": 1364717442,
       "id": "d2-l-rondo-3-l",
@@ -2771,34 +2673,14 @@
       ],
       "type": "shape"
     },
-    "d2-repo-s": {
-      "seed": 1487850053,
-      "id": "d2-repo-s",
-      "w": 14,
-      "h": 14,
-      "x": 2106,
-      "y": 1453,
-      "groupIds": [
-        "momokaya-app",
-        "desktop",
-        "d2"
-      ],
-      "type": "component",
-      "kind": "icon",
-      "props": {
-        "name": "magnifying-glass",
-        "weight": "regular",
-        "shape": "none"
-      }
-    },
     "d2-repo-v": {
       "seed": 683949770,
       "id": "d2-repo-v",
-      "w": 158,
-      "h": 18,
+      "w": 190,
+      "h": 16.900000000000002,
       "fontSize": 13,
       "text": "oisin-ee/rondo",
-      "x": 2126,
+      "x": 2108,
       "y": 1451.5,
       "groupIds": [
         "momokaya-app",
@@ -2807,26 +2689,6 @@
       ],
       "fixedW": true,
       "type": "text"
-    },
-    "d2-repo-c": {
-      "seed": 1159322145,
-      "id": "d2-repo-c",
-      "w": 12,
-      "h": 12,
-      "x": 2288,
-      "y": 1454,
-      "groupIds": [
-        "momokaya-app",
-        "desktop",
-        "d2"
-      ],
-      "type": "component",
-      "kind": "icon",
-      "props": {
-        "name": "caret-down",
-        "weight": "regular",
-        "shape": "none"
-      }
     },
     "d2-model": {
       "seed": 620385919,
@@ -2844,28 +2706,6 @@
       "kind": "button",
       "props": {
         "label": "Pi default",
-        "variant": "outline",
-        "size": "sm",
-        "icon": "none",
-        "glyph": "plus"
-      }
-    },
-    "d2-effort": {
-      "seed": 1474846413,
-      "id": "d2-effort",
-      "w": 106,
-      "h": 32,
-      "x": 2408,
-      "y": 1444,
-      "groupIds": [
-        "momokaya-app",
-        "desktop",
-        "d2"
-      ],
-      "type": "component",
-      "kind": "button",
-      "props": {
-        "label": "Pi default ▼",
         "variant": "outline",
         "size": "sm",
         "icon": "none",
@@ -3146,9 +2986,9 @@
       "seed": 1856667345,
       "id": "d2-run1-s",
       "w": 110,
-      "h": 17,
+      "h": 15.600000000000001,
       "fontSize": 12,
-      "text": "Waits on you",
+      "text": "idle",
       "x": 2640,
       "y": 1636,
       "groupIds": [
@@ -3216,9 +3056,9 @@
       "seed": 1827455112,
       "id": "d2-run2-s",
       "w": 110,
-      "h": 17,
+      "h": 15.600000000000001,
       "fontSize": 12,
-      "text": "Waits on you",
+      "text": "idle",
       "x": 2640,
       "y": 1660,
       "groupIds": [
@@ -3580,9 +3420,9 @@
       "seed": 2089803667,
       "id": "d2-note",
       "w": 1100,
-      "h": 88,
+      "h": 104.65,
       "fontSize": 13,
-      "text": "New: Home is the composer, with \"Since you left\" (the north-star book; owner decision of 2026-11-27; not built). On main today these are separate views: with nothing selected, the main area says \"Select a lead\" above the repository decision cards, and + New opens the composer in their place. Everything else is main's: the New view (combobox, model, effort, location, paperclip, Likely host with its load, Already running, the keys), the decision card, and the list. Not drawn, as on main: the partial inbox count (\"{n} known · partial\"), \"Live updates paused\", \"not on {hosts}\" beside the fleet switch, Auto badges, \"Worker ·\" and \"+{n}\" on a card, key buttons on a Prompt card, and the \"Other\" repository group.",
+      "text": "New: Home is the composer, with \"Since you left\" (the north-star book; owner decision of 2026-11-27; not built). On main today these are separate views. With leads present and nothing selected, the main area says \"Select a lead\" above the repository decision cards; while loading it shows a skeleton, and with no agents it says \"No agents are running\" with New. + New opens the composer in their place. Everything else is main's: the New view (the \"GitHub repository\" search input with its suggestion list, the model, Effort disabled while the model is Pi default, Location, the paperclip, Likely host with its load, Already running with each row's state, the keys), the decision card, and the list. Already running says \"Waits on you\" only for an unseen row, and the rows New gets are never unseen. Todo progress shows on local leads only. Not drawn, as on main: the partial inbox count (\"{n} known · partial\"), \"Live updates paused\", \"not on {hosts}\" beside the fleet switch, Auto badges, \"Worker ·\" and \"+{n}\" on a card, key buttons on a Prompt card, and the \"Other\" repository group.",
       "x": 1600,
       "y": 2100,
       "groupIds": [
@@ -3834,9 +3674,9 @@
       "seed": 608351467,
       "id": "p3-note",
       "w": 390,
-      "h": 157,
+      "h": 174.85000000000002,
       "fontSize": 13,
-      "text": "As on main, before the lead exists: the title (its first eight words), and the pending record with \"You\" and the start state. No composer, no menu and no Now until the lead is bound. The state reads Saving, Start not confirmed, Starting, Ready, Start failed or Start uncertain; its sentence (\"The service will start the lead.\") is the state's title text. A failure shows its error; Failed and Uncertain can add \"Pane: {pane}\"; Uncertain does not retry. Ready opens the lead's conversation. Home lists the row first in its repository.",
+      "text": "As on main, before the lead exists: the title (the receipt's name, or else the first eight words of the message, at most 72 characters), the pending record with \"You\" and the start state, and \"Launch phase: {phase}\" until Ready. No composer, no menu and no Now until the lead is bound. The state reads Saving, Start not confirmed, Starting, Ready, Start failed or Start uncertain; its sentence (\"The service will start the lead.\") is the state's title text. A failure shows its error; Failed and Uncertain can add \"Pane: {pane}\"; Uncertain does not retry. Ready opens the lead's conversation. Home lists the row first in its repository.",
       "x": 1020,
       "y": 864,
       "groupIds": [
@@ -4032,25 +3872,6 @@
         "icon": "dots-three",
         "variant": "ghost",
         "shape": "square"
-      }
-    },
-    "p4-tabs": {
-      "seed": 1680940580,
-      "id": "p4-tabs",
-      "w": 374,
-      "h": 36,
-      "x": 1538,
-      "y": 104,
-      "groupIds": [
-        "momokaya-app",
-        "phone",
-        "p4"
-      ],
-      "type": "component",
-      "kind": "tabs",
-      "props": {
-        "labels": "Chat, Todos, Team, PRs, Files, Dec.",
-        "active": 1
       }
     },
     "p4-m-w": {
@@ -4830,25 +4651,6 @@
         "shape": "square"
       }
     },
-    "p5-tabs": {
-      "seed": 795725185,
-      "id": "p5-tabs",
-      "w": 374,
-      "h": 36,
-      "x": 2048,
-      "y": 104,
-      "groupIds": [
-        "momokaya-app",
-        "phone",
-        "p5"
-      ],
-      "type": "component",
-      "kind": "tabs",
-      "props": {
-        "labels": "Chat, Todos, Team, PRs, Files, Dec.",
-        "active": 1
-      }
-    },
     "p5-ft": {
       "seed": 744469494,
       "id": "p5-ft",
@@ -5168,9 +4970,9 @@
       "seed": 1914394614,
       "id": "p5-note",
       "w": 390,
-      "h": 157,
+      "h": 227.50000000000006,
       "fontSize": 13,
-      "text": "Main's question form, which takes the place of Chat: title and age, the numbered question, the recommended choice selected with its optional context, Other (it opens a required \"Your answer\"), the reason to reject, and the bar with the count and Send answers. A tap on its Needs you card opens it. \"Show conversation\" in the thread menu (p10) returns to Chat; the menu also holds Autonomous, Interrupt, Herdr and Close session. A stale form says \"Last known question. Answers are disabled until it is confirmed.\"",
+      "text": "Main's question form, which takes the place of Chat: title and age, the numbered question, the recommended choice selected with its optional context, Other (it opens a required \"Your answer\"), the reason to reject, and the bar with the count and Send answers. A tap on its Needs you card opens it. \"Show conversation\" in the thread menu (p10) returns to Chat; the menu also holds Autonomous, Interrupt, Herdr and Close session. A stale form says \"Last known question. Answers are disabled until it is confirmed.\" The tab row is main's: Chat, then Todos, Team, PRs, Files and Decisions with their counts. At main's 12 px it fits the phone width, so it does not scroll. Todos reads 0/0: Storyboard runs on netcup, and main reads todos for local leads only.",
       "x": 2040,
       "y": 864,
       "groupIds": [
@@ -5584,9 +5386,9 @@
       "seed": 1955538264,
       "id": "p6-note",
       "w": 390,
-      "h": 157,
+      "h": 209.95000000000002,
       "fontSize": 13,
-      "text": "Main's plan review at a narrow width: its own header (title; Revision, lead, role, repository), the Plan and \"Notes {n}\" tabs, and a Changes tab from revision 2. Selected text stays marked; its note is in the Notes tab. The pinned footer holds the field \"Note for the whole plan\" (no visible label, as on main): text there, or a note, enables Request changes. ‹ is \"Close plan review\" and returns to the same conversation. The lead header and its menu are hidden while the review is open, as on main.",
+      "text": "Main's plan review at a narrow width: its own header (title; Revision, lead, role, repository), the Plan and \"Notes {n}\" tabs, and a Changes tab from revision 2. Selected text stays marked; its note is in the Notes tab. The pinned footer holds the field \"Note for the whole plan\" (no visible label, as on main). In this confirmed review, text there or a saved note enables Request changes. A stale, busy or editing review disables Request changes and Approve plan, even with text or a note; a stale one says \"Last known plan. Review actions are disabled until it is confirmed.\" ‹ is \"Close plan review\" and returns to the same conversation. The lead header and its menu are hidden while the review is open, as on main.",
       "x": 2550,
       "y": 864,
       "groupIds": [
@@ -5782,25 +5584,6 @@
         "icon": "dots-three",
         "variant": "ghost",
         "shape": "square"
-      }
-    },
-    "p7-tabs": {
-      "seed": 1655008394,
-      "id": "p7-tabs",
-      "w": 374,
-      "h": 36,
-      "x": 3068,
-      "y": 104,
-      "groupIds": [
-        "momokaya-app",
-        "phone",
-        "p7"
-      ],
-      "type": "component",
-      "kind": "tabs",
-      "props": {
-        "labels": "Chat, Todos, Team, PRs, Files, Dec.",
-        "active": 3
       }
     },
     "p7-g0": {
@@ -6104,9 +5887,9 @@
       "seed": 967223296,
       "id": "p7-g1-1-p",
       "w": 320,
-      "h": 17,
+      "h": 15.600000000000001,
       "fontSize": 12,
-      "text": "Job · 38s",
+      "text": "Job",
       "x": 3102,
       "y": 376,
       "groupIds": [
@@ -6332,9 +6115,9 @@
       "seed": 1070855933,
       "id": "p7-note",
       "w": 390,
-      "h": 122,
+      "h": 157.3,
       "fontSize": 13,
-      "text": "Main's Team tab: Needs you, Working, Done and Ended, each with its count. A row shows a pip or an end glyph, the name, \"Worker\" or \"Job\" with the live clock, and fresh activity. A recorded command that ended is in Ended, whatever its exit. A worker row opens its conversation with \"Back to lead\"; a job row opens nothing and shows no result. ··· and the bar's menu button open the menus of p10.",
+      "text": "Main's Team tab: Needs you, Working, Done and Ended, each with its count. A row shows a pip or an end glyph, the name, then \"Worker\" or \"Job\", then fresh activity. A worker adds its turn clock when its board row has one; a job never has a clock. A recorded command that ended is in Ended, whatever its exit. A worker row with an address that is not Closed, Dropped or Ended opens the worker's conversation, whose header has \"Back to lead\". Other rows, and every job row, open nothing, and a job shows no result. ··· and the bar's menu button open the menus of p10.",
       "x": 3060,
       "y": 864,
       "groupIds": [
@@ -6530,25 +6313,6 @@
         "icon": "dots-three",
         "variant": "ghost",
         "shape": "square"
-      }
-    },
-    "p8-tabs": {
-      "seed": 334749279,
-      "id": "p8-tabs",
-      "w": 374,
-      "h": 36,
-      "x": 3578,
-      "y": 104,
-      "groupIds": [
-        "momokaya-app",
-        "phone",
-        "p8"
-      ],
-      "type": "component",
-      "kind": "tabs",
-      "props": {
-        "labels": "Chat, Todos, Team, PRs, Files, Dec.",
-        "active": 4
       }
     },
     "p8-pr0": {
@@ -6816,9 +6580,9 @@
       "seed": 1317356584,
       "id": "p8-note",
       "w": 390,
-      "h": 122,
+      "h": 139.75000000000003,
       "fontSize": 13,
-      "text": "A finished lead has no receipt and no decision card in its thread (#510). Its last reply says what landed, and the PRs tab lists the pull requests: number, title, state, then \"{member} · {checks}\". A row opens the pull request on GitHub in a new tab. The tab can instead say that it is reading, stale, unavailable or empty. ··· and the bar's menu button open the menus of p10.",
+      "text": "A finished lead has no receipt and no decision card in its thread (#510). Its last reply says what landed, and the PRs tab lists the pull requests: number, title, state, then \"{member} · {checks}\", and \" · {author}\" when the author is known. A row whose URL starts with https://github.com/ opens the pull request in a new tab, as these do; any other row is static. The tab can instead say that it is reading, stale, unavailable or empty. ··· and the bar's menu button open the menus of p10.",
       "x": 3570,
       "y": 864,
       "groupIds": [
@@ -7014,25 +6778,6 @@
         "icon": "dots-three",
         "variant": "ghost",
         "shape": "square"
-      }
-    },
-    "p9-tabs": {
-      "seed": 1487867386,
-      "id": "p9-tabs",
-      "w": 374,
-      "h": 36,
-      "x": 4088,
-      "y": 104,
-      "groupIds": [
-        "momokaya-app",
-        "phone",
-        "p9"
-      ],
-      "type": "component",
-      "kind": "tabs",
-      "props": {
-        "labels": "Chat, Todos, Team, PRs, Files, Dec.",
-        "active": 1
       }
     },
     "p9-last": {
@@ -7725,26 +7470,6 @@
       "fixedW": true,
       "type": "text"
     },
-    "p9-comp-att": {
-      "seed": 464099109,
-      "id": "p9-comp-att",
-      "w": 36,
-      "h": 36,
-      "x": 4376,
-      "y": 798,
-      "groupIds": [
-        "momokaya-app",
-        "phone",
-        "p9"
-      ],
-      "type": "component",
-      "kind": "icon-button",
-      "props": {
-        "icon": "paperclip",
-        "variant": "ghost",
-        "shape": "square"
-      }
-    },
     "p9-comp-send": {
       "seed": 68918164,
       "id": "p9-comp-send",
@@ -7769,9 +7494,9 @@
       "seed": 98146189,
       "id": "p9-note",
       "w": 390,
-      "h": 157,
+      "h": 192.4,
       "fontSize": 13,
-      "text": "Hosts opens this sheet: main's three meters, and the details of the delayed one (state, Last update, Next check, Details when a reason is known, Check now; then \"Requesting…\", \"Check requested.\" or \"Could not check {host}: …\"). The sheet stops above the footer. The lead on netcup is last known: \"Last known conversation\" (or \"Waiting for netcup to load this conversation.\"), Now says Disconnected, and its composer and every action in ··· are disabled until netcup answers. Its todos are not shown: main reads todos for local leads only.",
+      "text": "Hosts opens this sheet: main's three meters, and the details of the delayed one (state, Last update, Next check, Details when the host has a reason or diagnostics such as ownership or inbox gaps, Check now; then \"Requesting…\", \"Check requested.\" or \"Could not check {host}: …\"). The sheet stops above the footer. The lead on netcup is last known: \"Last known conversation\" (or \"Waiting for netcup to load this conversation.\"). In this Chat view Now says Disconnected, and the message box, the paperclip, Send and the lead's actions in ··· are disabled until netcup answers; the tabs and Show conversation still work. Todos reads 0/0: main reads todos for local leads only.",
       "x": 4080,
       "y": 864,
       "groupIds": [
@@ -8072,7 +7797,7 @@
       "kind": "switch",
       "props": {
         "label": "Autonomous",
-        "on": true,
+        "on": false,
         "showLabel": true
       }
     },
@@ -8312,9 +8037,9 @@
       "seed": 347351311,
       "id": "p10-note",
       "w": 390,
-      "h": 140,
+      "h": 245.05,
       "fontSize": 13,
-      "text": "Both menus drawn open; only one opens at a time. The bar menu, from the list icon: Metrics (main's Metrics screen) and the fleet Autonomous switch, with \"not on {hosts}\" when a host's release lacks autonomy. ···, the thread menu: the agent's Autonomous switch (\"Autonomous · fleet\" or \"· from lead\" when inherited, then locked), Interrupt, Herdr · {machine} ↗, Close session, and \"Show conversation\" while a form is open. With the host delayed, every item is disabled.",
+      "text": "Both menus drawn open; only one opens at a time. In this snapshot the fleet switch is off. The bar menu, from the list icon: Metrics (main's Metrics screen) and the fleet Autonomous switch, with \"not on {hosts}\", on or off, while a reachable host's release lacks autonomy. Neither depends on the selected lead's host. ···, the thread menu: the agent's Autonomous switch (with the fleet switch on, a lead on a host that enforces autonomy reads \"Autonomous · fleet\", on and locked; an inherited one reads \"Autonomous · from lead\", locked), Interrupt, Herdr · {machine} ↗, Close session, and \"Show conversation\" while a question form or a prompt is pending. A plan review shows \"Close plan review\" instead (p6). With the host delayed, Autonomous, Interrupt, Herdr and Close session are disabled; Show conversation only changes the view and stays available.",
       "x": 4590,
       "y": 864,
       "groupIds": [
@@ -8324,6 +8049,817 @@
       "ink": "muted",
       "fixedW": true,
       "type": "text"
+    },
+    "p2-comp-effort": {
+      "seed": 1162862236,
+      "id": "p2-comp-effort",
+      "w": 104,
+      "h": 32,
+      "shape": "rect",
+      "fill": "none",
+      "x": 614,
+      "y": 758,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p2"
+      ],
+      "ink": "faint",
+      "dashed": true,
+      "type": "shape"
+    },
+    "p2-comp-effort-t": {
+      "seed": 168035007,
+      "id": "p2-comp-effort-t",
+      "w": 88,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Pi default ▼",
+      "x": 624,
+      "y": 766,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p2"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d2-effort": {
+      "seed": 1474846413,
+      "id": "d2-effort",
+      "w": 106,
+      "h": 32,
+      "shape": "rect",
+      "fill": "none",
+      "x": 2408,
+      "y": 1444,
+      "groupIds": [
+        "momokaya-app",
+        "desktop",
+        "d2"
+      ],
+      "ink": "faint",
+      "dashed": true,
+      "type": "shape"
+    },
+    "d2-effort-t": {
+      "seed": 1142751021,
+      "id": "d2-effort-t",
+      "w": 90,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Pi default ▼",
+      "x": 2418,
+      "y": 1452,
+      "groupIds": [
+        "momokaya-app",
+        "desktop",
+        "d2"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p4-tabs": {
+      "seed": 1680940580,
+      "id": "p4-tabs",
+      "w": 374,
+      "h": 32,
+      "shape": "rect",
+      "fill": "none",
+      "x": 1538,
+      "y": 106,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p4"
+      ],
+      "type": "shape"
+    },
+    "p4-tabs-a": {
+      "seed": 1352737066,
+      "id": "p4-tabs-a",
+      "w": 38,
+      "h": 26,
+      "shape": "rect",
+      "fill": "light",
+      "x": 1541,
+      "y": 109,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p4"
+      ],
+      "type": "shape"
+    },
+    "p4-tabs-0": {
+      "seed": 1288519752,
+      "id": "p4-tabs-0",
+      "w": 30,
+      "h": 15.600000000000001,
+      "fontSize": 12,
+      "text": "Chat",
+      "x": 1547,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p4"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "p4-tabs-1": {
+      "seed": 1003122910,
+      "id": "p4-tabs-1",
+      "w": 59,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Todos 3/5",
+      "x": 1587,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p4"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p4-tabs-2": {
+      "seed": 583213412,
+      "id": "p4-tabs-2",
+      "w": 41,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Team 5",
+      "x": 1656,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p4"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p4-tabs-3": {
+      "seed": 1438913010,
+      "id": "p4-tabs-3",
+      "w": 34,
+      "h": 17,
+      "fontSize": 12,
+      "text": "PRs 0",
+      "x": 1707,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p4"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p4-tabs-4": {
+      "seed": 1268810833,
+      "id": "p4-tabs-4",
+      "w": 47,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Files 4",
+      "x": 1751,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p4"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p4-tabs-5": {
+      "seed": 1017623751,
+      "id": "p4-tabs-5",
+      "w": 71,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Decisions 0",
+      "x": 1808,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p4"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p5-tabs": {
+      "seed": 795725185,
+      "id": "p5-tabs",
+      "w": 374,
+      "h": 32,
+      "shape": "rect",
+      "fill": "none",
+      "x": 2048,
+      "y": 106,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p5"
+      ],
+      "type": "shape"
+    },
+    "p5-tabs-a": {
+      "seed": 470491572,
+      "id": "p5-tabs-a",
+      "w": 38,
+      "h": 26,
+      "shape": "rect",
+      "fill": "light",
+      "x": 2051,
+      "y": 109,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p5"
+      ],
+      "type": "shape"
+    },
+    "p5-tabs-0": {
+      "seed": 6766806,
+      "id": "p5-tabs-0",
+      "w": 30,
+      "h": 15.600000000000001,
+      "fontSize": 12,
+      "text": "Chat",
+      "x": 2057,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p5"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "p5-tabs-1": {
+      "seed": 2002808896,
+      "id": "p5-tabs-1",
+      "w": 59,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Todos 0/0",
+      "x": 2097,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p5"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p5-tabs-2": {
+      "seed": 1852383738,
+      "id": "p5-tabs-2",
+      "w": 41,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Team 1",
+      "x": 2166,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p5"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p5-tabs-3": {
+      "seed": 426643820,
+      "id": "p5-tabs-3",
+      "w": 34,
+      "h": 17,
+      "fontSize": 12,
+      "text": "PRs 1",
+      "x": 2217,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p5"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p5-tabs-4": {
+      "seed": 118129871,
+      "id": "p5-tabs-4",
+      "w": 47,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Files 3",
+      "x": 2261,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p5"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p5-tabs-5": {
+      "seed": 1879946329,
+      "id": "p5-tabs-5",
+      "w": 71,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Decisions 0",
+      "x": 2318,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p5"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p7-tabs": {
+      "seed": 1655008394,
+      "id": "p7-tabs",
+      "w": 374,
+      "h": 32,
+      "shape": "rect",
+      "fill": "none",
+      "x": 3068,
+      "y": 106,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p7"
+      ],
+      "type": "shape"
+    },
+    "p7-tabs-0": {
+      "seed": 1111639979,
+      "id": "p7-tabs-0",
+      "w": 28,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Chat",
+      "x": 3077,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p7"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p7-tabs-1": {
+      "seed": 893744957,
+      "id": "p7-tabs-1",
+      "w": 59,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Todos 3/5",
+      "x": 3115,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p7"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p7-tabs-a": {
+      "seed": 1580082889,
+      "id": "p7-tabs-a",
+      "w": 52,
+      "h": 26,
+      "shape": "rect",
+      "fill": "light",
+      "x": 3178,
+      "y": 109,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p7"
+      ],
+      "type": "shape"
+    },
+    "p7-tabs-2": {
+      "seed": 743188103,
+      "id": "p7-tabs-2",
+      "w": 44,
+      "h": 15.600000000000001,
+      "fontSize": 12,
+      "text": "Team 5",
+      "x": 3184,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p7"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "p7-tabs-3": {
+      "seed": 1531647505,
+      "id": "p7-tabs-3",
+      "w": 34,
+      "h": 17,
+      "fontSize": 12,
+      "text": "PRs 0",
+      "x": 3238,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p7"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p7-tabs-4": {
+      "seed": 1160741810,
+      "id": "p7-tabs-4",
+      "w": 47,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Files 4",
+      "x": 3282,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p7"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p7-tabs-5": {
+      "seed": 841528100,
+      "id": "p7-tabs-5",
+      "w": 71,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Decisions 0",
+      "x": 3339,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p7"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p8-tabs": {
+      "seed": 334749279,
+      "id": "p8-tabs",
+      "w": 374,
+      "h": 32,
+      "shape": "rect",
+      "fill": "none",
+      "x": 3578,
+      "y": 106,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p8"
+      ],
+      "type": "shape"
+    },
+    "p8-tabs-0": {
+      "seed": 459429127,
+      "id": "p8-tabs-0",
+      "w": 28,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Chat",
+      "x": 3587,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p8"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p8-tabs-1": {
+      "seed": 1818584465,
+      "id": "p8-tabs-1",
+      "w": 59,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Todos 0/0",
+      "x": 3625,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p8"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p8-tabs-2": {
+      "seed": 1970025515,
+      "id": "p8-tabs-2",
+      "w": 41,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Team 2",
+      "x": 3694,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p8"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p8-tabs-a": {
+      "seed": 118371429,
+      "id": "p8-tabs-a",
+      "w": 45,
+      "h": 26,
+      "shape": "rect",
+      "fill": "light",
+      "x": 3739,
+      "y": 109,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p8"
+      ],
+      "type": "shape"
+    },
+    "p8-tabs-3": {
+      "seed": 40567997,
+      "id": "p8-tabs-3",
+      "w": 37,
+      "h": 15.600000000000001,
+      "fontSize": 12,
+      "text": "PRs 3",
+      "x": 3745,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p8"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "p8-tabs-4": {
+      "seed": 470782238,
+      "id": "p8-tabs-4",
+      "w": 47,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Files 0",
+      "x": 3792,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p8"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p8-tabs-5": {
+      "seed": 1795727752,
+      "id": "p8-tabs-5",
+      "w": 71,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Decisions 0",
+      "x": 3849,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p8"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p9-tabs": {
+      "seed": 1487867386,
+      "id": "p9-tabs",
+      "w": 374,
+      "h": 32,
+      "shape": "rect",
+      "fill": "none",
+      "x": 4088,
+      "y": 106,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p9"
+      ],
+      "type": "shape"
+    },
+    "p9-tabs-a": {
+      "seed": 1269052667,
+      "id": "p9-tabs-a",
+      "w": 38,
+      "h": 26,
+      "shape": "rect",
+      "fill": "light",
+      "x": 4091,
+      "y": 109,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p9"
+      ],
+      "type": "shape"
+    },
+    "p9-tabs-0": {
+      "seed": 1472746905,
+      "id": "p9-tabs-0",
+      "w": 30,
+      "h": 15.600000000000001,
+      "fontSize": 12,
+      "text": "Chat",
+      "x": 4097,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p9"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "p9-tabs-1": {
+      "seed": 550462735,
+      "id": "p9-tabs-1",
+      "w": 59,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Todos 0/0",
+      "x": 4137,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p9"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p9-tabs-2": {
+      "seed": 969290933,
+      "id": "p9-tabs-2",
+      "w": 41,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Team 0",
+      "x": 4206,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p9"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p9-tabs-3": {
+      "seed": 1321272355,
+      "id": "p9-tabs-3",
+      "w": 34,
+      "h": 17,
+      "fontSize": 12,
+      "text": "PRs 0",
+      "x": 4257,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p9"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p9-tabs-4": {
+      "seed": 1353027968,
+      "id": "p9-tabs-4",
+      "w": 47,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Files 0",
+      "x": 4301,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p9"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p9-tabs-5": {
+      "seed": 664969494,
+      "id": "p9-tabs-5",
+      "w": 71,
+      "h": 17,
+      "fontSize": 12,
+      "text": "Decisions 0",
+      "x": 4358,
+      "y": 114,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p9"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p9-comp-att": {
+      "seed": 464099109,
+      "id": "p9-comp-att",
+      "w": 36,
+      "h": 36,
+      "shape": "rect",
+      "fill": "none",
+      "x": 4376,
+      "y": 798,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p9"
+      ],
+      "ink": "faint",
+      "dashed": true,
+      "type": "shape"
+    },
+    "p9-comp-att-i": {
+      "seed": 1392860229,
+      "id": "p9-comp-att-i",
+      "w": 16,
+      "h": 16,
+      "x": 4386,
+      "y": 808,
+      "groupIds": [
+        "momokaya-app",
+        "phone",
+        "p9"
+      ],
+      "ink": "faint",
+      "type": "component",
+      "kind": "icon",
+      "props": {
+        "name": "paperclip",
+        "weight": "regular",
+        "shape": "none"
+      }
     }
   },
   "order": [
@@ -8399,17 +8935,13 @@
     "p2-l-rondo-2-l",
     "p2-l-rondo-3-m",
     "p2-l-rondo-3-n",
-    "p2-l-rondo-3-r",
     "p2-l-rondo-3-l",
     "p2-comp",
     "p2-comp-box",
     "p2-comp-ph",
     "p2-comp-repo",
-    "p2-comp-repo-s",
     "p2-comp-repo-v",
-    "p2-comp-repo-c",
     "p2-comp-model",
-    "p2-comp-effort",
     "p2-comp-loc",
     "p2-comp-att",
     "p2-comp-send",
@@ -8473,7 +9005,6 @@
     "d2-l-rondo-2-l",
     "d2-l-rondo-3-m",
     "d2-l-rondo-3-n",
-    "d2-l-rondo-3-r",
     "d2-l-rondo-3-l",
     "d2-legend",
     "d2-ask",
@@ -8481,11 +9012,8 @@
     "d2-in",
     "d2-in-ph",
     "d2-repo",
-    "d2-repo-s",
     "d2-repo-v",
-    "d2-repo-c",
     "d2-model",
-    "d2-effort",
     "d2-location",
     "d2-attach",
     "d2-send",
@@ -8550,7 +9078,6 @@
     "p4-name",
     "p4-meta",
     "p4-more",
-    "p4-tabs",
     "p4-m-w",
     "p4-m-a",
     "p4-m-s",
@@ -8594,7 +9121,6 @@
     "p5-name",
     "p5-meta",
     "p5-more",
-    "p5-tabs",
     "p5-ft",
     "p5-fa",
     "p5-r1",
@@ -8646,7 +9172,6 @@
     "p7-name",
     "p7-meta",
     "p7-more",
-    "p7-tabs",
     "p7-g0",
     "p7-g0-n",
     "p7-g0-0",
@@ -8688,7 +9213,6 @@
     "p8-name",
     "p8-meta",
     "p8-more",
-    "p8-tabs",
     "p8-pr0",
     "p8-pr0-n",
     "p8-pr0-t",
@@ -8715,7 +9239,6 @@
     "p9-name",
     "p9-meta",
     "p9-more",
-    "p9-tabs",
     "p9-last",
     "p9-m1-w",
     "p9-m1-a",
@@ -8755,7 +9278,6 @@
     "p9-comp-d0-t",
     "p9-comp-d1",
     "p9-comp-d1-t",
-    "p9-comp-att",
     "p9-comp-send",
     "p9-note",
     "p10-frame",
@@ -8787,7 +9309,53 @@
     "p10-tm-r",
     "p10-tm-s-g",
     "p10-tm-s",
-    "p10-note"
+    "p10-note",
+    "p2-comp-effort",
+    "p2-comp-effort-t",
+    "d2-effort",
+    "d2-effort-t",
+    "p4-tabs",
+    "p4-tabs-a",
+    "p4-tabs-0",
+    "p4-tabs-1",
+    "p4-tabs-2",
+    "p4-tabs-3",
+    "p4-tabs-4",
+    "p4-tabs-5",
+    "p5-tabs",
+    "p5-tabs-a",
+    "p5-tabs-0",
+    "p5-tabs-1",
+    "p5-tabs-2",
+    "p5-tabs-3",
+    "p5-tabs-4",
+    "p5-tabs-5",
+    "p7-tabs",
+    "p7-tabs-0",
+    "p7-tabs-1",
+    "p7-tabs-a",
+    "p7-tabs-2",
+    "p7-tabs-3",
+    "p7-tabs-4",
+    "p7-tabs-5",
+    "p8-tabs",
+    "p8-tabs-0",
+    "p8-tabs-1",
+    "p8-tabs-2",
+    "p8-tabs-a",
+    "p8-tabs-3",
+    "p8-tabs-4",
+    "p8-tabs-5",
+    "p9-tabs",
+    "p9-tabs-a",
+    "p9-tabs-0",
+    "p9-tabs-1",
+    "p9-tabs-2",
+    "p9-tabs-3",
+    "p9-tabs-4",
+    "p9-tabs-5",
+    "p9-comp-att",
+    "p9-comp-att-i"
   ],
   "variations": [
     {
@@ -8874,17 +9442,15 @@
         "p2-l-rondo-2-l",
         "p2-l-rondo-3-m",
         "p2-l-rondo-3-n",
-        "p2-l-rondo-3-r",
         "p2-l-rondo-3-l",
         "p2-comp",
         "p2-comp-box",
         "p2-comp-ph",
         "p2-comp-repo",
-        "p2-comp-repo-s",
         "p2-comp-repo-v",
-        "p2-comp-repo-c",
         "p2-comp-model",
         "p2-comp-effort",
+        "p2-comp-effort-t",
         "p2-comp-loc",
         "p2-comp-att",
         "p2-comp-send",
@@ -8955,7 +9521,6 @@
         "d2-l-rondo-2-l",
         "d2-l-rondo-3-m",
         "d2-l-rondo-3-n",
-        "d2-l-rondo-3-r",
         "d2-l-rondo-3-l",
         "d2-legend",
         "d2-ask",
@@ -8963,11 +9528,10 @@
         "d2-in",
         "d2-in-ph",
         "d2-repo",
-        "d2-repo-s",
         "d2-repo-v",
-        "d2-repo-c",
         "d2-model",
         "d2-effort",
+        "d2-effort-t",
         "d2-location",
         "d2-attach",
         "d2-send",
@@ -9047,6 +9611,13 @@
         "p4-meta",
         "p4-more",
         "p4-tabs",
+        "p4-tabs-a",
+        "p4-tabs-0",
+        "p4-tabs-1",
+        "p4-tabs-2",
+        "p4-tabs-3",
+        "p4-tabs-4",
+        "p4-tabs-5",
         "p4-m-w",
         "p4-m-a",
         "p4-m-s",
@@ -9098,6 +9669,13 @@
         "p5-meta",
         "p5-more",
         "p5-tabs",
+        "p5-tabs-a",
+        "p5-tabs-0",
+        "p5-tabs-1",
+        "p5-tabs-2",
+        "p5-tabs-3",
+        "p5-tabs-4",
+        "p5-tabs-5",
         "p5-ft",
         "p5-fa",
         "p5-r1",
@@ -9164,6 +9742,13 @@
         "p7-meta",
         "p7-more",
         "p7-tabs",
+        "p7-tabs-0",
+        "p7-tabs-1",
+        "p7-tabs-a",
+        "p7-tabs-2",
+        "p7-tabs-3",
+        "p7-tabs-4",
+        "p7-tabs-5",
         "p7-g0",
         "p7-g0-n",
         "p7-g0-0",
@@ -9213,6 +9798,13 @@
         "p8-meta",
         "p8-more",
         "p8-tabs",
+        "p8-tabs-0",
+        "p8-tabs-1",
+        "p8-tabs-2",
+        "p8-tabs-a",
+        "p8-tabs-3",
+        "p8-tabs-4",
+        "p8-tabs-5",
         "p8-pr0",
         "p8-pr0-n",
         "p8-pr0-t",
@@ -9247,6 +9839,13 @@
         "p9-meta",
         "p9-more",
         "p9-tabs",
+        "p9-tabs-a",
+        "p9-tabs-0",
+        "p9-tabs-1",
+        "p9-tabs-2",
+        "p9-tabs-3",
+        "p9-tabs-4",
+        "p9-tabs-5",
         "p9-last",
         "p9-m1-w",
         "p9-m1-a",
@@ -9287,6 +9886,7 @@
         "p9-comp-d1",
         "p9-comp-d1-t",
         "p9-comp-att",
+        "p9-comp-att-i",
         "p9-comp-send",
         "p9-note"
       ]
