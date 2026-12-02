@@ -471,6 +471,11 @@ fn diagnostic_message(source: &Error, diagnostic: &crate::diagnostic::Diagnostic
     if diagnostic.operation == crate::diagnostic::Operation::Other {
         return source.to_string();
     }
+    if diagnostic.operation == crate::diagnostic::Operation::Close
+        && matches!(source.root(), Error::Refused { .. })
+    {
+        return format!("{source}; {diagnostic}");
+    }
     format!("{}{diagnostic}", diagnostic_prefix(source))
 }
 

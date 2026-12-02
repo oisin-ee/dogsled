@@ -3,6 +3,7 @@
 //! One survey serves two scopes. `prune` sees every class and removes what a person confirms.
 //! The `serve` sweep sees only entries whose removal loses nothing and applies them unasked.
 
+use crate::diagnostic::{Cause, Holder, HolderKind};
 use crate::error::{Error, Result};
 use crate::ledger::Ledger;
 use crate::node::Node;
@@ -279,12 +280,16 @@ pub fn process_cwds(shell: &dyn Shell) -> Option<Vec<Proc>> {
     Some(table)
 }
 
-/// The first process working directory inside `path` that is not one of `owned`, if any.
-fn process_in<'a>(table: &'a [Proc], path: &str, owned: &BTreeSet<u32>) -> Option<&'a Proc> {
+/// Processes in this checkout that are not owned by one of its panes.
+fn processes_in<'a>(
+    table: &'a [Proc],
+    path: &str,
+    owned: &'a BTreeSet<u32>,
+) -> impl Iterator<Item = &'a Proc> {
     let root = crate::worktree::resolved(Path::new(path));
     table
         .iter()
-        .find(|p| !owned.contains(&p.pid) && p.cwd.starts_with(&root))
+        .filter(move |p| !owned.contains(&p.pid) && p.cwd.starts_with(&root))
 }
 
 /// The processes that belong to the holder panes, whose own busy check decides for them. An
@@ -1680,11 +1685,40 @@ fn idle(node: &Node<'_>, now: u64, seen: &Seen, closing: &Closing, plan: &mut Pl
     Ok(())
 }
 
+#[derive(Clone)]
+struct Hold {
+    detail: String,
+    holder: Holder,
+}
+
+impl Hold {
+    fn new(detail: impl Into<String>, holder: Holder) -> Self {
+        Self {
+            detail: detail.into(),
+            holder,
+        }
+    }
+
+    fn summary(holds: &[Self]) -> String {
+        holds
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+}
+
+impl std::fmt::Display for Hold {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.detail)
+    }
+}
+
 /// Panes associated with a checkout, and those actively in use. Removal closes idle holders.
 struct Usage {
     workspace: Option<String>,
     holders: Vec<Pane>,
-    in_use: Vec<String>,
+    in_use: Vec<Hold>,
 }
 
 fn usage(node: &Node<'_>, tree: &Tree, seen: &Seen) -> Result<Usage> {
@@ -1698,7 +1732,10 @@ fn usage(node: &Node<'_>, tree: &Tree, seen: &Seen) -> Result<Usage> {
     let mut in_use = Vec::new();
     for pane in &holders {
         if let Some(reason) = crate::worktree::busy(node.shell, pane)? {
-            in_use.push(format!("{} is busy ({reason})", pane.pane_id));
+            in_use.push(Hold::new(
+                format!("{} is busy ({reason})", pane.pane_id),
+                Holder::pane(HolderKind::Pane, &pane.pane_id),
+            ));
         }
     }
     Ok(Usage {
@@ -1718,11 +1755,14 @@ enum Decider<'a> {
 }
 
 /// Pane ownership holds: focus, unresolved launches, and agents still waiting for input.
-fn pane_holds(usage: &Usage, seen: &Seen, decider: Decider) -> Vec<String> {
+fn pane_holds(usage: &Usage, seen: &Seen, decider: Decider) -> Vec<Hold> {
     let mut held = usage.in_use.clone();
     for pane in &usage.holders {
         if pane.focused && matches!(decider, Decider::Cleanup) {
-            held.push(format!("{} is focused", pane.pane_id));
+            held.push(Hold::new(
+                format!("{} is focused", pane.pane_id),
+                Holder::pane(HolderKind::Pane, &pane.pane_id),
+            ));
         }
         if pane.agent.is_none() {
             let launch = seen.launches.pane(&pane.pane_id);
@@ -1737,7 +1777,10 @@ fn pane_holds(usage: &Usage, seen: &Seen, decider: Decider) -> Vec<String> {
                 ),
             };
             if blocked {
-                held.push(format!("{} requires launch recovery", pane.pane_id));
+                held.push(Hold::new(
+                    format!("{} requires launch recovery", pane.pane_id),
+                    Holder::pane(HolderKind::Launch, &pane.pane_id),
+                ));
             }
         }
     }
@@ -1757,7 +1800,12 @@ fn pane_holds(usage: &Usage, seen: &Seen, decider: Decider) -> Vec<String> {
                     guard: crate::close::Guard::StoppedOrphan { episode }
                 } if episode.pane() == p.pane_id)
                 })
-                .map(|p| format!("{} waits for input; it has not called done", p.pane_id)),
+                .map(|p| {
+                    Hold::new(
+                        format!("{} waits for input; it has not called done", p.pane_id),
+                        Holder::pane(HolderKind::Pane, &p.pane_id),
+                    )
+                }),
         );
     }
     held
@@ -1767,7 +1815,7 @@ fn pane_holds(usage: &Usage, seen: &Seen, decider: Decider) -> Vec<String> {
 /// age is still in use. `place` marks its preparation used at once, so a worktree it just made
 /// holds only such a shell, and removal would race the owner's first commands. A shell with no
 /// reported age is not held: that is the existing rule.
-fn young_shells(node: &Node<'_>, usage: &Usage) -> Result<Vec<String>> {
+fn young_shells(node: &Node<'_>, usage: &Usage) -> Result<Vec<Hold>> {
     let now = crate::ledger::now_ms();
     let Some(snapshot) = crate::host_store::snapshot(node.ledger)?.filter(|s| s.fresh(now)) else {
         return Ok(Vec::new());
@@ -1786,10 +1834,13 @@ fn young_shells(node: &Node<'_>, usage: &Usage) -> Result<Vec<String>> {
                 .is_some_and(|since| now.saturating_sub(since) < crate::watchdog::IDLE_SHELL)
         })
         .map(|p| {
-            format!(
-                "{} is a shell idle for less than {}",
-                p.pane_id,
-                crate::watchdog::age(crate::watchdog::IDLE_SHELL)
+            Hold::new(
+                format!(
+                    "{} is a shell idle for less than {}",
+                    p.pane_id,
+                    crate::watchdog::age(crate::watchdog::IDLE_SHELL)
+                ),
+                Holder::pane(HolderKind::Pane, &p.pane_id),
             )
         })
         .collect())
@@ -1798,7 +1849,7 @@ fn young_shells(node: &Node<'_>, usage: &Usage) -> Result<Vec<String>> {
 /// Holds are independent of loss and identical in both scopes.
 /// Leads working in the checkout. Reread on every check, including the final one under
 /// the repository lock.
-fn lead_holds(ledger: &crate::ledger::Ledger, usage: &Usage) -> Result<Vec<String>> {
+fn lead_holds(ledger: &crate::ledger::Ledger, usage: &Usage) -> Result<Vec<Hold>> {
     let leads = crate::lead_store::list(ledger)?;
     Ok(usage
         .holders
@@ -1807,43 +1858,53 @@ fn lead_holds(ledger: &crate::ledger::Ledger, usage: &Usage) -> Result<Vec<Strin
             leads
                 .iter()
                 .find(|lead| crate::leads::protects_pane(lead, &pane.pane_id, None))
+                .map(|lead| {
+                    Hold::new(
+                        format!("lead {} works in this checkout", lead.name),
+                        Holder::pane(HolderKind::Lead, &pane.pane_id),
+                    )
+                })
         })
-        .map(|lead| format!("lead {} works in this checkout", lead.name))
         .collect())
 }
 
-fn held(
+fn process_holds(
     node: &Node<'_>,
     tree: &Tree,
     usage: &Usage,
     seen: &Seen,
-    loss: &crate::loss::Assessment,
-    caller: &crate::close::Caller,
     decider: Decider,
-) -> Result<Vec<String>> {
-    let mut held = pane_holds(usage, seen, decider);
-    held.extend(lead_holds(node.ledger, usage)?);
-    if !matches!(
-        decider,
-        Decider::Close {
-            guard: crate::close::Guard::Clean | crate::close::Guard::StoppedOrphan { .. }
-        }
-    ) && let Some(reason) = crate::preservation::hold(node.ledger, tree)?
-    {
-        held.push(reason);
-    }
-    // Reload under the final repository-protected check too, not just the survey.
-    // Corrupt Job evidence propagates an error and cannot authorize removal.
-    held.extend(
-        crate::jobs::list(node.ledger)?
-            .iter()
-            .filter(|job| crate::jobs::holds(job, tree))
-            .map(|job| format!("job {} owns this checkout ({})", job.id, job.state)),
-    );
-    if matches!(decider, Decider::Cleanup) {
-        held.extend(young_shells(node, usage)?);
-    }
-    if usage
+) -> Result<Vec<Hold>> {
+    let Some(cwds) = &seen.cwds else {
+        return Ok(vec![Hold::new(
+            "the process table is unreadable",
+            Holder::new(HolderKind::Other),
+        )]);
+    };
+    let socket = pane_socket(node.shell);
+    let owned = pane_owned(node.shell, &usage.holders, cwds, socket.as_deref())?;
+    // Cleanup and doctor keep their existing first-process summary.
+    let limit = if matches!(decider, Decider::Cleanup) {
+        1
+    } else {
+        usize::MAX
+    };
+    Ok(processes_in(cwds, &tree.path, &owned)
+        .take(limit)
+        .map(|process| {
+            Hold::new(
+                format!("process {} works in {}", process.pid, process.cwd.display()),
+                Holder {
+                    pid: Some(process.pid),
+                    ..Holder::new(HolderKind::Process)
+                },
+            )
+        })
+        .collect())
+}
+
+fn caller_hold(usage: &Usage, tree: &Tree, caller: &crate::close::Caller) -> Option<Hold> {
+    let in_use = usage
         .holders
         .iter()
         .any(|p| caller.pane.as_deref() == Some(&p.pane_id))
@@ -1854,24 +1915,59 @@ fn held(
         || caller.cwd.as_deref().is_some_and(|cwd| {
             crate::worktree::resolved(Path::new(cwd))
                 .starts_with(crate::worktree::resolved(Path::new(&tree.path)))
-        })
-    {
-        held.push("the caller uses this checkout".into());
-    }
-    match &seen.cwds {
-        None => held.push("the process table is unreadable".into()),
-        Some(cwds) => {
-            let socket = pane_socket(node.shell);
-            let owned = pane_owned(node.shell, &usage.holders, cwds, socket.as_deref())?;
-            if let Some(process) = process_in(cwds, &tree.path, &owned) {
-                held.push(format!(
-                    "process {} works in {}",
-                    process.pid,
-                    process.cwd.display()
-                ));
-            }
+        });
+    in_use.then(|| {
+        Hold::new(
+            "the caller uses this checkout",
+            Holder {
+                pane: caller.pane.clone(),
+                ..Holder::new(HolderKind::Caller)
+            },
+        )
+    })
+}
+
+fn held(
+    node: &Node<'_>,
+    tree: &Tree,
+    usage: &Usage,
+    seen: &Seen,
+    loss: &crate::loss::Assessment,
+    caller: &crate::close::Caller,
+    decider: Decider,
+) -> Result<Vec<Hold>> {
+    let mut held = pane_holds(usage, seen, decider);
+    held.extend(lead_holds(node.ledger, usage)?);
+    if !matches!(
+        decider,
+        Decider::Close {
+            guard: crate::close::Guard::Clean | crate::close::Guard::StoppedOrphan { .. }
         }
+    ) && let Some(reason) = crate::preservation::hold(node.ledger, tree)?
+    {
+        held.push(Hold::new(reason, Holder::new(HolderKind::Other)));
     }
+    // Reload under the final repository-protected check too, not just the survey.
+    // Corrupt Job evidence propagates an error and cannot authorize removal.
+    held.extend(
+        crate::jobs::list(node.ledger)?
+            .iter()
+            .filter(|job| crate::jobs::holds(job, tree))
+            .map(|job| {
+                Hold::new(
+                    format!("job {} owns this checkout ({})", job.id, job.state),
+                    Holder {
+                        job: Some(job.id.clone()),
+                        ..Holder::new(HolderKind::Job)
+                    },
+                )
+            }),
+    );
+    if matches!(decider, Decider::Cleanup) {
+        held.extend(young_shells(node, usage)?);
+    }
+    held.extend(caller_hold(usage, tree, caller));
+    held.extend(process_holds(node, tree, usage, seen, decider)?);
     let items: Vec<crate::items::Item> = crate::items::list(node.ledger)?
         .into_iter()
         .filter(|i| i.kind == "agent" && i.closed_ms.is_none())
@@ -1879,9 +1975,12 @@ fn held(
         .collect();
     if matches!(decider, Decider::Cleanup) {
         held.extend(items.iter().map(|i| {
-            format!(
-                "open item {} for {}; close it with dogsled close",
-                i.id, i.pane
+            Hold::new(
+                format!(
+                    "open item {} for {}; close it with dogsled close",
+                    i.id, i.pane
+                ),
+                Holder::pane(HolderKind::Pane, &i.pane),
             )
         }));
     } else if !loss.landed()
@@ -1896,14 +1995,17 @@ fn held(
             seen.panes.iter().any(|p| p.pane_id == i.owner_pane)
                 && caller.pane.as_deref() != Some(i.owner_pane.as_str())
         }) {
-            held.push(format!("not landed by its owner {}", item.owner_pane));
+            held.push(Hold::new(
+                format!("not landed by its owner {}", item.owner_pane),
+                Holder::pane(HolderKind::Caller, &item.owner_pane),
+            ));
         }
     }
     if crate::prepare::pending_trees(node.ledger, &seen.launches)?
         .iter()
         .any(|pending| crate::worktree::same(&pending.path, &tree.path))
     {
-        held.push("about to be used by a pending preparation or launch; matching preparation disposition missing".into());
+        held.push(Hold::new("about to be used by a pending preparation or launch; matching preparation disposition missing", Holder::new(HolderKind::Launch)));
     }
     if seen
         .launches
@@ -1911,12 +2013,18 @@ fn held(
         .iter()
         .any(|path| crate::worktree::same(path, &tree.path))
     {
-        held.push("about to be used by a pending preparation or launch".into());
+        held.push(Hold::new(
+            "about to be used by a pending preparation or launch",
+            Holder::new(HolderKind::Launch),
+        ));
     }
     if let Some(lock) = crate::worktree::lock_reason(node.shell, Path::new(&tree.repo), &tree.path)?
         && lock != crate::worktree::AGENT_LOCK
     {
-        held.push(format!("locked ({lock})"));
+        held.push(Hold::new(
+            format!("locked ({lock})"),
+            Holder::new(HolderKind::Lock),
+        ));
     }
     Ok(held)
 }
@@ -1959,8 +2067,12 @@ pub fn close_holds(
     if !holds.is_empty() {
         return Err(crate::worktree::refuse_as(
             crate::error::Refusal::CloseHeld,
-            &format!("{}: held: {}", tree.path, holds.join("; ")),
-        ));
+            &format!("{}: held: {}", tree.path, Hold::summary(&holds)),
+        )
+        .with_diagnostic(crate::diagnostic::Diagnostic::close(
+            Cause::CheckoutHeld,
+            holds.into_iter().map(|hold| hold.holder).collect(),
+        )));
     }
     Ok(())
 }
@@ -2007,7 +2119,7 @@ fn disposition(node: &Node<'_>, tree: &Tree, seen: &Seen) -> Result<Disposition>
             if held.is_empty() {
                 "no holds".into()
             } else {
-                format!("held: {}", held.join("; "))
+                format!("held: {}", Hold::summary(&held))
             }
         ),
         removable: loss.loses_nothing() && held.is_empty(),
@@ -2782,7 +2894,7 @@ mod tests {
         table[2].pane.as_mut().unwrap().socket = "/other/herdr.sock".into();
         let owned = pane_owned(&shell, &[pane.clone()], &table, socket).unwrap();
         assert_eq!(owned, BTreeSet::from([10, 11]));
-        let holder = process_in(&table, "/tree", &owned).unwrap();
+        let holder = processes_in(&table, "/tree", &owned).next().unwrap();
         assert_eq!(holder.pid, 42);
         assert_eq!(holder.cwd, Path::new("/tree/nested"));
         table[2].pane = None; // unreadable environment never grants detached ownership

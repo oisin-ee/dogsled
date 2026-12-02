@@ -372,6 +372,13 @@ Both commands support `--json`. MCP exposes `claim` and `accept`, named `mcp__do
 
 `close` ends a child now, for an owner who does not want to wait for the sweep. `--host` defaults to the host of the pane's open item, else local.
 
+If the owner closes the same child again by ID, name, or pane, Dogsled returns the saved pane, retained branch, and recovery.
+The JSON result sets `already_closed`. Dogsled does not contact the execution host or run teardown again.
+If a new open item uses the pane, the pane does not select the old result.
+
+A held close names the holders and gives a command for each, also when the child is on a peer.
+Close records when each preservation stage starts. A refusal from the operation shows the current stage and its age when known.
+
 For an interrupted launch with no final receipt, explicit `close` can retire its exact idle shell under the request and pane locks. This closes **only the pane**, retaining the checkout, preparation holds, and unknown launch evidence. It does not report that the task never started. Competing launch records, a changed terminal, any agent, or incomplete foreground evidence refuse recovery. Automatic cleanup never uses this recovery path; normal cleanup can assess the retained checkout after its holds are resolved.
 In an agent worktree (locked `agent:worktree`, as dogsled makes them), it runs the repository's `teardown` commands in the worktree (see [Repository configuration](#repository-configuration)).
 Then it closes every pane that uses the worktree and the Herdr workspace that shows it, unlocks the worktree, and runs `git worktree remove` without force.

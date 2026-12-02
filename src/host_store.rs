@@ -3456,6 +3456,13 @@ fn put_operations_entries(
     }
     columns.message("result_message", value.result.as_ref())?;
     columns.upsert(tx, "host_operations_entries", "row_key")?;
+    let mut statement = tx.prepare_cached(
+        "INSERT INTO close_stage_times (operation, stage, started_ms) VALUES (?1, ?2, ?3)",
+    )?;
+    for (stage, started_ms) in &value.stage_started_ms {
+        let started_ms = i64::try_from(*started_ms).map_err(|_| invalid("time out of range"))?;
+        statement.execute(rusqlite::params![id, rows::name(stage)?, started_ms])?;
+    }
     Ok(())
 }
 
@@ -3466,11 +3473,19 @@ fn load_operations_entries(
     let mut statement = tx
         .prepare_cached("SELECT * FROM host_operations_entries WHERE owner=?1 ORDER BY position")?;
     let mut cursor = statement.query([owner])?;
+    let mut starts =
+        tx.prepare_cached("SELECT stage, started_ms FROM close_stage_times WHERE operation = ?1")?;
     let mut values = Vec::new();
     while let Some(row) = cursor.next()? {
-        let id = rows::required(row, "row_key")?;
-        let id = id.as_str();
-        let _ = (tx, id, row);
+        let id: String = rows::required(row, "row_key")?;
+        let mut times = starts.query([&id])?;
+        let mut stage_started_ms = BTreeMap::new();
+        while let Some(time) = times.next()? {
+            stage_started_ms.insert(
+                rows::variant(rows::required(time, "stage")?)?,
+                number(time, "started_ms")?,
+            );
+        }
         let key: String = rows::required(row, "map_key")?;
         values.push((
             row.get("position")?,
@@ -3527,6 +3542,7 @@ fn load_operations_entries(
                 initial: rows::decoded(row, "initial_message")?,
                 latest: rows::decoded(row, "latest_message")?,
                 stage: rows::variant(rows::required(row, "stage")?)?,
+                stage_started_ms,
                 blocker: rows::text(row, "blocker")?,
                 result: rows::decoded(row, "result_message")?,
             },

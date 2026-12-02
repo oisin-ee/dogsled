@@ -27,6 +27,9 @@ pub struct Closed {
     pub worktree: Option<Worktree>,
     /// True when dogsled closed the pane itself, because no workspace close covered it.
     pub pane_closed: bool,
+    /// An owner item already records this child as closed; this call did no teardown.
+    #[serde(default)]
+    pub already_closed: bool,
     /// Retained stopped-orphan work, measured before the checkout is removed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retained_branch: Option<crate::done::Branch>,
@@ -569,6 +572,7 @@ fn close_absent(
             anchor_closed: None,
         }),
         pane_closed: false,
+        already_closed: false,
         retained_branch: None,
         recovery: None,
     })
@@ -638,6 +642,7 @@ fn remove_without_pane(
             anchor_closed: removed.anchor_closed,
         }),
         pane_closed: false,
+        already_closed: false,
         retained_branch,
         recovery: None,
     };
@@ -843,10 +848,26 @@ fn validate_target<'a>(
         return Err(worktree::refuse_as(
             Refusal::CloseBusy,
             &format!("{pane} is busy ({reason}); close only an idle or done child"),
-        ));
+        )
+        .with_diagnostic(crate::diagnostic::Diagnostic::close(
+            crate::diagnostic::Cause::PaneBusy,
+            vec![crate::diagnostic::Holder::pane(
+                crate::diagnostic::HolderKind::Pane,
+                pane,
+            )],
+        )));
     }
     if let Some(reason) = crate::cleanup::close_group_hold(shell, panes, pane)? {
-        return Err(worktree::refuse_as(Refusal::CloseHeld, &reason));
+        return Err(
+            worktree::refuse_as(Refusal::CloseHeld, &reason).with_diagnostic(
+                crate::diagnostic::Diagnostic::close(
+                    crate::diagnostic::Cause::CheckoutHeld,
+                    vec![crate::diagnostic::Holder::new(
+                        crate::diagnostic::HolderKind::Other,
+                    )],
+                ),
+            ),
+        );
     }
     Ok(target)
 }
@@ -890,6 +911,7 @@ pub(crate) fn lead(
             pane: pane.into(),
             worktree: None,
             pane_closed: false,
+            already_closed: false,
             retained_branch: None,
             recovery: None,
         });
@@ -926,6 +948,7 @@ fn pane_only(shell: &dyn crate::shell::Shell, pane: &str) -> Result<Closed> {
         pane: pane.into(),
         worktree: None,
         pane_closed: true,
+        already_closed: false,
         retained_branch: None,
         recovery: None,
     })
@@ -952,6 +975,7 @@ fn remove_target(
             pane: pane.into(),
             worktree: None,
             pane_closed: true,
+            already_closed: false,
             retained_branch: None,
             recovery: None,
         });
@@ -1102,6 +1126,7 @@ fn execute_removal(
                 anchor_closed: None,
             }),
             pane_closed,
+            already_closed: false,
             retained_branch: retained_branch.clone(),
             recovery: Some(operation.recovery()?),
         });
@@ -1136,7 +1161,16 @@ fn execute_removal(
                 .directory
                 .ok_or_else(|| refuse("original directory protection missing"))?,
         )
-        .map_err(|e| operation.refusal(e))?
+        .map_err(|error| {
+            if error
+                .diagnostic()
+                .is_some_and(|d| d.operation == crate::diagnostic::Operation::Close)
+            {
+                error
+            } else {
+                operation.refusal(error)
+            }
+        })?
     } else {
         worktree::remove(shell, ledger, &tree, removal)?
     };
@@ -1150,6 +1184,7 @@ fn execute_removal(
             anchor_closed: removed.anchor_closed,
         }),
         pane_closed,
+        already_closed: false,
         retained_branch: operation.as_ref().map_or(retained_branch, |o| {
             o.result.as_ref().and_then(|r| r.retained_branch.clone())
         }),
