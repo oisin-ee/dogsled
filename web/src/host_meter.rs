@@ -71,7 +71,7 @@ pub(crate) fn HostMeter(
                     for detail in diagnostics { p { "{detail}" } }
                 }
             }
-            Button { variant: ButtonVariant::Outline, r#type: "button", disabled: checking() || paused,
+            if id != "local" { Button { variant: ButtonVariant::Outline, r#type: "button", disabled: checking() || paused,
                 onclick: move |_| {
                     let url = url.clone();
                     async move {
@@ -82,10 +82,10 @@ pub(crate) fn HostMeter(
                         result.set(Some(answer));
                         checking.set(false);
                     }
-                }, if checking() { "Checking…" } else { "Check now" }
-            }
+                }, if checking() { "Requesting…" } else { "Check now" }
+            } }
             match result() {
-                Some(Ok(())) => rsx! { p { role: "status", "Check finished." } },
+                Some(Ok(())) => rsx! { p { role: "status", "Check requested." } },
                 Some(Err(message)) => rsx! { p { role: "alert", "Could not check {label}: {message}" } },
                 None => rsx! {},
             }
