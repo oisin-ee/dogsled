@@ -1,0 +1,32 @@
+format = "2"
+
+[metadata]
+name = "process-compose"
+type = "command-line"
+
+[resolve]
+git_url = "https://github.com/F1bonacc1/process-compose"
+
+[install]
+download_url = "https://github.com/F1bonacc1/process-compose/releases/download/v{version}/{download_name}"
+checksum_url = "https://github.com/F1bonacc1/process-compose/releases/download/v{version}/process-compose_checksums.txt"
+
+[platform.macos]
+download_name = "process-compose_darwin_{arch}.tar.gz"
+archs = ["arm64", "x64"]
+
+[platform.macos.arch]
+arm64 = "arm64"
+x64 = "amd64"
+
+[platform.linux]
+download_name = "process-compose_linux_{arch}.tar.gz"
+archs = ["arm64", "x64"]
+
+[platform.linux.arch]
+arm64 = "arm64"
+x64 = "amd64"
+
+[locate.exes.process-compose]
+exe_path = "process-compose"
+primary = true

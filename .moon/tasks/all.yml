@@ -1,10 +1,16 @@
 $schema: https://moonrepo.dev/schemas/tasks.json
-# Every task depends on the toolchain configuration.
+# The shared task policy is managed by the momokaya template.
+extends: ../momokaya-tasks-all.yml
+# Every task depends on the toolchain configuration. The last two entries are the
+# template's: a change of its managed policy reruns every task.
 implicitInputs:
   - /.prototools
   - /.config/proto/plugins/*.toml
+  - /plugins/*.toml
   - /rust-toolchain.toml
   - /.moon/**/*.yml
   - /.gitignore
+  - "/.moon/momokaya-*.yml"
+  - "/.config/momokaya/**/*"
 taskOptions:
   outputStyle: buffer-only-failure

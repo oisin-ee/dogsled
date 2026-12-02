@@ -1,0 +1,12 @@
+# Shared Moon task policy for JavaScript and TypeScript projects.
+# Copier manages this file. A generated project extends it from
+# `.moon/tasks/javascript.yml`.
+$schema: https://moonrepo.dev/schemas/tasks.json
+inheritedBy:
+  tag: javascript
+tasks:
+  lint:
+    command: pnpm exec oxlint .
+    deps: [workspace:install]
+    inputs: ["**/*.{ts,tsx,js,jsx}", "/oxlint.config.ts"]
+    tags: [precommit]

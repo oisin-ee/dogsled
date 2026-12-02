@@ -1,0 +1,22 @@
+{
+  "radius": {
+    "$type": "dimension",
+    "$description": "The corner radius of fields and buttons.",
+    "$value": { "value": 0.25, "unit": "rem" }
+  },
+  "spacing": {
+    "$type": "dimension",
+    "small": {
+      "$description": "Space inside a control.",
+      "$value": { "value": 0.75, "unit": "rem" }
+    },
+    "medium": {
+      "$description": "Space between the items of a stack.",
+      "$value": { "value": 1, "unit": "rem" }
+    },
+    "large": {
+      "$description": "Space around the content of a screen.",
+      "$value": { "value": 1.5, "unit": "rem" }
+    }
+  }
+}

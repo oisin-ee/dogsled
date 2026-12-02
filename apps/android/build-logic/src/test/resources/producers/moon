@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+import pathlib, sys
+root = pathlib.Path.cwd()
+assert len(sys.argv) == 3 and sys.argv[1] == 'run', sys.argv
+target = sys.argv[2]
+with (root / 'moon-calls.txt').open('a') as log:
+    log.write(target + '\n')
+def put(path, text):
+    file = root / 'produced' / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    if not file.exists() or file.read_text() != text:
+        file.write_text(text)
+if target.endswith('generate-kotlin'):
+    name = target.split(':')[0]
+    if (root / ('omit-' + name)).exists():
+        sys.exit(0)
+    symbol = 'Generated' if name == 'core' else 'Board'
+    value = 'generated' if name == 'core' else 'board'
+    put(name + '/' + symbol + '.kt', 'package sample\nobject ' + symbol + ' { const val VALUE = "' + value + '" }\n')
+    if not (root / ('omit-' + name + '-fixtures')).exists():
+        put(name + '/fixtures/' + name + '.json', '{"fixture":"' + name + '"}')
+    if name == 'core':
+        stale = root / 'produced/core/Stale.kt'
+        if (root / 'remove-stale').exists():
+            stale.unlink(missing_ok=True)
+        else:
+            put('core/Stale.kt', 'package sample\nobject Stale\n')
+elif target == 'brand:tokens':
+    put('brand/res/values/brand.xml', '<resources><color name="brand">#123456</color></resources>')
+elif target.startswith('core:pack-android-'):
+    mode = target.removeprefix('core:pack-android-')
+    if (root / ('omit-' + mode)).exists():
+        sys.exit(0)
+    put(mode + '/kotlin/Bridge.kt', 'package sample\nobject Bridge { const val BUILD_TYPE = "' + mode + '" }\n')
+    put(mode + '/jniLibs/arm64-v8a/libsample.so', 'android-' + mode)
+    if not (root / 'omit-host-jni').exists():
+        put(mode + '/desktopJniLibs/linux-x86_64/libsample.so', 'host-' + mode)
+        put(mode + '/desktopJniLibs/darwin-arm64/libsample.dylib', 'host-' + mode)
+        put(mode + '/desktopJniLibs/darwin-x86_64/libsample.dylib', 'host-' + mode)
+else:
+    raise RuntimeError(target)

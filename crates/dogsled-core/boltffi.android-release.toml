@@ -1,0 +1,2 @@
+[targets.android]
+output = "../../apps/android/generated/core/release"

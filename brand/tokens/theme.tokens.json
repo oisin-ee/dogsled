@@ -1,0 +1,40 @@
+{
+  "$type": "color",
+  "$description": "The light theme roles. theme.dark.tokens.json gives every role its dark value.",
+  "background": {
+    "$description": "The page behind all content.",
+    "$value": "{color.neutral.50}"
+  },
+  "surface": {
+    "$description": "Fields and panels on the page.",
+    "$value": "{color.white}"
+  },
+  "text": {
+    "$description": "Body text and headings on background and surface.",
+    "$value": "{color.neutral.900}"
+  },
+  "text-muted": {
+    "$description": "Labels and secondary text on background and surface.",
+    "$value": "{color.neutral.700}"
+  },
+  "border": {
+    "$description": "Field and panel edges. A non-text color: at least 3:1.",
+    "$value": "{color.neutral.600}"
+  },
+  "primary": {
+    "$description": "The main action fill, and action text on background.",
+    "$value": "{color.green.800}"
+  },
+  "on-primary": {
+    "$description": "Text and icons on primary.",
+    "$value": "{color.white}"
+  },
+  "focus": {
+    "$description": "The keyboard focus ring. A non-text color: at least 3:1.",
+    "$value": "{color.blue.600}"
+  },
+  "error": {
+    "$description": "Error text on background.",
+    "$value": "{color.red.700}"
+  }
+}

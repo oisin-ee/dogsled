@@ -1,0 +1,21 @@
+{
+  "font": {
+    "$type": "fontFamily",
+    "display": {
+      "$description": "Selected iOS headings and numbers. system-ui uses the semantic system font; a custom PostScript name requires project-owned bundled font files.",
+      "$value": "system-ui"
+    },
+    "body": {
+      "$description": "The system interface font of each platform. The web uses this stack. iOS and Android use their system font, so the native builds do not write it.",
+      "$value": [
+        "system-ui",
+        "-apple-system",
+        "Segoe UI",
+        "Roboto",
+        "Helvetica Neue",
+        "Arial",
+        "sans-serif"
+      ]
+    }
+  }
+}

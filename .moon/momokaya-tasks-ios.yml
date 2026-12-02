@@ -1,0 +1,73 @@
+# Copier-managed iOS task policy. Applications supply schemes, paths, native
+# producers, public endpoint inputs, and lifecycle arguments.
+$schema: https://moonrepo.dev/schemas/tasks.json
+inheritedBy:
+  tag: ios
+fileGroups:
+  sources:
+    - "Sources/**/*"
+    - "Config/**/*"
+    - Info.plist
+    - "Packages/**/Package.swift"
+    - project.yml
+tasks:
+  ios-project-base:
+    command: xcodegen generate
+    inputs:
+      - project.yml
+      - "Packages/**/Package.swift"
+      - "/.config/momokaya/ios/**/*"
+    checks:
+      - check: fingerprint
+        script: xcodegen --version
+        hash: stdout
+    options:
+      internal: true
+      os: macos
+      shell: false
+      runInCI: false
+  ios-build-base:
+    command: xcodebuild build
+    args: [-skipMacroValidation, -quiet]
+    inputs:
+      - "group://sources"
+      - "/brand/generated/ios/**/*"
+      - "Generated/types/**/*"
+      - "$DEVELOPER_DIR"
+      - "$SDKROOT"
+      - "$MOMOKAYA_APPLE_VARIANT"
+      - "$SUPABASE_PUBLISHABLE_KEY"
+    checks:
+      - check: fingerprint
+        script: |
+          set -eu
+          xcodegen --version
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          xcrun swift --version
+        hash: stdout
+    options:
+      internal: true
+      os: macos
+      shell: false
+      runInCI: false
+      # Apple products are reusable only with compatible host tools/SDKs.
+      # Cache declared app bundles, never DerivedData or compiler state.
+      cache: local
+      envOverride: [MOMOKAYA_APPLE_VARIANT]
+  ios-hot-base:
+    extends: ios-build-base
+    options:
+      # InjectionLite requires this checkout's compiler state and activity log.
+      cache: false
+  ios-launch-base:
+    command: pnpm exec dev-stack ios-hot
+    deps: [workspace:install]
+    preset: server
+    options:
+      internal: true
+      os: macos
+      shell: false
+      cache: false
+      runInCI: false

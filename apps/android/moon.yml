@@ -1,0 +1,197 @@
+$schema: https://moonrepo.dev/schemas/project.json
+language: kotlin
+tags: [android]
+toolchains:
+  default: system
+dependsOn: [brand, core]
+tasks:
+  fix:
+    extends: android-gradle-base
+    args: [ktlintFormat]
+    env:
+      ANDROID_API_URL: null
+      ANDROID_SUPABASE_URL: null
+    deps: [workspace:env]
+    options:
+      envFile: [/.env.dev, /.config/android/$os.env, /.dev-environment/.env]
+      cache: false
+      internal: false
+      runInCI: false
+  build:
+    extends: android-gradle-base
+    args: ["-Pdogsled.buildProfile=dev", ":app:assembleDebug"]
+    env:
+      ANDROID_API_URL: null
+      ANDROID_SUPABASE_URL: null
+    deps:
+      [
+        workspace:env,
+        core:generate-kotlin,
+        core:pack-android-debug,
+        brand:tokens,
+      ]
+    outputs: [app/build/outputs/apk/debug]
+    options:
+      envFile: [/.env.dev, /.config/android/$os.env, /.dev-environment/.env]
+      internal: false
+  build-e2e:
+    extends: build
+    args: [--no-daemon, "-Pdogsled.buildProfile=e2e", ":app:assembleDebug"]
+    deps:
+      [
+        workspace:dev-env-e2e,
+        core:generate-kotlin,
+        core:pack-android-debug,
+        brand:tokens,
+      ]
+    outputs: [app/build/e2e/outputs/apk/debug]
+    options:
+      mergeArgs: replace
+      mergeDeps: replace
+      mergeOutputs: replace
+      envFile: [/.env.dev, /.config/android/$os.env, /.dev-environment/.env.e2e]
+  build-release:
+    extends: android-gradle-base
+    args: [":app:assembleRelease"]
+    deps: [core:generate-kotlin, core:pack-android-release, brand:tokens]
+    outputs: [app/build/outputs/apk/release]
+    options:
+      internal: false
+  check:
+    extends: android-gradle-base
+    # Build tasks own APKs; checks own only their reports.
+    args:
+      [
+        "-Pdogsled.buildProfile=dev",
+        ktlintCheck,
+        ":app:lintDebug",
+        ":app:assembleDebugAndroidTest",
+      ]
+    env:
+      ANDROID_API_URL: null
+      ANDROID_SUPABASE_URL: null
+    deps:
+      [
+        build,
+        workspace:env,
+        core:generate-kotlin,
+        core:pack-android-debug,
+        brand:tokens,
+      ]
+    outputs:
+      [
+        app/build/reports/lint-results-debug.html,
+        app/build/reports/lint-results-debug.xml,
+        app/build/outputs/apk/androidTest/debug,
+      ]
+    options:
+      envFile: [/.env.dev, /.config/android/$os.env, /.dev-environment/.env]
+      cache: false
+      internal: false
+  test:
+    extends: android-gradle-base
+    args: ["-Pdogsled.buildProfile=dev", ":app:testDebugUnitTest"]
+    env:
+      ANDROID_API_URL: null
+      ANDROID_SUPABASE_URL: null
+    deps:
+      [
+        workspace:env,
+        core:generate-kotlin,
+        core:pack-android-debug,
+        brand:tokens,
+      ]
+    outputs:
+      [
+        app/build/test-results/testDebugUnitTest,
+        app/build/reports/tests/testDebugUnitTest,
+      ]
+    options:
+      envFile: [/.env.dev, /.config/android/$os.env, /.dev-environment/.env]
+      cache: false
+      internal: false
+  release-check:
+    extends: android-gradle-base
+    args:
+      [
+        ":app:verifyReleaseArtifact",
+        ":app:lintRelease",
+        ":app:testReleaseUnitTest",
+      ]
+    deps:
+      [
+        build-release,
+        core:generate-kotlin,
+        core:pack-android-release,
+        brand:tokens,
+      ]
+    outputs:
+      [
+        app/build/reports/lint-results-release.html,
+        app/build/reports/lint-results-release.xml,
+        app/build/test-results/testReleaseUnitTest,
+        app/build/reports/tests/testReleaseUnitTest,
+      ]
+    options:
+      cache: false
+      internal: false
+  device-test:
+    extends: android-device-base
+    command:
+      [
+        pnpm,
+        exec,
+        dev-stack,
+        android-device,
+        dogsled-36,
+        --,
+        ./gradlew,
+        --no-daemon,
+        "-Pdogsled.buildProfile=dev",
+        ":app:connectedDebugAndroidTest",
+      ]
+    env:
+      ANDROID_API_URL: null
+      ANDROID_SUPABASE_URL: null
+    deps:
+      [
+        workspace:install,
+        workspace:env,
+        build,
+        core:generate-kotlin,
+        core:pack-android-debug,
+        brand:tokens,
+      ]
+    options:
+      envFile: [/.env.dev, /.config/android/$os.env, /.dev-environment/.env]
+      internal: false
+  dev:
+    extends: android-device-base
+    command:
+      [
+        pnpm,
+        exec,
+        dev-stack,
+        android-device,
+        dogsled-36,
+        --,
+        ./gradlew,
+        --continuous,
+        "-Pdogsled.buildProfile=dev",
+        ":app:devDebug",
+      ]
+    env:
+      ANDROID_API_URL: null
+      ANDROID_SUPABASE_URL: null
+    deps:
+      [
+        workspace:install,
+        workspace:env,
+        core:generate-kotlin,
+        core:pack-android-debug,
+        brand:tokens,
+      ]
+    preset: server
+    options:
+      envFile: [/.env.dev, /.config/android/$os.env, /.dev-environment/.env]
+      internal: false

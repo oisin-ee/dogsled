@@ -1,0 +1,13 @@
+{
+  "$type": "color",
+  "$description": "The dark theme roles. Each platform applies them while the device uses dark mode. Every role of theme.tokens.json is here, so the Swift BrandDark enum is complete.",
+  "background": { "$value": "{color.neutral.950}" },
+  "surface": { "$value": "{color.neutral.900}" },
+  "text": { "$value": "{color.neutral.100}" },
+  "text-muted": { "$value": "{color.neutral.300}" },
+  "border": { "$value": "{color.neutral.500}" },
+  "primary": { "$value": "{color.green.300}" },
+  "on-primary": { "$value": "{color.neutral.950}" },
+  "focus": { "$value": "{color.blue.300}" },
+  "error": { "$value": "{color.red.200}" }
+}

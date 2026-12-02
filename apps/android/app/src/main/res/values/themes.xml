@@ -1,0 +1,7 @@
+<resources>
+    <!-- The window behind Compose. `brand_background` comes from the brand tokens. -->
+    <style name="Theme.Brand" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/brand_background</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
