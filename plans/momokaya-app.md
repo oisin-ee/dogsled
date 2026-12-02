@@ -1,7 +1,7 @@
 # Dogsled as a momokaya-template app
 
 Status: approved, revision 4, 2026-12-02. The owner approved it in portal review `68561c4e`, with release-chain choice
-A. The SMTP sender (choice 2) is still open. W1 is drawn; a reviewer checks each frame against `main`, and the owner can change any frame. B1 is merged
+A. The SMTP sender (choice 2) is answered: Resend, as Rondo uses. W1 is drawn; a reviewer checks each frame against `main`, and the owner can change any frame. B1 is merged
 (#539, `af7c6a79`). T1 is merged in momokaya-template (#81, `c08c6a73`); its release v1.10.0 is in acceptance.
 
 Correction, 2026-12-02: the first canvas copied the north-star book and put back two things that the owner removed in
@@ -47,9 +47,12 @@ The plan is written with choice A of item 1. Item 2 has no default.
      ([npm trusted publishers](https://docs.npmjs.com/trusted-publishers)). The owner must then edit five packages on
      npmjs.com before the next release. The hosted macOS test jobs and the check-before-tag gate also go away. With B,
      T1 is dropped and D2 takes the release steps of revision 3.
-2. **An SMTP sender for production sign-in.** The gateway sends the sign-in email through Loco's SMTP mailer (template
-   `apps/api/src/send_email.rs`, `apps/api/config/development.yaml`). No infra manifest configures a sender. I1 needs a
-   provider account and its credentials in OpenBao. I1 is now on the path to M1, so this is the earliest owner input.
+2. **An SMTP sender for production sign-in.** Answered on 2026-12-02 by research: the owner already has one. Rondo
+   sends through Resend: `smtp.resend.com`, port 465, implicit TLS, user `resend`, the API key as the password
+   (rondo `docs/adr/0022-email-through-resend.md`, `apps/api/config/production.yaml:57-72`). Its key is a Fly secret,
+   not in OpenBao, and its sending domain `rondo.momokaya.ee` has DKIM and SPF records in public DNS. Dogsled needs no
+   new account. I1 needs a Dogsled sending key in OpenBao and a sender address. The gateway must also set its own
+   `mail_from`: the template sends from `no-reply@app.test`. No mail transport is declared anywhere in infra.
 
 ## Decisions
 
