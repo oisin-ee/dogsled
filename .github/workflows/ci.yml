@@ -99,7 +99,9 @@ jobs:
       # local Moon dependencies, but do not rebuild the downloaded bundle.
       - name: Lint
         if: matrix.lint
-        run: moon run dogsled:lint :clippy --upstream none
+        # Name Dogsled's crates. `:clippy` would also lint the momokaya template
+        # projects, which the `template` job lints, and pass the macOS timeout.
+        run: moon run dogsled:lint todo-core:clippy todo-wasm:clippy prewalk-core:clippy prewalk-wasm:clippy --upstream none
       # Stream test output. A buffered task loses its output when the job
       # timeout cancels it, so a hung test would leave no name in the log.
       - name: Test
@@ -211,6 +213,17 @@ jobs:
               with open(os.environ["GITHUB_ENV"], "a") as env:
                   env.write(f"ANDROID_NDK_HOME={ndk}\n")
               print(f"ANDROID_NDK_HOME={ndk}")
+      # The runner image sets JAVA_HOME to its JDK 17 (same readme as above), and
+      # gradlew runs the JVM of JAVA_HOME before the `java` on PATH. The Android
+      # build logic needs JDK 21, which .prototools pins. Point JAVA_HOME at proto's
+      # JDK, as `proto exec --tools-from-config` does for the template's own
+      # Android gates, so that every Android task builds with it and fingerprints
+      # it the same.
+      - name: Select the pinned JDK
+        run: |
+          home="$(proto exec --tools-from-config -- printenv JAVA_HOME)"
+          "$home/bin/java" -version
+          echo "JAVA_HOME=$home" >> "$GITHUB_ENV"
       # One task at a time, so a compiler never starves the API tests past their
       # timeouts.
       - name: Lint, test, and build
