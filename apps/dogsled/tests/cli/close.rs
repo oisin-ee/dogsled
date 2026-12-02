@@ -143,6 +143,11 @@ pub(super) fn branch_exists(rig: &Rig, branch: &str) -> bool {
 fn native_close_forwards_its_declared_setup_budget_instead_of_the_generic_call_budget() {
     let (rig, _) = close_rig("close-mcp-budget");
     rig.peer();
+    // The peer still shows the child's pane, so the service keeps its item open and the
+    // close reaches the host instead of replaying a saved close.
+    let mut remote = rig.read("remote.json");
+    remote["probe"]["panes"] = json!([{"pane_id":"w2:p1","terminal_id":"term_child"}]);
+    rig.put("remote.json", &remote);
     let _observer = rig.serve();
     wait_publication(&rig, |frame| {
         frame["views"]["hosts"]["data"]

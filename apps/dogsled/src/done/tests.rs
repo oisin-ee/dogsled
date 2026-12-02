@@ -543,16 +543,13 @@ fn end_turn_ask_posts_its_form_and_signal_together() {
     assert_eq!(open_questions(&ledger, &child.pane), 1);
 }
 
-#[test]
-fn a_lead_ask_posts_the_form_without_a_signal() {
-    use dogsled_contract::agents::EndTurnKind;
-    let ledger = ledger();
-    let shell = Fake::new();
-    let lead = agent("working");
-    live_signal_agent(&shell, &lead);
-    read_inbox(&ledger, &lead);
+fn working_lead(ledger: &Ledger, shell: &Fake) -> Agent {
+    let mut lead = agent("working");
+    lead.state_since_ms = Some(100);
+    live_signal_agent(shell, &lead);
+    read_inbox(ledger, &lead);
     crate::lead_store::insert(
-        &ledger,
+        ledger,
         &crate::leads::Record {
             id: "lead".into(),
             name: "lead".into(),
@@ -576,6 +573,15 @@ fn a_lead_ask_posts_the_form_without_a_signal() {
         },
     )
     .unwrap();
+    lead
+}
+
+#[test]
+fn a_lead_ask_posts_the_form_without_a_signal() {
+    use dogsled_contract::agents::EndTurnKind;
+    let ledger = ledger();
+    let shell = Fake::new();
+    let lead = working_lead(&ledger, &shell);
     let pane = || Ok(lead.pane.clone());
     let asked = end_turn(
         &ledger,
@@ -604,6 +610,57 @@ fn a_lead_ask_posts_the_form_without_a_signal() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn a_new_lead_turn_does_not_withdraw_an_unanswered_ask() {
+    let ledger = ledger();
+    let shell = Fake::new();
+    let mut lead = working_lead(&ledger, &shell);
+    let (_, id) = ask(&ledger, &shell, &lead.pane, "which one?", form(), 110).unwrap();
+
+    lead.state_change_seq = Some(11);
+    lead.state_since_ms = Some(200);
+    observe(&ledger, std::slice::from_mut(&mut lead)).unwrap();
+
+    let pending = crate::store::read(&ledger, crate::web_store::questions::pending).unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].id, id);
+}
+
+#[test]
+fn a_later_lead_ask_releases_the_old_form() {
+    let ledger = ledger();
+    let shell = Fake::new();
+    let mut lead = working_lead(&ledger, &shell);
+    let (_, old_id) = ask(&ledger, &shell, &lead.pane, "which one?", form(), 110).unwrap();
+
+    lead.state_change_seq = Some(11);
+    lead.state_since_ms = Some(200);
+    live_signal_agent(&shell, &lead);
+    let mut replacement = form();
+    replacement.title = Some("Replacement".into());
+    let (_, new_id) = ask(
+        &ledger,
+        &shell,
+        &lead.pane,
+        "new question",
+        replacement.clone(),
+        210,
+    )
+    .unwrap();
+
+    crate::store::read(&ledger, |tx| {
+        let pending = crate::web_store::questions::pending(tx)?;
+        assert_eq!(pending.len(), 1);
+        assert_ne!(old_id, new_id);
+        assert_eq!(pending[0].id, new_id);
+        assert_eq!(pending[0].questions, replacement);
+        let old = crate::web_store::questions::get(tx, &old_id)?.unwrap();
+        assert!(old.released);
+        Ok(())
+    })
+    .unwrap();
 }
 
 #[test]

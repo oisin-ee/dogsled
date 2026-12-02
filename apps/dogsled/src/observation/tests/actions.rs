@@ -213,32 +213,39 @@ fn remote_release_lane_and_removed_host_never_connect_to_their_own_publisher() {
             },
         )
         .unwrap();
-        let argv = lane.remote_argv(&peer, &["job".into(), "remote-job".into()]);
-        shell.on(
-            &format!("ssh {}", argv.join(" ")),
-            &json!({
-                "id":"remote-job","cmd":["true"],"cwd":"/","host":"peer","owner":"owner",
-                "pane":"remote:p1","state":"idle","exit":0,"started_ms":1,"ended_ms":5
-            })
-            .to_string(),
-        );
+        // The lane takes a remote job's end from the host's fresh observed snapshot, never
+        // from a command of its own. A removed host is no longer observed.
+        if !removed {
+            let mut observed = snapshot();
+            observed.jobs = vec![
+                serde_json::from_value(json!({
+                    "id":"remote-job","cmd":["true"],"cwd":"/","host":"peer","owner":"owner",
+                    "pane":"remote:p1","state":"idle","exit":0,"signal":null,"reason":null,
+                    "started_ms":1,"ended_ms":5,"timeout_ms":null,"idle_timeout_ms":null
+                }))
+                .unwrap(),
+            ];
+            crate::host_store::put_peer(
+                &ledger,
+                &peer.id,
+                &crate::hosts::Cached {
+                    fetched_ms: 10_000,
+                    snapshot: Some(observed),
+                    reachable: true,
+                    available: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        }
         let listener = UnixListener::bind(ledger.dir.join("observation.sock")).unwrap();
         listener.set_nonblocking(true).unwrap();
         let result = crate::work::tick(&lane, &crate::launch::ReleaseRetries::default(), 10_000);
-        if removed {
-            assert!(
-                result
-                    .unwrap_err()
-                    .to_string()
-                    .contains("unknown host peer")
-            );
-            assert!(crate::items::list(&ledger).unwrap()[0].closed_ms.is_none());
-            assert!(shell.calls.lock().unwrap().is_empty());
-        } else {
-            result.unwrap();
-            assert_eq!(crate::items::list(&ledger).unwrap()[0].closed_ms, Some(5));
-            assert_eq!(shell.calls.lock().unwrap().len(), 1);
-        }
+        // A removed host's job neither fails the tick nor closes without evidence.
+        result.unwrap();
+        let closed = crate::items::list(&ledger).unwrap()[0].closed_ms;
+        assert_eq!(closed, (!removed).then_some(5));
+        assert!(shell.calls.lock().unwrap().is_empty());
         assert_eq!(
             listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
