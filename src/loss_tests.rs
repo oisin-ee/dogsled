@@ -3475,6 +3475,29 @@ fn damaged_checkout_does_not_block_healthy_sibling_cleanup() {
 }
 
 #[test]
+fn sweep_forgets_only_the_absent_registration_without_child_ownership() {
+    let fixture = Landed::new();
+    let node = fixture.node(&System);
+    let captured = registered(&fixture.repo, &fixture.ledger);
+    git(&fixture.repo.repo, &["worktree", "remove", &captured.path]);
+    let plan = fixture_plan(&node, Scope::Sweep, &fixture.repo);
+    // A reappearing directory is never a stale registration, even without a .git file.
+    std::fs::create_dir(&captured.path).unwrap();
+    let refused = crate::cleanup::apply_survey(&node, &plan, 100);
+    assert!(refused.results.is_empty(), "{refused:?}");
+    assert_eq!(recorded(&fixture.ledger), std::slice::from_ref(&captured));
+    std::fs::remove_dir(&captured.path).unwrap();
+    let applied = crate::cleanup::apply_survey(&node, &plan, 101);
+    assert_eq!(applied.results.len(), 1, "{applied:?}");
+    assert_eq!(recorded(&fixture.ledger), [] as [crate::cleanup::Tree; 0]);
+    assert!(
+        fixture_plan(&node, Scope::Sweep, &fixture.repo)
+            .entries
+            .is_empty()
+    );
+}
+
+#[test]
 fn disappearance_during_survey_keeps_identity_for_locked_reconciliation() {
     let repo = Repo::new();
     let ledger = Ledger::new(repo.root.join("state"));

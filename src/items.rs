@@ -257,18 +257,56 @@ pub fn told(ledger: &Ledger, ids: &[String], now: u64) -> Result<()> {
 }
 
 pub(crate) fn job_finished(ledger: &Ledger, job: &crate::jobs::Job) -> Result<()> {
-    if !crate::jobs::terminal(job) {
+    jobs_finished(ledger, std::iter::once(job))
+}
+
+pub(crate) fn jobs_finished<'a>(
+    ledger: &Ledger,
+    jobs: impl IntoIterator<Item = &'a crate::jobs::Job>,
+) -> Result<()> {
+    let jobs: std::collections::BTreeMap<_, _> = jobs
+        .into_iter()
+        .filter(|job| crate::jobs::terminal(job))
+        .map(|job| ((job.host.as_str(), job.id.as_str()), job))
+        .collect();
+    if jobs.is_empty() {
         return Ok(());
     }
-    change(ledger, |items| {
-        for item in items
-            .iter_mut()
-            .filter(|item| item.kind == "job" && item.id == job.id && item.host == job.host)
-        {
-            item.job_ended_ms = item.job_ended_ms.or(job.ended_ms);
-            item.closed_ms = item.closed_ms.or(job.ended_ms);
+    update(ledger, |items| {
+        let mut changed = false;
+        for item in items.iter_mut().filter(|item| job_needs_completion(item)) {
+            if let Some(job) = jobs.get(&(item.host.as_str(), item.id.as_str())) {
+                changed |= import_job_end(item, job);
+            }
         }
+        Ok(((), changed))
     })
+}
+
+pub(crate) fn job_needs_completion(item: &Item) -> bool {
+    item.kind == "job" && (item.closed_ms.is_none() || item.job_ended_ms.is_none())
+}
+
+pub(crate) fn job_matches(item: &Item, job: &crate::jobs::Job) -> bool {
+    item.kind == "job"
+        && item.id == job.id
+        && item.host == job.host
+        && item.pane == job.pane
+        && item.owner_pane == job.owner
+}
+
+fn import_job_end(item: &mut Item, job: &crate::jobs::Job) -> bool {
+    if !job_matches(item, job) || !crate::jobs::terminal(job) {
+        return false;
+    }
+    // Replace a legacy pane-based closure with the execution host's terminal timestamp.
+    let ended = item.job_ended_ms.or(job.ended_ms);
+    if item.job_ended_ms.is_none() || item.closed_ms.is_none() {
+        item.closed_ms = ended;
+    }
+    item.job_ended_ms = ended;
+    item.signal = None;
+    true
 }
 
 pub(crate) fn retention_ready(ledger: &Ledger, item: &Item, now: u64) -> Result<bool> {
@@ -795,26 +833,27 @@ pub fn close_command(item: &Item, hosts: &[HostReport]) -> String {
 /// A job item ends with its job. An agent item stays open while its pane exists, so the
 /// owner keeps hearing about a finished child until `dogsled close` removes it.
 pub fn reconcile(ledger: &Ledger, hosts: &[HostReport], now: u64) -> Result<()> {
-    change(ledger, |items| {
-        for item in items.iter_mut().filter(|i| i.closed_ms.is_none()) {
+    update(ledger, |items| {
+        let mut changed = false;
+        for item in items
+            .iter_mut()
+            .filter(|i| i.closed_ms.is_none() || job_needs_completion(i))
+        {
             let Some(host) = hosts
                 .iter()
                 .find(|h| h.host.id == item.host && h.fresh(now))
             else {
                 continue;
             };
+            if item.kind == "job" {
+                if let Some(job) = host.jobs.iter().find(|job| job.id == item.id) {
+                    changed |= import_job_end(item, job);
+                }
+                continue;
+            }
             let Some(probe) = &host.probe else {
                 continue;
             };
-            // Only conclusive execution-host evidence, not a missing pane, proves job completion.
-            let terminal_job = host
-                .jobs
-                .iter()
-                .find(|job| job.id == item.id && crate::jobs::terminal(job));
-            let ended = item.kind == "job" && terminal_job.is_some();
-            if ended {
-                item.job_ended_ms = terminal_job.and_then(|job| job.ended_ms);
-            }
             // A missing pane proves only that a sample taken after the pane existed lacks it.
             // Admission time is earlier than the pane: a launch can take many seconds.
             let after_launch = if let Some(confirmed) = item.launch_confirmed_ms {
@@ -826,11 +865,13 @@ pub fn reconcile(ledger: &Ledger, hosts: &[HostReport], now: u64) -> Result<()> 
                     .is_some_and(|sampled| sampled >= item.created_ms)
             };
             let gone = after_launch && !probe.panes.iter().any(|p| p.pane_id == item.pane);
-            if ended || gone {
+            if gone {
                 item.closed_ms = Some(now);
                 item.signal = None;
+                changed = true;
             }
         }
+        Ok(((), changed))
     })
 }
 

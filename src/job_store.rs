@@ -339,7 +339,7 @@ pub(crate) fn request_stop(ledger: &Ledger, id: &str, requested: bool) -> Result
     })
 }
 
-/// Immutable custody provenance survives independent retention of request artifacts.
+#[cfg(test)]
 pub(crate) fn remember_owner(
     ledger: &Ledger,
     id: &str,
@@ -349,6 +349,7 @@ pub(crate) fn remember_owner(
     store::write(ledger, |tx| remember_owner_in(tx, id, owner, origin_host))
 }
 
+/// Immutable custody provenance survives independent retention of request artifacts.
 pub(crate) fn remember_owner_in(
     tx: &Transaction<'_>,
     id: &str,
@@ -377,6 +378,21 @@ pub(crate) fn remember_owner_in(
         rusqlite::params![id, owner, origin_host],
     )?;
     Ok(())
+}
+
+/// A retry must match recorded provenance. A transport stamp cannot assign an
+/// owner to an existing ownerless validity row.
+pub(crate) fn owner_matches_in(
+    tx: &Transaction<'_>,
+    id: &str,
+    owner: &str,
+    origin_host: Option<&str>,
+) -> Result<bool> {
+    Ok(tx
+        .prepare_cached(
+            "SELECT 1 FROM job_validity WHERE id = ?1 AND owner = ?2 AND owner_host IS ?3",
+        )?
+        .exists(rusqlite::params![id, owner, origin_host])?)
 }
 
 pub(crate) struct RequestOwner {

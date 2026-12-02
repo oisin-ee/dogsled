@@ -1959,29 +1959,25 @@ pub fn receive_launch(
                     return Ok(());
                 }
                 crate::prepare::disposition::allow_launch(ledger, launch)?;
-                match jobs::request_validity(ledger, &launch.id)? {
-                    Some(saved) if validity.is_some_and(|incoming| saved != incoming) => {
-                        return Err(Error::Invalid(format!(
-                            "job {} request validity changed",
-                            launch.id
-                        ))
-                        .because(Cause::RequestChanged));
-                    }
-                    None if crate::launch_store::receipt(ledger, &launch.id)?.is_none() => {
-                        jobs::check_validity(ledger, validity.as_ref())?;
-                        jobs::record_request_validity(ledger, &launch.id, *validity)?;
-                    }
-                    _ => (),
+                let saved = jobs::request_validity(ledger, &launch.id)?;
+                if let (Some(saved), Some(incoming)) = (saved, validity)
+                    && saved != *incoming
+                {
+                    return Err(Error::Invalid(format!(
+                        "job {} request validity changed",
+                        launch.id
+                    ))
+                    .because(Cause::RequestChanged));
                 }
-                Ok(())
+                jobs::receive_owned_validity(
+                    ledger,
+                    &launch.id,
+                    validity.or(saved),
+                    &launch.owner,
+                    launch.owner_host.as_deref(),
+                )
             })?;
     }
-    crate::job_store::remember_owner(
-        ledger,
-        &launch.id,
-        &launch.owner,
-        launch.owner_host.as_deref(),
-    )?;
     launch_with_ingress(ledger, shell, launch, now, peer_validity, true)
 }
 
@@ -2067,7 +2063,13 @@ fn launch_with_ingress(
             }
             crate::prepare::disposition::allow_launch(ledger, launch)?;
             if ingress && !matches!(launch.action, Action::Job { .. }) {
-                jobs::receive_request_validity(ledger, &launch.id, launch.validity)?;
+                jobs::receive_owned_validity(
+                    ledger,
+                    &launch.id,
+                    launch.validity,
+                    &launch.owner,
+                    launch.owner_host.as_deref(),
+                )?;
             }
             let result = launch_owned(ledger, shell, launch);
             if matches!(launch.action, Action::Job { .. })
@@ -3364,6 +3366,9 @@ fn transient_ssh(error: &Error) -> bool {
 /// Owner-specific closure evidence remains distinct from unit settlement and resources.
 fn reconcile_finished(ledger: &Ledger) -> Result<()> {
     for item in items::list(ledger)? {
+        if items::job_needs_completion(&item) {
+            continue;
+        }
         let Some(closed) = item.closed_ms.filter(|_| item.resource_closed_ms.is_none()) else {
             continue;
         };

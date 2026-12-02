@@ -85,15 +85,10 @@ pub(crate) fn release_unstarted(
                         "unstarted release contradicts execution or preparation ownership".into(),
                     ));
                 }
-                if let Some(saved) = request_validity(ledger, &request.id)? {
-                    match_request_validity(Some(saved), Some(request.validity))?;
-                } else {
-                    check_validity(ledger, Some(&request.validity))?;
-                    record_request_validity(ledger, &request.id, Some(request.validity))?;
-                }
-                crate::job_store::remember_owner(
+                receive_owned_validity(
                     ledger,
                     &request.id,
+                    Some(request.validity),
                     &request.owner,
                     Some(&request.owner_host),
                 )?;
@@ -201,9 +196,49 @@ pub fn receive_request_validity(
     id: &str,
     incoming: Option<Validity>,
 ) -> Result<()> {
+    receive_validity(ledger, id, incoming, None)
+}
+
+/// Bind supplied ownership on first ingress, before observers can see the stamp.
+/// Missing historical provenance remains missing on replay.
+pub(crate) fn receive_owned_validity(
+    ledger: &Ledger,
+    id: &str,
+    incoming: Option<Validity>,
+    owner: &str,
+    owner_host: Option<&str>,
+) -> Result<()> {
+    if owner.is_empty() || owner_host == Some("") {
+        return Err(refuse(crate::error::Refusal::JobValidityUnprovable));
+    }
+    receive_validity(ledger, id, incoming, Some((owner, owner_host)))
+}
+
+fn receive_validity(
+    ledger: &Ledger,
+    id: &str,
+    incoming: Option<Validity>,
+    owner: Option<(&str, Option<&str>)>,
+) -> Result<()> {
     validate_id(id)?;
-    if let Some(saved) = request_validity(ledger, id)? {
-        return match_request_validity(Some(saved), incoming);
+    let matches_saved = |tx: &rusqlite::Transaction<'_>| {
+        let saved = crate::job_store::validity(tx, id)?;
+        if saved.is_none() {
+            return Ok(false);
+        }
+        match_request_validity(saved, incoming)?;
+        if let Some((pane, host)) = owner
+            && !crate::job_store::owner_matches_in(tx, id, pane, host)?
+        {
+            return Err(refuse(crate::error::Refusal::JobValidityUnprovable));
+        }
+        Ok(true)
+    };
+    if crate::store::read(ledger, matches_saved).map_err(|error| match error {
+        Error::Deadline(_) => error,
+        _ => refuse(crate::error::Refusal::JobValidityUnprovable),
+    })? {
+        return Ok(());
     }
     if crate::admissions::exists(ledger, id)? || crate::launch_store::exists(ledger, id)? {
         return Err(refuse(crate::error::Refusal::JobValidityUnprovable));
@@ -221,19 +256,17 @@ pub fn receive_request_validity(
         return Err(refuse(crate::error::Refusal::JobValidityUnprovable));
     }
     check_validity(ledger, incoming.as_ref())?;
-    // This is publication provenance only, never a second validity authority.
-    // Publish it first: interrupted issuance refuses rather than recreating authority.
     crate::store::write(ledger, |tx| {
-        if let Some(saved) = crate::job_store::validity(tx, id)? {
-            return match_request_validity(Some(saved), incoming);
+        if matches_saved(tx)? {
+            return Ok(());
         }
-        if crate::job_store::ingress(tx, id)? {
-            return Err(refuse(crate::error::Refusal::JobValidityUnprovable));
-        }
-        crate::job_store::put_ingress(tx, id)?;
         let validity =
             incoming.ok_or_else(|| refuse(crate::error::Refusal::JobValidityUnprovable))?;
-        crate::job_store::put_validity(tx, id, validity)
+        issue_validity_in(tx, id, validity)?;
+        if let Some((pane, host)) = owner {
+            crate::job_store::remember_owner_in(tx, id, pane, host)?;
+        }
+        Ok(())
     })
 }
 
@@ -246,8 +279,7 @@ pub fn match_request_validity(saved: Option<Validity>, incoming: Option<Validity
     }
 }
 
-/// Only a request origin or transport ingress may create a sidecar. Once published,
-/// the same id cannot acquire a different creation time. Ledger writes are atomic.
+#[cfg(test)]
 pub fn record_request_validity(
     ledger: &Ledger,
     id: &str,
