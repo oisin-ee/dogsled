@@ -1,8 +1,8 @@
 # Dogsled as a momokaya-template app
 
 Status: approved, revision 4, 2026-12-02. The owner approved it in portal review `68561c4e`, with release-chain choice
-A. The SMTP sender (choice 2) is still open. W1 is drawn and waits for the owner's approval of the canvas. B1 is in
-work. No other unit started.
+A. The SMTP sender (choice 2) is still open. W1 is drawn and waits for the owner's approval of the canvas. B1 is
+merged (#539, `af7c6a79`). No other unit started.
 
 Correction, 2026-12-02: the first canvas copied the north-star book and put back two things that the owner removed in
 #510: the "Landed in main" receipt and the decision card in a thread. Decision 19 and the redrawn canvas replace it.
