@@ -286,6 +286,10 @@ Source: [`src/jobs.rs`](../src/jobs.rs) and [`src/work.rs`](../src/work.rs).
 
 ## Preparation dispositions and placement replay
 
+For each preparation with an `origin/<branch>` base, Dogsled fetches that branch before it resolves the base.
+If the fetch fails, Dogsled refuses preparation instead of using a cached ref.
+A local branch or commit does not trigger a fetch.
+
 A disposition records what happens to one preparation claim.
 The versioned receipt binds the request, checkout identity, claim, policy, and execution outcome.
 The host validates that identity before it writes a startup fence.
