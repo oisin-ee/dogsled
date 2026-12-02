@@ -14,16 +14,16 @@ modules="sweep:: launch_retry:: jobs:: preservation:: close:: signals:: unit_see
 case "${1:-}" in
 1)
 	# shellcheck disable=SC2086 # Each module is a separate filter.
-	exec cargo test --test cli -- $modules
+	exec cargo test -p dogsled --test cli -- $modules
 	;;
 2)
-	cargo test --bins --test plugins
+	cargo test -p dogsled --bins --test plugins
 	skips=""
 	for module in $modules; do
 		skips="$skips --skip $module"
 	done
 	# shellcheck disable=SC2086 # Each skip is a separate argument.
-	exec cargo test --test cli -- $skips
+	exec cargo test -p dogsled --test cli -- $skips
 	;;
 *)
 	echo "usage: $0 1|2" >&2
