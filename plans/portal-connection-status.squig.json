@@ -1,0 +1,978 @@
+{
+  "fileName": "portal-connection-status",
+  "look": {
+    "theme": "internet-blue",
+    "paper": "subtle",
+    "font": "hand",
+    "grid": true
+  },
+  "nodes": {
+    "waiting-title": {
+      "seed": 1,
+      "id": "waiting-title",
+      "w": 950,
+      "h": 36,
+      "fontSize": 21,
+      "text": "Host connection  /  01  While you work    ·    Desktop  960 × 500",
+      "x": 0,
+      "y": -44,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-frame": {
+      "seed": 1,
+      "id": "waiting-frame",
+      "w": 960,
+      "h": 500,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 0,
+      "y": 0,
+      "groupIds": [
+        "waiting"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "waiting-top": {
+      "seed": 1,
+      "id": "waiting-top",
+      "w": 960,
+      "h": 52,
+      "shape": "rect",
+      "fill": "light",
+      "x": 0,
+      "y": 0,
+      "groupIds": [
+        "waiting"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "waiting-wordmark": {
+      "seed": 1,
+      "id": "waiting-wordmark",
+      "w": 105,
+      "h": 30,
+      "fontSize": 19,
+      "text": "Dogsled",
+      "x": 16,
+      "y": 13,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-new": {
+      "seed": 1,
+      "id": "waiting-new",
+      "w": 78,
+      "h": 32,
+      "x": 125,
+      "y": 10,
+      "groupIds": [
+        "waiting"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "+ New",
+        "variant": "outline",
+        "size": "sm",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "waiting-nav": {
+      "seed": 1,
+      "id": "waiting-nav",
+      "w": 295,
+      "h": 25,
+      "fontSize": 15,
+      "text": "Metrics      Autonomous      3 working",
+      "x": 228,
+      "y": 15,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-local": {
+      "seed": 1,
+      "id": "waiting-local",
+      "w": 105,
+      "h": 24,
+      "fontSize": 15,
+      "text": "local   4/12",
+      "x": 617,
+      "y": 15,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-health": {
+      "seed": 1,
+      "id": "waiting-health",
+      "w": 207,
+      "h": 36,
+      "x": 738,
+      "y": 8,
+      "groupIds": [
+        "waiting"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "2 hosts delayed   ▾",
+        "variant": "outline",
+        "size": "sm",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "waiting-rail": {
+      "seed": 1,
+      "id": "waiting-rail",
+      "w": 237,
+      "h": 448,
+      "shape": "rect",
+      "fill": "light",
+      "x": 0,
+      "y": 52,
+      "groupIds": [
+        "waiting"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "waiting-needs": {
+      "seed": 1,
+      "id": "waiting-needs",
+      "w": 200,
+      "h": 30,
+      "fontSize": 19,
+      "text": "Needs you",
+      "x": 16,
+      "y": 71,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-count": {
+      "seed": 1,
+      "id": "waiting-count",
+      "w": 210,
+      "h": 25,
+      "fontSize": 14,
+      "text": "1 known request · partial",
+      "x": 16,
+      "y": 106,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-item": {
+      "seed": 1,
+      "id": "waiting-item",
+      "w": 213,
+      "h": 74,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 12,
+      "y": 140,
+      "groupIds": [
+        "waiting"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "waiting-itemTitle": {
+      "seed": 1,
+      "id": "waiting-itemTitle",
+      "w": 194,
+      "h": 28,
+      "fontSize": 15,
+      "text": "Review checkout changes",
+      "x": 23,
+      "y": 150,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-itemMeta": {
+      "seed": 1,
+      "id": "waiting-itemMeta",
+      "w": 180,
+      "h": 25,
+      "fontSize": 13,
+      "text": "local  ·  Plan review",
+      "x": 23,
+      "y": 178,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-leads": {
+      "seed": 1,
+      "id": "waiting-leads",
+      "w": 195,
+      "h": 32,
+      "fontSize": 19,
+      "text": "Leads",
+      "x": 16,
+      "y": 250,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-project": {
+      "seed": 1,
+      "id": "waiting-project",
+      "w": 200,
+      "h": 25,
+      "fontSize": 14,
+      "text": "dogsled",
+      "x": 16,
+      "y": 292,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-lead": {
+      "seed": 1,
+      "id": "waiting-lead",
+      "w": 204,
+      "h": 62,
+      "fontSize": 16,
+      "text": "Fix cleanup and release loops",
+      "x": 20,
+      "y": 330,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-heading": {
+      "seed": 1,
+      "id": "waiting-heading",
+      "w": 445,
+      "h": 33,
+      "fontSize": 22,
+      "text": "Fix cleanup and release loops",
+      "x": 258,
+      "y": 69,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-meta": {
+      "seed": 1,
+      "id": "waiting-meta",
+      "w": 490,
+      "h": 28,
+      "fontSize": 15,
+      "text": "Chat      Todos      Team      PRs      Files",
+      "x": 258,
+      "y": 110,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-who": {
+      "seed": 1,
+      "id": "waiting-who",
+      "w": 230,
+      "h": 24,
+      "fontSize": 14,
+      "text": "Lead   ·   last received at 10:41",
+      "x": 268,
+      "y": 168,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-msg": {
+      "seed": 1,
+      "id": "waiting-msg",
+      "w": 635,
+      "h": 55,
+      "fontSize": 18,
+      "text": "The cleanup plan is ready for review.",
+      "x": 268,
+      "y": 203,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "waiting-composer": {
+      "seed": 1,
+      "id": "waiting-composer",
+      "w": 687,
+      "h": 101,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 256,
+      "y": 377,
+      "groupIds": [
+        "waiting"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "waiting-draft": {
+      "seed": 1,
+      "id": "waiting-draft",
+      "w": 605,
+      "h": 27,
+      "fontSize": 16,
+      "text": "Keep the cleanup check.",
+      "x": 271,
+      "y": 390,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-delivery": {
+      "seed": 1,
+      "id": "waiting-delivery",
+      "w": 488,
+      "h": 27,
+      "fontSize": 15,
+      "text": "Draft",
+      "x": 271,
+      "y": 438,
+      "groupIds": [
+        "waiting"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "waiting-send": {
+      "seed": 1,
+      "id": "waiting-send",
+      "w": 72,
+      "h": 32,
+      "x": 851,
+      "y": 430,
+      "groupIds": [
+        "waiting"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Send",
+        "variant": "outline",
+        "size": "sm",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "details-title": {
+      "seed": 1,
+      "id": "details-title",
+      "w": 950,
+      "h": 36,
+      "fontSize": 21,
+      "text": "Host connection  /  02  Details on request    ·    Desktop  960 × 500",
+      "x": 1030,
+      "y": -44,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-frame": {
+      "seed": 1,
+      "id": "details-frame",
+      "w": 960,
+      "h": 500,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 1030,
+      "y": 0,
+      "groupIds": [
+        "details"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "details-top": {
+      "seed": 1,
+      "id": "details-top",
+      "w": 960,
+      "h": 52,
+      "shape": "rect",
+      "fill": "light",
+      "x": 1030,
+      "y": 0,
+      "groupIds": [
+        "details"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "details-wordmark": {
+      "seed": 1,
+      "id": "details-wordmark",
+      "w": 105,
+      "h": 30,
+      "fontSize": 19,
+      "text": "Dogsled",
+      "x": 1046,
+      "y": 13,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-new": {
+      "seed": 1,
+      "id": "details-new",
+      "w": 78,
+      "h": 32,
+      "x": 1155,
+      "y": 10,
+      "groupIds": [
+        "details"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "+ New",
+        "variant": "outline",
+        "size": "sm",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "details-nav": {
+      "seed": 1,
+      "id": "details-nav",
+      "w": 295,
+      "h": 25,
+      "fontSize": 15,
+      "text": "Metrics      Autonomous      3 working",
+      "x": 1258,
+      "y": 15,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-local": {
+      "seed": 1,
+      "id": "details-local",
+      "w": 105,
+      "h": 24,
+      "fontSize": 15,
+      "text": "local   4/12",
+      "x": 1647,
+      "y": 15,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-health": {
+      "seed": 1,
+      "id": "details-health",
+      "w": 207,
+      "h": 36,
+      "x": 1768,
+      "y": 8,
+      "groupIds": [
+        "details"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "2 hosts delayed   ▾",
+        "variant": "outline",
+        "size": "sm",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "details-rail": {
+      "seed": 1,
+      "id": "details-rail",
+      "w": 237,
+      "h": 448,
+      "shape": "rect",
+      "fill": "light",
+      "x": 1030,
+      "y": 52,
+      "groupIds": [
+        "details"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "details-needs": {
+      "seed": 1,
+      "id": "details-needs",
+      "w": 200,
+      "h": 30,
+      "fontSize": 19,
+      "text": "Needs you",
+      "x": 1046,
+      "y": 71,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-count": {
+      "seed": 1,
+      "id": "details-count",
+      "w": 210,
+      "h": 25,
+      "fontSize": 14,
+      "text": "1 known request · partial",
+      "x": 1046,
+      "y": 106,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-item": {
+      "seed": 1,
+      "id": "details-item",
+      "w": 213,
+      "h": 74,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 1042,
+      "y": 140,
+      "groupIds": [
+        "details"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "details-itemTitle": {
+      "seed": 1,
+      "id": "details-itemTitle",
+      "w": 194,
+      "h": 28,
+      "fontSize": 15,
+      "text": "Review checkout changes",
+      "x": 1053,
+      "y": 150,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-itemMeta": {
+      "seed": 1,
+      "id": "details-itemMeta",
+      "w": 180,
+      "h": 25,
+      "fontSize": 13,
+      "text": "local  ·  Plan review",
+      "x": 1053,
+      "y": 178,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-leads": {
+      "seed": 1,
+      "id": "details-leads",
+      "w": 195,
+      "h": 32,
+      "fontSize": 19,
+      "text": "Leads",
+      "x": 1046,
+      "y": 250,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-project": {
+      "seed": 1,
+      "id": "details-project",
+      "w": 200,
+      "h": 25,
+      "fontSize": 14,
+      "text": "dogsled",
+      "x": 1046,
+      "y": 292,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-lead": {
+      "seed": 1,
+      "id": "details-lead",
+      "w": 204,
+      "h": 62,
+      "fontSize": 16,
+      "text": "Fix cleanup and release loops",
+      "x": 1050,
+      "y": 330,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-heading": {
+      "seed": 1,
+      "id": "details-heading",
+      "w": 445,
+      "h": 33,
+      "fontSize": 22,
+      "text": "Fix cleanup and release loops",
+      "x": 1288,
+      "y": 69,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-meta": {
+      "seed": 1,
+      "id": "details-meta",
+      "w": 490,
+      "h": 28,
+      "fontSize": 15,
+      "text": "Chat      Todos      Team      PRs      Files",
+      "x": 1288,
+      "y": 110,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-who": {
+      "seed": 1,
+      "id": "details-who",
+      "w": 230,
+      "h": 24,
+      "fontSize": 14,
+      "text": "Lead   ·   last received at 10:41",
+      "x": 1298,
+      "y": 168,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-msg": {
+      "seed": 1,
+      "id": "details-msg",
+      "w": 635,
+      "h": 55,
+      "fontSize": 18,
+      "text": "The cleanup plan is ready for review.",
+      "x": 1298,
+      "y": 203,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-composer": {
+      "seed": 1,
+      "id": "details-composer",
+      "w": 687,
+      "h": 101,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 1286,
+      "y": 377,
+      "groupIds": [
+        "details"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "details-draft": {
+      "seed": 1,
+      "id": "details-draft",
+      "w": 605,
+      "h": 27,
+      "fontSize": 16,
+      "text": "Keep the cleanup check.",
+      "x": 1301,
+      "y": 390,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-delivery": {
+      "seed": 1,
+      "id": "details-delivery",
+      "w": 488,
+      "h": 27,
+      "fontSize": 15,
+      "text": "Delivery unknown. Check the chat before sending again.",
+      "x": 1301,
+      "y": 438,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-pop": {
+      "seed": 1,
+      "id": "details-pop",
+      "w": 405,
+      "h": 306,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 1570,
+      "y": 48,
+      "groupIds": [
+        "details"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "details-popTitle": {
+      "seed": 1,
+      "id": "details-popTitle",
+      "w": 365,
+      "h": 31,
+      "fontSize": 19,
+      "text": "Host connections",
+      "x": 1589,
+      "y": 63,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-netcup": {
+      "seed": 1,
+      "id": "details-netcup",
+      "w": 367,
+      "h": 28,
+      "fontSize": 17,
+      "text": "netcup   ·   No response",
+      "x": 1589,
+      "y": 110,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-netretry": {
+      "seed": 1,
+      "id": "details-netretry",
+      "w": 368,
+      "h": 27,
+      "fontSize": 14,
+      "text": "Next check in 12s. Last update at 10:41.",
+      "x": 1589,
+      "y": 147,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-mom": {
+      "seed": 1,
+      "id": "details-mom",
+      "w": 360,
+      "h": 29,
+      "fontSize": 17,
+      "text": "momokaya-2   ·   No response",
+      "x": 1589,
+      "y": 191,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "details-momretry": {
+      "seed": 1,
+      "id": "details-momretry",
+      "w": 370,
+      "h": 28,
+      "fontSize": 14,
+      "text": "Next check in 8s. Last update at 10:42.",
+      "x": 1589,
+      "y": 225,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    },
+    "details-advice": {
+      "seed": 1,
+      "id": "details-advice",
+      "w": 366,
+      "h": 39.75,
+      "fontSize": 15,
+      "text": "If the delay continues, check your connection to the affected hosts.  Details…",
+      "x": 1589,
+      "y": 267,
+      "groupIds": [
+        "details"
+      ],
+      "fixedW": true,
+      "bold": false,
+      "type": "text"
+    }
+  },
+  "order": [
+    "waiting-title",
+    "waiting-frame",
+    "waiting-top",
+    "waiting-wordmark",
+    "waiting-new",
+    "waiting-nav",
+    "waiting-local",
+    "waiting-health",
+    "waiting-rail",
+    "waiting-needs",
+    "waiting-count",
+    "waiting-item",
+    "waiting-itemTitle",
+    "waiting-itemMeta",
+    "waiting-leads",
+    "waiting-project",
+    "waiting-lead",
+    "waiting-heading",
+    "waiting-meta",
+    "waiting-who",
+    "waiting-msg",
+    "waiting-composer",
+    "waiting-draft",
+    "waiting-delivery",
+    "waiting-send",
+    "details-title",
+    "details-frame",
+    "details-top",
+    "details-wordmark",
+    "details-new",
+    "details-nav",
+    "details-local",
+    "details-health",
+    "details-rail",
+    "details-needs",
+    "details-count",
+    "details-item",
+    "details-itemTitle",
+    "details-itemMeta",
+    "details-leads",
+    "details-project",
+    "details-lead",
+    "details-heading",
+    "details-meta",
+    "details-who",
+    "details-msg",
+    "details-composer",
+    "details-draft",
+    "details-delivery",
+    "details-pop",
+    "details-popTitle",
+    "details-netcup",
+    "details-netretry",
+    "details-mom",
+    "details-momretry",
+    "details-advice"
+  ],
+  "variations": [],
+  "comments": [],
+  "app": "squig",
+  "version": 1
+}
