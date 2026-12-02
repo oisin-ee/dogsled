@@ -18,6 +18,11 @@ fn c3a_replay_case(historical: bool, job: bool, progress: &str) {
         let herdr = fs::read_to_string(rig.dir.join("bin/herdr")).unwrap();
         rig.script("herdr", &herdr.replace("case \"$*\" in", "case \"$*\" in\n  'tab create'*) printf '%s\\n' '{\"result\":{\"root_pane\":{\"pane_id\":\"w9:p1\",\"terminal_id\":\"job-terminal\"}}}' ;;\n  'pane run'*) printf '{}\\n' ;;"));
     }
+    if job {
+        rig.reserve_request("recover-one", "w1:p1", true);
+    } else {
+        rig.reserve_request("recover-one", "parent", false);
+    }
     let prepared = disposition_prepared(&rig, &repo, "recover-one", "saved", true);
     let mut launch = if job {
         job_launch_request(&rig, "recover-one", &["true"])
@@ -550,6 +555,7 @@ fn disposition_recovers_fence_before_release_and_release_before_ack() {
 #[test]
 fn historical_preparation_replays_final_launch_without_releasing_claim() {
     let (rig, repo) = place::place_rig("historical-final-replay");
+    rig.reserve_request("recover-one", "parent", false);
     let prepared = disposition_prepared(&rig, &repo, "recover-one", "historical", true);
     let mut launch = host_request(&rig);
     launch["cwd"] = prepared["path"].clone();
@@ -603,6 +609,7 @@ fn historical_preparation_replays_final_launch_without_releasing_claim() {
 #[test]
 fn versioned_preparation_without_binding_refuses_final_launch_replay() {
     let (rig, repo) = place::place_rig("versioned-final-replay");
+    rig.reserve_request("recover-one", "parent", false);
     let prepared = disposition_prepared(&rig, &repo, "recover-one", "corrupt", true);
     let mut launch = host_request(&rig);
     launch["cwd"] = prepared["path"].clone();
@@ -646,6 +653,7 @@ fn versioned_preparation_without_binding_refuses_final_launch_replay() {
 fn over_budget_agent_refusal_releases_preparation_before_dispatch_and_on_replay() {
     for interrupted in [false, true] {
         let (rig, repo) = place::place_rig(&format!("budget-agent-{interrupted}"));
+        rig.reserve_request("recover-one", "parent", false);
         let prepared = disposition_prepared(&rig, &repo, "recover-one", "budget", true);
         let mut launch = host_request(&rig);
         launch["cwd"] = prepared["path"].clone();
@@ -700,6 +708,7 @@ fn over_budget_agent_refusal_releases_preparation_before_dispatch_and_on_replay(
 #[test]
 fn released_claim_replay_acknowledges_without_repository() {
     let (rig, repo) = place::place_rig("released-replay-no-repository");
+    rig.reserve_request("recover-one", "parent", false);
     let prepared = disposition_prepared(&rig, &repo, "recover-one", "released", true);
     let mut launch = host_request(&rig);
     launch["cwd"] = prepared["path"].clone();
@@ -741,6 +750,7 @@ fn agent_receipt_replay_completes_fenced_preparation_transfer() {
         "preparation-claim-released",
     ] {
         let (rig, repo) = place::place_rig(&format!("agent-transfer-{point}"));
+        rig.reserve_request("recover-one", "parent", false);
         let prepared = disposition_prepared(&rig, &repo, "recover-one", "transferred", true);
         let mut launch = host_request(&rig);
         launch["cwd"] = prepared["path"].clone();
@@ -807,6 +817,7 @@ fn prepared_agent_refusal_releases_only_known_not_started_claims() {
         } else {
             "prepared-uncertain"
         });
+        rig.reserve_request("recover-one", "parent", false);
         let prepared = disposition_prepared(&rig, &repo, "recover-one", "refusal", true);
         let mut launch = host_request(&rig);
         launch["cwd"] = prepared["path"].clone();
@@ -1109,6 +1120,7 @@ fn disposition_and_dispatch_obey_both_gate_orders() {
         } else {
             "dispatch-first"
         });
+        rig.reserve_request("recover-one", "parent", false);
         let prepared = disposition_prepared(&rig, &repo, "recover-one", "ordered", true);
         let mut launch = host_request(&rig);
         launch["preparation"] = prepared["binding"].clone();
@@ -1470,6 +1482,7 @@ fn incomplete_launch_keeps_saved_checkout_identity_after_preparation_retires() {
     let (rig, repo) = place::place_rig("launch-replacement-after-retirement");
     let ready = lifecycle_git_barrier(&rig);
     let _ready_hold = ready.hold();
+    rig.reserve_request("recover-one", "parent", false);
     let (code, prepared) = rig.json(&[
         "host",
         "prepare",
@@ -2286,7 +2299,8 @@ fn completed_preparation_receipt_replays_only_the_same_request() {
 #[test]
 fn lost_successful_preparation_reply_reuses_the_completed_worktree_and_pane() {
     let (rig, repo) = place::place_rig("prepare-response-lost");
-    rig.peer();
+    // The peer that prepares and launches also takes the owned reserve ingress.
+    super::place::real_reservation_peer(&rig, false);
     let script = fs::read_to_string(rig.dir.join("bin/ssh")).unwrap();
     let handler = format!(
         r#"  *'host prepare'*)
@@ -2390,7 +2404,7 @@ fn branch_retry_keeps_preparation_host_and_terminal_across_service_restart() {
 }
 
 fn host_request(rig: &Rig) -> Value {
-    json!({"id":"recover-one","validity":rig.job_validity(),"action":{"type":"agent","kind":"pi","name":"worker","message":"go"},"host":"local","cwd":rig.dir.join("home"),"pane":null,"workspace":"w1","workspace_name":"caller","owner":"parent"})
+    json!({"id":"recover-one","validity":rig.job_validity(),"action":{"type":"agent","kind":"pi","name":"worker","message":"go"},"host":"local","cwd":rig.dir.join("home"),"pane":null,"workspace":"w1","workspace_name":"caller","owner":"parent","owner_host":"origin"})
 }
 
 pub(super) const NPM_FAILURE: &str =
@@ -3063,6 +3077,7 @@ fn job_launch_request_at(rig: &Rig, id: &str, cmd: &[&str], created_ms: u64) -> 
         "workspace": "w1",
         "workspace_name": "caller",
         "owner": "w1:p1",
+        "owner_host": "origin",
     })
 }
 
@@ -3077,6 +3092,8 @@ fn a_host_replay_without_a_receipt_does_not_dispatch_an_existing_claim_again() {
         "pane":"w2:p1","state":"pending","exit":null,"signal":null,"reason":null,"started_ms":null,"ended_ms":null,
         "timeout_ms":null,"idle_timeout_ms":null,"validity":rig.job_validity()});
     rig.put_job("replayed", &job);
+    // The reserve ingress that admitted this job bound its owner.
+    rig.put_request_owner("replayed", "w1:p1", "origin");
     let request = job_launch_request(&rig, "replayed", &["true"]);
     let (code, error) = rig.json(&[
         "host",
@@ -3245,6 +3262,8 @@ fn a_host_replay_with_a_conflicting_request_and_no_receipt_refuses() {
         "pane":"w2:p1","state":"pending","exit":null,"signal":null,"reason":null,"started_ms":null,"ended_ms":null,
         "timeout_ms":null,"idle_timeout_ms":null,"validity":rig.job_validity()});
     rig.put_job("replayed", &job);
+    // The reserve ingress that admitted this job bound its owner.
+    rig.put_request_owner("replayed", "w1:p1", "origin");
     let mut request = job_launch_request(&rig, "replayed", &["true"]);
     request["action"]["cmd"] = json!(["false"]);
     let (code, error) = rig.json(&[
@@ -3279,6 +3298,8 @@ fn a_host_replay_of_an_uncertain_claim_refuses_and_keeps_the_uncertainty() {
         "pane":"w2:p1","state":"uncertain","exit":null,"signal":null,"reason":"dispatch outcome unknown",
         "started_ms":null,"ended_ms":null,"timeout_ms":null,"idle_timeout_ms":null,"validity":rig.job_validity()});
     rig.put_job("unproved", &job);
+    // The reserve ingress that admitted this job bound its owner.
+    rig.put_request_owner("unproved", "w1:p1", "origin");
     let request = job_launch_request(&rig, "unproved", &["true"]);
     let (code, error) = rig.json(&[
         "host",

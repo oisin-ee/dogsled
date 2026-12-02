@@ -688,7 +688,8 @@ fn a_single_branch_clone_resolves_a_base_on_another_branch() {
 fn a_remote_peer_fetches_a_base_its_clone_has_not_fetched() {
     let (rig, repo) = place::place_rig("diagnostic-remote-fetch-base");
     origin_with_branch(&rig, &repo, "feature");
-    rig.peer();
+    // The peer that prepares and launches also takes the owned reserve ingress.
+    super::place::real_reservation_peer(&rig, false);
     real_peer_prepare(&rig);
     rig.ingest_peers();
     let observer = super::place::peer_observer(&rig);
