@@ -1,5 +1,6 @@
 //! Local, non-destructive recovery snapshots. No recovery ref is pushed or expired here.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
 use std::os::unix::ffi::OsStrExt as _;
@@ -159,7 +160,7 @@ pub struct CloseExpectation {
     pub caller: crate::close::Caller,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stage {
     Intent,
@@ -192,6 +193,8 @@ pub struct Operation {
     pub initial: Option<Snapshot>,
     pub latest: Option<Snapshot>,
     pub stage: Stage,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub stage_started_ms: BTreeMap<Stage, u64>,
     pub blocker: Option<String>,
     pub result: Option<crate::close::Closed>,
 }
@@ -334,6 +337,7 @@ impl Operation {
             initial: None,
             latest: None,
             stage: Stage::Intent,
+            stage_started_ms: [(Stage::Intent, crate::ledger::now_ms())].into(),
             blocker: None,
             result: None,
         };
@@ -355,6 +359,7 @@ impl Operation {
         stage: Stage,
     ) -> crate::error::Result<()> {
         self.stage = stage;
+        self.stage_started_ms.insert(stage, crate::ledger::now_ms());
         self.save(ledger)
     }
 
@@ -364,8 +369,15 @@ impl Operation {
             .as_ref()
             .or(self.initial.as_ref())
             .map_or(self.initial_id.as_str(), |s| s.id.as_str());
+        let stage = self
+            .stage_started_ms
+            .get(&self.stage)
+            .map_or_else(String::new, |started| {
+                let age = crate::watchdog::age(crate::ledger::now_ms().saturating_sub(*started));
+                format!("; stage {:?} started {age} ago", self.stage)
+            });
         crate::error::Error::Invalid(format!(
-            "{reason}; recovery {id}; operation {}; live content {}; inspect the checkout before retrying",
+            "{reason}; recovery {id}; operation {}{stage}; live content {}; inspect the checkout before retrying",
             self.id,
             self.live_content()
         ))

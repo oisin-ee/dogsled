@@ -1,8 +1,14 @@
 # Dogsled as a momokaya-template app
 
 Status: approved, revision 4, 2026-12-02. The owner approved it in portal review `68561c4e`, with release-chain choice
-A. The SMTP sender (choice 2) is answered: Resend, as Rondo uses. W1 is drawn; a reviewer checks each frame against `main`, and the owner can change any frame. B1 is merged
-(#539, `af7c6a79`). T1 is merged in momokaya-template (#81, `c08c6a73`); its release v1.10.0 is in acceptance.
+A. The SMTP sender (choice 2) is answered: Resend, as Rondo uses. W1 is merged (#547, `d9a6bfc4`) after two source
+reviews; the owner can change any frame. B1 is merged (#539, `af7c6a79`). T1 is released as momokaya-template v1.10.0
+(`324916cb`). D1 is merged (#548, `ea5423e8`). D2 is in work.
+
+Correction, 2026-12-02, from three source designs for C1, G1 and F1 (each read `main`, the template at v1.10.0 and
+rt100k): the gateway forwards a fixed list of owner routes and never Pi's producer routes; no owner route streams SSE;
+C1 keeps the sample contract; the bridge has no call that ends a stream; F1 lands together with the F2 shell cutover;
+the owner account is created, not invited. The sections "Gateway", C1, G1, I1, F1 and F2 carry the changes.
 
 Correction, 2026-12-02: the first canvas copied the north-star book and put back two things that the owner removed in
 #510: the "Landed in main" receipt and the decision card in a thread. Decision 19 and the redrawn canvas replace it.
@@ -117,8 +123,8 @@ Lead, 2026-12-02, after the owner's correction of the first canvas:
     | --- | --- | --- |
     | A finished lead ends with a "Landed in main" receipt in its thread. | Removed. Merged pull requests are in the PRs tab (#510, `492f960e`). | `main` |
     | A decision card for branches with no lead sits in the lead's thread. | Removed from threads. The cards are on the home screen only (#510). | `main` |
-    | Needs you cards are in the centre of Home. | Needs you is the top of the list (#521, `d9cc244b`). A click on a card opens its form or plan. The owner removed the Answer button of a question card on 2026-12-02 (#542, `95c62901`). | `main` |
-    | Workers and jobs in two flat lists. | The Team tab groups Needs you, Working and Done (#521). | `main` |
+    | Needs you cards are in the centre of Home. | Needs you is the top of the list (#521, `d9cc244b`). A question or plan-review card is itself the button that opens its form or plan. The owner removed the separate Answer button of a question card on 2026-12-02 (#542, `95c62901`). A Prompt card can still show its key buttons. | `main` |
+    | Workers and jobs in two flat lists. | The Team tab groups Needs you, Working, Done and Ended (#521). | `main` |
     | Panel tabs: Todos, Team, PRs, Files. | A fifth tab, Decisions, and the Autonomous switches (#452). | `main` |
     | Home is the composer, with "Since you left". | Not built. Home says "Select a lead", and New opens the composer. Nothing reversed the decision. | the book |
     | One capacity figure. A machine is named in the capacity panel only. | Not built. Each host keeps its own meter in the bar, and #536 put the delay status on those meters. | `main`; the owner decides |
@@ -195,14 +201,23 @@ desktop ── 127.0.0.1:7465  dogsled web, the loopback entrance, as today
 
 ### Gateway
 
-- `/api/live`: the gateway accepts the upgrade and reads one frame. The frame must be `Authenticate` with a valid token
-  of an owner. Then the gateway opens the upstream socket with the portal token and relays text frames both ways. The
-  `Authenticate` frame stays in the gateway, so the upstream frame limit holds.
-- Other `/api/` routes: the template's `Auth` extractor checks the token. The gateway answers 401 without a valid token
-  and 403 for an email outside `[gateway] owners`. It replaces the `Authorization` header with the portal token and
-  streams the reply body unchanged, so an SSE reply stays open.
-- Every other path is a bundle asset. The gateway forwards the `GET` with the portal token and asks for no session.
-  The bundle holds no owner data.
+- `/api/live`: the gateway accepts the upgrade and waits a bounded time for one frame. The frame must be
+  `Authenticate` with a valid token of an owner. Then the gateway opens the upstream socket with the portal token and
+  relays text frames both ways. The gateway consumes every `Authenticate` frame, the first and each renewal. A renewal
+  must be for the same owner and replaces the expiry deadline. No `Authenticate` frame goes upstream, so the upstream
+  frame limit of 1024 bytes holds and no session token reaches `dogsled web`. At expiry the gateway closes both sockets.
+- Owner routes: the gateway holds a fixed table of method and path. It forwards only a request in that table. The
+  template's token check answers 401 without a valid token and 403 for an email outside the owners. The gateway
+  replaces the `Authorization` header with the portal token, drops cookies and hop-by-hop headers, and streams the
+  reply body unchanged.
+- Producer routes are never forwarded. The one portal token authorizes two kinds of route upstream: the owner's, and
+  the ones that Pi uses (publish activity and settings, create, wait for and withdraw a question, submit a plan, read a
+  session's decision stream). An owner session must not get the second kind. The gateway answers these paths, and every
+  other `/api/` path or method outside the table, with its own 404 or 405. Both SSE routes of `dogsled web` are producer
+  routes, so the gateway forwards no SSE.
+- When Dogsled adds an owner route, the table of the gateway changes in the same pull request.
+- Every path outside `/api/` and the service paths is a bundle asset. The gateway forwards the `GET` with the portal
+  token and asks for no session. The bundle holds no owner data.
 - The gateway has no state of its own beyond Loco's database.
 
 In the dev stack, process-compose starts a disposable `dogsled serve` and `dogsled web` with `DOGSLED_STATE` and
@@ -223,24 +238,44 @@ sign-in. The loopback entrance never answers 401, so the desktop never sees sign
 
 ### Wireframes
 
-[`momokaya-app.squig.json`](momokaya-app.squig.json) holds the screens of the new shell: nine screens, each at
-390 × 844 and at 1440 × 900. Each frame is also a named variation (`p1` to `p9`, `d1` to `d9`). Open it with
+[`momokaya-app.squig.json`](momokaya-app.squig.json) holds the screens of the new shell: ten phone frames at 390 × 844
+(`p1` to `p10`) and two desktop frames at 1440 × 900 (`d1`, `d2`). Each frame is also a named variation. Open it with
 `pnpm squig serve <absolute path>` from a Squig checkout. No slice starts before the owner approves its frames.
 
-The nine desktop frames redraw the portal as it is on `main` (`95c62901`, with #540 and #542), from its source and from the
-running portal (v0.46.0) at 1440 × 900. Two things in them are new: sign-in, and Home as the composer with "Since you left" (decision 19).
+The source is `web/src` on `main` (decision 19). Two source reviews compared the canvas with `web/src`, and their
+findings are applied. The first review (`briefs/momokaya-canvas-review.md`) found 5 P1 and 39 P2 defects in the first
+redraw. The second review (`briefs/momokaya-canvas-review-2.md`) found 5 P1, 4 P2 and 10 P3 defects in the
+correction. The phone layout, sign-in, and Home as the composer are new, so they are proposals, not existing portal
+UI. A review can still find a label or a state that `main` does not have.
+
+The portal on `main` is the desktop layout, and the new shell moves the `web/src` components unchanged. So the
+canvas draws only the two desktop screens that `main` lacks: sign-in (`d1`), and Home as the composer with "Since you
+left" (`d2`, owner decision of 2026-11-27, not built). On `main` today, the composer and the repository decision cards
+are separate views. With leads present and nothing selected, the main area says "Select a lead" above the cards.
+While it loads, it shows a skeleton. With no agents, it says "No agents are running" with New. + New opens the
+composer.
 
 The portal has no phone layout: at 390 px its list does not fold and the thread is cut off. So the phone frames are
-new proposals:
+new proposals, built from the components and words of `main`:
 
 - One column. The bar stays on top. The composer or the decision bar is docked at the bottom. Only the middle scrolls.
-- Home is the list of the desktop: Needs you, then the leads by repository, then the repository decisions. The
-  composer is docked under it.
-- The bar keeps the need-you count. Hosts opens a sheet with the three meters. Metrics and the Autonomous switch move
-  into a menu.
-- The panel tabs join Chat in one row, as `main` already does at a narrow width. "Now" is one line under them.
-- In a thread, the Autonomous switch, the Herdr control and Close session move into a menu.
-- "Your notes" of a plan is a tab, and a note also shows under its line.
+- Home (`p2`) is the list of the desktop: Needs you, then the leads by repository in name order. Todo progress shows
+  on local leads only. The docked composer reuses the controls of the New view of `main`: the "GitHub repository"
+  search input with its suggestion list, the model, Effort (disabled while the model is Pi default), Location,
+  attach, and the likely host.
+- The bar keeps the need-you count while the count is known, above zero and not partial. Hosts opens a sheet with
+  the meters and the details of a delayed host (`p9`).
+- The bar menu holds Metrics and the fleet Autonomous switch. The thread menu (`···`) holds the agent's Autonomous
+  switch, Interrupt, Herdr, Close session, and "Show conversation" while a question form or a prompt is pending
+  (`p10`). A plan review uses "Close plan review" instead (`p6`).
+- The panel tabs join Chat in one row with their counts, and Now sits above the composer, as `main` does at a narrow
+  width.
+- Before a lead is bound (`p3`), the screen shows its title, the pending record and the launch phase, as `main` does.
+  A failed or uncertain start can add its error and its pane.
+- A question form takes the place of Chat (`p5`). A plan review has its own header, with the Plan and Notes tabs and
+  the note for the whole plan in its footer (`p6`).
+- A lead on a delayed host is last known (`p9`). In its Chat view, Now says Disconnected, and the message box,
+  attach, Send and the lead's actions are disabled. The tabs and "Show conversation" still work.
 
 ## Units
 
@@ -274,12 +309,13 @@ time: the gateway (G1, G2, I1) and the core and web shell (F1, F2, S1).
 ### W1. Wireframes
 
 - Draw `plans/momokaya-app.squig.json` with the `squig` skill, from the portal on `main` (decision 19).
-- Frames: sign-in, home, start a lead, lead at work, question, plan review, a lead's team, a finished lead, and
-  hosts with one delayed. Each has a phone frame and a desktop frame.
+- Frames: on the phone, sign-in, home, start a lead, lead at work, question, plan review, a lead's team, a finished
+  lead, hosts with one delayed, and the two menus. On the desktop, sign-in and Home as the composer only.
 - Check: the owner approves the canvas in the editor. The approved file is committed beside this plan.
-- State, 2026-12-02: redrawn after the owner's correction, 18 frames, 976 nodes. No text overflows, and no frame
-  clips its content (`squig_measure_text`, and a bounds check of every node against its frame). The owner has not
-  approved it yet.
+- State, 2026-12-03: revised after two source reviews (`briefs/momokaya-canvas-review.md`,
+  `briefs/momokaya-canvas-review-2.md`). The desktop frames that redrew `main` (d3 to d9) are deleted, and a phone
+  frame for the menus is added: 12 frames, 493 nodes. No text overflows, no node leaves its frame, and no two nodes
+  overlap (`squig_measure_text` and a bounds check). The owner has not approved it yet.
 
 ### B1. Gateway entrance
 
@@ -339,20 +375,34 @@ Steps:
 - `.prototools` pins `dx = "0.8.0-alpha.3"` for `apps/web`. A new `web/.prototools` keeps `dx = "0.7.10"` for the old
   portal until S7.
 - Delete `apps/e2e` (decision 16).
+- `web/` becomes its own Cargo workspace with its own lockfile, seeded from the root lockfile, because the two Dioxus
+  versions do not resolve together. No version of the old portal changes.
+- `.npmrc` maps `@oisin-ee` to GitHub Packages, because the template's `@oisin-ee/dev-stack` and
+  `@oisin-ee/oxlint-config` exist only there. Each of the five published packages pins `publishConfig.registry` to
+  npmjs. The jobs that run `pnpm install` get `packages: read`; `dist generate` rewrites `release.yml` for that. The
+  repository needs Actions access to the two packages before the next release.
 - `.github/workflows/ci.yml`: one more job that runs the lint, test and build tasks of the template projects. It takes
   its tool steps from the template's `acceptance.yml`. Apple tasks stay local, as in the template.
-- Check: Copier wrote `.copier-answers.yml`. No release file changed: `git diff e1806365 -- .github/workflows/release.yml
-  release-please-config.json dist-workspace.toml` shows only the path changes of D1. `moon run dev` starts the sample
+- Check: Copier wrote `.copier-answers.yml`. The release files change only by the registry edits above. `moon run dev` starts the sample
   app, and its sign-in email arrives in Mailpit.
 
 ### C1. Contract
 
-- Move `portal-types/src/*` into `crates/dogsled-contract/src/`, replacing the sample. Delete `portal-types/`.
-- Add the template's typed reply and error model for each route group. Keep every serialized field name, so that the
-  old web client and peers on older versions still decode.
-- Add `Authenticate { token }` to the client frames of the live protocol.
-- `apps/dogsled` and `web/` depend on `dogsled-contract`.
-- Check: the pre-commit hook passes. The portal on port 7465 still opens a thread and receives live updates.
+- Move `portal-types/src/*` into `crates/dogsled-contract/src/`, beside the template's endpoint macros, error types and
+  sample greeting. The sample stays until its last user goes (F2). Delete `portal-types/`.
+- Rename every `portal_types` path in the 72 files of `apps/dogsled` and the 21 files of `web/`. No shim crate and no
+  alias.
+- Compatibility rule: for each message that a client or peer can exchange today, the bytes and the accept and reject
+  rules stay the same. Same field names are not enough. The moved files stay byte-identical; a changed shape gets one
+  test that compares `serde_json::to_vec` with frozen bytes.
+- The legacy routes keep their adapters and their error bodies (`{error}`, `{error, code}`, empty 401 and 403). No
+  legacy route moves to the template's error encoder in this unit. A slice declares an endpoint when it uses one.
+- Add `Authenticate { token }` to the client frames, after `Open`, with a `Debug` that hides the token. Old peers never
+  receive it: only the gateway does. `dogsled web` still closes a socket on any frame that is not `Open`.
+- `apps/dogsled` and `web/` depend on `dogsled-contract` by path. `web/` keeps its own lockfile.
+- Check: `test ! -e portal-types`. The contract tests pass with and without `facet`. `web/` tests and its wasm check
+  pass from its own manifest. The observation fixture test passes with no fixture change. The candidate binary on port
+  7465 opens a thread and receives a new turn without a reload.
 
 ### G1. Gateway
 
@@ -360,15 +410,21 @@ Steps:
   `supabase-client-auth` 0.2.2 only sends the key as an `apikey` header (`src/client.rs:71-103`), and no handler or
   middleware of GoTrue `v2.197.0` reads that header. So the bundle needs no build-time value, and the gateway's 401
   reply carries no key. Not verified: a live sign-in, which the check of this unit observes.
-- `apps/api/src/`: the forwarder of the design above, beside the sample greeting route. `apps/api/config/`: `[gateway]
-  owners`, the entrance address, and the token path. The research note names the versions of `axum`, `reqwest` and
-  `tokio-tungstenite` from `Cargo.lock`.
+- `apps/api/src/gateway/`: the route table, the streaming HTTP forwarder and the socket relay of the design above,
+  beside the sample greeting route. One verifier returns the subject, email and expiry of a token for HTTP and for the
+  socket. `apps/api/config/`: `settings.gateway` with `owners`, `entrance` and `token_path`; a missing value stops the
+  start. The sender address of the email hook becomes a setting (the template has `no-reply@app.test` in code).
+- Dependencies: `axum` 0.8 with `ws`, `reqwest` 0.13.5 with `stream`, `tokio-tungstenite` 0.29 with `connect`,
+  `futures-util` 0.3. The forwarder client follows no redirect and has no body timeout.
 - `apps/dogsled/src/web/assets.rs`, `build.rs`: the gateway entrance embeds the `apps/web` bundle. The loopback
   entrance keeps `web/public`. `.github/build-setup.yml` builds both bundles before dist.
 - `dev-stack.config.ts`, `process-compose.yaml`: the disposable `dogsled serve` and `dogsled web`.
-- Check, in `moon run dev`: sign in through Mailpit on the sample screen. `GET /api/board` through the gateway gets 401
-  without a token, 403 for another email, and the board for the owner. A live socket through the gateway receives a
-  publication after `Authenticate`, and closes without it.
+- Tests, on a real `dogsled serve` and `dogsled web` and the real Auth containers: `GET /api/board` gets 401 without a
+  token, 403 for another email, and the board for the owner. A producer path gets the gateway's own refusal and never
+  reaches `dogsled web`. A private test of the forwarder holds one upstream SSE reply open across two chunks. A socket
+  gets no publication before `Authenticate`, a publication after it, stays open across a renewal, and closes at expiry.
+- Check, in `moon run dev`: sign in through Mailpit. Open the gateway's `/` and confirm that the release bundle, built
+  with no key, signs in.
 
 ### G2. Gateway image
 
@@ -388,7 +444,8 @@ Steps:
   config.
 - infra `hosts/netcup/`: a socket bridge to the gateway entrance that admits only the pod network.
 - infra `k8s/manifests/dogsled/`: two CNPG clusters, GoTrue with sign-up off, Caddy with the template's
-  `auth.Caddyfile`, the owner invite Job, the gateway Deployment on netcup, ExternalSecrets for the portal token, the
+  `auth.Caddyfile`, a one-time Job that creates the owner as a confirmed user through the Auth admin API (the email
+  hook sends no invite mail, and a confirmed user signs in with an ordinary link), the gateway Deployment on netcup, ExternalSecrets for the portal token, the
   JWT keys and SMTP, and the Tailscale ingress with its two paths. Add the ArgoCD app.
 - Put the portal token into OpenBao with one command that never prints it (`docs/runbooks/openbao-external-secrets.md`).
 - Check: a phone on the tailnet opens the page and signs in with the emailed link. A device outside the tailnet gets
@@ -399,15 +456,26 @@ Steps:
 - `crates/dogsled-core/src/`: replace the sample with the root app, the entrance and session model, the `Http`, `Live`,
   `Auth` and `Render` effects, region and error handling, and `ffi.rs` for the new app. The live module follows
   rt100k's `crates/rt100k-core/src/live.rs`.
-- First check: a bridge test resolves one stream effect id three times, then ends it. If the bridge refuses the second
-  resolve, stop and report.
-- Check: the core's tests cover the entrance, 401 to sign-in, `Authenticate` first on a gateway socket, a new
-  `Authenticate` after a refresh, and a socket that ends with an error.
+- Two handshake rules, both in the core. On a gateway socket the core sends `Authenticate` before it receives. On
+  either entrance it sends the selection (`Open`) only after the first valid publication. A token refresh is its own
+  event: it sends a new `Authenticate` and keeps the selection and the history. The template's `Session` event resets
+  the model, so it is only for sign-in, sign-out and a changed identity.
+- The root view model holds no conversation turns, no token and no raw frame. The native bridge serializes the whole
+  view on each render. The turns stay in a private cache, and S4 projects one bounded page.
+- First check: a bridge test delivers three results on one stream effect id (answered from the `crux_core` 0.20.0
+  source: a stream request is never removed from the registry). The bridge has no call that ends a stream. The test
+  ends the consumer and asserts that a later delivery is refused.
+- Check: the core's tests cover both entrances, 401 to sign-in, 403 as denied, `Authenticate` first on a gateway
+  socket, a new `Authenticate` after a refresh with the socket kept, a socket that ends with an error, and a history of
+  about 1.4 MB whose next turn copies no kept turn.
+- F1 does not land alone. The sample web shell and the code generator import the sample app that F1 replaces. F1 and
+  the shell cutover of F2 land in one pull request, or F1 keeps the sample until F2.
 
 ### F2. Web foundation
 
-- First check: read `Cargo.lock` after adding `apps/web`. `web/` (Dioxus 0.7.10) and `apps/web` (0.8.0-alpha.3) must
-  resolve in one workspace. If they do not, `web/` becomes its own workspace until S7.
+- First check, answered in D2: `web/` (Dioxus 0.7.10) and `apps/web` (0.8.0-alpha.3) do not resolve in one workspace,
+  because they need different `const-serialize` versions. `web/` is its own workspace until S7.
+- The shell sends the core's refresh event on a token refresh, not `Session`.
 - `apps/web/src/`: replace the sample with the router, the frame of W1 for both sizes, the core bridge, and the live
   transport after rt100k's `apps/web/src/live.rs`. Keep the template's Auth adapter.
 - `apps/web/src/components/`: the 25 components of `web/src/components/`, on the `dioxus-primitives` pin of

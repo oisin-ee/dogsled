@@ -174,6 +174,13 @@ dogsled recovery restore RECOVERY_ID --repo /path/to/repo --to /path/to/new-chec
 ```
 
 `close` refuses busy work and removal that loses unsaved content.
+
+If the owner closes the same child again by ID, name, or pane, Dogsled returns the saved pane, retained branch, and recovery.
+The JSON result sets `already_closed`. Dogsled does not contact the execution host or run teardown again.
+If a new open item uses the pane, the pane does not select the old result.
+
+A held close names the holders and gives a command for each, also when the child is on a peer.
+Close records when each preservation stage starts. A refusal from the operation shows the current stage and its age when known.
 Explicit owner close and stopped-orphan close pin verified recovery snapshots before they remove supported dirty checkouts.
 These paths can retain unmerged commits locally without pushing them.
 Normal handoff, prune, and other cleanup paths retain their existing loss checks.
