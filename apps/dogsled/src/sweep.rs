@@ -235,6 +235,7 @@ pub fn children(fleet: &crate::hosts::ActionFleet, now: u64) -> Result<()> {
     crate::done::handoff_if_free(fleet.ledger, fleet.shell, now)?;
     let reports = fleet.reports()?;
     crate::items::handoffs(fleet.ledger, &reports)?;
+    close_requested(fleet)?;
     let items: Vec<Item> = crate::items::list(fleet.ledger)?
         .into_iter()
         .filter(|i| i.closed_ms.is_none() && i.kind == "agent")
@@ -277,13 +278,8 @@ pub fn children(fleet: &crate::hosts::ActionFleet, now: u64) -> Result<()> {
             ));
         }
     }
-    // A reply captured before its child closed is told even when no open item remains.
-    if crate::items::list(fleet.ledger)?
-        .iter()
-        .any(|i| i.untold().is_some() || i.closed_ms.is_none())
-    {
-        tell(fleet, &reports, now)?;
-    }
+    // A reply or close outcome can still need delivery when no open item remains.
+    tell(fleet, &reports, now)?;
     if kept.is_empty() && previous.is_empty() {
         return Ok(());
     }
@@ -579,11 +575,107 @@ fn settle_stopped(
     None
 }
 
-/// Put each untold final reply, and each new blocked state, in the owner's inbox. A reply the
+/// The origin service is the only runner of a saved owner close request.
+fn close_requested(fleet: &Fleet) -> Result<()> {
+    use crate::items::{self, CloseOutcome};
+    for request in items::close_requests(fleet.ledger, true)? {
+        let item = items::list(fleet.ledger)?
+            .into_iter()
+            .find(|item| item.id == request.item);
+        let outcome = match item {
+            None => CloseOutcome::Closed {
+                text: "child item is no longer recorded".into(),
+                result: None,
+            },
+            Some(item) if item.closed_ms.is_some() => {
+                let closed = item.saved_close();
+                let label = fleet
+                    .find(&item.host)
+                    .map_or(item.host.as_str(), |host| &host.label);
+                CloseOutcome::Closed {
+                    text: crate::runtime::closed_line(&closed, label),
+                    result: Some(Box::new(closed)),
+                }
+            }
+            Some(item) => {
+                if request.started {
+                    let text = format!(
+                        "close of {} on {} was interrupted; inspect the child and call close again",
+                        item.pane, item.host
+                    );
+                    items::finish_close_request(
+                        fleet.ledger,
+                        &request,
+                        &CloseOutcome::Held {
+                            tool_error: text.clone(),
+                            text,
+                        },
+                    )?;
+                    continue;
+                }
+                if !items::start_close_request(fleet.ledger, &request)? {
+                    continue;
+                }
+                let result = (|| {
+                    let host = crate::hosts::request_host(fleet, &item.id, &item.host)?;
+                    let budget = crate::budget::Budget::until(
+                        std::time::Instant::now() + crate::budget::SETUP_LIMIT,
+                    );
+                    let mut ledger = fleet.ledger.clone();
+                    ledger.budget = budget;
+                    let shell = crate::shell::System { budget };
+                    let mut runner = fleet.clone();
+                    runner.shell = &shell;
+                    runner.ledger = &ledger;
+                    let identity = crate::preservation::CloseRequest::of(&item);
+                    let closed = crate::runtime::close_item(
+                        &runner,
+                        &item.pane,
+                        &host,
+                        &request.caller,
+                        Some(&identity),
+                        false,
+                    )?;
+                    Ok::<_, crate::error::Error>(CloseOutcome::Closed {
+                        text: crate::runtime::closed_line(&closed, &host.label),
+                        result: Some(Box::new(closed)),
+                    })
+                })();
+                result.unwrap_or_else(|error| CloseOutcome::Held {
+                    text: error.to_string(),
+                    tool_error: error.tool_message(),
+                })
+            }
+        };
+        items::finish_close_request(fleet.ledger, &request, &outcome)?;
+    }
+    Ok(())
+}
+
+/// Put each untold close outcome, final reply, and new blocked state in the custodian's inbox. A reply the
 /// owner cannot read yet stays untold until it has a reader; `dogsled read` shows it meanwhile.
 fn tell(fleet: &Fleet, reports: &[HostReport], now: u64) -> Result<()> {
+    use crate::items::{self, CloseOutcome};
+    let records = items::list(fleet.ledger)?;
+    for request in items::close_requests(fleet.ledger, false)? {
+        let Some(item) = records.iter().find(|item| item.id == request.item) else {
+            continue;
+        };
+        let Some(outcome) = &request.outcome else {
+            continue;
+        };
+        let (kind, text) = match outcome {
+            CloseOutcome::Closed { text, .. } => ("closed", text),
+            CloseOutcome::Held { text, .. } => ("close-held", text),
+        };
+        let id = format!("close-{}-{}", request.item, request.requested_ms);
+        let child = crate::inbox::ChildIdentity::capture(fleet.ledger, item)?;
+        if crate::inbox::notify_child(fleet, reports, &child, &id, kind, text.clone(), now)? {
+            items::tell_close_request(fleet.ledger, &request)?;
+        }
+    }
     let mut told = Vec::new();
-    for item in crate::items::list(fleet.ledger)? {
+    for item in records {
         let name = item.name.as_deref().unwrap_or(&item.pane);
         let host = reports
             .iter()

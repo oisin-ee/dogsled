@@ -1173,8 +1173,8 @@ pub fn holds(custodian: &Custodian, pane: &str, session: Option<&str>) -> bool {
 /// After typed identity validation, check that this deduplication key still names the
 /// captured event. It cannot discover a subject or grant delivery authority.
 /// A child event names its item in the record id: `reply-{item}-{seq}`,
-/// `blocked-{item}-{seq}`, or `unit-reply-{result}`, whose result carries the item id.
-/// The tail of the first two is a number, so only the item it was built for matches.
+/// `blocked-{item}-{seq}`, `close-{item}-{request time}`, or `unit-reply-{result}`,
+/// whose result carries the item id. The numeric tails keep the item ids exact.
 fn names(id: &str, item: &crate::items::Item) -> bool {
     if let Some(signal) = &item.signal
         && id == format!("signal-{}-{}", item.id, signal.event_id)
@@ -1194,7 +1194,10 @@ fn names(id: &str, item: &crate::items::Item) -> bool {
             .as_ref()
             .is_some_and(|reply| id == format!("reply-{}-{}", item.id, reply.seq));
     }
-    let Some(rest) = id.strip_prefix("blocked-") else {
+    let Some(rest) = id
+        .strip_prefix("blocked-")
+        .or_else(|| id.strip_prefix("close-"))
+    else {
         return false;
     };
     let Some(tail) = rest
@@ -1545,6 +1548,18 @@ mod tests {
             outcome.reason.as_deref(),
             Some("not acknowledged after 8 attempts")
         );
+    }
+
+    #[test]
+    fn close_event_names_only_its_exact_child() {
+        let item = crate::items::Item {
+            id: "child-a".into(),
+            ..Default::default()
+        };
+        assert!(names("close-child-a-123", &item));
+        assert!(!names("close-child-a-other-123", &item));
+        assert!(!names("close-child-b-123", &item));
+        assert!(!names("close-child-a-", &item));
     }
 
     #[test]

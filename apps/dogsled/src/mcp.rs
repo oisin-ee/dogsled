@@ -680,16 +680,76 @@ impl Server {
     }
 
     #[tool(
-        description = "Close a finished child now: its pane, its worktree, and its item. \
-        Refuses busy or unsupported work; saves eligible dirty work to a pinned recovery. Saving never completes a task. Dogsled closes finished children at handoff; \
-        use this to end one explicitly. A lead, named by its name, its pane, or `lead-<id>`, loses only its idle pane.",
+        description = "Close a finished child: its pane, its worktree, and its item. \
+        Refuses busy or unsupported work and saves eligible dirty work to a pinned recovery. Saving never completes a task. \
+        An owned child can return `closing` after 30 seconds. The service sends the result to your inbox. The child still counts as open for `done`. \
+        A lead, named by its name, its pane, or `lead-<id>`, loses only its idle pane.",
         annotations(destructive_hint = true)
     )]
     async fn close(&self, Parameters(args): Parameters<CloseArgs>) -> Result<String, String> {
         self.call_bounded(crate::budget::SETUP_LIMIT, move |fleet| {
-            let (closed, _) =
-                crate::runtime::close(fleet, &args.pane, args.host.as_deref(), false)?;
-            Ok(serde_json::to_value(closed)?)
+            let caller = crate::close::Caller::from_env();
+            let started = std::time::Instant::now();
+            let target =
+                crate::runtime::close_target(fleet, &args.pane, args.host.as_deref(), &caller)?;
+            let crate::runtime::CloseTarget::Pane {
+                pane,
+                host,
+                request: Some(request),
+                owned_child: true,
+            } = target
+            else {
+                let (closed, _) = target.run(fleet, &caller, false)?;
+                return Ok(serde_json::to_value(closed)?);
+            };
+            let mut ledger = fleet.ledger.clone();
+            let deadline = started + crate::budget::CALL_LIMIT;
+            ledger.budget = crate::budget::Budget::until(deadline);
+            let Some(requested_ms) = crate::items::request_close(&ledger, &request.item, &caller)?
+            else {
+                return Ok(serde_json::to_value(crate::items::saved_or_missing_close(
+                    &ledger,
+                    &request.item,
+                    &pane,
+                )?)?);
+            };
+            if let Err(error) = crate::sweep::wake(&ledger) {
+                eprintln!("dogsled close: request saved but service wake failed: {error}");
+            }
+            // Tests exercise timeout without making the store or target resolution time out.
+            let wait_until = if cfg!(debug_assertions)
+                && std::env::var_os("DOGSLED_TEST_CLOSE_NO_WAIT").is_some()
+            {
+                std::time::Instant::now()
+            } else {
+                deadline
+            };
+            while std::time::Instant::now() < wait_until {
+                use crate::items::CloseOutcome;
+                match crate::items::close_request_outcome(&ledger, &request.item, requested_ms) {
+                    Ok(Some(CloseOutcome::Held { tool_error, .. })) => {
+                        return Err(Error::Invalid(tool_error));
+                    }
+                    Ok(Some(CloseOutcome::Closed { result, .. })) => {
+                        let closed = match result {
+                            Some(closed) => *closed,
+                            None => {
+                                crate::items::saved_or_missing_close(&ledger, &request.item, &pane)?
+                            }
+                        };
+                        return Ok(serde_json::to_value(closed)?);
+                    }
+                    Ok(None) => (),
+                    Err(error) if matches!(error.root(), Error::Deadline(_)) => break,
+                    Err(error) => return Err(error),
+                }
+                std::thread::sleep(
+                    wait_until
+                        .saturating_duration_since(std::time::Instant::now())
+                        .min(std::time::Duration::from_millis(100)),
+                );
+            }
+            Ok(json!({"state": "closing", "id": request.item, "pane": pane, "host": host.label}))
         })
         .await
     }
