@@ -34,7 +34,7 @@ const block = (
 
 test("call lines match the shared transcript and live cases", () => {
   const cases: { name: string; arguments: unknown; line: string }[] = JSON.parse(
-    readFileSync(join(import.meta.dirname, "../tests/fixtures/call-lines.json"), "utf8"),
+    readFileSync(join(import.meta.dirname, "../../../apps/dogsled/tests/fixtures/call-lines.json"), "utf8"),
   );
   for (const entry of cases) assert.equal(callLine(entry.name, entry.arguments), entry.line);
 });

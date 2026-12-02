@@ -2434,7 +2434,7 @@ mod tests {
 
     #[test]
     fn visible_dogsled_gate_messages_without_delivery_details_remain_custom_context() {
-        // pi/index.ts agent_before_settle returns these four fields. Pi adds
+        // packages/pi-dogsled/pi/index.ts agent_before_settle returns these four fields. Pi adds
         // entry identity and recording time when it persists the custom message.
         let gate = json!({
             "type":"custom_message",

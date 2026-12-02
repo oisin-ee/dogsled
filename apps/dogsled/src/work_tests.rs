@@ -234,7 +234,7 @@ struct SeededReleaseFixture {
 fn seeded_release_fixture(request: &Request, now: u64) -> SeededReleaseFixture {
     let id = &request.id;
     let fixtures: serde_json::Value = serde_json::from_str(include_str!(
-        "../crates/todo-core/tests/fixtures/unit-exports.json"
+        "../../../crates/todo-core/tests/fixtures/unit-exports.json"
     ))
     .unwrap();
     let mut exported: serde_json::Value =

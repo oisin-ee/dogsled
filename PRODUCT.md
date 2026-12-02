@@ -38,7 +38,7 @@ Dogsled exists to remove cruft. A closed agent whose branch sits unlanded for da
 
 ## Brand Commitments
 
-- The portal's palette is not pinned to Herdr's theme (owner, 2026-11-02). The portal follows the dark agent console recorded in `.impeccable/surfaces/web.md`. The Herdr sidebar keeps `src/sidebar/palette.rs`.
+- The portal's palette is not pinned to Herdr's theme (owner, 2026-11-02). The portal follows the dark agent console recorded in `.impeccable/surfaces/web.md`. The Herdr sidebar keeps `apps/dogsled/src/sidebar/palette.rs`.
 - Dogsled vocabulary: to land, attention, running, waiting, needs you, unit, lead, worker, host, pane.
 
 ## Evidence on Hand

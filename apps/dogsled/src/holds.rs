@@ -1970,7 +1970,7 @@ mod tests {
     fn origin_reference_holds_name_the_existing_commands_on_the_origin() {
         let ledger = fixture();
         let fixtures: Value = serde_json::from_str(include_str!(
-            "../crates/todo-core/tests/fixtures/unit-exports.json"
+            "../../../crates/todo-core/tests/fixtures/unit-exports.json"
         ))
         .unwrap();
         let mut exported: Value =
