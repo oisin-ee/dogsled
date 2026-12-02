@@ -1,6 +1,8 @@
 # Dogsled as a momokaya-template app
 
-Status: proposed, revision 4, 2026-12-02. No part of this plan is approved or implemented.
+Status: approved, revision 4, 2026-12-02. The owner approved it in portal review `68561c4e`, with release-chain choice
+A. The SMTP sender (choice 2) is still open. W1 is drawn and waits for the owner's approval of the canvas. B1 is in
+work. No other unit started.
 
 Revision 3 (2026-11-19, `d2e8695a`) was never approved. `main` moved 171 commits since its baseline, and six of its
 findings no longer hold (see "What revision 3 had wrong"). The owner also changed the order and the UI target on
@@ -197,9 +199,20 @@ sign-in. The loopback entrance never answers 401, so the desktop never sees sign
 
 ### Wireframes
 
-`plans/momokaya-app.squig.json` holds the screens of the new shell, grouped by screen and then by size: a phone width
-and 1440 × 900. It adds a sign-in screen to the ten of the north-star book. No slice starts before the owner approves
-its frames.
+[`momokaya-app.squig.json`](momokaya-app.squig.json) holds the screens of the new shell: nine screens, each at
+390 × 844 and at 1440 × 900. Each frame is also a named variation (`p1` to `p9`, `d1` to `d9`). Open it with
+`pnpm squig serve <absolute path>` from a Squig checkout. No slice starts before the owner approves its frames.
+
+The north-star book draws no narrow width, so the phone frames are new proposals:
+
+- One column. The bar stays on top. The composer or the decision bar is docked at the bottom. Only the middle scrolls.
+- Home keeps the composer, docked at the bottom. Needs you is first, then "Since you left", then the leads.
+- The 300 px panel of the desktop becomes tabs beside Chat (Todos, Team, PRs, Files). "Now" is one line under them.
+- The capacity mark of the bar opens a sheet. It is the only place on a phone that names a machine.
+- A note on a plan sits under its line, not beside it.
+
+Two questions are open on the canvas: whether the phone composer is docked or at the top, and whether a phone thread
+shows the "Herdr · machine ↗" control, which opens a terminal session.
 
 ## Units
 
@@ -236,6 +249,8 @@ time: the gateway (G1, G2, I1) and the core and web shell (F1, F2, S1).
 - Frames: sign-in, home, lead at work, question, plan review, a lead's team, finished work, less room, start a lead.
   Each has a phone frame and a desktop frame.
 - Check: the owner approves the canvas in the editor. The approved file is committed beside this plan.
+- State, 2026-12-02: drawn, 18 frames, 686 nodes. No text overflows, and no frame clips its content
+  (`squig_measure_text`, and a bounds check of every node against its frame). The owner has not approved it yet.
 
 ### B1. Gateway entrance
 
