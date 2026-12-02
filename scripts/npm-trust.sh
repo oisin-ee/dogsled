@@ -16,7 +16,7 @@ dry_run=()
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 mapfile -t packages < <(
-  for manifest in "$root/package.json" "$root"/packages/*/package.json; do
+  for manifest in "$root"/packages/*/package.json; do
     node -p 'require(process.argv[1]).name' "$manifest"
   done
 )

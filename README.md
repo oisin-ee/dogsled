@@ -147,8 +147,8 @@ A partial publication can leave conflicting assets and requires review before a 
 ## Web portal
 
 Run the portal with `dogsled web`, then open `http://127.0.0.1:7465`.
-The server listens only on the loopback address.
-The port defaults to 7465. Set `[web] port` in `dogsled.toml`, or pass `dogsled web --port PORT`.
+The browser entrance listens only on the loopback address.
+The port defaults to 7465. Set `[web] port` in the Dogsled host config, or pass `dogsled web --port PORT`.
 If the portal uses another port, set `DOGSLED_WEB_PORT` for Pi so its links open the correct portal.
 
 Pi sessions send activity, model settings, interviews, plan reviews, and images to their own host's `dogsled serve`.
@@ -164,6 +164,19 @@ After an update, `serve` restarts itself before new Pi sessions need it. A runni
 The portal creates its token at `~/.local/state/dogsled/web/token`, or `$DOGSLED_STATE/web/token` with a custom state directory.
 Only the owner can read the token file. Older Pi sessions still use the unqualified portal routes with this Bearer credential.
 The private `serve` socket needs no token.
+
+For a trusted gateway, set a separate port in the Dogsled host config (`~/.config/dogsled/config.toml` by default):
+
+```toml
+[web]
+gateway_port = 7466
+```
+
+Leave `gateway_port` unset to disable this entrance. When set, `dogsled web` also listens on `127.0.0.1:7466` in this example.
+The gateway must send `Authorization: Bearer <token>` on every request, including the `/api/live` WebSocket upgrade.
+Missing or invalid credentials get HTTP 401. The browser entrance keeps its existing Host and Origin checks.
+Keep the gateway listener private. Use an encrypted private transport for any traffic that leaves the host.
+
 Release archives include `dev.dogsled.web.plist` for the macOS login service.
 It runs `dogsled web`, and launchd starts it again after it exits.
 
@@ -182,6 +195,8 @@ dogsled serve --interval 20        # change the interval, in seconds
 dogsled serve --once               # publish and run each action lane once
 dogsled metrics --window week     # local tool calls, owner waits, and runs
 dogsled metrics --json            # local metrics report for fleet aggregation
+dogsled metrics --tool close --errors # masked causes and counts for one tool
+dogsled metrics --children        # Pi child endings, refused done sessions, and orphans
 dogsled status                    # hosts, agents, and reservations
 dogsled status --json
 dogsled status --line              # one line for the tab row
@@ -192,6 +207,10 @@ dogsled place --host netcup --json # pin by host id or label
 dogsled place --branch feat/unit-a --base main --repo /path/to/repo --json
 dogsled place --resume REQUEST_ID --json # replay the original placement request
 ```
+
+The two detail reports are local only and support `--json`. Do not use `--errors` and `--children` together.
+The local index stores the first 240 characters of a failed result's first line in `error_text`.
+It stores the kind of each recognized `end_turn` call in `end_kind`.
 
 Exit codes: 0 success, 1 queued without waiting, 2 error. Job waits return the job's exit code.
 When every host is full, `place`, `agent`, and `run` print `{"queued":true,"ticket":"…"}`.
@@ -358,6 +377,13 @@ A claim refuses a wrong host, a live custodian, an unproven orphan, a stale revi
 Both commands support `--json`. MCP exposes `claim` and `accept`, named `mcp__dogsled__claim` and `mcp__dogsled__accept` in Pi. Pi stores successful receipts with the custom type `dogsled.custody.v1`. These entries are audit receipts only. They do not call todo or its provider, and they do not change task state.
 
 `close` ends a child now, for an owner who does not want to wait for the sweep. `--host` defaults to the host of the pane's open item, else local.
+
+If the owner closes the same child again by ID, name, or pane, Dogsled returns the saved pane, retained branch, and recovery.
+The JSON result sets `already_closed`. Dogsled does not contact the execution host or run teardown again.
+If a new open item uses the pane, the pane does not select the old result.
+
+A held close names the holders and gives a command for each, also when the child is on a peer.
+Close records when each preservation stage starts. A refusal from the operation shows the current stage and its age when known.
 
 For an interrupted launch with no final receipt, explicit `close` can retire its exact idle shell under the request and pane locks. This closes **only the pane**, retaining the checkout, preparation holds, and unknown launch evidence. It does not report that the task never started. Competing launch records, a changed terminal, any agent, or incomplete foreground evidence refuse recovery. Automatic cleanup never uses this recovery path; normal cleanup can assess the retained checkout after its holds are resolved.
 In an agent worktree (locked `agent:worktree`, as dogsled makes them), it runs the repository's `teardown` commands in the worktree (see [Repository configuration](#repository-configuration)).
@@ -576,7 +602,7 @@ dogsled prune --path .worktrees/fix-x
 
 Doctor changes no candidates. It reports `worktrees`, `branches`, `workspaces`, `panes`, `jobs`, `targets`, `disk`, `processes`, and `repositories`.
 Doctor lists linked worktrees on a branch and detached ones.
-One loss rule in `src/loss.rs` governs worktrees, detached HEADs, branches, close, and board facts.
+One loss rule in `apps/dogsled/src/loss.rs` governs worktrees, detached HEADs, branches, close, and board facts.
 A checkout must have no unique tracked or untracked content. Ignored files do not count. A ref without a checkout skips this condition.
 Deleted tracked files alone (` D` or `D `) lose nothing when the tip is held. Other changes still prevent removal.
 Before removal, dogsled restores only those deleted paths from the held HEAD, including staged deletions. It then removes the checkout without force.
@@ -861,7 +887,7 @@ The removed lead ledger and event log are not read or migrated.
 `dogsled hook context --harness claude|codex|pi` leads with your own children and jobs, then shows the fleet totals from `status --brief`.
 The owner summary separates retained results, attention, active work, and queued work.
 The `Ready to merge:` line names retained branches that await integration.
-Claude Code and Codex register `SessionStart` and `UserPromptSubmit` context hooks, and `UserPromptSubmit` and `Stop` inbox hooks (see [Inbox](#inbox)), in `plugins/dogsled`.
+Claude Code and Codex register `SessionStart` and `UserPromptSubmit` context hooks, and `UserPromptSubmit` and `Stop` inbox hooks (see [Inbox](#inbox)), in `packages/pi-dogsled/plugins/dogsled`.
 Each registration supplies `--event`. The default context event is `UserPromptSubmit`.
 The CLI never reads stdin. Claude Code and Codex receive `hookSpecificOutput` JSON with `hookEventName` and `additionalContext`.
 Pi receives plain text through its `before_agent_start` extension. All three use the same snapshot reader and formatter.
@@ -895,11 +921,18 @@ Plugin commands end with `|| true`. Pi also leaves the prompt unchanged if the b
 
 `dogsled mcp` serves the dogsled commands as MCP tools over stdio: `status`, `spawn`, `run`, `send`, `inbox`, `read`, `close`, `drop`, `end_turn`, `decide`, `stop`, `cancel`, and `place`.
 Tools share the CLI action code. `spawn` returns a durable queued ticket, even when a host has room.
+
+For [todo units](docs/todo-workflows.md), `scope.repositoryId` is optional. Pi-todo derives it from the checkout origin if you omit it.
+If a repeat `spawn` refuses a placement change for the same revision, follow the earlier request's state:
+
+- Queued: `cancel` the named ticket, then call `todo update` and `spawn`.
+- Running: `send` to the named child or `close` it.
+- Ended: Call `todo update` for a new revision, then call `spawn`.
 The service owns startup confirmation outside the MCP call budget. `dogsled agent` still starts synchronously under `--max`.
 Startup errors include recent pane output in the launch record and ticket when the pane read succeeds.
 A failed pane read preserves the original error. Native refusals and unknown startup outcomes keep their existing recovery rules.
 `run` returns the item or queued ticket at once.
-The caller is the harness's `HERDR_PANE_ID`. Pi registers the server from its extension (tools `mcp__dogsled__*`); Claude Code reads `plugins/dogsled/.mcp.json`; Codex reads `plugins/dogsled/codex-mcp.json`, which forwards the Herdr and `DOGSLED_*` variables.
+The caller is the harness's `HERDR_PANE_ID`. Pi registers the server from its extension (tools `mcp__dogsled__*`); Claude Code reads `packages/pi-dogsled/plugins/dogsled/.mcp.json`; Codex reads `packages/pi-dogsled/plugins/dogsled/codex-mcp.json`, which forwards the Herdr and `DOGSLED_*` variables.
 
 ### Pi
 
@@ -938,7 +971,7 @@ Session shutdown and provider release remove the pane’s publication. `/dogsled
 
 Herdr 0.9.5 creates a new pane on every plugin open. Dogsled keeps a small `boards/<tab-hash>.json` registry keyed by Herdr tab ID.
 It stores the board pane and terminal IDs, verifies them against live panes before reuse, and removes a stale entry before opening another split.
-All three harness packages share `plugins/dogsled/skills/dogsled/SKILL.md`. It describes delegation, jobs, messages, and the queue.
+All three harness packages share `packages/pi-dogsled/plugins/dogsled/skills/dogsled/SKILL.md`. It describes delegation, jobs, messages, and the queue.
 
 ## Build and development
 
