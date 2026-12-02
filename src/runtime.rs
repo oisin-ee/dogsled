@@ -966,7 +966,8 @@ fn named_child<'a>(
 ) -> Option<&'a Item> {
     let eligible = || {
         items.iter().rev().filter(|item| {
-            item.kind == "agent"
+            // An open job resolves by name or ID, as before. Only an agent's close replays.
+            (item.kind == "agent" || item.closed_ms.is_none())
                 && !item.pane.is_empty()
                 && host.is_none_or(|host| host == item.host)
                 && match owner {

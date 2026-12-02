@@ -342,7 +342,7 @@ fn pane_id(value: &str) -> bool {
                 !workspace.is_empty()
                     && workspace.bytes().all(|b| b.is_ascii_alphanumeric())
                     && !pane.is_empty()
-                    && pane.bytes().all(|b| b.is_ascii_digit())
+                    && pane.bytes().all(|b| b.is_ascii_alphanumeric())
             })
 }
 
@@ -779,5 +779,19 @@ mod tests {
         let diagnostic = Diagnostic::remote(Some(&value), &args, Some(2), "netcup");
         assert_eq!(diagnostic.cause, Cause::Unavailable);
         assert_eq!(diagnostic.omission, Omission::InvalidEnvelope);
+    }
+}
+
+#[cfg(test)]
+mod holder_tests {
+    use super::*;
+
+    #[test]
+    fn a_peer_holder_keeps_a_pane_id_with_letters_and_drops_other_text() {
+        let kept = Holder::remote(&serde_json::json!({"kind":"pane","pane":"w197:p2A"})).unwrap();
+        assert_eq!(kept.pane.as_deref(), Some("w197:p2A"));
+        let dropped =
+            Holder::remote(&serde_json::json!({"kind":"pane","pane":"w1:p1; rm -rf /"})).unwrap();
+        assert_eq!(dropped.pane, None);
     }
 }
