@@ -130,6 +130,31 @@ fn ask_reaches_owner_item_and_inbox_once_and_next_turn_clears_it() {
 }
 
 #[test]
+fn end_turn_leading_hyphen() {
+    let rig = setup("end-turn-leading-hyphen");
+    let message = "- First item\n- Second item";
+    let out = rig
+        .cmd(&[
+            "end-turn",
+            "--kind",
+            "blocked",
+            "--message",
+            message,
+            "--json",
+        ])
+        .env("HERDR_PANE_ID", "w2:p1")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let ended: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(ended["signal"]["text"], message);
+}
+
+#[test]
 fn blocked_reason_shows_under_needs_you_and_next_turn_clears_it() {
     let rig = setup("signal-blocked");
     let (code, event) = signal(&rig, "blocked", "Credentials are unavailable");
