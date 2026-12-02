@@ -444,6 +444,7 @@ fn remote_close_uses_the_cards_published_host_not_local() {
             pane: pane.clone(),
             worktree: None,
             pane_closed: true,
+            already_closed: false,
             retained_branch: None,
             recovery: None,
         })

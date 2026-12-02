@@ -501,6 +501,7 @@ mod tests {
         let closed = close::Closed {
             pane: "worker".into(),
             pane_closed: true,
+            already_closed: false,
             retained_branch: None,
             recovery: None,
             worktree: Some(close::Worktree {

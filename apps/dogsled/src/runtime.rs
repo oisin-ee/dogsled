@@ -394,8 +394,8 @@ pub fn agent_action(
     })
 }
 
-/// Close `target` on `host`, or on the host of its open item. `target` is a pane, a lead's
-/// name, or the name or ID of one of the caller's open children, as `spawn` promises.
+/// Close a pane, a lead named by the caller, or a child by its name or ID.
+/// Replay a recorded closure without contacting the execution host.
 pub fn close(
     fleet: &Fleet,
     target: &str,
@@ -416,14 +416,38 @@ pub fn close(
         )?;
         return Ok((closed, crate::hosts::LOCAL.to_owned()));
     }
-    let named = named_child(fleet, target, host)?;
-    let pane = named.as_ref().map_or(pane, |item| item.pane.as_str());
-    let host = match (host, &named) {
+    let records = items::list(fleet.ledger)?;
+    let host_id = host
+        .map(|host| -> Result<_> {
+            if records.iter().any(|item| item.host == host) {
+                Ok(host.to_owned())
+            } else {
+                Ok(crate::hosts::command_host(fleet, host)?.id)
+            }
+        })
+        .transpose()?;
+    let caller = crate::close::Caller::from_env();
+    let named = named_child(&records, target, host_id.as_deref(), caller.pane.as_deref());
+    let saved = match named {
+        Some(item) => item.closed_ms.is_some().then_some(item),
+        None => caller.pane.as_deref().and_then(|owner| {
+            items::closed_child_on_pane(&records, pane, host_id.as_deref(), owner)
+        }),
+    };
+    if let Some(item) = saved {
+        let label = fleet.find(&item.host).map_or_else(
+            |_| host.unwrap_or(&item.host).to_owned(),
+            |host| host.label.clone(),
+        );
+        return Ok((item.saved_close(), label));
+    }
+    let pane = named.map_or(pane, |item| item.pane.as_str());
+    let host = match (host, named) {
         (None, Some(item)) => crate::hosts::request_host(fleet, &item.id, &item.host)?,
         (Some(host), _) => crate::hosts::command_host(fleet, host)?,
         (None, None) => close_host(fleet, pane)?,
     };
-    let request = items::list(fleet.ledger)?
+    let request = records
         .iter()
         .rev()
         .find(|item| item.host == host.id && item.pane == pane)
@@ -434,7 +458,7 @@ pub fn close(
                 fleet.shell,
                 fleet.ledger,
                 pane,
-                &crate::close::Caller::from_env(),
+                &caller,
                 crate::close::Options {
                     guard: crate::close::Guard::Clean,
                     request: request.as_ref(),
@@ -498,7 +522,13 @@ pub(crate) fn close_failed(
 
 pub fn closed_line(closed: &crate::close::Closed, label: &str) -> String {
     let mut line = closed.worktree.as_ref().map_or_else(
-        || format!("closed pane {} on {label}\n", closed.pane),
+        || {
+            if closed.already_closed {
+                format!("pane {} on {label} was already closed\n", closed.pane)
+            } else {
+                format!("closed pane {} on {label}\n", closed.pane)
+            }
+        },
         |tree| {
             format!(
                 "closed {} on {label}: removed {} ({})\n",
@@ -506,6 +536,11 @@ pub fn closed_line(closed: &crate::close::Closed, label: &str) -> String {
             )
         },
     );
+    if closed.already_closed
+        && let Some(branch) = &closed.retained_branch
+    {
+        line = format!("{}; retained branch {}\n", line.trim_end(), branch.name);
+    }
     if let Some(recovery) = &closed.recovery {
         line = format!("{}; {}\n", line.trim_end(), recovery.summary());
     }
@@ -922,22 +957,33 @@ pub fn read_text(read: &Value) -> String {
     out
 }
 
-/// The host of the open item for `pane`. Pane ids repeat across hosts, so more than one is ambiguous.
-/// The caller's open child whose name or ID is `target`, on `host` when one is given.
-fn named_child(fleet: &Fleet, target: &str, host: Option<&str>) -> Result<Option<Item>> {
-    let host = host
-        .map(|host| crate::hosts::command_host(fleet, host))
-        .transpose()?;
-    let owner = std::env::var("HERDR_PANE_ID").ok();
-    Ok(items::list(fleet.ledger)?.into_iter().rev().find(|item| {
-        item.closed_ms.is_none()
-            && !item.pane.is_empty()
-            && (item.name.as_deref() == Some(target) || item.id == target)
-            && owner.as_ref().is_none_or(|owner| *owner == item.owner_pane)
-            && host.as_ref().is_none_or(|host| host.id == item.host)
-    }))
+/// Exact IDs win. A reused name still selects the live child rather than its predecessor.
+fn named_child<'a>(
+    items: &'a [Item],
+    target: &str,
+    host: Option<&str>,
+    owner: Option<&str>,
+) -> Option<&'a Item> {
+    let eligible = || {
+        items.iter().rev().filter(|item| {
+            // An open job resolves by name or ID, as before. Only an agent's close replays.
+            (item.kind == "agent" || item.closed_ms.is_none())
+                && !item.pane.is_empty()
+                && host.is_none_or(|host| host == item.host)
+                && match owner {
+                    Some(owner) => owner == item.owner_pane,
+                    None => item.closed_ms.is_none(),
+                }
+        })
+    };
+    eligible().find(|item| item.id == target).or_else(|| {
+        eligible()
+            .filter(|item| item.name.as_deref() == Some(target))
+            .min_by_key(|item| (item.closed_ms.is_some(), std::cmp::Reverse(item.created_ms)))
+    })
 }
 
+/// Pane IDs repeat across hosts, so more than one matching host is ambiguous.
 fn close_host(fleet: &Fleet, pane: &str) -> Result<crate::hosts::Host> {
     let items = items::list(fleet.ledger)?;
     let matching: Vec<_> = items.iter().filter(|item| item.pane == pane).collect();

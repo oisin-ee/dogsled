@@ -408,6 +408,7 @@ pub(crate) fn load_diagnostic(row: &Row<'_>) -> Result<Option<crate::diagnostic:
             directory: text(row, "diagnostic_directory")?,
             occupancy: optional(text(row, "diagnostic_occupancy")?, variant)?,
             new_worktree_removed: number(row, "diagnostic_new_worktree_removed")? == Some(1),
+            holders: Vec::new(),
         },
         status: row
             .get::<_, Option<i64>>("diagnostic_status")?
