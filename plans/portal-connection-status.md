@@ -1,14 +1,12 @@
 # Show connection delays on the existing host meters
 
-**While you work:** Keep every host name, CPU bar and value in the top right. Here, `local` stays live. Only `netcup` and `momokaya-2` say **Delayed · last known**. The bars still mean CPU load, not connection strength.
+![Single-row portal header: local has a solid green CPU bar. The netcup and momokaya-2 bars have diagonal stripes. All names and values stay in place.](/api/attachments/3ce2a31fd6afe23e2ff75c5e210c50ad.png)
 
-![All three CPU meters stay in their normal positions. Only netcup and momokaya-2 mark their readings as delayed. No warning covers the chat.](/api/attachments/cb997db6bee44afc3b15eda6dceb6798.png)
+**At a glance:** Solid means live. Static stripes mean the reading is stale. Bar length still shows CPU usage. No second row, badge, animation, or new text. The preview uses the portal’s own header at its original size: 48 px high with 64 × 5 px bars.
 
-**Select the netcup meter:** See when it last reported, which data is stale, and when Dogsled will check again. The other meters remain visible. An uncertain message delivery still gets its own explanation beside the draft.
+![The same header with netcup’s popover open. It shows the last update, the next check, which data is stale, and a Check now button.](/api/attachments/f9107f39f76f897f28b19f20312b5d28.png)
 
-![Details open below the netcup meter: last CPU reading 8/16, delayed inbox and ownership data, next check in 12 seconds, and a command to check now.](/api/attachments/80e8791bd23f1883a3246474b302e489.png)
-
-The times and requests in these wireframes are examples.
+**On demand:** Open the host by mouse, touch or keyboard. **Check now** requests a new read of that host, not a page reload. The times and CPU values above are examples, not current fleet health.
 
 ## What the screenshot tells us
 
@@ -20,8 +18,8 @@ The review/question loader promises “Retrying shortly” on any non-success st
 
 | Situation | Presentation |
 | --- | --- |
-| Dogsled cannot reach two peers | Mark only their existing meters as delayed. Keep the last reading clearly marked, or show a dash if no reading exists. Do not show zero for unknown CPU load. No extra count, toast, inbox error card or chat alert. |
-| Owner selects a meter | Click, tap or use the keyboard to open details for that host. Give the last successful update when known. Show the next check only when the service has scheduled one. Put the original diagnostic under **Details**. For a delayed peer, offer the existing probe command, e.g. `dogsled retry netcup`. |
+| Dogsled cannot reach two peers | Hatch the existing tracks and fills. Keep the last sampled fill length and numeric value. With no sample, show a striped track, no fill, and a dash. Give the host trigger an accessible name such as “netcup, updates delayed, last known CPU 8 of 16”. No extra count, toast, inbox error card or chat alert. |
+| Owner selects a meter | Click, tap or use the keyboard to open details for that host. Give the last successful update when known. Show the next check only when the service has scheduled one. Put the original diagnostic under **Details**. Wire **Check now** to the host read that `dogsled retry HOST` requests. Coalesce repeated checks while one is in flight. |
 | Browser loses its portal connection | Keep the meters in place. Use the existing **Live updates paused** header status once for the whole portal. Treat the displayed readings as last known; do not report a separate outage for each host. |
 | A single feature fails on an otherwise reachable host | Explain the missing information in that feature. For example: **Questions unavailable · Try again**. Give a specific remedy for a known cause, such as updating a peer that does not support inbox summaries. Never classify `other` or all 502s as network loss. |
 | An owner action fails | Show one message beside that action. Keep the draft or form. For a confirmed rejection, name the reason and remedy. For an ambiguous send, show **Delivery unknown. Check the chat before sending again.** Never replay a write on reconnect. |
@@ -40,7 +38,7 @@ Keep the last confirmed conversation and rows for the **same host and session**.
 
 ## What must pass before shipping
 
-- A peer outage with repeated board, inbox, detail and pending-list failures changes only that peer’s meter. A second outage marks its own meter. All host names and CPU bars remain in the same order. A healthy local request remains visible. Retries do not move the chat or announce new alerts.
+- A peer outage with repeated board, inbox, detail and pending-list failures changes only that peer’s meter. A second outage marks its own meter. All host names, bars and values keep their positions and dimensions. Delayed and live states remain distinguishable without color. A healthy local request remains visible. Retries do not move the chat or announce new alerts.
 - Socket loss does not create one incident per host. A fresh publication from one peer does not clear another peer’s delay. Healthy recovery refreshes the selected form without a page reload or changed inbox IDs.
 - Missing first-load data, stale data and confirmed empty results look different. Changing host or session cannot show another agent’s retained content. A reachable peer’s incompatible inbox remains actionable.
 - An explicit failure during a host outage remains visible beside the action. An uncertain submission is not automatically repeated. Check collapsed and expanded states, focus, accessible announcements and narrow widths in the running portal against an isolated peer, without interrupting the working fleet.
