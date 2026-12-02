@@ -575,6 +575,8 @@ async fn respond(
         } else {
             services.settings.observe(|| publication);
         }
+        // Binding reconciliation is synchronous. A settings stream can live for days.
+        drop(frame);
         return settings_connection(&socket, request, services.settings).await;
     }
     if matches!(request.operation, Operation::ActivityCommand) {
@@ -654,11 +656,14 @@ async fn detail_connection(
     let Ok(_interest) = interests.register(pane, dirty) else {
         return failure(socket, "invalid", "invalid detail pane").await;
     };
-    let frame = receiver.borrow_and_update().clone();
-    let Some(frame) = frame else {
+    let channels = receiver
+        .borrow_and_update()
+        .as_ref()
+        .map(|frame| frame.details.clone());
+    let Some(channels) = channels else {
         return failure(socket, "unavailable", "observation unavailable").await;
     };
-    let Some(mut payloads) = frame.details.subscribe(pane) else {
+    let Some(mut payloads) = channels.subscribe(pane) else {
         return failure(socket, "unavailable", "agent detail unavailable").await;
     };
     let mut sent = None;
@@ -721,6 +726,8 @@ async fn detail_connection(
                 sent = Some(signature);
             }
         }
+        // The next wake takes its own frame; do not pin this one while idle.
+        drop(frame);
         tokio::select! {
             changed = payloads.changed() => {
                 if changed.is_err() {
