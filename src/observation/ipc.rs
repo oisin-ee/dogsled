@@ -39,6 +39,7 @@ enum Operation {
     PeerRead,
     PeerFollow,
     Retry,
+    CheckHost,
     Detail,
     Activity,
     ActivitySubscribe,
@@ -57,6 +58,7 @@ impl Operation {
             Self::PeerRead => "peer_read",
             Self::PeerFollow => "peer_follow",
             Self::Retry => "retry",
+            Self::CheckHost => "check_host",
             Self::Detail => "detail",
             Self::Activity => "activity",
             Self::ActivitySubscribe => "activity_subscribe",
@@ -600,9 +602,10 @@ async fn respond(
         };
         return detail_connection(&socket, &mut receiver, details, dirty, pane).await;
     }
-    if matches!(request.operation, Operation::Retry) {
+    if matches!(request.operation, Operation::Retry | Operation::CheckHost) {
         let frame = receiver.borrow().clone();
-        return retry_command(&socket, frame, request.host, dirty.as_ref()).await;
+        let join_active = matches!(request.operation, Operation::CheckHost);
+        return retry_command(&socket, frame, request.host, dirty.as_ref(), join_active).await;
     }
     if matches!(
         request.operation,
@@ -749,6 +752,7 @@ async fn retry_command(
     frame: Option<Arc<Frame>>,
     host: Option<String>,
     dirty: Option<&crate::service::wake::Dirty>,
+    join_active: bool,
 ) -> Result<()> {
     let (Some(host), Some(dirty)) = (host, dirty) else {
         return failure(socket, "unavailable", "peer observer unavailable").await;
@@ -757,14 +761,15 @@ async fn retry_command(
         return failure(socket, "unavailable", "observation unavailable").await;
     };
     let reports: Vec<crate::hosts::HostReport> = super::read::view(&frame.published, "hosts")?;
-    let Some(selected) = reports
-        .into_iter()
-        .find(|report| report.host.id == host || report.host.label == host)
-    else {
+    let selected = reports
+        .iter()
+        .find(|report| report.host.id == host)
+        .or_else(|| reports.iter().find(|report| report.host.label == host));
+    let Some(selected) = selected.filter(|report| !report.host.is_local()) else {
         return failure(socket, "unknown_host", &format!("unknown host {host}")).await;
     };
     let mut bytes = serde_json::to_vec(&RetryAck {
-        retry_token: dirty.retry_peer(selected.host.id),
+        retry_token: dirty.retry_peer(selected.host.id.clone(), join_active),
     })?;
     bytes.push(b'\n');
     write(socket, &bytes).await
@@ -1165,6 +1170,14 @@ impl Client {
     }
 
     pub fn retry(&self, host: &str) -> Result<String> {
+        self.request_retry(host, Operation::Retry)
+    }
+
+    pub fn check_host(&self, host: &str) -> Result<String> {
+        self.request_retry(host, Operation::CheckHost)
+    }
+
+    fn request_retry(&self, host: &str, operation: Operation) -> Result<String> {
         let mut socket = self.connect()?;
         socket.set_write_timeout(Some(TIMEOUT))?;
         socket.set_read_timeout(Some(TIMEOUT))?;
@@ -1172,7 +1185,7 @@ impl Client {
             &mut socket,
             &Request {
                 version: VERSION,
-                operation: Operation::Retry,
+                operation,
                 peer: None,
                 host: Some(host.into()),
                 pane: None,
@@ -1189,7 +1202,11 @@ impl Client {
             .take(MAX_FRAME_BYTES as u64 + 1)
             .read_line(&mut line)?;
         if let Ok(failure) = serde_json::from_str::<Failure>(&line) {
-            return Err(Error::Invalid(failure.error.message));
+            return Err(if failure.error.code == "unknown_host" {
+                Error::UnknownMachine(host.into())
+            } else {
+                Error::Invalid(failure.error.message)
+            });
         }
         let ack: RetryAck = serde_json::from_str(&line).map_err(|_| {
             Error::Invalid("observation unavailable: invalid retry acknowledgment".into())
