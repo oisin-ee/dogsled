@@ -99,7 +99,9 @@ jobs:
       # local Moon dependencies, but do not rebuild the downloaded bundle.
       - name: Lint
         if: matrix.lint
-        run: moon run dogsled:lint :clippy --upstream none
+        # Name Dogsled's crates. `:clippy` would also lint the momokaya template
+        # projects, which the `template` job lints, and pass the macOS timeout.
+        run: moon run dogsled:lint todo-core:clippy todo-wasm:clippy prewalk-core:clippy prewalk-wasm:clippy --upstream none
       # Stream test output. A buffered task loses its output when the job
       # timeout cancels it, so a hung test would leave no name in the log.
       - name: Test
