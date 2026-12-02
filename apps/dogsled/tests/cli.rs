@@ -1810,6 +1810,32 @@ esac
         });
         self.put_job(id, &job);
     }
+    /// The owned first ingress an origin sends before it prepares or launches a request:
+    /// `host reserve` binds the request's validity to `owner` on host `origin`. A later
+    /// launch must name the same owner and owner host.
+    fn reserve_request(&self, id: &str, owner: &str, job: bool) {
+        let created = self.origin_ms.to_string();
+        let (validity, version, created_flag) = if job {
+            ("--job-validity", "2", "--job-created-ms")
+        } else {
+            ("--request-validity", "1", "--request-created-ms")
+        };
+        let (code, reserved) = self.json(&[
+            "host",
+            "reserve",
+            "--id",
+            id,
+            validity,
+            version,
+            created_flag,
+            &created,
+            "--owner",
+            owner,
+            "--owner-host",
+            "origin",
+        ]);
+        assert_eq!(code, 0, "{reserved}");
+    }
     /// The validity evidence a record of this rig carries: the request's own creation
     /// time, which never moves while the rig lives.
     fn job_validity(&self) -> Value {

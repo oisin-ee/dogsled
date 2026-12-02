@@ -1,7 +1,8 @@
-//! Task validation is independent of the surrounding dependency graph.
+//! Validation of tasks and operation requests.
 use crate::{
-    ContractDraft, MutationContext, Status, Task, TodoList, Unit, validate, validate_task,
+    ContractDraft, MutationContext, Status, Task, TodoList, Unit, apply, validate, validate_task,
 };
+use serde_json::json;
 
 fn task() -> Task {
     Task {
@@ -106,6 +107,81 @@ fn task_validation_rejects_a_binding_without_its_frozen_export() {
             .unwrap_err()
             .to_string()
             .contains("BINDING_MISMATCH: missing frozen export")
+    );
+}
+
+#[test]
+fn invalid_operation_arguments_name_the_refused_field() {
+    let context = MutationContext {
+        session_id: "session".to_owned(),
+        mutation_id: "request-validation".to_owned(),
+    };
+    for (request, expected) in [
+        (
+            json!({"op": "append", "items": ["Build"], "description": "Detail"}),
+            "Top-level description and contract are accepted only by update",
+        ),
+        (
+            json!({"op": "start", "task": "Build", "contract": {}}),
+            "Top-level description and contract are accepted only by update",
+        ),
+        (
+            json!({"op": "drop", "task": "Build", "evidence": "Passed"}),
+            "evidence is accepted only by done",
+        ),
+        (
+            json!({"op": "start", "task": "Build", "items": ["Test"]}),
+            "items are accepted only by init and append",
+        ),
+        (
+            json!({"op": "init", "task": "Build", "items": ["Test"]}),
+            "task is accepted only by start, update, done, and drop",
+        ),
+        (
+            json!({"op": "view", "parent": "Ship"}),
+            "parent is accepted only by append, start, update, done, and drop",
+        ),
+        (
+            json!({"op": "start", "task": "Build", "start": "Test"}),
+            "The start field is accepted only by init, append, and update",
+        ),
+        (json!({"op": "start"}), "start and update require task"),
+        (
+            json!({"op": "done", "parent": "Ship"}),
+            "done and drop require task when parent is set",
+        ),
+    ] {
+        let error = apply(
+            TodoList::default(),
+            serde_json::from_value(request.clone()).unwrap(),
+            &context,
+        )
+        .unwrap_err();
+        assert_eq!(error.to_string(), expected, "{request}");
+    }
+}
+
+#[test]
+fn appending_an_outcome_under_a_parent_reports_the_children_refusal() {
+    let context = MutationContext {
+        session_id: "session".to_owned(),
+        mutation_id: "nested-outcome".to_owned(),
+    };
+    let list = apply(
+        TodoList::default(),
+        serde_json::from_value(json!({"op": "init", "items": ["Ship"]})).unwrap(),
+        &context,
+    )
+    .unwrap()
+    .list;
+    let ship = &list.tasks[0].unit.as_ref().unwrap().reference.unit_id;
+    let request = json!({"op": "append", "parent": ship, "items": [
+        {"content": "Build", "subtasks": ["Test"]}
+    ]});
+    let error = apply(list, serde_json::from_value(request).unwrap(), &context).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Invalid arguments for todo operation; children accept string items only"
     );
 }
 
