@@ -788,6 +788,8 @@ mod tests {
             .hosts
             .push(portal_types::HostView {
                 label: "offline-host".into(),
+                host_id: None,
+                sampled_ms: None,
                 hostname: None,
                 os: None,
                 service: "unreachable".into(),
