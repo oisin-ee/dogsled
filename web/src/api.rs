@@ -237,9 +237,11 @@ pub(crate) fn create_lead_body(
     prompt: &str,
     model: Option<portal_types::models::ModelRef>,
     thinking: Option<portal_types::models::ThinkingLevel>,
+    host: Option<String>,
 ) -> portal_types::agents::CreateLeadBody {
     portal_types::agents::CreateLeadBody {
         repo: repo.to_owned(),
+        host,
         prompt: prompt.to_owned(),
         model,
         thinking,
@@ -519,7 +521,7 @@ mod lead_tests {
 
     #[test]
     fn lost_post_reuses_the_key_and_body_for_at_most_three_retries() {
-        let body = create_lead_body("owner/repo", "First prompt", None, None);
+        let body = create_lead_body("owner/repo", "First prompt", None, None, None);
         let receipt = LeadStartView {
             id: "saved".into(),
             revision: 1,
@@ -567,7 +569,7 @@ mod lead_tests {
 
     #[test]
     fn a_server_refusal_does_not_retry() {
-        let body = create_lead_body("owner/repo", "First prompt", None, None);
+        let body = create_lead_body("owner/repo", "First prompt", None, None, None);
         let actual = retry_lead(
             "one-send",
             &body,

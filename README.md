@@ -167,11 +167,12 @@ The private `serve` socket needs no token.
 Release archives include `dev.dogsled.web.plist` for the macOS login service.
 It runs `dogsled web`, and launchd starts it again after it exits.
 
-If `serve` cannot be reached, Pi falls back to the one-shot interview or review command.
-These temporary servers listen on the session host, so a remote fallback is not available through the Mac portal.
-`dogsled interview --file questions.json` opens a temporary server and prints the answers as JSON.
-`dogsled review --file plan.md --pane PANE --session SESSION --cwd DIR` opens a temporary server and prints the decision as JSON.
-Both commands close their server after the interaction ends.
+Pi sends plans and questions to the existing portal inbox. Neither submission opens a browser tab.
+If Pi cannot reach `dogsled serve`, it reports the error instead of starting a separate portal.
+
+For a standalone interview or review, run `dogsled interview --file questions.json` or `dogsled review --file plan.md --pane PANE --session SESSION --cwd DIR`.
+The command prints a temporary URL to stderr. Open it manually in your existing tab.
+After the interaction, the command prints the result as JSON to stdout and closes its server.
 
 ## Commands
 

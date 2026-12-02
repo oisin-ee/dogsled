@@ -506,7 +506,7 @@ fn accept_is_durable_and_replays_without_placing_again() {
         herdr: Some(&socket),
     };
     let published = placement_fixture(&ledger, &crate::hosts::Host::local());
-    let accepted = accept(&context, "one", "owner/repo", "first", None, None).unwrap();
+    let accepted = accept(&context, "one", "owner/repo", "first", None, None, None).unwrap();
     assert_eq!(accepted.state, State::Accepted);
     assert_eq!(accepted.revision, 1);
     // The original publication is unavailable; replays cannot place a second time.
@@ -517,15 +517,23 @@ fn accept_is_durable_and_replays_without_placing_again() {
         Some(accepted.clone())
     );
     assert_eq!(
-        accept(&context, "one", "owner/repo", "first", None, None).unwrap(),
+        accept(&context, "one", "owner/repo", "first", None, None, None).unwrap(),
         accepted
     );
     assert!(matches!(
-        accept(&context, "one", "owner/repo", "changed", None, None),
+        accept(&context, "one", "owner/repo", "changed", None, None, None),
         Err(AcceptFailure::Conflict)
     ));
     assert!(matches!(
-        accept(&context, "with space", "owner/repo", "first", None, None),
+        accept(
+            &context,
+            "with space",
+            "owner/repo",
+            "first",
+            None,
+            None,
+            None
+        ),
         Err(AcceptFailure::InvalidKey)
     ));
     assert_eq!(calls(&shell), Vec::<String>::new());
@@ -571,7 +579,7 @@ fn work_records_prompt_success_or_failure_and_never_reprompts() {
             herdr: Some(&socket),
         };
         let published = placement_fixture(&ledger, &crate::hosts::Host::local());
-        let accepted = accept(&context, "one", "owner/repo", "first", None, None).unwrap();
+        let accepted = accept(&context, "one", "owner/repo", "first", None, None, None).unwrap();
         drop(published);
         let path = ledger.dir.join("dev/repo");
         std::fs::create_dir_all(path.join(".git")).unwrap();
@@ -631,7 +639,7 @@ fn work_distinguishes_lost_peer_response_from_typed_failure() {
     let published = placement_fixture(&ledger, &peer_host());
     let policy = crate::config::Policy::default();
     for (key, state) in [("lost", State::Uncertain), ("typed", State::Failed)] {
-        let accepted = accept(&context, key, "owner/repo", "first", None, None).unwrap();
+        let accepted = accept(&context, key, "owner/repo", "first", None, None, None).unwrap();
         let fleet = crate::hosts::Fleet::cold(&shell, &ledger, &policy, "/".into(), vec![]);
         let argv = fleet.remote_argv(&peer_host(), &["lead".into(), "--input".into(), "-".into()]);
         let command = format!("ssh {}", argv.join(" "));
@@ -667,12 +675,21 @@ fn recover_resolves_local_evidence_without_retrying_or_contacting_peers() {
         herdr: Some(&socket),
     };
     let published = placement_fixture(&ledger, &crate::hosts::Host::local());
-    let starting = accept(&context, "starting", "owner/repo", "first", None, None).unwrap();
-    let ready = accept(&context, "ready", "owner/repo", "second", None, None).unwrap();
-    let absent = accept(&context, "absent", "owner/repo", "third", None, None).unwrap();
+    let starting = accept(
+        &context,
+        "starting",
+        "owner/repo",
+        "first",
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    let ready = accept(&context, "ready", "owner/repo", "second", None, None, None).unwrap();
+    let absent = accept(&context, "absent", "owner/repo", "third", None, None, None).unwrap();
     drop(published);
     let published = placement_fixture(&ledger, &peer_host());
-    let remote = accept(&context, "remote", "owner/repo", "fourth", None, None).unwrap();
+    let remote = accept(&context, "remote", "owner/repo", "fourth", None, None, None).unwrap();
     drop(published);
     // Simulate loss of the worker after its dispatch claims committed.
     crate::store::write(&ledger, |tx| {

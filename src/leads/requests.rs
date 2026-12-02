@@ -112,6 +112,7 @@ pub(crate) fn accept(
     prompt: &str,
     model: Option<ModelRef>,
     thinking: Option<ThinkingLevel>,
+    host: Option<&str>,
 ) -> std::result::Result<Status, AcceptFailure> {
     if key.is_empty() || key.len() > 128 || !key.bytes().all(|byte| byte.is_ascii_graphic()) {
         return Err(AcceptFailure::InvalidKey);
@@ -125,6 +126,7 @@ pub(crate) fn accept(
                     && delivery.prompt == prompt
                     && delivery.model == model
                     && delivery.thinking == thinking
+                    && delivery.requested_host.as_deref() == host
                 {
                     Ok(status)
                 } else {
@@ -132,7 +134,7 @@ pub(crate) fn accept(
                 },
             );
         }
-        let placed = match routing::place(context, slug, prompt, model, thinking) {
+        let placed = match routing::place(context, slug, prompt, model, thinking, host) {
             Ok(placed) => placed,
             Err(error) => return Ok(Err(AcceptFailure::Placement(error))),
         };

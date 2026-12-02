@@ -127,7 +127,7 @@ pub enum Command {
         #[arg(long)]
         port: Option<u16>,
     },
-    /// Open one interview on a temporary loopback server and print its answers.
+    /// Print a temporary interview URL to stderr, then print the answers to stdout.
     Interview {
         #[arg(long)]
         file: PathBuf,
@@ -140,7 +140,7 @@ pub enum Command {
         #[arg(long, default_value_t = 1200)]
         timeout: u64,
     },
-    /// Open one plan review on a temporary loopback server and print its decision.
+    /// Print a temporary plan review URL to stderr, then print the decision to stdout.
     Review {
         #[arg(long)]
         file: PathBuf,

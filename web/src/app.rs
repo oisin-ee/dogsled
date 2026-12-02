@@ -695,7 +695,7 @@ pub fn App() -> Element {
     let mut link_error = use_signal(|| None::<String>);
     let composers = use_context_provider(Composers::default);
     let mut conversation = use_context_provider(NewConversation::new);
-    let mut starting = conversation.thread;
+    let mut starting = conversation.active;
     let mut composing = conversation.open;
     let mut metrics_open = use_signal(|| false);
     let mut hint = conversation.repository;
@@ -729,14 +729,27 @@ pub fn App() -> Element {
     let lead_work = use_memo(move || publication.read().lead_work.clone());
     use_context_provider(|| crate::lead_work::LeadWorkPortal(lead_work));
     let starts = use_memo(move || publication.read().lead_starts.clone());
+    let agents_navigation = use_memo(move || {
+        board
+            .read()
+            .as_ref()
+            .map(|view| {
+                navigation_groups(
+                    view,
+                    &agents.read(),
+                    lead_work.read().teams.as_deref().unwrap_or_default(),
+                )
+            })
+            .unwrap_or_default()
+    });
     use_effect(move || {
-        if selected.peek().is_none()
-            && let Some(ready) = conversation.follow(&starts.read())
-        {
+        for ready in conversation.follow(&starts.read(), &agents_navigation.read()) {
             composers
                 .state(&format!("{}:{}", ready.address.host, ready.address.pane))
                 .record_lead_opening(ready.prompt, ready.name);
-            selected.set(Some(ready.address));
+            if ready.active && selected.peek().is_none() {
+                selected.set(Some(ready.address));
+            }
         }
     });
     let live = use_context_provider(|| LivePortal::new(selected.peek().clone()));
@@ -857,8 +870,17 @@ pub fn App() -> Element {
     let elapsed_ms = now().saturating_sub(state.received_ms);
     let work = lead_work();
     let teams = work.teams.as_deref().unwrap_or_default();
-    let groups = view.as_ref().map(|view| {
-        let mut groups = navigation_groups(view, &agents(), teams);
+    let threads = (conversation.threads)();
+    let active_start = starting().or_else(|| {
+        let selected = selected()?;
+        threads
+            .iter()
+            .find(|t| t.ready_address() == Some(&selected))
+            .map(|t| t.key.clone())
+    });
+    let groups = (view.is_some() || !threads.is_empty()).then(|| {
+        let mut groups = agents_navigation();
+        groups.add_starting(threads);
         crate::board::add_pips(&mut groups, teams, &items, &agents());
         groups
     });
@@ -922,6 +944,22 @@ pub fn App() -> Element {
                 _ => Some("Loading ownership…"),
             },
         );
+    let open_start = move |key| {
+        let address = conversation
+            .threads
+            .peek()
+            .iter()
+            .find(|t| t.key == key)
+            .and_then(|t| t.ready_address().cloned());
+        let active = address.is_none().then_some(key);
+        selected.set(address);
+        selection.set(None);
+        metrics_open.set(false);
+        recorded_review.set(None);
+        composing.set(false);
+        panel.set(LeadPanel::Chat);
+        starting.set(active);
+    };
     let navigation = rsx! {
             Sidebar { class: "console-agents", collapsible: SidebarCollapsible::None, aria_label: "Repositories and agents",
                 ScrollArea { class: "console-scroll", direction: ScrollDirection::Vertical,
@@ -935,7 +973,7 @@ pub fn App() -> Element {
                     match groups {
                         Some(groups) => rsx! {
                             for (index, group) in groups.repos.into_iter().enumerate() {
-                                RepoGroup { key: "{index}:{group.repository:?}", group, active_lead: lead.as_ref().and_then(|row| row.lead_id.clone()) }
+                                RepoGroup { key: "{index}:{group.repository:?}", group, active_lead: lead.as_ref().and_then(|row| row.lead_id.clone()), active_start: active_start.clone(), on_start: open_start }
                             }
                         },
                         None => rsx! { Skeleton { role: "status", aria_label: "Loading agents" } },
@@ -1039,7 +1077,7 @@ pub fn App() -> Element {
                     }
                     None if metrics_open() => rsx! { crate::metrics::Metrics {} },
                     None if starting.read().is_some() => rsx! {
-                        if let Some(thread) = starting() { LeadOpening { thread } }
+                        if let Some(thread) = conversation.current() { LeadOpening { thread } }
                     },
                     None if composing() => rsx! { NewLead { hosts: view.as_ref().map(|view| view.hosts.clone()).unwrap_or_default(), running } },
                     None => rsx! { div { class: "empty-lead",
@@ -1109,7 +1147,6 @@ pub(crate) fn NeedsYou(
                             let age = age(item.age_ms.saturating_add(elapsed_ms));
                             let owner = agent.row.address();
                             let prompt_address = address.clone();
-                            let answer_pick = item.selection.clone();
                             let is_lead = owner.as_ref() == Some(&address);
                             let reachable = reachable && !delayed.contains(&address.host);
                             let options = agents.iter().find(|agent| agent.host == address.host && agent.pane == address.pane)
@@ -1146,24 +1183,6 @@ pub(crate) fn NeedsYou(
                                                 }
                                             }
                                         },
-                                    }
-                                    if kind == InboxKind::Question {
-                                        {
-                                            let address = prompt_address.clone();
-                                            let picked = answer_pick.clone();
-                                            rsx! {
-                                                div { class: "inbox-actions",
-                                                    Button { variant: ButtonVariant::Secondary, r#type: "button", "data-part": "answer",
-                                                        onclick: move |_| {
-                                                            selected.set(Some(address.clone()));
-                                                            selection.set(Some(picked.clone()));
-                                                            panel.set(LeadPanel::Chat);
-                                                        },
-                                                        "Answer"
-                                                    }
-                                                }
-                                            }
-                                        }
                                     }
                                     if kind == InboxKind::Prompt && !options.is_empty() {
                                         div { class: "inbox-keys",

@@ -153,7 +153,7 @@
       "seed": 9,
       "id": "a-c1",
       "w": 276,
-      "h": 112,
+      "h": 76,
       "shape": "rect",
       "fill": "paper",
       "x": 8,
@@ -170,7 +170,7 @@
       "seed": 10,
       "id": "a-c1-edge",
       "w": 4,
-      "h": 112,
+      "h": 76,
       "shape": "rect",
       "fill": "strong",
       "x": 8,
@@ -273,28 +273,6 @@
       "fixedW": true,
       "type": "text"
     },
-    "a-c1-b": {
-      "seed": 16,
-      "id": "a-c1-b",
-      "w": 86,
-      "h": 28,
-      "x": 20,
-      "y": 156,
-      "groupIds": [
-        "end-turn-states",
-        "desktop",
-        "a"
-      ],
-      "type": "component",
-      "kind": "button",
-      "props": {
-        "label": "Answer",
-        "variant": "filled",
-        "size": "sm",
-        "icon": "none",
-        "glyph": "plus"
-      }
-    },
     "a-c2": {
       "seed": 17,
       "id": "a-c2",
@@ -303,7 +281,7 @@
       "shape": "rect",
       "fill": "paper",
       "x": 8,
-      "y": 202,
+      "y": 166,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -320,7 +298,7 @@
       "shape": "rect",
       "fill": "strong",
       "x": 8,
-      "y": 202,
+      "y": 166,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -337,7 +315,7 @@
       "shape": "rect",
       "fill": "strong",
       "x": 20,
-      "y": 212,
+      "y": 176,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -354,7 +332,7 @@
       "fontSize": 11,
       "text": "!",
       "x": 20,
-      "y": 211,
+      "y": 175,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -373,7 +351,7 @@
       "fontSize": 12,
       "text": "Worker · dogsled · 14m",
       "x": 40,
-      "y": 210,
+      "y": 174,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -391,7 +369,7 @@
       "fontSize": 13,
       "text": "rondo lifecycle lock held",
       "x": 20,
-      "y": 232,
+      "y": 196,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -409,7 +387,7 @@
       "fontSize": 12,
       "text": "Portal snappy S6 › retention worker",
       "x": 20,
-      "y": 252,
+      "y": 216,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -427,7 +405,7 @@
       "fontSize": 12,
       "text": "dogsled",
       "x": 16,
-      "y": 300,
+      "y": 264,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -446,7 +424,7 @@
       "fontSize": 12,
       "text": "3",
       "x": 240,
-      "y": 300,
+      "y": 264,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -465,7 +443,7 @@
       "shape": "ellipse",
       "fill": "strong",
       "x": 17,
-      "y": 332,
+      "y": 296,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -482,7 +460,7 @@
       "fontSize": 13,
       "text": "Portal unread dots",
       "x": 36,
-      "y": 326,
+      "y": 290,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -500,7 +478,7 @@
       "fontSize": 12,
       "text": "cargo test -p web",
       "x": 36,
-      "y": 344,
+      "y": 308,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -518,7 +496,7 @@
       "fontSize": 11,
       "text": "3/7",
       "x": 230,
-      "y": 327,
+      "y": 291,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -537,7 +515,7 @@
       "shape": "ellipse",
       "fill": "none",
       "x": 17,
-      "y": 378,
+      "y": 342,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -554,7 +532,7 @@
       "fontSize": 13,
       "text": "Fix CI flake",
       "x": 36,
-      "y": 372,
+      "y": 336,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -572,7 +550,7 @@
       "fontSize": 12,
       "text": "Fixed the retry race in jobs.rs",
       "x": 36,
-      "y": 390,
+      "y": 354,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -590,7 +568,7 @@
       "shape": "ellipse",
       "fill": "strong",
       "x": 266,
-      "y": 377,
+      "y": 341,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -607,7 +585,7 @@
       "shape": "rect",
       "fill": "strong",
       "x": 6,
-      "y": 414,
+      "y": 378,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -624,7 +602,7 @@
       "shape": "ellipse",
       "fill": "none",
       "x": 14,
-      "y": 421,
+      "y": 385,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -641,7 +619,7 @@
       "shape": "ellipse",
       "fill": "strong",
       "x": 19,
-      "y": 426,
+      "y": 390,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -658,7 +636,7 @@
       "fontSize": 13,
       "text": "Portal snappy S6",
       "x": 36,
-      "y": 418,
+      "y": 382,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -676,7 +654,7 @@
       "fontSize": 12,
       "text": "S6-P3 split into four workers",
       "x": 36,
-      "y": 436,
+      "y": 400,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -694,7 +672,7 @@
       "shape": "ellipse",
       "fill": "strong",
       "x": 236,
-      "y": 425,
+      "y": 389,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -711,7 +689,7 @@
       "shape": "ellipse",
       "fill": "strong",
       "x": 245,
-      "y": 425,
+      "y": 389,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -728,7 +706,7 @@
       "shape": "rect",
       "fill": "strong",
       "x": 254,
-      "y": 425,
+      "y": 389,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -745,7 +723,7 @@
       "shape": "ellipse",
       "fill": "light",
       "x": 263,
-      "y": 425,
+      "y": 389,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -762,7 +740,7 @@
       "fontSize": 12,
       "text": "rondo",
       "x": 16,
-      "y": 472,
+      "y": 436,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -781,7 +759,7 @@
       "fontSize": 12,
       "text": "1",
       "x": 240,
-      "y": 472,
+      "y": 436,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -800,7 +778,7 @@
       "shape": "ellipse",
       "fill": "strong",
       "x": 17,
-      "y": 504,
+      "y": 468,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -817,7 +795,7 @@
       "fontSize": 13,
       "text": "Retention lane",
       "x": 36,
-      "y": 498,
+      "y": 462,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -835,7 +813,7 @@
       "fontSize": 12,
       "text": "Holding the lifecycle lock",
       "x": 36,
-      "y": 516,
+      "y": 480,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -853,7 +831,7 @@
       "fontSize": 11,
       "text": "1/4",
       "x": 230,
-      "y": 499,
+      "y": 463,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -1740,7 +1718,7 @@
       "seed": 98,
       "id": "b-c1",
       "w": 276,
-      "h": 112,
+      "h": 76,
       "shape": "rect",
       "fill": "strong",
       "x": 1608,
@@ -1757,7 +1735,7 @@
       "seed": 99,
       "id": "b-c1-edge",
       "w": 4,
-      "h": 112,
+      "h": 76,
       "shape": "rect",
       "fill": "strong",
       "x": 1608,
@@ -1860,28 +1838,6 @@
       "fixedW": true,
       "type": "text"
     },
-    "b-c1-b": {
-      "seed": 105,
-      "id": "b-c1-b",
-      "w": 86,
-      "h": 28,
-      "x": 1620,
-      "y": 156,
-      "groupIds": [
-        "end-turn-states",
-        "desktop",
-        "b"
-      ],
-      "type": "component",
-      "kind": "button",
-      "props": {
-        "label": "Answer",
-        "variant": "filled",
-        "size": "sm",
-        "icon": "none",
-        "glyph": "plus"
-      }
-    },
     "b-c2": {
       "seed": 106,
       "id": "b-c2",
@@ -1890,7 +1846,7 @@
       "shape": "rect",
       "fill": "paper",
       "x": 1608,
-      "y": 202,
+      "y": 166,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -1907,7 +1863,7 @@
       "shape": "rect",
       "fill": "strong",
       "x": 1608,
-      "y": 202,
+      "y": 166,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -1924,7 +1880,7 @@
       "shape": "rect",
       "fill": "strong",
       "x": 1620,
-      "y": 212,
+      "y": 176,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -1941,7 +1897,7 @@
       "fontSize": 11,
       "text": "!",
       "x": 1620,
-      "y": 211,
+      "y": 175,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -1960,7 +1916,7 @@
       "fontSize": 12,
       "text": "Worker · dogsled · 14m",
       "x": 1640,
-      "y": 210,
+      "y": 174,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -1978,7 +1934,7 @@
       "fontSize": 13,
       "text": "rondo lifecycle lock held",
       "x": 1620,
-      "y": 232,
+      "y": 196,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -1996,7 +1952,7 @@
       "fontSize": 12,
       "text": "Portal snappy S6 › retention worker",
       "x": 1620,
-      "y": 252,
+      "y": 216,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2014,7 +1970,7 @@
       "fontSize": 12,
       "text": "dogsled",
       "x": 1616,
-      "y": 300,
+      "y": 264,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2033,7 +1989,7 @@
       "fontSize": 12,
       "text": "3",
       "x": 1840,
-      "y": 300,
+      "y": 264,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2052,7 +2008,7 @@
       "shape": "ellipse",
       "fill": "strong",
       "x": 1617,
-      "y": 332,
+      "y": 296,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2069,7 +2025,7 @@
       "fontSize": 13,
       "text": "Portal unread dots",
       "x": 1636,
-      "y": 326,
+      "y": 290,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2087,7 +2043,7 @@
       "fontSize": 12,
       "text": "cargo test -p web",
       "x": 1636,
-      "y": 344,
+      "y": 308,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2105,7 +2061,7 @@
       "fontSize": 11,
       "text": "3/7",
       "x": 1830,
-      "y": 327,
+      "y": 291,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2124,7 +2080,7 @@
       "shape": "ellipse",
       "fill": "none",
       "x": 1617,
-      "y": 378,
+      "y": 342,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2141,7 +2097,7 @@
       "fontSize": 13,
       "text": "Fix CI flake",
       "x": 1636,
-      "y": 372,
+      "y": 336,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2159,7 +2115,7 @@
       "fontSize": 12,
       "text": "Fixed the retry race in jobs.rs",
       "x": 1636,
-      "y": 390,
+      "y": 354,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2177,7 +2133,7 @@
       "shape": "ellipse",
       "fill": "strong",
       "x": 1866,
-      "y": 377,
+      "y": 341,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2194,7 +2150,7 @@
       "shape": "ellipse",
       "fill": "none",
       "x": 1614,
-      "y": 421,
+      "y": 385,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2211,7 +2167,7 @@
       "shape": "ellipse",
       "fill": "strong",
       "x": 1619,
-      "y": 426,
+      "y": 390,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2228,7 +2184,7 @@
       "fontSize": 13,
       "text": "Portal snappy S6",
       "x": 1636,
-      "y": 418,
+      "y": 382,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2246,7 +2202,7 @@
       "fontSize": 12,
       "text": "S6-P3 split into four workers",
       "x": 1636,
-      "y": 436,
+      "y": 400,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2264,7 +2220,7 @@
       "shape": "ellipse",
       "fill": "strong",
       "x": 1836,
-      "y": 425,
+      "y": 389,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2281,7 +2237,7 @@
       "shape": "ellipse",
       "fill": "strong",
       "x": 1845,
-      "y": 425,
+      "y": 389,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2298,7 +2254,7 @@
       "shape": "rect",
       "fill": "strong",
       "x": 1854,
-      "y": 425,
+      "y": 389,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2315,7 +2271,7 @@
       "shape": "ellipse",
       "fill": "light",
       "x": 1863,
-      "y": 425,
+      "y": 389,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2332,7 +2288,7 @@
       "fontSize": 12,
       "text": "rondo",
       "x": 1616,
-      "y": 472,
+      "y": 436,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2351,7 +2307,7 @@
       "fontSize": 12,
       "text": "1",
       "x": 1840,
-      "y": 472,
+      "y": 436,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2370,7 +2326,7 @@
       "shape": "ellipse",
       "fill": "strong",
       "x": 1617,
-      "y": 504,
+      "y": 468,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2387,7 +2343,7 @@
       "fontSize": 13,
       "text": "Retention lane",
       "x": 1636,
-      "y": 498,
+      "y": 462,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2405,7 +2361,7 @@
       "fontSize": 12,
       "text": "Holding the lifecycle lock",
       "x": 1636,
-      "y": 516,
+      "y": 480,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2423,7 +2379,7 @@
       "fontSize": 11,
       "text": "1/4",
       "x": 1830,
-      "y": 499,
+      "y": 463,
       "groupIds": [
         "end-turn-states",
         "desktop",
@@ -2792,7 +2748,7 @@
       "w": 1440,
       "h": 170,
       "fontSize": 14,
-      "text": "End-turn states — glyphs (grey here; colours from DESIGN.md)\nreply: blue unread dot at the row's right edge (unchanged).\nask: yellow disc with ?. The agent moves to Needs you as a card with Answer; the form opens in the centre column.\nblocked: yellow stop square with !. The agent moves to Needs you as a card.\nwaiting: green ring with a centre dot. The row shows one pip per child: green dot = running, yellow square = needs you, indigo ring = done, grey ring = idle.\ndone: indigo disc with a check. Workers tab groups members as Needs you, Working, Done. Leads never end done.\nrunning (not an end state): green dot. The conversation's end-turn badge text becomes the same glyph.",
+      "text": "End-turn states — glyphs (grey here; colours from DESIGN.md)\nreply: blue unread dot at the row's right edge (unchanged).\nask: yellow disc with ?. The agent moves to Needs you as a card; a click on the card opens the form in the centre column.\nblocked: yellow stop square with !. The agent moves to Needs you as a card.\nwaiting: green ring with a centre dot. The row shows one pip per child: green dot = running, yellow square = needs you, indigo ring = done, grey ring = idle.\ndone: indigo disc with a check. Workers tab groups members as Needs you, Working, Done. Leads never end done.\nrunning (not an end state): green dot. The conversation's end-turn badge text becomes the same glyph.",
       "x": 0,
       "y": 960,
       "groupIds": [
@@ -2820,7 +2776,6 @@
     "a-c1-k",
     "a-c1-t",
     "a-c1-a",
-    "a-c1-b",
     "a-c2",
     "a-c2-edge",
     "a-c2-g",
@@ -2909,7 +2864,6 @@
     "b-c1-k",
     "b-c1-t",
     "b-c1-a",
-    "b-c1-b",
     "b-c2",
     "b-c2-edge",
     "b-c2-g",
@@ -2983,7 +2937,6 @@
         "a-c1-k",
         "a-c1-t",
         "a-c1-a",
-        "a-c1-b",
         "a-c2",
         "a-c2-edge",
         "a-c2-g",
@@ -3079,7 +3032,6 @@
         "b-c1-k",
         "b-c1-t",
         "b-c1-a",
-        "b-c1-b",
         "b-c2",
         "b-c2-edge",
         "b-c2-g",

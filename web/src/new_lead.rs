@@ -22,24 +22,35 @@ use crate::notice::{Alert, Status};
 pub(crate) struct NewConversation {
     pub open: Signal<bool>,
     pub repository: Signal<Option<String>>,
-    pub thread: Signal<Option<LeadThread>>,
+    pub threads: Signal<Vec<LeadThread>>,
+    pub active: Signal<Option<String>>,
     owner: ScopeId,
 }
 
 #[derive(Clone, PartialEq)]
 pub(crate) struct LeadThread {
-    key: String,
+    pub key: String,
+    pub repository: String,
     prompt: String,
     receipt: Option<Result<LeadStartView, String>>,
+    bound: bool,
 }
 
 impl LeadThread {
-    fn view(&self) -> Option<&LeadStartView> {
+    pub(crate) fn ready_address(&self) -> Option<&AgentAddress> {
+        let view = self.view()?;
+        view.address
+            .as_ref()
+            .filter(|_| view.state == LeadStartState::Ready)
+    }
+
+    pub(crate) fn view(&self) -> Option<&LeadStartView> {
         self.receipt.as_ref()?.as_ref().ok()
     }
 }
 
 pub(crate) struct ReadyLead {
+    pub active: bool,
     pub address: AgentAddress,
     pub prompt: String,
     pub name: Option<String>,
@@ -50,69 +61,123 @@ impl NewConversation {
         Self {
             open: Signal::new(false),
             repository: Signal::new(None),
-            thread: Signal::new(None),
+            threads: Signal::new(Vec::new()),
+            active: Signal::new(None),
             owner: dioxus::core::current_scope_id(),
         }
     }
 
-    fn open_thread(&mut self, key: String, prompt: String) {
-        self.thread.set(Some(LeadThread {
+    pub fn current(&self) -> Option<LeadThread> {
+        let key = (self.active)()?;
+        self.threads
+            .read()
+            .iter()
+            .find(|thread| thread.key == key)
+            .cloned()
+    }
+
+    fn open_thread(&mut self, key: String, repo: &str, prompt: String) {
+        self.active.set(Some(key.clone()));
+        self.threads.write().push(LeadThread {
             key,
+            repository: format!("github.com/{repo}").to_lowercase(),
             prompt,
             receipt: None,
-        }));
+            bound: false,
+        });
         self.open.set(false);
     }
 
     fn complete(&mut self, key: &str, result: Result<LeadStartView, String>) {
         if let Some(thread) = self
-            .thread
+            .threads
             .write()
-            .as_mut()
-            .filter(|thread| thread.key == key)
+            .iter_mut()
+            .find(|thread| thread.key == key)
         {
             thread.receipt = Some(result);
         }
     }
 
-    /// Follow only the receipt returned for this Send. Consume it once the pane is ready.
-    pub(crate) fn follow(&mut self, starts: &[LeadStartView]) -> Option<ReadyLead> {
-        let mut thread = (self.thread)()?;
-        let saved = thread.view()?;
-        let live = starts
-            .iter()
-            .find(|view| view.id == saved.id && view.revision >= saved.revision);
-        let current = live.unwrap_or(saved);
-        if current.state == LeadStartState::Ready
-            && let Some(address) = &current.address
-        {
-            let ready = ReadyLead {
-                address: address.clone(),
-                name: current.name.clone(),
-                prompt: thread.prompt,
+    /// Keep a starting row until its real navigation row can take over, in either publication order.
+    fn reconcile(
+        &mut self,
+        starts: &[LeadStartView],
+        listed: impl Fn(&LeadStartView) -> bool,
+    ) -> Vec<ReadyLead> {
+        let mut threads = (self.threads)();
+        let mut ready = Vec::new();
+        let mut changed = false;
+        threads.retain_mut(|thread| {
+            let Some(saved) = thread.view() else {
+                return true;
             };
-            self.thread.set(None);
-            return Some(ready);
+            if let Some(live) = starts
+                .iter()
+                .find(|v| v.id == saved.id && v.revision >= saved.revision && *v != saved)
+            {
+                thread.receipt = Some(Ok(live.clone()));
+                changed = true;
+            }
+            if let Some(address) = thread.ready_address().cloned()
+                && !thread.bound
+            {
+                // The receipt can precede inventory. Bind chat now; keep its sidebar proxy until then.
+                let name = thread.view().and_then(|view| view.name.clone());
+                let active = self.active.peek().as_ref() == Some(&thread.key);
+                ready.push(ReadyLead {
+                    address,
+                    name,
+                    prompt: thread.prompt.clone(),
+                    active,
+                });
+                if active {
+                    self.active.set(None);
+                }
+                thread.bound = true;
+                changed = true;
+            }
+            let replaced = thread.bound && thread.view().is_some_and(&listed);
+            changed |= replaced;
+            !replaced
+        });
+        if changed {
+            self.threads.set(threads);
         }
-        if let Some(live) = live.filter(|view| *view != saved) {
-            thread.receipt = Some(Ok(live.clone()));
-            self.thread.set(Some(thread));
-        }
-        None
+        ready
+    }
+
+    pub fn follow(
+        &mut self,
+        starts: &[LeadStartView],
+        navigation: &crate::board::Navigation,
+    ) -> Vec<ReadyLead> {
+        self.reconcile(starts, |view| {
+            navigation
+                .repos
+                .iter()
+                .flat_map(|group| &group.rows)
+                .any(|row| row.represents(view) && row.address().as_ref() == view.address.as_ref())
+        })
     }
 
     pub(crate) fn send(self, key: String, body: CreateLeadBody) {
         let prompt = body.prompt.clone();
-        self.submit(key, prompt, |key| async move {
+        self.submit(key, body.repo.clone(), prompt, |key| async move {
             api::create_lead(&key, &body).await
         });
     }
 
-    fn submit<F>(mut self, key: String, prompt: String, accept: impl FnOnce(String) -> F)
-    where
+    fn submit<F>(
+        mut self,
+        key: String,
+        repo: String,
+        prompt: String,
+        accept: impl FnOnce(String) -> F,
+    ) where
         F: std::future::Future<Output = Result<LeadStartView, String>> + 'static,
     {
-        self.open_thread(key.clone(), prompt);
+        self.open_thread(key.clone(), &repo, prompt);
         let accepted = accept(key.clone());
         dioxus::core::Runtime::current().spawn(self.owner, async move {
             self.complete(&key, accepted.await);
@@ -120,39 +185,51 @@ impl NewConversation {
     }
 }
 
+impl LeadThread {
+    pub(crate) fn title(&self) -> String {
+        self.view()
+            .and_then(|view| view.name.clone())
+            .unwrap_or_else(|| {
+                let words = self.prompt.split_whitespace().take(8).collect::<Vec<_>>();
+                words.join(" ").chars().take(72).collect::<String>()
+            })
+    }
+    pub(crate) fn status(&self) -> (&'static str, &'static str) {
+        let state = self.view().map(|view| view.state);
+        let refusal = self
+            .receipt
+            .as_ref()
+            .and_then(|result| result.as_ref().err());
+        match (state, refusal) {
+            (None, None) => ("Saving", "Saving the lead request."),
+            (None, Some(_)) => (
+                "Start not confirmed",
+                "The portal did not receive a receipt.",
+            ),
+            (Some(LeadStartState::Accepted | LeadStartState::Dispatching), _) => {
+                ("Starting", "The service will start the lead.")
+            }
+            (Some(LeadStartState::Ready), _) => ("Ready", "Opening the lead's transcript."),
+            (Some(LeadStartState::Failed), _) => {
+                ("Start failed", "The service could not start the lead.")
+            }
+            (Some(LeadStartState::Uncertain), _) => (
+                "Start uncertain",
+                "The lead may have started. Dogsled did not retry it.",
+            ),
+        }
+    }
+}
+
 #[component]
 pub(crate) fn LeadOpening(thread: LeadThread) -> Element {
     let view = thread.view();
-    let title = view
-        .as_ref()
-        .and_then(|view| view.name.clone())
-        .unwrap_or_else(|| {
-            let words = thread.prompt.split_whitespace().take(8).collect::<Vec<_>>();
-            words.join(" ").chars().take(72).collect::<String>()
-        });
-    let state = view.as_ref().map(|view| view.state);
+    let title = thread.title();
+    let (label, detail) = thread.status();
     let refusal = thread
         .receipt
         .as_ref()
         .and_then(|result| result.as_ref().err());
-    let (label, detail) = match (state, refusal) {
-        (None, None) => ("Saving", "Saving the lead request."),
-        (None, Some(_)) => (
-            "Start not confirmed",
-            "The portal did not receive a receipt.",
-        ),
-        (Some(LeadStartState::Accepted | LeadStartState::Dispatching), _) => {
-            ("Starting", "The service will start the lead.")
-        }
-        (Some(LeadStartState::Ready), _) => ("Ready", "Opening the lead's transcript."),
-        (Some(LeadStartState::Failed), _) => {
-            ("Start failed", "The service could not start the lead.")
-        }
-        (Some(LeadStartState::Uncertain), _) => (
-            "Start uncertain",
-            "The lead may have started. Dogsled did not retry it.",
-        ),
-    };
     rsx! {
         section { class: "lead-panel", aria_label: "Lead conversation",
             header { class: "lead-header", div { class: "lead-heading", h1 { "{title}" } } }
@@ -258,12 +335,11 @@ impl LaunchSettings {
     }
 }
 
-/// The host a new lead would start on now: the eligible host with the most free cores, as
-/// the server chooses, with ties to the lexically smaller label.
+/// Estimate automatic placement from reachable hosts with a current load sample.
 fn roomiest(hosts: &[HostView]) -> Option<(&HostView, f64)> {
     hosts
         .iter()
-        .filter(|host| host.reachable && host.eligible)
+        .filter(|host| host.reachable)
         .filter_map(|host| {
             let busy = host.busy.filter(|busy| busy.is_finite())?;
             Some((host, busy))
@@ -293,6 +369,8 @@ pub(crate) fn NewLeadForm(
     #[props(default)] running: Vec<NavigationRepo>,
 ) -> Element {
     let mut settings = use_signal(LaunchSettings::default);
+    let mut location = use_signal(|| None::<String>);
+    let chosen_location = use_memo(move || Some(location()));
     let conversation = use_context::<NewConversation>();
     let hint = conversation.repository;
     let crate::agent_view::ComposerState {
@@ -363,7 +441,8 @@ pub(crate) fn NewLeadForm(
             }
         };
         let launch = settings();
-        let body = api::create_lead_body(&target, &message, launch.model, launch.thinking);
+        let body =
+            api::create_lead_body(&target, &message, launch.model, launch.thinking, location());
         draft.set(String::new());
         images.set(Vec::new());
         conversation.send(key, body);
@@ -384,7 +463,14 @@ pub(crate) fn NewLeadForm(
         Err(message) => Some(message.as_str()),
     });
     let launch = settings();
-    let start = roomiest(&hosts);
+    let explicit = location();
+    let start = match &explicit {
+        None => roomiest(&hosts),
+        Some(label) => hosts
+            .iter()
+            .find(|host| &host.label == label && host.reachable)
+            .and_then(|host| Some((host, host.busy?))),
+    };
     let chosen = repo().map(|slug| format!("github.com/{}", slug.to_lowercase()));
     let leads = running
         .iter()
@@ -392,12 +478,12 @@ pub(crate) fn NewLeadForm(
         .flat_map(|group| &group.rows)
         .cloned()
         .collect::<Vec<_>>();
-    // Message, repository, model, effort: the composer holds them in that keyboard order.
+    // Keep launch controls in keyboard order after the message.
     rsx! {
         section { class: "new-lead", aria_label: "New conversation",
           div { class: "new-lead-center",
             h1 { class: "new-lead-title", "New conversation" }
-            p { class: "new-lead-lede", "Describe the task. A lead starts on the host with the most room." }
+            p { class: "new-lead-lede", "Describe the task. Choose a host or let Dogsled pick one." }
             div { class: "new-lead-body",
                 if let Some(message) = model_error {
                     Alert { "Model list unavailable: {message}. The lead starts with Pi's default model." }
@@ -436,6 +522,22 @@ pub(crate) fn NewLeadForm(
                         choices: model_choices.clone(), selected_model: launch.model,
                         selected_level: launch.thinking, busy: false,
                         on_change: move |change| settings.write().change(change, &model_choices),
+                    }
+                    crate::model_picker::ComposerSelect::<Option<String>> {
+                        label: "Location", display: explicit.as_deref().unwrap_or("Auto"),
+                        selected: chosen_location, disabled: false,
+                        icon: rsx! { Server { size: 14, attributes: dioxus_primitives::dioxus_attributes::attributes!(svg { "aria-hidden": "true" }) } },
+                        on_change: move |host| location.set(host),
+                        crate::components::select::SelectOption::<Option<String>> {
+                            index: 0usize, value: None, text_value: "Auto", "Auto · most room"
+                        }
+                        for (index, host) in hosts.iter().enumerate() {
+                            crate::components::select::SelectOption::<Option<String>> {
+                                key: "{host.label}", index: index + 1, value: Some(host.label.clone()),
+                                text_value: host.label.clone(), disabled: !host.reachable,
+                                "{host.label}" if !host.reachable { " · offline" }
+                            }
+                        }
                     } },
                     on_error: move |message| error.set(Some(message)), on_send: send }
             }
@@ -443,9 +545,9 @@ pub(crate) fn NewLeadForm(
                 div { class: "new-lead-fact",
                     span { class: "fact-icon", Server { size: 16, attributes: dioxus_primitives::dioxus_attributes::attributes!(svg { "aria-hidden": "true" }) } }
                     div {
-                        p { class: "fact-label", "Starts on" }
+                        p { class: "fact-label", if explicit.is_some() { "Starts on" } else { "Likely host" } }
                         p { class: "fact-value", "{host.label}" }
-                        p { class: "fact-note", "Most room now: {busy:.0} of {host.cores} cores busy" }
+                        p { class: "fact-note", "{busy:.0} of {host.cores} cores busy" }
                     }
                 }
             }
@@ -466,7 +568,7 @@ pub(crate) fn NewLeadForm(
             }
             p { class: "new-lead-keys",
                 span { kbd { "Enter" } " start" }
-                span { kbd { "Tab" } " repository, model, effort" }
+                span { kbd { "Tab" } " repository, model, effort, location" }
                 span { kbd { "Shift Enter" } " new line" }
             }
           }
@@ -526,11 +628,12 @@ mod tests {
             "First message",
             settings.model,
             settings.thinking,
+            Some("peer".into()),
         );
         assert_eq!(
             serde_json::to_value(body).unwrap(),
             serde_json::json!({
-                "repo": "owner/repo", "prompt": "First message",
+                "repo": "owner/repo", "prompt": "First message", "host": "peer",
                 "model": {"provider": "provider", "id": "reasoning"}, "thinking": "high"
             })
         );
@@ -544,6 +647,7 @@ mod tests {
             "First message",
             settings.model,
             settings.thinking,
+            None,
         );
         assert_eq!(
             serde_json::to_value(body).unwrap(),
@@ -585,6 +689,7 @@ mod tests {
             "First message",
             settings.model,
             settings.thinking,
+            None,
         );
         assert!(
             serde_json::to_value(body)
@@ -596,8 +701,13 @@ mod tests {
 
     fn lead_opening_root() -> Element {
         let start = use_context_provider(super::NewConversation::new);
+        let mut nav = crate::board::Navigation::default();
+        nav.add_starting((start.threads)());
         rsx! {
-            if let Some(thread) = (start.thread)() { super::LeadOpening { thread } }
+            crate::components::sidebar::SidebarProvider {
+                for group in nav.repos { crate::board::RepoGroup { group, active_start: (start.active)() } }
+            }
+            if let Some(thread) = start.current() { super::LeadOpening { thread } }
         }
     }
 
@@ -628,16 +738,30 @@ mod tests {
         let posts = std::cell::Cell::new(0);
         let prompt = "Plan the release and keep notes. Include a second line.";
         dom.in_runtime(|| {
-            start.submit("send-key".into(), prompt.into(), |key| {
-                assert_eq!(key, "send-key");
-                posts.set(posts.get() + 1);
-                std::future::pending()
-            })
+            start.submit(
+                "send-key".into(),
+                "owner/repo".into(),
+                prompt.into(),
+                |key| {
+                    assert_eq!(key, "send-key");
+                    posts.set(posts.get() + 1);
+                    std::future::pending()
+                },
+            )
         });
         dom.render_immediate_to_vec();
         let html = dioxus_ssr::render(&dom);
         assert!(!*start.open.peek());
         assert!(html.contains("Lead conversation"), "{html}");
+        let sidebar = html.split_once("Lead conversation").unwrap().0;
+        for expected in [
+            r#"title="github.com/owner/repo""#,
+            "aria-current=",
+            "Plan the release",
+            "Saving",
+        ] {
+            assert!(sidebar.contains(expected), "{expected}: {sidebar}");
+        }
         assert!(
             html.contains("<h1>Plan the release and keep notes. Include a</h1>"),
             "{html}"
@@ -649,7 +773,11 @@ mod tests {
             phase: Some("starting".into()),
             ..receipt(Dispatching, 2)
         };
-        assert!(start.follow(std::slice::from_ref(&named)).is_none());
+        assert!(
+            start
+                .reconcile(std::slice::from_ref(&named), |_| false)
+                .is_empty()
+        );
         dom.render_immediate_to_vec();
         let html = dioxus_ssr::render(&dom);
         assert!(
@@ -663,11 +791,25 @@ mod tests {
             revision: 3,
             ..named
         };
-        let bound = start.follow(std::slice::from_ref(&ready)).unwrap();
+        // A second Send does not lose the first request or give it back the selection.
+        start.open_thread("second".into(), "owner/repo", "Next task".into());
+        assert_eq!(start.threads.peek().len(), 2);
+        let bound = start
+            .reconcile(std::slice::from_ref(&ready), |_| false)
+            .pop()
+            .unwrap();
+        assert!(!bound.active);
+        assert_eq!(start.current().unwrap().prompt, "Next task");
+        assert_eq!(
+            start.threads.peek().len(),
+            2,
+            "keep the row until inventory arrives"
+        );
         assert_eq!(bound.address, address);
         assert_eq!(bound.prompt, prompt);
         assert_eq!(bound.name.as_deref(), Some("release-checklist"));
-        assert!(start.follow(&[ready]).is_none());
+        assert!(start.reconcile(&[ready], |_| true).is_empty());
+        assert_eq!(start.threads.peek().len(), 1);
         assert_eq!(posts.get(), 1);
     }
 
@@ -688,20 +830,23 @@ mod tests {
                     .consume_context::<super::NewConversation>(ScopeId::APP)
                     .unwrap()
             });
-            start.open_thread("send-key".into(), "First message".into());
+            start.open_thread("send-key".into(), "owner/repo", "First message".into());
             start.complete("send-key", Ok(receipt(Accepted, 1)));
             assert!(
                 start
-                    .follow(&[super::LeadStartView {
-                        phase: Some("prompting".into()),
-                        address: Some(super::AgentAddress {
-                            host: "other-machine".into(),
-                            pane: "w2:p1".into()
-                        }),
-                        error: Some("Could not send the first prompt".into()),
-                        ..receipt(state, 3)
-                    }])
-                    .is_none()
+                    .reconcile(
+                        &[super::LeadStartView {
+                            phase: Some("prompting".into()),
+                            address: Some(super::AgentAddress {
+                                host: "other-machine".into(),
+                                pane: "w2:p1".into()
+                            }),
+                            error: Some("Could not send the first prompt".into()),
+                            ..receipt(state, 3)
+                        }],
+                        |_| false
+                    )
+                    .is_empty()
             );
             dom.render_immediate_to_vec();
             let html = dioxus_ssr::render(&dom);
@@ -756,7 +901,8 @@ mod tests {
             place(r#"name="message""#),
             place(r#"name="repository""#),
             place("model-trigger"),
-            place(r#"aria-label="Effort""#),
+            place(r#"aria-label="Effort: "#),
+            place(r#"aria-label="Location: Auto""#),
             place(r#"aria-label="Attach images""#),
         ];
         assert!(order.is_sorted(), "{order:?}: {html}");
