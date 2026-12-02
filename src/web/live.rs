@@ -15,7 +15,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 use super::agents::{PeerAgentEvent, agent_event, peer_conversation};
-use super::{AppState, PortalState};
+use super::{AppState, Entrance, PortalState};
 use crate::observation::details::{Content, DetailFrame};
 use crate::observation::peer_channel::Stream;
 use crate::observation::{ipc, live_activity};
@@ -25,8 +25,9 @@ pub(super) async fn upgrade(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
-    // The ordinary GET guard checks Host, but WebSocket reads do not have CORS protection.
-    if headers.contains_key(header::ORIGIN)
+    // Browser WebSocket reads do not have CORS protection. The gateway already required a token.
+    if state.entrance == Entrance::Loopback
+        && headers.contains_key(header::ORIGIN)
         && !super::guard::origin_allowed(
             &Method::POST,
             headers

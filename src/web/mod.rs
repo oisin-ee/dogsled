@@ -70,11 +70,18 @@ pub struct LeadLaunch {
     pub shell: Arc<dyn crate::shell::Shell>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Entrance {
+    Loopback,
+    Gateway,
+}
+
 /// Shared publication and explicit command services.
 #[derive(Debug, Clone)]
 pub struct AppState {
     portal: watch::Receiver<PortalState>,
     port: u16,
+    entrance: Entrance,
     agents: Arc<std::sync::OnceLock<Option<Arc<crate::herdr_socket::Client>>>>,
     token: guard::Token,
     web: Ledger,
@@ -104,6 +111,7 @@ impl AppState {
         Self {
             portal,
             port,
+            entrance: Entrance::Loopback,
             agents: Arc::new(socket),
             token,
             web,
@@ -197,6 +205,7 @@ pub fn serve(
     runtime.block_on(run_until(
         ledger,
         port.unwrap_or(policy.web.port),
+        policy.web.gateway_port,
         leads,
         stopping,
     ))
@@ -218,11 +227,16 @@ async fn replaced() {
 async fn run_until(
     ledger: &Ledger,
     port: u16,
+    gateway_port: Option<u16>,
     leads: LeadLaunch,
     stopping: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> Result<()> {
     let (sender, receiver) = watch::channel(PortalState::default());
     let (listener, state) = listen(ledger, port, receiver).await?;
+    let gateway = match gateway_port {
+        Some(port) => Some(tokio::net::TcpListener::bind(("127.0.0.1", port)).await?),
+        None => None,
+    };
     let state = state.with_leads(leads);
     let port = state.port;
     let _reader = spawn_reader(ledger.clone(), sender, state.stop.clone());
@@ -230,7 +244,21 @@ async fn run_until(
         "dogsled web on http://127.0.0.1:{port} (token in {})",
         token::path(ledger).display()
     );
-    Ok(serve_until(listener, state, stopping).await?)
+    if let Some(gateway) = gateway {
+        let address = gateway.local_addr()?;
+        let mut gateway_state = state.clone();
+        gateway_state.port = address.port();
+        gateway_state.entrance = Entrance::Gateway;
+        let stop = state.stop.clone();
+        println!("dogsled web gateway on http://{address} (bearer token required)");
+        tokio::try_join!(
+            serve_until(listener, state, stopping),
+            serve_until(gateway, gateway_state, stop.cancelled_owned()),
+        )?;
+    } else {
+        serve_until(listener, state, stopping).await?;
+    }
+    Ok(())
 }
 
 async fn serve_until(
@@ -298,6 +326,21 @@ async fn board(State(state): State<AppState>) -> Response {
 }
 
 async fn guard(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let refusal = match state.entrance {
+        Entrance::Loopback => loopback_refusal(&state, &request),
+        Entrance::Gateway => guard::gateway(request.headers(), &state.token),
+    };
+    if let Some(response) = refusal {
+        // Closing with unread request bytes can reset the connection and hide the refusal.
+        // Bytes uses the same body limit as JSON extraction.
+        // An oversized or broken body still gets the guard's refusal.
+        let _ = axum::body::Bytes::from_request(request, &state).await;
+        return response;
+    }
+    next.run(request).await
+}
+
+fn loopback_refusal(state: &AppState, request: &Request) -> Option<Response> {
     // Host-qualified activity routes retain the producer's bearer-only boundary.
     let segments: Vec<_> = request.uri().path().split('/').collect();
     let activity_write = matches!(
@@ -314,7 +357,7 @@ async fn guard(State(state): State<AppState>, request: Request, next: Next) -> R
             | ["", "api", "agents", _, "settings", "requests"]
             | ["", "api", "agents", _, "settings", "requests", _, "result"]
     );
-    let refusal = if settings_producer && !guard::bearer_allowed(request.headers(), &state.token) {
+    if settings_producer && !guard::bearer_allowed(request.headers(), &state.token) {
         Some(settings::failure(
             crate::observation::settings::Failure::new(
                 "unauthorized",
@@ -333,15 +376,7 @@ async fn guard(State(state): State<AppState>, request: Request, next: Next) -> R
             state.port,
             &state.token,
         )
-    };
-    if let Some(response) = refusal {
-        // Closing with unread request bytes can reset the connection and hide the refusal.
-        // Bytes uses the same body limit as JSON extraction.
-        // An oversized or broken body still gets the guard's refusal.
-        let _ = axum::body::Bytes::from_request(request, &state).await;
-        return response;
     }
-    next.run(request).await
 }
 
 /// One subscription per portal, independent of HTTP subscriber count. A plain thread
