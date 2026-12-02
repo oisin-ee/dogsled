@@ -3,7 +3,7 @@ use std::io::Write as _;
 
 pub(super) fn exported(index: usize) -> Value {
     let fixtures: Value = serde_json::from_str(include_str!(
-        "../../crates/todo-core/tests/fixtures/unit-exports.json"
+        "../../../../crates/todo-core/tests/fixtures/unit-exports.json"
     ))
     .unwrap();
     let mut value: Value =
@@ -1210,7 +1210,7 @@ fn uuid_unit_names_fit_native_limits_and_native_collisions_stay_final() {
     for collision in [false, true] {
         let rig = rig(&format!("unit-native-name-{collision}"), false);
         let fixtures: Value = serde_json::from_str(include_str!(
-            "../../crates/todo-core/tests/fixtures/unit-exports.json"
+            "../../../../crates/todo-core/tests/fixtures/unit-exports.json"
         ))
         .unwrap();
         let canonical = fixtures[0]["canonical"]
@@ -1288,7 +1288,7 @@ fn task_domain_policy_is_not_validated_by_dogsled() {
     let rig = rig("unit-policy-boundary", true);
     let execution = prepare(&rig);
     let fixtures: Value = serde_json::from_str(include_str!(
-        "../../crates/todo-core/tests/fixtures/unit-exports.json"
+        "../../../../crates/todo-core/tests/fixtures/unit-exports.json"
     ))
     .unwrap();
     let canonical = fixtures[0]["canonical"]

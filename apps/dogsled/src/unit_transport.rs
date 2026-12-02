@@ -279,7 +279,7 @@ mod tests {
     #[test]
     fn canonical_bytes_match_javascript_fixtures() {
         let fixtures: serde_json::Value = serde_json::from_str(include_str!(
-            "../crates/todo-core/tests/fixtures/unit-exports.json"
+            "../../../crates/todo-core/tests/fixtures/unit-exports.json"
         ))
         .unwrap();
         for fixture in fixtures.as_array().unwrap() {

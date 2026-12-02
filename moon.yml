@@ -1,16 +1,20 @@
 $schema: https://moonrepo.dev/schemas/project.json
 tasks:
-  # Limit Oxfmt to the moved paths. Dogsled keeps its existing format checks.
+  # Limit Oxfmt to the moved paths. Dogsled keeps its existing format checks, so the
+  # Pi shim, its manifest and the plugin in packages/pi-dogsled stay out; its pi/todo stays in.
   format:
-    command: oxfmt --check packages pi/todo crates .config docs/todo-workflows.md plans/todo-workflows.md plans/PLAN-todo-work-units.md plans/PLAN-unified-work-panel.md plans/PLAN-work-sidebar.md .oxlintrc.json tsconfig.base.json pnpm-workspace.yaml
+    command: oxfmt --check packages '!packages/pi-dogsled/*.*' '!packages/pi-dogsled/plugins' '!packages/pi-dogsled/pi/*.ts' crates .config docs/todo-workflows.md plans/todo-workflows.md plans/PLAN-todo-work-units.md plans/PLAN-unified-work-panel.md plans/PLAN-work-sidebar.md .oxlintrc.json tsconfig.base.json pnpm-workspace.yaml
     toolchain: javascript
     inputs:
       - "packages/**/*"
       - "!packages/*/node_modules/**/*"
       - "!packages/*/src/generated/**/*"
       - "!packages/pi-guardrails/dist/**/*"
-      - "pi/todo/**/*"
-      - "!pi/todo/src/generated/**/*"
+      - "!packages/pi-dogsled/*"
+      - "!packages/pi-dogsled/plugins/**/*"
+      - "!packages/pi-dogsled/pi/*"
+      - "packages/pi-dogsled/pi/todo/**/*"
+      - "!packages/pi-dogsled/pi/todo/src/generated/**/*"
       - "crates/**/*"
       - ".config/**/*"
       - "docs/todo-workflows.md"
@@ -23,42 +27,44 @@ tasks:
       - "pnpm-workspace.yaml"
     tags: [precommit]
   fix:
-    command: oxfmt packages pi/todo crates .config docs/todo-workflows.md plans/todo-workflows.md plans/PLAN-todo-work-units.md plans/PLAN-unified-work-panel.md plans/PLAN-work-sidebar.md .oxlintrc.json tsconfig.base.json pnpm-workspace.yaml
+    command: oxfmt packages '!packages/pi-dogsled/*.*' '!packages/pi-dogsled/plugins' '!packages/pi-dogsled/pi/*.ts' crates .config docs/todo-workflows.md plans/todo-workflows.md plans/PLAN-todo-work-units.md plans/PLAN-unified-work-panel.md plans/PLAN-work-sidebar.md .oxlintrc.json tsconfig.base.json pnpm-workspace.yaml
     toolchain: javascript
     options:
       cache: false
       runInCI: false
       mutex: source-fix
   fmt:
-    command: cargo fmt
+    command: cargo fmt -p dogsled
     description: Format the Rust sources.
   fmt-check:
-    command: cargo fmt --check
+    command: cargo fmt -p dogsled --check
     description: Check the Rust formatting.
     tags: [precommit]
     inputs:
-      - "src/**/*"
-      - "tests/**/*"
+      - "apps/dogsled/src/**/*"
+      - "apps/dogsled/tests/**/*"
       - "Cargo.toml"
+      - "apps/dogsled/Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - "rustfmt.toml"
       - "clippy.toml"
   lint:
-    command: cargo clippy --all-targets -- -D warnings
+    command: cargo clippy -p dogsled --all-targets -- -D warnings
     description: Run Clippy with warnings as errors, on every target.
     tags: [precommit]
     inputs:
-      - "src/**/*"
-      - "tests/**/*"
-      - "build.rs"
+      - "apps/dogsled/src/**/*"
+      - "apps/dogsled/tests/**/*"
+      - "apps/dogsled/build.rs"
       - "Cargo.toml"
+      - "apps/dogsled/Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - "rustfmt.toml"
       - "clippy.toml"
   test:
-    command: cargo test
+    command: cargo test -p dogsled
     description: Run the Rust unit and integration tests.
     # Heavy: CI and `check` run it before merge and release, not the commit hook.
     # The asset tests read the embedded web bundle, so the bundle must exist
@@ -66,10 +72,11 @@ tasks:
     deps:
       - web-build
     inputs:
-      - "src/**/*"
-      - "tests/**/*"
-      - "build.rs"
+      - "apps/dogsled/src/**/*"
+      - "apps/dogsled/tests/**/*"
+      - "apps/dogsled/build.rs"
       - "Cargo.toml"
+      - "apps/dogsled/Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - "web/public/**/*"
@@ -81,10 +88,11 @@ tasks:
       - web-build
     inputs:
       - "scripts/test-shard.sh"
-      - "src/**/*"
-      - "tests/**/*"
-      - "build.rs"
+      - "apps/dogsled/src/**/*"
+      - "apps/dogsled/tests/**/*"
+      - "apps/dogsled/build.rs"
       - "Cargo.toml"
+      - "apps/dogsled/Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - "web/public/**/*"
@@ -95,10 +103,11 @@ tasks:
       - web-build
     inputs:
       - "scripts/test-shard.sh"
-      - "src/**/*"
-      - "tests/**/*"
-      - "build.rs"
+      - "apps/dogsled/src/**/*"
+      - "apps/dogsled/tests/**/*"
+      - "apps/dogsled/build.rs"
       - "Cargo.toml"
+      - "apps/dogsled/Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - "web/public/**/*"
@@ -124,29 +133,29 @@ tasks:
     outputs:
       - "web/public"
   typecheck:
-    command: pnpm run --silent typecheck
+    command: pnpm --dir packages/pi-dogsled run --silent typecheck
     description: Typecheck the Pi extension.
     toolchain: node
-    # pi/index.ts imports pi/todo, whose wasm.ts imports the generated bindings.
+    # packages/pi-dogsled/pi/index.ts imports packages/pi-dogsled/pi/todo, whose wasm.ts imports the generated bindings.
     deps:
       - pi-todo:generate
     tags: [precommit]
     inputs:
-      - "pi/**/*"
-      - "package.json"
+      - "packages/pi-dogsled/pi/**/*"
+      - "packages/pi-dogsled/package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "tsconfig.json"
   test-shim:
-    command: pnpm run --silent test
+    command: pnpm --dir packages/pi-dogsled run --silent test
     description: Run the Pi extension tests.
     toolchain: node
     deps:
       - pi-todo:generate
     tags: [precommit]
     inputs:
-      - "pi/**/*"
-      - "package.json"
+      - "packages/pi-dogsled/pi/**/*"
+      - "packages/pi-dogsled/package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "tsconfig.json"
@@ -156,6 +165,7 @@ tasks:
     toolchain: node
     inputs:
       - "package.json"
+      - "packages/pi-dogsled/package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
   check:

@@ -28,7 +28,7 @@ export type ActivityEvent =
   | { type: "tool_start"; tool: ActiveTool }
   | { type: "tool_end"; id: string };
 
-/** The same call-line rule is used by the transcript reader in src/activity.rs. */
+/** The same call-line rule is used by the transcript reader in apps/dogsled/src/activity.rs. */
 export function callLine(name: string, arguments_: unknown): string {
   let args = arguments_;
   if (typeof args === "string") {

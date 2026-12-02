@@ -25,7 +25,7 @@ tasks:
       runFromWorkspaceRoot: true
   # Writes `src/generated/`, which is gitignored and published in the tarball.
   generate:
-    command: wasm-bindgen --target web --remove-name-section --remove-producers-section --out-dir src/generated --out-name todo_core ../../target/wasm32-unknown-unknown/wasm/todo_wasm.wasm
+    command: wasm-bindgen --target web --remove-name-section --remove-producers-section --out-dir src/generated --out-name todo_core ../../../../target/wasm32-unknown-unknown/wasm/todo_wasm.wasm
     deps: [wasm]
     inputs: []
     outputs:

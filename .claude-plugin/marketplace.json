@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "dogsled",
-      "source": "./plugins/dogsled"
+      "source": "./packages/pi-dogsled/plugins/dogsled"
     }
   ]
 }

@@ -332,8 +332,8 @@ fn parts(url: &str) -> Option<(String, String)> {
 }
 
 /// Canonical `host/path` identity of a remote URL: host lowercased, path case kept, no `.git`.
-/// Matches `repositoryIdentity` in `pi/unit-protocol.ts`; both read
-/// `tests/fixtures/repository-identity.json`.
+/// Matches `repositoryIdentity` in `packages/pi-dogsled/pi/unit-protocol.ts`; both read
+/// `apps/dogsled/tests/fixtures/repository-identity.json`.
 pub fn identity(url: &str) -> Option<String> {
     parts(url).map(|(host, path)| format!("{host}/{path}"))
 }

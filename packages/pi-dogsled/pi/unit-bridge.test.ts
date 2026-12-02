@@ -318,7 +318,7 @@ test("SSH and HTTPS origins map to the user-selected repository identity", () =>
 });
 
 test("repository identity matches the shared fixture", () => {
-	const cases: { origin: string; identity: string | null }[] = JSON.parse(readFileSync(new URL("../tests/fixtures/repository-identity.json", import.meta.url), "utf8"));
+	const cases: { origin: string; identity: string | null }[] = JSON.parse(readFileSync(new URL("../../../apps/dogsled/tests/fixtures/repository-identity.json", import.meta.url), "utf8"));
 	assert.ok(cases.length > 0);
 	for (const { origin, identity } of cases) {
 		if (identity === null) assert.throws(() => repositoryIdentity(origin), /REQUEST_CONFLICT|Invalid URL/, JSON.stringify(origin));

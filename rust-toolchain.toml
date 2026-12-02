@@ -1,5 +1,5 @@
 # CI installs this toolchain with `rustup toolchain install`. Homebrew and Nix
-# cargo ignore the file; keep their rust at or above `rust-version` in Cargo.toml.
+# cargo ignore the file; keep their rust at or above `rust-version` in apps/dogsled/Cargo.toml.
 # The channel matches the rust entry in .prototools.
 [toolchain]
 channel = "1.99.1"

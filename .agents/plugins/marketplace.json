@@ -8,7 +8,7 @@
       "name": "dogsled",
       "source": {
         "source": "local",
-        "path": "./plugins/dogsled"
+        "path": "./packages/pi-dogsled/plugins/dogsled"
       },
       "policy": {
         "installation": "AVAILABLE",

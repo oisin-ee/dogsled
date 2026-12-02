@@ -25,7 +25,7 @@
     "denyWarnings": true,
     "reportUnusedDisableDirectives": "error"
   },
-  "ignorePatterns": ["packages/*/src/generated/**", "pi/todo/src/generated/**"],
+  "ignorePatterns": ["packages/*/src/generated/**", "packages/pi-dogsled/pi/todo/src/generated/**"],
   "rules": {
     // Contradicts import/no-default-export, which stays on.
     "import/no-named-export": "off",
@@ -129,7 +129,7 @@
   "overrides": [
     {
       // Node open flags require bitwise composition to avoid blocking on a seed FIFO.
-      "files": ["pi/todo/src/source.ts"],
+      "files": ["packages/pi-dogsled/pi/todo/src/source.ts"],
       "rules": { "eslint/no-bitwise": ["error", { "allow": ["|"] }] }
     },
     {
@@ -138,7 +138,7 @@
       "files": [
         "packages/*/src/index.ts",
         "packages/pi-guardrails/src/pi/index.ts",
-        "pi/todo/src/index.ts"
+        "packages/pi-dogsled/pi/todo/src/index.ts"
       ],
       "rules": { "import/no-default-export": "off", "eslint/max-params": "off" }
     },
@@ -150,16 +150,16 @@
         "packages/*/src/wasm.ts",
         "packages/*/src/config.ts",
         "packages/*/src/source.ts",
-        "pi/todo/src/wasm.ts",
-        "pi/todo/src/source.ts"
+        "packages/pi-dogsled/pi/todo/src/wasm.ts",
+        "packages/pi-dogsled/pi/todo/src/source.ts"
       ],
       "rules": { "import/no-nodejs-modules": "off", "node/no-sync": "off" }
     },
     {
       // The test makes a real symlink, the case `source.ts` exists for.
       "files": [
-        "pi/todo/src/source.test.ts",
-        "pi/todo/src/import-fixture.ts",
+        "packages/pi-dogsled/pi/todo/src/source.test.ts",
+        "packages/pi-dogsled/pi/todo/src/import-fixture.ts",
         "packages/pi-tiers/src/source.test.ts"
       ],
       "rules": { "import/no-nodejs-modules": "off" }

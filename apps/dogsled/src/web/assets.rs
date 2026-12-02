@@ -57,7 +57,7 @@ compile_error!(
 /// The embedded bundle.
 #[derive(RustEmbed)]
 #[cfg_attr(clippy, allow_missing = true)]
-#[folder = "web/public/"]
+#[folder = "../../web/public/"]
 struct Bundle;
 
 /// Serve one asset, or the page for a route of the app.

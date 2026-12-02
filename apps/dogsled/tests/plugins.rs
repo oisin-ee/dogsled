@@ -8,8 +8,18 @@ use std::process::Command;
 #[path = "../src/temporary.rs"]
 mod temporary;
 
+/// The workspace root: the crate lives in `apps/dogsled`.
 fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .unwrap()
+        .to_path_buf()
+}
+
+/// The root of the published Pi package.
+fn pi_package_root() -> PathBuf {
+    root().join("packages/pi-dogsled")
 }
 
 fn json(path: &str) -> Value {
@@ -31,17 +41,17 @@ fn relative(base: &Path, value: &Value) -> PathBuf {
 
 #[test]
 fn all_package_versions_match_cargo_without_a_release_bump() {
-    let cargo = toml("Cargo.toml");
+    let cargo = toml("apps/dogsled/Cargo.toml");
     let version = cargo["package"]["version"].as_str().unwrap();
     assert_eq!(version, env!("CARGO_PKG_VERSION"));
     for manifest in [
-        "package.json",
+        "packages/pi-dogsled/package.json",
         "packages/oisinpi/package.json",
         "packages/pi-guardrails/package.json",
         "packages/pi-prewalk/package.json",
         "packages/pi-tiers/package.json",
-        "plugins/dogsled/.claude-plugin/plugin.json",
-        "plugins/dogsled/.codex-plugin/plugin.json",
+        "packages/pi-dogsled/plugins/dogsled/.claude-plugin/plugin.json",
+        "packages/pi-dogsled/plugins/dogsled/.codex-plugin/plugin.json",
     ] {
         assert_eq!(json(manifest)["version"], version, "{manifest}");
     }
@@ -76,9 +86,9 @@ fn marketplaces_and_manifests_resolve_the_single_skill_and_hooks() {
         } else {
             &entry["source"]
         };
-        assert_eq!(source, "./plugins/dogsled");
+        assert_eq!(source, "./packages/pi-dogsled/plugins/dogsled");
         let plugin = relative(&root(), source);
-        let metadata = json(&format!("plugins/dogsled/{manifest}"));
+        let metadata = json(&format!("packages/pi-dogsled/plugins/dogsled/{manifest}"));
         assert_eq!(metadata["name"], entry["name"]);
         let skills = if codex {
             relative(&plugin, &metadata["skills"])
@@ -92,7 +102,7 @@ fn marketplaces_and_manifests_resolve_the_single_skill_and_hooks() {
         let hooks = if codex {
             metadata["hooks"].clone()
         } else {
-            json("plugins/dogsled/hooks/hooks.json")
+            json("packages/pi-dogsled/plugins/dogsled/hooks/hooks.json")
         };
         // Claude Code also ends the run after `end_turn`; Codex keeps generating either way.
         assert_eq!(
@@ -140,25 +150,30 @@ fn marketplaces_and_manifests_resolve_the_single_skill_and_hooks() {
             assert_eq!(output.stderr, [] as [u8; 0]);
         }
     }
-    let package = json("package.json");
+    let pi_package_root = pi_package_root();
+    let package = json("packages/pi-dogsled/package.json");
     let skills = package["pi"]["skills"].as_array().unwrap();
     assert_eq!(skills.len(), 1);
-    assert!(relative(&root(), &skills[0]).join("SKILL.md").is_file());
-    assert!(!root().join("skills/dogsled").exists());
+    assert!(
+        relative(&pi_package_root, &skills[0])
+            .join("SKILL.md")
+            .is_file()
+    );
+    assert!(!pi_package_root.join("skills/dogsled").exists());
     for extension in package["pi"]["extensions"].as_array().unwrap() {
-        relative(&root(), extension);
+        relative(&pi_package_root, extension);
     }
 }
 
 #[test]
 fn claude_and_codex_plugins_start_dogsled_mcp_with_the_callers_pane() {
-    let codex = json("plugins/dogsled/.codex-plugin/plugin.json");
+    let codex = json("packages/pi-dogsled/plugins/dogsled/.codex-plugin/plugin.json");
     let path = codex["mcpServers"].as_str().unwrap();
     for (servers, forwards) in [
-        (json("plugins/dogsled/.mcp.json"), false),
+        (json("packages/pi-dogsled/plugins/dogsled/.mcp.json"), false),
         (
             json(&format!(
-                "plugins/dogsled/{}",
+                "packages/pi-dogsled/plugins/dogsled/{}",
                 path.trim_start_matches("./")
             )),
             true,

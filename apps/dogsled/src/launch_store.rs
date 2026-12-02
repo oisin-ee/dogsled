@@ -672,7 +672,7 @@ mod tests {
 
     fn seed_value() -> Value {
         let fixtures: Value = serde_json::from_str(include_str!(
-            "../crates/todo-core/tests/fixtures/unit-exports.json"
+            "../../../crates/todo-core/tests/fixtures/unit-exports.json"
         ))
         .unwrap();
         let mut export: Value =
