@@ -38,7 +38,6 @@ pub struct AgentPortal {
     pub agents: Memo<Option<Vec<Agent>>>,
     pub agent_error: Memo<Option<String>>,
     pub board: Memo<Option<BoardView>>,
-    pub board_error: Memo<Option<String>>,
     paused: Memo<bool>,
 }
 
@@ -668,7 +667,6 @@ pub fn App() -> Element {
         agents: received_agents,
         agent_error,
         board,
-        board_error,
         paused: stream_paused,
     });
     let mut now = use_signal(clock_ms);
