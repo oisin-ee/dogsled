@@ -1,85 +1,163 @@
-# One child reference for Dogsled subagents
+# Dependable Dogsled children: close, address, start, and supply
 
-**Proposal for review · 2 December 2026.** Keep Dogsled in charge of placement, execution, custody, and Git safety. Give the lead one reference it can use from queue admission through result inspection. Start with the existing CLI and MCP tools. No new scheduler, portal layout, or fleet service.
+**Proposal, revision 2 · 2 December 2026.** Revision 1 (`eca1fecf`) argued from how other systems work. This revision starts from 30 days of Dogsled tool calls and orders the work by measured failures.
 
-## What the lead gets
+Changes since revision 1:
 
-A lead on the Mac asks a worker to investigate a failure. Dogsled selects a Linux host. The lead sends a failing input and a correction without discovering the hostname, pane, or remote checkout. The worker sends a file back. After the worker closes, the lead can still inspect the reply and the received file. If cleanup stops, the lead sees what remains, why, and the next safe inspection command. If the lead wants more work, Dogsled distinguishes contacting that worker from starting another attempt.
+- **Close is now the first step.** It fails more than any other child operation. A successful close also holds the lead for a median of 99 seconds.
+- **Two causes are new:** a hand-typed `repositoryId` causes 46% of spawn failures, and `run` returns a ticket that `read` cannot read.
+- **Three items are cut:** caller idempotency keys, native resume trials for Claude and Codex, and returned-file receipts. The data does not support them yet.
 
-**First useful milestone:** run that exchange on two hosts using Pi, without moving a live session or requiring all three harnesses to support instant steering. Apply the same addressing and receipt contract to standalone Claude and Codex children. Report their actual delivery capabilities.
+## Recommendation
 
-## Research that changes the design
+Approve steps 0 to 4. Decide step 5 after one week of data from step 3.
 
-| Evidence | Decision for Dogsled |
-| --- | --- |
-| In Dogsled `2a410787`, [`enqueue`](../../../src/work.rs) allocates a ticket ID distinct from the request ID. The confirmed item uses **the request ID**. Standalone MCP spawn returns the ticket. Seeded spawn already returns the execution reference. [`read`](../../../src/runtime.rs) already recognizes an item ID and refuses to reinterpret an unknown execution ID. | Expose the existing request ID earlier. Do not invent a third ID or treat a ticket as a child. Extend the existing reader instead of creating a second lifecycle classifier. |
-| [`inbox::send`](../../../src/inbox.rs) allocates a message ID, writes to the recipient, then records the sender’s outbox entry. A lost peer reply can precede that last write. AWS [documents why a caller request key must identify intent](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/). Equal message text alone does not mean a retry. | Record the intended operation before contacting the peer. On retry, reconcile that operation instead of constructing a new message. Keep “stored” distinct from “reader acknowledged.” |
-| [Claude subagents](https://code.claude.com/docs/en/sub-agents#resume-subagents) have session-scoped identities. Local `claude 2.1.326 --help` says `--bg --resume` can start a **copy** if the session already runs. `claude respawn --help` describes a restart to pick up the current binary. [Codex App Server](https://developers.openai.com/codex/app-server) uses `expectedTurnId` to steer a specific turn. The [Codex 0.165.0 resume handler](https://github.com/openai/codex/blob/360319d8dee62d87e2d59fc0c21805d79519cfed/codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs) addresses a thread by ID. | Do not implement `respawn` as a CLI alias. A native thread ID and a Dogsled attempt answer different questions. Native API support is not proof of safe control over a Dogsled-managed terminal. |
-| [Buildkite artifacts](https://buildkite.com/docs/pipelines/configure/artifacts) identify the producing job and verify bytes. [Temporal](https://docs.temporal.io/workflow-execution/workflowid-runid) separates a workflow ID from each retry’s run ID. | Bind returned files to the producing attempt. Give a deliberate retry a new request ID and a link to its predecessor. Borrow the distinction, not either service. |
-| [Kubernetes finalizers](https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/) distinguish an accepted delete request from completed removal. Dogsled already persists [close stages](../../../src/preservation.rs) and [hold reasons and next commands](../../../src/holds.rs). | Expose those records together. Do not add a competing cleanup loop. |
+| Step | What the lead gets | Measured today (30 days) |
+| --- | --- | --- |
+| 0 | One command shows why a Dogsled tool fails | The causes below needed a one-off transcript parse, as on 18 November |
+| 1 | A refused `close` names the next action. A slow `close` finishes in the background | 285 of 418 calls failed. 21 of 48 failed in the last 7 days |
+| 2 | One ID works for `read`, `send`, `transfer`, `close`, `drop`, and `cancel` | 224 reads failed with `result unavailable`. 25 drops and 48 sends found no target |
+| 3 | `spawn` derives the repository and names the fix for a repeat dispatch | 186 of 665 calls failed. 86 were `repositoryId`. 49 were repeat dispatches |
+| 4 | A local file reaches a peer job or child without `scp` | 3 `transfer_send` calls against 735 `scp` commands |
+| 5 | One call starts a new attempt of a unit (decide later) | Depends on step 3 |
 
-> 🧠 **From Hindsight memory (Core concepts)** — A stopped terminal, a returned result, and released resources are separate facts. Missing evidence does not authorize cleanup.
+The portal does not change. Placement, custody, and the loss rule do not change.
 
-The [classifier](../../../src/lifecycle.rs), [item record](../../../src/items.rs), and [custody contract](../../lifecycle.md#child-event-custody-and-origin-release) confirm that separation. During research, `dogsled status --brief` showed four orphaned items, one queued item, and zero stalls. It also named incomplete checkout preservation. Those are observations, not a diagnosis of the orphans or permission to remove anything.
+## Evidence
 
-**Alternatives considered.** Using Claude teams or Codex threads as the fleet owner would give same-harness sessions native control. Neither supplies Dogsled’s cross-harness custody or Git recovery contract. Fixing tool descriptions alone is cheaper, but leaves retries and pane reuse unchanged. A shared filesystem makes paths convenient but does not identify which attempt produced the bytes. Keep the existing transport and improve its addressing.
+Source: `metrics.db` on the Mac and the Pi transcripts that it indexes, from 2 November to 2 December 2026, 15:14 UTC. Counts come from the `tool_calls` table. Causes come from the first line of each failed tool result, grouped after IDs, panes, paths, and hosts were masked. `dogsled metrics --window month` prints these counts for its current window.
 
-## Contract to approve
+| Tool | Calls | Failed | Causes of the failures |
+| --- | --- | --- | --- |
+| `close` | 418 | 285 (68%) | Time budget 133. Peer failed with no reason 72. Target already gone 28. Held or busy 25. Preservation or identity 17 |
+| `spawn` | 665 | 186 (28%) | `checkout origin differs from repositoryId` 86. Repeat dispatch of a unit 49. Contract or arguments 25. Profile missing on the host 9 |
+| `read` | 2,202 | 235 (11%) | `result unavailable: expired or unknown` 224 |
+| `send` | 2,142 | 115 (5%) | Target not found 48. Peer failed or reply unreadable 40. Child finished 8 |
+| `drop` | 150 | 49 (33%) | `unknown item` 25. Peer failed 15 |
+| `transfer_send` | 3 | 1 | Agents do not use it |
 
-| Concept | Proposed rule |
-| --- | --- |
-| **Child reference** | An opaque, versioned reference to **one** origin-scoped request. It never advances to a later attempt. The origin resolves the ticket before launch and the item after launch. A host label, `local`, a path, or a pane is not a portable identity. Keep the existing ticket for admission and cancellation. |
-| **Authority** | A reference is an address, not permission. Recheck the caller, current custody where required, selected execution host, and current terminal/session at the write boundary. A change of custodian does not transfer the original task binding. Ordinary peer messages do not confer permission to close, retry, or accept work. |
-| **Inspection** | Return lifecycle state, result evidence, and resource state separately. Also return freshness, supported actions, and a reason for unavailable actions. Use the existing classifier. Never wait for a live tail to show a retained reply. After retention removes the evidence, report unavailable. Never resolve a reference to a similarly named agent. |
-| **Input** | `send` targets this attempt. Before launch or reader registration, report `not_ready` and store no input. This version does not buffer pre-launch instructions. After storage, report the actual delivery boundary. Only a separate, supported operation can interrupt a turn. |
-| **More work** | Continue an eligible live session in place. Retry a proven-ended, unresolved task as a **new attempt**. Start a **follow-up** for completed work. None of these operations silently applies a transfer, reopens a sealed unit, or frees the previous checkout. |
+More detail on these rows:
 
-Example, **proposed** MCP shape: `spawn(...) → {ticket, child, ...}`; `read({child})`; `send({child, message, operationId})`; `transfer_send({child, files})`; `close({child})`. The CLI accepts the same reference. Existing name/pane forms remain explicit alternatives. A reference that fails validation never falls back to those forms.
+- **Close, by week.** In the week to 18 November, 56 calls failed on the time budget and 34 on a peer failure with no reason. Commit `133920cc` (18 November) raised the Pi wait to 660 s and gave peer refusals a code. The two weeks after it had 4 and 0 time-budget failures, and no peer failure with no reason. The last week still had 21 failures in 48 calls: held or busy 10, already gone 6, observation unavailable 3, other 2.
+- **Close, by duration.** The 27 successful closes of the last week took a median of 99 s (p95 162 s) inside one tool call. The 106 earlier ones took a median of 34 s.
+- **Close, by target.** Of 293 close targets, 105 closed on the first call, 28 closed after retries, and 160 never closed in that session.
+- **Read.** In the last 14 days, 59 of the 65 `result unavailable` failures read a ticket from a `run` result. `run` returned `{queued, ticket}` in 545 of 1,245 successful calls.
+- **Addressing.** Leads passed a pane to `close` in 399 of 418 calls and a `host` in 307. They passed a pane to `send` in 1,594 of 2,141 calls and a `host` in 1,183.
+- **`repositoryId`.** Leads wrote 1,670 values in `todo` calls. 812 were not in the accepted form: 613 bare names, 169 `owner/name`, 22 URLs, and 8 paths.
+- **Repeat dispatch.** The 49 failures were `placement changed for this origin` 27, `UNIT_ALREADY_BOUND` 12, and `prepared request was permanently abandoned` 10.
+- **Files.** The 735 `scp` commands are in 671 shell calls, and 598 commands pushed files to a peer. 503 calls pushed a script or a patch, and 372 of those calls then ran `ssh`. 132 calls moved a patch or a bundle, and 136 ran a build or a test on the peer.
 
-## Implementation order and pass conditions
+Limits: this is one host, the one where most leads run. It covers Pi sessions only. Tool calls made on peers are not counted. At least 61 of the 671 `scp` calls were fleet maintenance, not work with children.
 
-### 1. Return the reference and make it readable
+## How Claude Code and Codex differ
 
-Own the shared type, resolver, and CLI/MCP shapes in `src/work.rs`, `src/runtime.rs`, `src/mcp.rs`, and `src/cli.rs`. Return it from both standalone and [unit-bound spawn](../../unit-requests.md#seeded-launch-and-mcp). Preserve their existing response fields. Keep seeded prepare/commit replay. For standalone spawn, accept a caller operation key before enqueue. Persist its request mapping and payload so a lost first reply can recover the same child. Two intentional spawns with identical prompts but different keys stay independent. Without a key, do not claim safe resubmission. Do not create an item until launch is confirmed. Resolve reads from origin records, then use the recorded host route. Start with references issued and used on the origin. Do not claim that a host-local `r-…` string works fleet-wide.
+| Topic | Their behavior | Use in this plan |
+| --- | --- | --- |
+| Close | Claude Code checks a subagent worktree when the subagent finishes. It removes a clean one at once and [keeps a changed one for a later sweep](https://code.claude.com/docs/en/worktrees#isolate-subagents-with-worktrees). The parent does not wait. | Step 1 |
+| Address | Claude Code gives the parent an agent ID. `SendMessage` [refuses a name that now reaches a newer agent](https://code.claude.com/docs/en/sub-agents#resume-subagents). Codex [addresses a thread by ID](https://github.com/openai/codex/blob/360319d8dee62d87e2d59fc0c21805d79519cfed/codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs). | Step 2 |
+| Files | Both run subagents on the machine of the parent. Files need no transfer. | Step 4. A fleet has no shared filesystem, so inputs must travel with the launch |
+| Follow-up | Claude Code resumes a finished subagent with its history. Dogsled closes a finished child. | Not planned. Leads sent to a finished child 8 times in 30 days |
 
-**Pass:** inspect the same reference while queued, after launch, and after close. Restart the origin service between reads. Repeat a keyed spawn after losing the first response. No second launch, name lookup, or host argument. A retained result remains inspectable with the peer offline. A historical record without sufficient identity supports only reads backed by evidence.
+## Changes
 
-### 2. Deliver instructions to the exact attempt
+Each step lists its cause in the source at `eca1fecf`, the change, and a pass condition.
 
-Extend `src/inbox.rs`, its host store, and the existing peer protocol. Bind the operation key to the caller, target attempt, delivery kind, and payload. Persist the intent before transport. At the receiver, validate the exact incarnation and store one matching record. Reuse an identical receipt. Reject a changed payload under the same key. Keep deduplication evidence for the advertised replay window. After expiry, refuse stale replay rather than minting a new send. Never promise that a model acted once merely because the inbox stored one record.
+### 0. Report failure causes
 
-[Pi](../../../pi/inbox.ts) can wake an idle session or steer a running one. [Claude and Codex hooks](../../../src/inbox.rs) consume input at supported hook boundaries. Keep those adapters and expose that difference. For siblings, let the lead introduce a specific peer using an origin-routed child reference. Bind the return route at launch to the saved origin and an authenticated peer connection. Never interpret another host’s `local` as the origin. Validate both child identities on the origin and destination. If that route cannot be proven, refuse. The introduction grants messaging only.
+- **Cause.** `tool_calls` in [`src/metrics/store.rs`](../../../src/metrics/store.rs) stores an error flag and no text. Each investigation parses transcripts again.
+- **Change.** The indexer saves the first line of a failed result. `dogsled metrics --tool NAME --errors` lists the causes with counts. It masks IDs, panes, paths, and host names. The list is a CLI report of the local host, and the portal does not merge it. `metrics.db` is derived data, so the schema change rebuilds it from transcripts ([`plans/metrics.md`](../../../plans/metrics.md), D2).
+- **Pass.** The command lists the causes of the `close` failures. Their counts add up to the error count of `close`.
 
-**Pass:** a remote write followed by a lost reply and an identical retry produces one logical inbox record. Changed input conflicts. Reuse the pane with a new session: it gets nothing. Send a correction from one sibling to another without terminal injection. For each harness, distinguish stored, awaiting hook, acknowledged by reader, and refused where applicable.
+### 1. Close names the next action and stops holding the lead
 
-### 3. Attach transfers to handoffs
+- **Cause.** The `close` tool in [`src/mcp.rs`](../../../src/mcp.rs) calls `runtime::close` with the ten-minute setup budget. That one call runs teardown, both snapshots, normalization, and worktree removal, locally or through SSH ([`src/runtime.rs`](../../../src/runtime.rs), [`src/close.rs`](../../../src/close.rs)). A closed target is an error (`pane … does not exist`). A hold gives a PID or a job ID and no next action. A hold on a peer gives neither.
+- **Change, part A: refusals.** These cover 16 of the 21 failures of the last week.
+  1. A close of a closed child returns its saved result.
+  2. A hold returns typed fields: the kind of holder, its PID or job ID, and the next command. A peer sends these fields and no text, as the refusal codes do today.
+  3. The operation saves the start time of each stage. The next slow close then shows which stage took the time.
+- **Change, part B: duration.**
+  1. The call runs the refusal checks and saves the close request. It waits for the result for at most the 30-second call budget (`budget::CALL_LIMIT`). After that, it returns `closing` with the operation ID.
+  2. The service finishes the saved operation, as it does for `done` handoffs and stopped orphans ([`src/sweep.rs`](../../../src/sweep.rs)). It reuses `preservation::Operation` ([`src/preservation.rs`](../../../src/preservation.rs)). There is no second close path. For a child on a peer, the peer saves the request and its service finishes the close.
+  3. The service continues only from a stage that a repeated close continues today. An entered teardown with an unknown outcome still waits for `--rerun-teardown`.
+  4. The owner gets one inbox record with the result: closed, with the branch and recovery ID, or held, with the typed fields. `read` shows the same result. A repeat during `closing` returns the same operation.
+- **No change.** The loss rule, preservation, and the busy check stay. The CLI command still waits and prints the result. A `closing` child counts as open for the `done` of its owner.
+- **Reference.** Kubernetes accepts a delete, marks the object, and [removes it when cleanup finishes](https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/).
+- **Pass.** In a disposable repository on a peer: close a child with a teardown that runs for one minute. The call returns `closing` after 30 seconds. Restart the service during the close. The same operation finishes and one inbox record arrives. Close the child again and get the saved result. Start a process in the worktree and close: the refusal names the process and the command to inspect it. No file is lost in any case.
 
-The same-host-only description in `src/mcp.rs` can be corrected before step 1. The handoff work depends on steps 1 and 2. The [peer transport](../../../src/transfer/peer.rs) already exists. Extend it to address the exact child or, for a returned artifact, the verified recipient on the lead side. Associate a transfer receipt with its producing attempt, recipient, digest or Git source, and result. Keep bytes on the recipient host. Show a verified local path there, not the producer’s path. Add the link alongside the final reply rather than parsing message text. Make it available after pane closure without extending the transfer’s lifetime.
+### 2. One ID from spawn to drop
 
-For an uncertain transfer, query the exact ingress receipt. Distinguish stored bytes from an accepted notice. Preserve that distinction across a crash between the two writes. Never recreate an explicitly dropped transfer from an old retry. Keep the [existing file limits, recipient checks, conflict checks, and explicit apply step](../../transfer.md). No shared mount, automatic branch push, or implicit copy of dirty work.
+- **Cause.** Each verb resolves its target in its own way. `read` takes an item ID, pane, or name (`runtime::recorded_item`). `close` takes a pane, or the name or ID of an open child (`runtime::named_child`). `send` and `transfer` take a live pane or agent name from the fleet probe ([`inbox::resolve`](../../../src/inbox.rs)). `drop` takes an item ID only ([`src/drop.rs`](../../../src/drop.rs)). `cancel` takes a ticket only. A queued `spawn` or `run` returns `{queued, ticket}` (`runtime::start_using`). The ticket ID is not the request ID that becomes the item ID ([`work::enqueue`, `work::item`](../../../src/work.rs)).
+- **Change.**
+  1. `spawn` and `run` always return `id`, the request ID. They keep `ticket`.
+  2. One resolver serves `read`, `send`, `transfer_send`, `close`, `drop`, and `cancel`. It accepts the ID or the ticket. Names and panes stay as explicit forms with their current rules. `send` also accepts `lead-<id>`, as `close` does.
+  3. `read` of a queued or starting child or job returns its state.
+  4. `send` and `transfer_send` by ID deliver only to the terminal in the launch record. A reused pane or name gets nothing.
+  5. A call with an ID needs no `host`. The origin record gives the route.
+- **No change.** An ID is valid on the host that issued it. Items stay owner-host records. There is no fleet-wide ID and no new store.
+- **Pass.** Queue a job and a child on a full host. `read` by the returned ID shows `queued`, then `working`, then the result, with no `host` argument. Send, transfer, close, and drop by the same ID. Reuse the pane with another agent: a send to the old ID is refused and the new agent gets nothing.
 
-**Pass:** a child on a peer returns a file and an unpushed change transfer. After child close, the intended lead verifies the file digest and runs apply-check locally. One conflicting path causes no writes. A missing, dropped, or corrupt transfer has an explicit result. A replacement terminal cannot inherit it.
+### 3. Spawn derives the repository and names the next call
 
-### 4. Explain and resume safe cleanup
+- **Cause.** `scope.repositoryId` is a required free string in [`pi/todo/src/schema.ts`](../../../pi/todo/src/schema.ts), with no format in the tool schema. The spawn bridge compares it with the origin of the checkout and gives neither value in its error ([`pi/unit-bridge.ts`](../../../pi/unit-bridge.ts), line 98). For a repeat dispatch, `placement changed for this origin` and `prepared request was permanently abandoned` ([`src/unit_request.rs`](../../../src/unit_request.rs)) do not name the earlier request or the fix. The fix depends on the state of that request. For an ended request, it is a `todo update` to a new revision ([`docs/todo-workflows.md`](../../todo-workflows.md)).
+- **Change.**
+  1. `repositoryId` becomes optional. Without it, pi-todo takes the identity from the origin of the session checkout. A unit for another repository still names that repository.
+  2. The mismatch error of the bridge shows the given value and the expected value.
+  3. Each repeat-dispatch error names the earlier request, its state, and the next call for that state.
+- **Pass.** Create a unit with no `repositoryId` and spawn it. Spawn a unit that has `owner/name`: the error shows `github.com/owner/name`. Spawn a queued unit again on another host: the error names the queued ticket and the next call.
 
-This slice depends only on step 1. Use the reference with `close`. Join only identity-matched records from `src/close.rs`, `src/preservation.rs`, and `src/holds.rs`. Return the close operation, current stage, retained branch or recovery, blocker, and safe next action. Re-reading or repeating an authorized close resumes the recorded operation only where existing rules allow it. Unknown teardown still requires inspection and explicit authorization. An unattributable hold stays in diagnostics. Do not guess its owner.
+### 4. Local files reach a peer without `scp`
 
-**Pass:** demonstrate clean close and an interrupted close in a disposable repository. After service restart, the latter shows the same operation and recovery ID. Unknown teardown does not run twice. A changed checkout stays intact. If teardown remains held, its independently proven result remains readable.
+- **Cause.** The `transfer_send` description says "another agent on this host" ([`src/mcp.rs`](../../../src/mcp.rs)), but [`src/transfer/peer.rs`](../../../src/transfer/peer.rs) delivers to peers. A transfer needs a live agent with an inbox reader ([`docs/transfer.md`](../../transfer.md)). It cannot go to a job, and nothing can go with a launch. So a script for a peer travels by `scp`.
+- **Change.**
+  1. Correct the description of `transfer_send`.
+  2. `transfer_send` accepts the ID from step 2.
+  3. `run` and `spawn` accept `files`. Dogsled stores them on the execution host before the command or the first prompt starts. It reuses the attachment limits, the digest check, and the peer envelope of the transfer code. One environment variable names their directory.
+- **No change.** A launch still does not copy commits or uncommitted work. The owner cut that on 10 November ([`plans/repository-transfer.md`](../../../plans/repository-transfer.md)). Changes still need `transfer_send --changes` and an explicit apply.
+- **Pass.** From the Mac, run a local script on a peer with one `run` call. Spawn a child on a peer with one input file: the file exists before the first prompt. An 11 MiB file is refused before a write. A peer without the capability refuses before a write.
 
-### 5. Add deliberate retry; qualify native resume separately
+### 5. One call for a new attempt (decide later)
 
-Use steps 1–4 before exposing retry. The origin serializes retry against the predecessor and persists the successor request before dispatch. Include the expected predecessor revision in the operation. Competing retries cannot create two successors. Repeat the same operation key to get the same successor. Reuse the provider’s [revision and binding rules](../../todo-workflows.md#local-execution-gate-and-extension-capability): an eligible released unit needs a new revision. For completed work, create a follow-up unit. For standalone work, retain the predecessor link but do not claim provider acceptance. Reuse a writer checkout only with fresh exclusive ownership proof. Otherwise use a separately prepared checkout with explicit inputs. An offline peer, a failed ticket alone, or a timeout is not proof that the original writer stopped.
+Today a repeat dispatch needs `todo update` and then `spawn`. Step 3 makes the errors say so. If step 0 still shows repeat-dispatch failures after one week, add `spawn {unit, retry: true}`. The provider issues a new revision. Dogsled prepares a new request that links to the earlier one, as Temporal gives each retry [a new run ID in one chain](https://docs.temporal.io/workflow-execution/workflowid-runid). The call refuses while the earlier attempt can still run. An unreachable host, a failed ticket, or a timeout is not proof that it stopped.
 
-**Pass:** a retry after proven stop starts one successor. A repeated request returns it. Late input for the old reference cannot reach it. A sealed unit stays sealed. A partitioned writer does not acquire a replacement writer. A caller can distinguish “same conversation” from “new attempt with the previous result.”
+## Decisions for the owner
 
-**Separate decision gate:** run a disposable same-host trial for each native adapter. Require exact session/turn identity, one running process, unchanged permissions, usable Herdr observation, and correlated delivery after reconnect. Record the harness and plugin versions. If any requirement fails, keep the hook or Pi path and advertise native resume as unavailable. Do not move transcripts between hosts or launch a second session to simulate steering.
+| Decision | Recommendation | Why |
+| --- | --- | --- |
+| Does `close` return before the checkout is removed? This revises the choice of `133920cc`, which made the client wait. | Yes | The wait removed the timeouts. It also holds the lead for a median of 99 s for each close |
+| Does `repositoryId` become optional? | Yes | 812 of 1,670 hand-written values did not have the form that `spawn` needs. Dogsled can read the correct one |
+| Do `run` and `spawn` accept `files` at launch? | Yes | 503 shell calls pushed a script or a patch by `scp` |
+| Does a launch also carry the commits or uncommitted work of the caller? The owner cut this on 10 November. | Not in this plan | 132 calls moved a patch or a bundle by hand. With step 4, a job can apply a patch file. Count again after step 4 |
+| Does `metrics.db` keep the first line of each failed result? | Yes, on its host only | Without it, each review of failures needs a transcript parse |
 
-## Rollout, evidence, and stop conditions
+## Not in this plan
 
-1. **Baseline.** Before implementation, record a disposable cross-host exchange with current tools. Count manual host/pane lookups, distinct inbox records per send, and unresolved close reasons. Measure send-to-reader acknowledgement on one clock where available. Separate time waiting for a harness hook. The fleet snapshot above is not a performance baseline.
-2. **Compatibility.** Add fields and negotiate new peer operations explicitly. Use additive host-store revisions if persistence changes. An old peer gets an unsupported response before any write. Existing commands remain usable. Do not backfill authority from a pane or host label.
-3. **Pilot.** After focused checks on each slice, exercise the combined workflow on two authorized hosts with disposable children and a disposable Git repository. Include peer loss and pane reuse. Record both host versions, the source commit, the commands, IDs, receipts, and Git state. Do not experiment on the existing orphaned items.
-4. **Promotion gate.** From spawn receipt to returned file: zero manual host/pane lookups, one logical delivery per retried operation, no input to a reused identity, and no removal of unverified work. Validate Pi end to end. Exercise real Claude and Codex hook delivery before claiming support for either. Release and fleet installation require separate authorization.
-5. **Stop safely.** On a wrong-recipient delivery, duplicate writer, unverified removal, or ambiguous commit of an operation, stop expansion. Disable new mutations for the affected capability. Keep receipts, branches, recovery refs, and inspection available. Do not downgrade over an unreadable database or retry through a legacy path.
+- **Follow-up to a finished child, and native resume for Claude and Codex.** Leads sent to a finished child 8 times in 30 days. All 665 `spawn` calls asked for a Pi child.
+- **Caller idempotency keys for `send` and `spawn`.** Duplicate deliveries were not measured. 40 sends ended with an unknown result at a peer, and 4 of those were in the last two weeks.
+- **The hold backlog.** The fleet reports 1,623 holds, and the status publication is 6.5 MB. [`plans/lifecycle-cleanup.md`](../../../plans/lifecycle-cleanup.md) owns retention.
+- **Children that end without `done`.** In the last 14 days, 56 of 140 children were closed or dropped with no recorded `done` reply. The cause is not known. Diagnose it as a separate task.
+- **Host checks at admission.** A missing profile or directory on the selected host caused 24 `spawn` and `place` failures.
+- **Orphans.** Four children are orphans now. For two of them, the pane of the lead is gone. No Pi session on the Mac called `claim` in 30 days. The metrics do not count orphans, so add a count before a design.
 
-**Recommendation:** approve steps 1–4 as the first release scope. Use the pilot results to approve step 5 separately. A cleaner first interaction is valuable even if a particular harness never supports safe native resume.
+## Delivery
+
+| Step | Owns | Depends on |
+| --- | --- | --- |
+| 0 | `src/metrics/`, and the `metrics` command in `src/cli.rs` and `src/main.rs` | Nothing |
+| 1 | `src/close.rs`, `src/preservation.rs`, `src/sweep.rs`, `src/holds.rs`, and the close paths of `src/runtime.rs`, `src/mcp.rs`, `src/cli.rs` | Nothing |
+| 2 | The resolver, `src/inbox.rs`, `src/drop.rs`, `src/work.rs`, and the other paths of `src/runtime.rs`, `src/mcp.rs`, `src/cli.rs` | Step 1, because both change the same files |
+| 3 | `pi/todo/src/`, `pi/unit-bridge.ts`, `src/unit_request.rs` (error text), `docs/todo-workflows.md` | Nothing |
+| 4 | `src/transfer/`, and the launch paths of `src/work.rs`, `src/mcp.rs` | Step 2 |
+
+1. **Order.** Step 0 lands first. Step 3 owns separate files and can run at the same time as step 1. Steps 1, 2, and 4 run in sequence in one lead session.
+2. **Checks for each step.** The pre-commit hook, and the tests of the changed files as a job on a fleet host. Then the pass condition on real hosts, with a disposable repository and disposable children. No new end-to-end suite. Full builds run only before a release.
+3. **Compatibility.** Each new peer operation has a capability check before a write, as `transfer` has (`TRANSFER_VERSION` in [`src/node.rs`](../../../src/node.rs)). Store changes are additive revisions ([`src/store.rs`](../../../src/store.rs)). Current arguments and result fields stay.
+4. **Documentation.** Each step updates `README.md`, `docs/lifecycle.md` or `docs/transfer.md`, and the command reference of the Dogsled skill in the same change.
+5. **Measure.** A release and a fleet install need separate approval. One week after the install, run the step 0 command. The gate is zero failures in these classes:
+   - Time budget and already gone, for `close`.
+   - `result unavailable`, for the ID or ticket of a queued or running child or job.
+   - `unknown item`, for a child of the caller.
+   - `checkout origin differs from repositoryId`.
+
+   Each `close` refusal that remains must name its holder and a next command.
+
+Stop a step and report in these two cases: a close removes content that no ref holds, or a message reaches a terminal that the launch record does not name. Do not work on the four open orphans or the held checkouts as part of this plan.
