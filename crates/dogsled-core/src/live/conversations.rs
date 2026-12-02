@@ -30,7 +30,7 @@ pub(crate) struct History {
 pub(crate) enum UpdateResult {
     Current,
     /// The server could not read the history. The retained base stays.
-    Unavailable(String),
+    Unavailable,
     /// The base or the range does not fit. Keep the history and ask without a cursor.
     NeedsReset,
 }
@@ -142,7 +142,7 @@ impl Conversations {
                 self.visit(address);
                 UpdateResult::Current
             }
-            ConversationUpdate::Unavailable { error } => UpdateResult::Unavailable(error),
+            ConversationUpdate::Unavailable { .. } => UpdateResult::Unavailable,
         }
     }
 }

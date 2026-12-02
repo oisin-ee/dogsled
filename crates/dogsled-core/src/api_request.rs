@@ -1,7 +1,7 @@
 //! One request builder and decoder for every contract endpoint.
 use crux_core::{Command, command::RequestBuilder};
 use crux_http::protocol::HttpRequest;
-use dogsled_contract::{Endpoint, Method, NoError};
+use dogsled_contract::{Endpoint, Method, NoError, PORTAL_VERSION, endpoints};
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::request_failure::{MalformedCause, RequestFailure};
@@ -28,75 +28,108 @@ where
     Ef: Send + From<crux_core::Request<HttpRequest>> + Unpin + 'static,
     Ev: Send + Unpin + 'static,
 {
-    send::<E, Ef, Ev>(
+    send::<E, (), Ef, Ev>(
         origin,
         token,
         path,
         query,
         body,
         RequestFailure::from,
-        receive,
+        |_| Ok(()),
+        move |result| receive(result.map(|(response, ())| response)),
     )
 }
 
-/// Send a request to a legacy route of `dogsled web`. Those routes answer a failure with
-/// `{"error": ...}` or an empty body, not with the contract's envelope, so the status alone
-/// decides the case: 401 is signed out, 403 is denied, and any other status is unavailable.
-/// The body text is kept only as the diagnostic message. A success still decodes strictly.
-pub(crate) fn portal_request<E, Ef, Ev>(
+/// The publication that a projection read of `dogsled web` was cut from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObservationStamp {
+    pub(crate) epoch: String,
+    pub(crate) revision: u64,
+}
+
+/// Read a projection of `dogsled web`. Its routes answer a failure with `{"error": ...}` or an
+/// empty body, not with the contract's envelope, so the status alone decides the case: 401 is
+/// signed out, 403 is denied, and any other status is unavailable. The failure body is never
+/// read: it is not UI text and may echo a credential. A success decodes strictly and must
+/// carry the stamp of its publication.
+pub(crate) fn portal_projection<E, Ef, Ev>(
     origin: &str,
     token: Option<&str>,
-    path: &E::Path,
-    query: &E::Query,
-    body: &E::Body,
-    receive: impl FnOnce(ResultFor<E>) -> Ev + Send + 'static,
+    receive: impl FnOnce(Result<(E::Response, ObservationStamp), RequestFailure<NoError>>) -> Ev
+    + Send
+    + 'static,
 ) -> Command<Ef, Ev>
 where
-    E: Endpoint<Error = NoError> + 'static,
-    E::Path: Serialize,
-    E::Query: Serialize,
-    E::Body: Serialize,
+    E: Endpoint<Path = (), Query = (), Body = (), Error = NoError> + 'static,
     E::Response: DeserializeOwned + Send + 'static,
     Ef: Send + From<crux_core::Request<HttpRequest>> + Unpin + 'static,
     Ev: Send + Unpin + 'static,
 {
-    send::<E, Ef, Ev>(origin, token, path, query, body, portal_failure, receive)
+    send::<E, ObservationStamp, Ef, Ev>(
+        origin,
+        token,
+        &(),
+        &(),
+        &(),
+        portal_failure,
+        stamp,
+        receive,
+    )
 }
 
-/// The longest diagnostic kept from a legacy failure body, in characters.
-const DIAGNOSTIC_CHARS: usize = 300;
-
 fn portal_failure(error: crux_http::HttpError) -> RequestFailure<NoError> {
-    let Some(status) = error.code() else {
-        return RequestFailure::from(error);
-    };
-    let message = diagnostic(error.body().unwrap_or_default());
-    match status {
-        401 => RequestFailure::SignedOut { message },
-        403 => RequestFailure::Denied { message },
-        _ => RequestFailure::Unavailable { message },
+    match error.code() {
+        None => RequestFailure::from(error),
+        Some(401) => RequestFailure::SignedOut {
+            message: String::new(),
+        },
+        Some(403) => RequestFailure::Denied {
+            message: String::new(),
+        },
+        Some(_) => RequestFailure::Unavailable {
+            message: String::new(),
+        },
     }
 }
 
-/// The `error` text of a legacy failure body, else the body as text, bounded.
-fn diagnostic(body: &[u8]) -> String {
-    let text = serde_json::from_slice::<serde_json::Value>(body)
-        .ok()
-        .and_then(|value| value.get("error")?.as_str().map(str::to_owned))
-        .unwrap_or_else(|| String::from_utf8_lossy(body).trim().to_owned());
-    text.chars().take(DIAGNOSTIC_CHARS).collect()
+/// The stamp headers of a projection reply, as `apps/dogsled/src/web/mod.rs` writes them.
+fn stamp(response: &crux_http::Response<Vec<u8>>) -> Result<ObservationStamp, MalformedCause> {
+    let header = |name: &'static str| {
+        response
+            .header(name)
+            .and_then(|value| value.to_str().ok())
+            .map(str::trim)
+    };
+    let version = header(endpoints::OBSERVATION_VERSION).and_then(|value| value.parse().ok());
+    let epoch = header(endpoints::OBSERVATION_EPOCH).filter(|epoch| !epoch.is_empty());
+    let revision = header(endpoints::OBSERVATION_REVISION)
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|revision| *revision != 0);
+    match (version, epoch, revision) {
+        (Some(PORTAL_VERSION), Some(epoch), Some(revision)) => Ok(ObservationStamp {
+            epoch: epoch.to_owned(),
+            revision,
+        }),
+        _ => Err(MalformedCause::ObservationStamp),
+    }
 }
 
-fn send<E, Ef, Ev>(
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one private builder for every endpoint"
+)]
+fn send<E, S, Ef, Ev>(
     origin: &str,
     token: Option<&str>,
     path: &E::Path,
     query: &E::Query,
     body: &E::Body,
     rejected: fn(crux_http::HttpError) -> RequestFailure<E::Error>,
-    receive: impl FnOnce(ResultFor<E>) -> Ev + Send + 'static,
+    headers: fn(&crux_http::Response<Vec<u8>>) -> Result<S, MalformedCause>,
+    receive: impl FnOnce(Result<(E::Response, S), RequestFailure<E::Error>>) -> Ev + Send + 'static,
 ) -> Command<Ef, Ev>
 where
+    S: Send + 'static,
     E: Endpoint + 'static,
     E::Path: Serialize,
     E::Query: Serialize,
@@ -141,6 +174,7 @@ where
                 actual: response.status().as_u16(),
             }));
         }
+        let stamp = headers(&response).map_err(RequestFailure::malformed)?;
         let bytes = response
             .take_body()
             .ok_or_else(|| RequestFailure::malformed(MalformedCause::MissingBody))?;
@@ -149,6 +183,7 @@ where
         } else {
             serde_json::from_slice(&bytes)
         }
+        .map(|response| (response, stamp))
         .map_err(RequestFailure::malformed)
     })
     .then_send(move |result| {

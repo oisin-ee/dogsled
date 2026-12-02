@@ -38,6 +38,7 @@ pub enum Region {
 }
 
 /// The case is independent of its display copy. Server messages are data, not UI instructions.
+/// The `Dogsled` app leaves every `message` empty: no reply, frame or SDK text reaches its view.
 #[derive(Facet, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[repr(C)]
 pub enum RequestError {

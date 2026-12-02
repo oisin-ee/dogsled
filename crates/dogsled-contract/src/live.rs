@@ -136,3 +136,8 @@ pub fn diff(base: &[Turn], next: &[Turn]) -> Option<(usize, usize)> {
         .count();
     Some((drop_front, keep))
 }
+
+/// Close code of the gateway for a socket whose token is missing, invalid or expired.
+pub const CLOSE_UNAUTHENTICATED: u16 = 4401;
+/// Close code of the gateway for a verified identity that is not an owner.
+pub const CLOSE_FORBIDDEN: u16 = 4403;

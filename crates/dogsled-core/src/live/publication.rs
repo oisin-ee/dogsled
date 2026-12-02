@@ -1,118 +1,222 @@
-//! Portal and inbox publications: their checks and their two independent lanes.
+//! Portal and inbox publications: their checks, their lanes, and the last known value of each
+//! projection. A snapshot that omits a projection marks that projection unavailable and keeps
+//! its last value.
 
 use dogsled_contract::{
-    BoardView, PORTAL_VERSION, PortalEvent, PortalSnapshot, PortalStatus, inbox::InboxView,
+    BoardView, PORTAL_VERSION, PortalEvent, PortalSnapshot,
+    agents::{AgentView, RepoList},
+    autonomy::AutonomyView,
+    inbox::InboxView,
 };
 
 use super::Freshness;
-use crate::messages;
-
-/// Why a portal publication was not applied.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Rejection {
-    /// Not version 2, an empty epoch or revision 0: this client cannot read the stream.
-    Invalid,
-    /// A lower revision of the epoch already shown. The frame is dropped.
-    OutOfOrder,
-}
+use crate::{api_request::ObservationStamp, messages};
 
 /// The order of one physical attempt's portal publications, as `decode_live` checks it.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Stamp(Option<(String, u64)>);
 
 impl Stamp {
-    /// Check a portal event. A status, or a snapshot of a new epoch, may follow anything.
-    pub(crate) fn check(&mut self, event: &PortalEvent) -> Result<(), Rejection> {
+    /// Whether this client accepts a portal event. A status, or a snapshot of a new epoch, may
+    /// follow anything. Version 2, a nonempty epoch, a nonzero revision and no lower revision
+    /// of the same epoch are required; the caller retires the attempt otherwise.
+    pub(crate) fn accept(&mut self, event: &PortalEvent) -> bool {
         let PortalEvent::Snapshot(snapshot) = event else {
-            return Ok(());
+            return true;
         };
         if snapshot.version != PORTAL_VERSION || snapshot.epoch.is_empty() || snapshot.revision == 0
         {
-            return Err(Rejection::Invalid);
+            return false;
         }
         if self.0.as_ref().is_some_and(|(epoch, revision)| {
             *epoch == snapshot.epoch && *revision > snapshot.revision
         }) {
-            return Err(Rejection::OutOfOrder);
+            return false;
         }
         self.0 = Some((snapshot.epoch.clone(), snapshot.revision));
-        Ok(())
+        true
     }
 }
 
-/// The last publication of each lane. Slices read them; nothing here reaches a view.
+/// A board and the publication that it was cut from.
+struct Board {
+    view: BoardView,
+    epoch: String,
+    revision: u64,
+}
+
+/// How current each lane and each projection is. The view shows them.
+#[derive(Default, Clone)]
+pub(crate) struct Lanes {
+    pub(crate) portal: Freshness,
+    pub(crate) inbox: Freshness,
+    pub(crate) board: Freshness,
+    pub(crate) agents: Freshness,
+    pub(crate) catalogue: Freshness,
+}
+
+/// The last publication of each lane and the last value of each projection. Slices read them;
+/// nothing here reaches a view.
 #[derive(Default)]
 pub(crate) struct Publications {
-    /// The last snapshot. A slice reads its gaps for a projection that it omits.
+    /// The last snapshot, without the projections kept below. A slice reads its other fields.
     pub(crate) snapshot: Option<Box<PortalSnapshot>>,
-    /// The last board when `snapshot` has none: from the first read, or moved out of an
-    /// earlier snapshot. A missing projection is not an empty board.
-    board: Option<BoardView>,
+    board: Option<Board>,
+    /// How many live boards were accepted; a read compares it across epochs.
+    live_boards: u64,
+    pub(crate) agents: Option<Vec<AgentView>>,
+    pub(crate) catalogue: Option<RepoList>,
+    /// The Dogsled release of the serving portal.
+    pub(crate) version: Option<String>,
+    /// The fleet switch. None while the portal is paused or the connection is lost.
+    pub(crate) autonomy: Option<AutonomyView>,
     pub(crate) inbox: Option<InboxView>,
-    pub(crate) portal_lane: Freshness,
-    pub(crate) inbox_lane: Freshness,
+    pub(crate) lanes: Lanes,
 }
 
 impl Publications {
     /// The newest board that the portal has seen.
     pub(crate) fn board(&self) -> Option<&BoardView> {
-        self.snapshot
-            .as_ref()
-            .and_then(|snapshot| snapshot.board.as_ref())
-            .or(self.board.as_ref())
+        self.board.as_ref().map(|board| &board.view)
     }
 
-    /// The board of the first read, before any publication.
-    pub(crate) fn read(&mut self, board: BoardView) {
-        if let Some(snapshot) = &mut self.snapshot {
-            snapshot.board = None;
+    /// The count of accepted live boards, taken when a read is issued.
+    pub(crate) const fn live_boards(&self) -> u64 {
+        self.live_boards
+    }
+
+    /// The board of a read, ordered with the live boards by its stamp. Inside one epoch the
+    /// higher revision wins. Across epochs the read wins only if no live board arrived after it
+    /// was issued (`live_boards` then).
+    pub(crate) fn read(&mut self, view: BoardView, stamp: ObservationStamp, live_boards: u64) {
+        let newer = self.board.as_ref().is_none_or(|board| {
+            if board.epoch == stamp.epoch {
+                stamp.revision >= board.revision
+            } else {
+                self.live_boards == live_boards
+            }
+        });
+        if newer {
+            self.board = Some(Board {
+                view,
+                epoch: stamp.epoch,
+                revision: stamp.revision,
+            });
+            self.lanes.board = Freshness::Current;
         }
-        self.board = Some(board);
     }
 
-    /// Apply a checked portal event. A status leaves the inbox alone. Returns whether the
+    /// Apply an accepted portal event. A status leaves the inbox alone. Returns whether the
     /// event carried a board.
     pub(crate) fn portal(&mut self, event: PortalEvent) -> bool {
         match event {
-            PortalEvent::Snapshot(snapshot) => {
-                if snapshot.board.is_some() {
-                    self.board = None;
-                } else if let Some(board) = self.snapshot.take().and_then(|old| old.board) {
-                    self.board = Some(board);
-                }
-                let board = snapshot.board.is_some();
-                self.snapshot = Some(snapshot);
-                self.portal_lane = Freshness::Current;
-                board
-            }
-            PortalEvent::Status(PortalStatus { error, .. }) => {
-                self.portal_lane =
-                    Freshness::Unavailable(messages::not_observed("Portal unavailable", error));
+            PortalEvent::Snapshot(snapshot) => self.snapshot(snapshot),
+            PortalEvent::Status(_) => {
+                self.lanes.portal =
+                    Freshness::Unavailable(messages::not_observed("Portal unavailable"));
+                self.pause();
                 false
             }
         }
     }
 
-    /// Apply an inbox publication. A failure leaves the portal alone.
+    fn snapshot(&mut self, mut snapshot: Box<PortalSnapshot>) -> bool {
+        if !snapshot.dogsled.is_empty() {
+            self.version = Some(std::mem::take(&mut snapshot.dogsled));
+        }
+        let board = snapshot.board.take();
+        let published = board.is_some();
+        mark(&mut self.lanes.board, published, "Board unavailable");
+        if let Some(view) = board {
+            self.live_boards = self.live_boards.wrapping_add(1);
+            self.board = Some(Board {
+                view,
+                epoch: snapshot.epoch.clone(),
+                revision: snapshot.revision,
+            });
+        }
+        let agents = snapshot.agents.take();
+        mark(
+            &mut self.lanes.agents,
+            agents.is_some(),
+            "Agents unavailable",
+        );
+        if agents.is_some() {
+            self.agents = agents;
+        }
+        let catalogue = snapshot.repos.take();
+        mark(
+            &mut self.lanes.catalogue,
+            catalogue.is_some(),
+            "Repositories unavailable",
+        );
+        if let Some(list) = catalogue {
+            // A failed fetch without repositories carries no catalogue facts: keep the
+            // retained choices beside the new error.
+            self.catalogue = Some(match self.catalogue.take() {
+                Some(retained) if list.error.is_some() && list.repos.is_empty() => RepoList {
+                    repos: retained.repos,
+                    error: list.error,
+                },
+                _ => list,
+            });
+        }
+        self.autonomy = snapshot.autonomy.take();
+        self.snapshot = Some(snapshot);
+        self.lanes.portal = Freshness::Current;
+        published
+    }
+
+    /// The portal published that it cannot observe: each projection keeps its last value and
+    /// is unavailable, and the fleet switch is unknown.
+    fn pause(&mut self) {
+        self.lanes.board = Freshness::Unavailable(messages::not_observed("Board unavailable"));
+        self.lanes.agents = Freshness::Unavailable(messages::not_observed("Agents unavailable"));
+        self.lanes.catalogue =
+            Freshness::Unavailable(messages::not_observed("Repositories unavailable"));
+        self.autonomy = None;
+    }
+
+    /// Apply an inbox publication. A failure keeps the last inbox and leaves the portal alone.
     pub(crate) fn inbox(&mut self, result: Result<InboxView, String>) {
         match result {
             Ok(inbox) => {
                 self.inbox = Some(inbox);
-                self.inbox_lane = Freshness::Current;
+                self.lanes.inbox = Freshness::Current;
             }
-            Err(message) => {
-                self.inbox_lane =
-                    Freshness::Unavailable(messages::not_observed("Inbox unavailable", message));
+            Err(_) => {
+                self.lanes.inbox =
+                    Freshness::Unavailable(messages::not_observed("Inbox unavailable"));
             }
         }
     }
 
-    /// The connection is lost: both lanes keep their data and become stale.
+    /// The connection is lost. A lane that had data keeps it and is stale; a lane still
+    /// waiting for its first publication is unavailable. The fleet switch is unknown.
     pub(crate) fn lost(&mut self) {
-        for lane in [&mut self.portal_lane, &mut self.inbox_lane] {
-            if !matches!(lane, Freshness::Waiting) {
-                *lane = Freshness::Stale;
+        let Lanes {
+            portal,
+            inbox,
+            board,
+            agents,
+            catalogue,
+        } = &mut self.lanes;
+        for lane in [portal, inbox, board, agents, catalogue] {
+            match lane {
+                Freshness::Waiting => *lane = Freshness::Unavailable(messages::connection_lost()),
+                Freshness::Current => *lane = Freshness::Stale,
+                Freshness::Stale | Freshness::Unavailable(_) => {}
             }
         }
+        self.autonomy = None;
     }
+}
+
+/// A projection that a snapshot carried is current; one that it omitted is unavailable.
+fn mark(lane: &mut Freshness, published: bool, title: &str) {
+    *lane = if published {
+        Freshness::Current
+    } else {
+        Freshness::Unavailable(messages::not_observed(title))
+    };
 }

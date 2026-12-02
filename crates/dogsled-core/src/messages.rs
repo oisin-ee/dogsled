@@ -109,17 +109,56 @@ where
 }
 
 /// The portal's first read decides the entrance, so a denial names the account, not an item.
+/// The `Dogsled` app keeps no server text: every `message` is empty.
 pub(crate) fn board_error(failure: RequestFailure<dogsled_contract::NoError>) -> RequestError {
     match failure {
-        RequestFailure::Denied { message } => RequestError::Denied {
+        RequestFailure::Denied { .. } => denied(),
+        RequestFailure::SignedOut { .. } => RequestError::SignedOut {
             view: error(
-                "No access",
-                "This account cannot open this portal.",
-                Some(Recovery::SignOut),
+                "Sign in required",
+                "Sign in to continue.",
+                Some(Recovery::SignIn),
             ),
-            message,
+            message: String::new(),
         },
-        failure => request_error(failure, Region::Board, |never| match never {}),
+        RequestFailure::Declared(never) => match never {},
+        RequestFailure::NotFound
+        | RequestFailure::BadInput { .. }
+        | RequestFailure::RateLimited { .. }
+        | RequestFailure::Unavailable { .. } => RequestError::Unavailable {
+            view: error(
+                "Temporarily unavailable",
+                "Try again later.",
+                Some(Recovery::Retry(Region::Board)),
+            ),
+            message: String::new(),
+        },
+        RequestFailure::Malformed { .. } => RequestError::InvalidReply {
+            view: error(
+                "Unexpected response",
+                "The service returned an unreadable response.",
+                Some(Recovery::Retry(Region::Board)),
+            ),
+        },
+        RequestFailure::Transport { .. } => RequestError::Offline {
+            view: error(
+                "Connection failed",
+                "Check your connection and try again.",
+                Some(Recovery::Retry(Region::Board)),
+            ),
+        },
+    }
+}
+
+/// This identity may not open the portal: from a 403 reply or a gateway close.
+pub(crate) fn denied() -> RequestError {
+    RequestError::Denied {
+        view: error(
+            "No access",
+            "This account cannot open this portal.",
+            Some(Recovery::SignOut),
+        ),
+        message: String::new(),
     }
 }
 
@@ -134,29 +173,61 @@ pub(crate) fn live_ended(reason: LiveEnd) -> RequestError {
             ),
             message: String::new(),
         },
-        LiveEnd::InvalidReply => RequestError::InvalidReply {
+        LiveEnd::Stopped => RequestError::Offline {
             view: error(
-                "Unexpected response",
-                "The live connection sent an unreadable update.",
+                "Live updates stopped",
+                "The live connection ended.",
                 Some(Recovery::Retry(Region::Live)),
             ),
+        },
+        LiveEnd::Refused => RequestError::Unavailable {
+            view: error(
+                "Live updates were refused",
+                "The service did not accept this session for live updates.",
+                Some(Recovery::Retry(Region::Live)),
+            ),
+            message: String::new(),
         },
     }
 }
 
-/// A server publication that it cannot observe a lane: the portal, the inbox or a history.
-/// The live stream recovers it by itself, so it offers no action.
-pub(crate) fn not_observed(title: &str, message: String) -> RequestError {
+/// The server published that it cannot observe a lane or a projection: the portal, the
+/// inbox, the board, the agents, the catalogue or a history. The live stream recovers it by
+/// itself, so it offers no action. The server's text stays out of the view.
+pub(crate) fn not_observed(title: &str) -> RequestError {
     RequestError::Unavailable {
         view: error(title, "The data shown may be out of date.", None),
-        message,
+        message: String::new(),
+    }
+}
+
+/// The connection was lost before this lane published anything.
+pub(crate) fn connection_lost() -> RequestError {
+    RequestError::Offline {
+        view: error("Connection lost", "Reconnecting to live updates.", None),
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LiveEnd {
+    /// The shell cannot keep a live connection.
     Unsupported,
-    InvalidReply,
+    /// The shell ended the stream without a `Close`.
+    Stopped,
+    /// The gateway refused the credential again after it was confirmed.
+    Refused,
+}
+
+/// A failed Auth SDK call of the `Dogsled` app. The SDK's text stays out of the view.
+pub(crate) fn auth_failed(at: Region) -> RequestError {
+    RequestError::Unavailable {
+        view: error(
+            "Authentication failed",
+            "Try again.",
+            Some(Recovery::Retry(at)),
+        ),
+        message: String::new(),
+    }
 }
 
 pub(crate) fn auth(at: Region, message: String) -> RequestError {

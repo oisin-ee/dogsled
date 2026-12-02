@@ -7,17 +7,26 @@ use dogsled_contract::{
 
 use super::conversations::{Conversations, UpdateResult};
 
+/// Why a detail of the selection is unavailable. The server's text is not kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Gap {
+    /// The server published that it cannot read it.
+    Server,
+    /// The connection that carried it is gone; the next one sends it again.
+    Lost,
+}
+
 /// The latest selection. Its ID changes on every new subscription, so a frame of an older
 /// one, even for the same address, never reaches the new view.
 #[derive(Default)]
 pub(crate) struct Selection {
     pub(crate) id: u64,
     pub(crate) address: Option<AgentAddress>,
-    pub(crate) agent: Option<Result<Box<AgentEvent>, String>>,
-    /// `Err` means the activity of this subscription is unavailable.
-    pub(crate) activity: Option<Result<Box<ActivityView>, ()>>,
+    pub(crate) agent: Option<Result<Box<AgentEvent>, Gap>>,
+    pub(crate) activity: Option<Result<Box<ActivityView>, Gap>>,
     pub(crate) session: Option<DetailSession>,
-    pub(crate) transcript_error: Option<String>,
+    /// The server could not read the selected history.
+    pub(crate) transcript_unavailable: bool,
     /// Ask for the conversation without a cursor: the retained base cannot be spliced.
     pub(crate) reset_conversation: bool,
 }
@@ -48,9 +57,16 @@ impl Selection {
         };
     }
 
-    /// A new physical connection: a fresh ID, and no transient detail of the old one.
-    pub(crate) fn reconnect(&mut self) {
+    /// The attempt that carried this subscription is retired: a fresh ID for the next one,
+    /// and its detail is unavailable until then.
+    pub(crate) fn lost(&mut self) {
         self.id = self.id.wrapping_add(1);
+        self.agent = Some(Err(Gap::Lost));
+        self.activity = Some(Err(Gap::Lost));
+    }
+
+    /// A new connection: no transient detail of the old one. The ID moved at the loss.
+    pub(crate) fn connected(&mut self) {
         self.agent = None;
         self.activity = None;
     }
@@ -89,12 +105,12 @@ impl Selection {
                 self.session = Some(event.session.clone());
                 self.agent = Some(Ok(event));
             }
-            ServerFrame::AgentUnavailable { id, error } if id == self.id => {
-                self.agent = Some(Err(error));
+            ServerFrame::AgentUnavailable { id, .. } if id == self.id => {
+                self.agent = Some(Err(Gap::Server));
             }
             ServerFrame::Activity { id, view } if id == self.id => self.activity = Some(Ok(view)),
             ServerFrame::ActivityUnavailable { id } if id == self.id => {
-                self.activity = Some(Err(()))
+                self.activity = Some(Err(Gap::Server));
             }
             ServerFrame::Conversation { id, update } if id == self.id => {
                 let Some(address) = &self.address else {
@@ -102,10 +118,10 @@ impl Selection {
                 };
                 match conversations.apply(address, *update) {
                     UpdateResult::Current => {
-                        self.transcript_error = None;
+                        self.transcript_unavailable = false;
                         self.reset_conversation = false;
                     }
-                    UpdateResult::Unavailable(error) => self.transcript_error = Some(error),
+                    UpdateResult::Unavailable => self.transcript_unavailable = true,
                     UpdateResult::NeedsReset => {
                         // Reopen without a base. Late frames of the old ID cannot change the
                         // history that we keep until the reset arrives.

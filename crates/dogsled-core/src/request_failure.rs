@@ -4,8 +4,13 @@ use dogsled_contract::{CommonError, DecodeFailure, EndpointError, Failure, JsonF
 /// Causes retain structure, never arbitrary error text or response values.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MalformedCause {
-    UnexpectedStatus { expected: u16, actual: u16 },
+    UnexpectedStatus {
+        expected: u16,
+        actual: u16,
+    },
     MissingBody,
+    /// A projection reply without a valid version, epoch and revision header.
+    ObservationStamp,
     Json(JsonFailure),
     ErrorEnvelope(DecodeFailure),
 }

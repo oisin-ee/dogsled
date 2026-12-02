@@ -2,16 +2,23 @@
 
 use crux_core::App;
 use dogsled_contract::{
-    agents::{AgentAddress, Role, Source, Turn},
-    live::{ConversationCursor, ConversationUpdate},
+    PORTAL_VERSION,
+    agents::{AgentAddress, RepoChoice, RepoList, Role, Source, Turn},
+    autonomy::AutonomyView,
+    live::{
+        CLOSE_FORBIDDEN, CLOSE_UNAUTHENTICATED, ConversationCursor, ConversationUpdate, ServerFrame,
+    },
 };
 use serde_json::{Value, json};
 
-use super::{Freshness, LiveConnection, LiveResult};
+use super::{Freshness, LiveConnection, LiveOperation, LiveResult, selection::Gap};
 use crate::{
     app::{AgentKey, BoardRegion, Dogsled, Entrance, Event, Model},
     region::{Recovery, Region, RequestError},
-    test_shell::{self, Shell, TOKEN, closes, conversation, opens, portal, writes},
+    test_shell::{
+        self, Shell, TOKEN, board, board_reply, closes, conversation, credentials, portal,
+        reconnects, reply, writes,
+    },
 };
 
 fn key(pane: &str) -> AgentKey {
@@ -106,14 +113,14 @@ fn a_refresh_authenticates_the_open_socket_and_keeps_the_selection() {
     shell.event(Event::Select(Some(key("w1"))));
     shell.opened(1);
     shell.text(1, portal("serve", 1));
-    let effects = shell.event(Event::CredentialsRefreshed {
-        token: "renewed".into(),
-    });
+    let effects = shell.event(Event::CredentialsRefreshed(credentials("renewed", 2_000)));
     assert_eq!(
         only_frame(&effects, 1),
         json!({"type": "authenticate", "token": "renewed"})
     );
-    assert_eq!(opens(&effects) + closes(&effects), 0, "the socket stays");
+    assert_eq!(closes(&effects), 0, "the socket stays");
+    assert!(reconnects(&effects).is_empty());
+    assert_eq!(shell.opens(), 1);
     assert!(test_shell::http_requests(&effects) == 0, "no new read");
     assert_eq!(shell.core.view().selection, Some(key("w1")));
     assert!(writes(&shell.text(1, portal("serve", 2))).is_empty());
@@ -130,7 +137,12 @@ fn a_loss_before_the_first_text_retries_with_a_fresh_id() {
     let mut shell = Shell::new();
     shell.admit(None);
     shell.opened(1);
-    shell.deliver(LiveResult::Disconnected { socket: 1 });
+    let effects = shell.lost(1, None);
+    assert_eq!(
+        reconnects(&effects),
+        [1],
+        "the core asks for the next connection"
+    );
     assert_eq!(
         shell.core.view().live.connection,
         LiveConnection::Reconnecting
@@ -140,44 +152,88 @@ fn a_loss_before_the_first_text_retries_with_a_fresh_id() {
     assert_eq!(id, baseline + 1);
 }
 
+/// A portal snapshot whose board is marked with `generated_ms`.
+fn at(epoch: &str, revision: u64, generated_ms: u64) -> String {
+    let mut snapshot = test_shell::snapshot(epoch, revision);
+    if let Some(board) = &mut snapshot.board {
+        board.generated_ms = generated_ms;
+    }
+    test_shell::portal_snapshot(snapshot)
+}
+
+fn generated(shell: &Shell) -> Option<u64> {
+    shell
+        .core
+        .view()
+        .board
+        .data()
+        .map(|board| board.generated_ms)
+}
+
 #[test]
-fn a_lower_revision_of_one_epoch_is_rejected_and_a_new_epoch_is_accepted() {
-    let generated = |shell: &Shell| {
-        shell
-            .core
-            .view()
-            .board
-            .data()
-            .map(|board| board.generated_ms)
-    };
-    let at = |epoch: &str, revision: u64, generated_ms: u64| {
-        let mut snapshot = test_shell::snapshot(epoch, revision);
-        if let Some(board) = &mut snapshot.board {
-            board.generated_ms = generated_ms;
-        }
-        test_shell::portal_snapshot(snapshot)
-    };
+fn an_equal_revision_and_a_new_epoch_are_accepted() {
     let mut shell = Shell::new();
     shell.admit(None);
     shell.opened(1);
     shell.text(1, at("serve", 5, 5));
-    assert_eq!(generated(&shell), Some(5));
-    shell.text(1, at("serve", 4, 4));
-    assert_eq!(generated(&shell), Some(5), "an older revision is dropped");
-    assert_eq!(shell.core.view().live.connection, LiveConnection::Connected);
     shell.text(1, at("serve", 5, 6));
     assert_eq!(generated(&shell), Some(6), "an equal revision is applied");
     shell.text(1, at("restarted", 1, 7));
     assert_eq!(generated(&shell), Some(7), "a new epoch may be lower");
+    assert_eq!(shell.core.view().live.connection, LiveConnection::Connected);
 }
 
 #[test]
-fn a_frame_of_an_old_attempt_is_dropped() {
+fn a_rejected_frame_retires_the_connection_and_reconnects() {
+    let mut invalid = test_shell::snapshot("serve", 0);
+    invalid.revision = 0;
+    let mut unsupported = test_shell::snapshot("serve", 9);
+    unsupported.version = PORTAL_VERSION + 1;
+    for rejected in [
+        LiveResult::Text {
+            socket: 1,
+            text: at("serve", 4, 4),
+        },
+        LiveResult::Text {
+            socket: 1,
+            text: "not a frame".into(),
+        },
+        LiveResult::Text {
+            socket: 1,
+            text: test_shell::portal_snapshot(invalid.clone()),
+        },
+        LiveResult::Text {
+            socket: 1,
+            text: test_shell::portal_snapshot(unsupported.clone()),
+        },
+        LiveResult::InvalidReply { socket: 1 },
+    ] {
+        let mut shell = Shell::new();
+        shell.admit(None);
+        shell.opened(1);
+        let first = selection_id(&only_frame(&shell.text(1, at("serve", 5, 5)), 1));
+        let effects = shell.deliver(rejected);
+        assert_eq!(reconnects(&effects), [1], "the connection is retired");
+        assert_eq!(closes(&effects), 0, "the logical stream stays");
+        let view = shell.core.view();
+        assert_eq!(view.live.connection, LiveConnection::Reconnecting);
+        assert_eq!(view.live.portal, Freshness::Stale);
+        assert_eq!(generated(&shell), Some(5), "the board stays");
+        // The next connection of the same stream starts unstamped and selects afresh.
+        shell.opened(2);
+        let open = only_frame(&shell.text(2, at("serve", 5, 5)), 2);
+        assert!(selection_id(&open) > first);
+        assert_eq!(shell.opens(), 1, "no new logical stream");
+    }
+}
+
+#[test]
+fn a_late_result_of_an_old_socket_changes_nothing() {
     let mut shell = Shell::new();
     shell.admit(Some(TOKEN));
     shell.opened(1);
     shell.text(1, portal("serve", 1));
-    shell.deliver(LiveResult::Disconnected { socket: 1 });
+    shell.lost(1, None);
     assert_eq!(shell.core.view().live.portal, Freshness::Stale);
     shell.opened(2);
     let before = shell.core.view();
@@ -186,10 +242,15 @@ fn a_frame_of_an_old_attempt_is_dropped() {
             socket: 1,
             text: portal("serve", 2),
         },
+        LiveResult::InvalidReply { socket: 1 },
         LiveResult::Opened { socket: 1 },
-        LiveResult::Disconnected { socket: 1 },
+        LiveResult::Disconnected {
+            socket: 1,
+            code: Some(CLOSE_FORBIDDEN),
+        },
     ] {
-        assert!(writes(&shell.deliver(late)).is_empty());
+        let effects = shell.deliver(late);
+        assert!(effects.is_empty(), "an old socket emits nothing");
         assert_eq!(shell.core.view(), before, "an old attempt changes nothing");
     }
     let open = only_frame(&shell.text(2, portal("serve", 2)), 2);
@@ -198,39 +259,361 @@ fn a_frame_of_an_old_attempt_is_dropped() {
 }
 
 #[test]
-fn a_terminal_error_is_shown_and_stops_the_retries() {
+fn a_refused_socket_reads_the_board_once_then_signs_in_or_reconnects() {
+    let refused = |shell: &mut Shell, socket: u64, code: Option<u16>| {
+        let auth = only_frame(&shell.opened(socket), socket);
+        assert_eq!(auth["type"], "authenticate");
+        shell.lost(socket, code)
+    };
+
+    // 4401, and the current credential is rejected: sign in, no further connection.
+    let mut shell = Shell::new();
+    shell.admit(Some(TOKEN));
+    let effects = refused(&mut shell, 1, Some(CLOSE_UNAUTHENTICATED));
+    assert!(reconnects(&effects).is_empty(), "the read decides first");
+    let mut read = test_shell::http(effects);
+    assert_eq!(
+        test_shell::header(&read, "Authorization").as_deref(),
+        Some("Bearer owner-session-token")
+    );
+    let effects = shell.answer(&mut read, reply(401, b""));
+    assert_eq!(shell.core.view().entrance, Entrance::SignIn);
+    assert_eq!(closes(&effects), 1);
+    assert!(reconnects(&effects).is_empty());
+
+    // 4401, and the credential is accepted: reconnect. A second 4401 on the same
+    // credential ends the stream instead of looping.
+    let mut shell = Shell::new();
+    shell.admit(Some(TOKEN));
+    let mut read = test_shell::http(refused(&mut shell, 1, Some(CLOSE_UNAUTHENTICATED)));
+    let effects = shell.answer(&mut read, board_reply(&board(), "serve", 1));
+    assert_eq!(reconnects(&effects), [1]);
+    let effects = refused(&mut shell, 2, Some(CLOSE_UNAUTHENTICATED));
+    assert_eq!(
+        test_shell::http_requests(&effects),
+        0,
+        "one read per credential"
+    );
+    assert_eq!(closes(&effects), 1);
+    let LiveConnection::Ended(RequestError::Unavailable { view, .. }) =
+        shell.core.view().live.connection
+    else {
+        panic!("the refused stream ends");
+    };
+    assert_eq!(view.actions[0].recovery, Recovery::Retry(Region::Live));
+    assert_eq!(shell.core.view().entrance, Entrance::Portal);
+
+    // No code, lost after `Authenticate` before any publication: the same single read.
+    let mut shell = Shell::new();
+    shell.admit(Some(TOKEN));
+    let mut read = test_shell::http(refused(&mut shell, 1, None));
+    let effects = shell.answer(&mut read, board_reply(&board(), "serve", 1));
+    assert_eq!(reconnects(&effects), [1]);
+    let effects = refused(&mut shell, 2, None);
+    assert_eq!(test_shell::http_requests(&effects), 0, "at most once");
+    assert_eq!(reconnects(&effects), [2]);
+
+    // An ordinary loss after a publication reads nothing and keeps the session.
+    let mut shell = Shell::new();
+    shell.admit(Some(TOKEN));
+    shell.opened(1);
+    shell.text(1, portal("serve", 1));
+    let effects = shell.lost(1, None);
+    assert_eq!(test_shell::http_requests(&effects), 0);
+    assert_eq!(reconnects(&effects), [1]);
+    assert_eq!(shell.core.view().entrance, Entrance::Portal);
+
+    // 4403: this identity is not an owner.
+    let mut shell = Shell::new();
+    shell.admit(Some(TOKEN));
+    let effects = refused(&mut shell, 1, Some(CLOSE_FORBIDDEN));
+    assert_eq!(closes(&effects), 1, "the stream ends");
+    assert_eq!(test_shell::http_requests(&effects), 0);
+    let view = shell.core.view();
+    assert_eq!(view.entrance, Entrance::Denied);
+    assert!(matches!(
+        view.board,
+        BoardRegion::Failed(RequestError::Denied { .. })
+    ));
+}
+
+/// Drive the app's own reducer on an owned model: `Core` does not lend its model, and the
+/// test must look at the retained private state itself.
+fn deliver(model: &mut Model, result: LiveResult) {
+    let stream = model.live.stream.as_ref().expect("an open stream").id;
+    drop(Dogsled.update(Event::LiveDone { stream, result }, model));
+}
+
+fn owned_portal() -> Model {
+    let mut model = Model::default();
+    model.session.entrance = Entrance::Portal;
+    drop(super::open(&mut model));
+    model
+}
+
+fn send(model: &mut Model, socket: u64, frame: &ServerFrame) {
+    deliver(
+        model,
+        LiveResult::Text {
+            socket,
+            text: test_shell::text(frame),
+        },
+    );
+}
+
+#[test]
+fn a_snapshot_without_projections_keeps_their_last_values_and_marks_gaps() {
+    let mut model = owned_portal();
+    deliver(&mut model, LiveResult::Opened { socket: 1 });
+    let mut first = test_shell::snapshot("serve", 1);
+    first.repos = Some(RepoList {
+        repos: vec![RepoChoice {
+            slug: "oisin-ee/dogsled".into(),
+            description: None,
+            pushed_at: None,
+            private: false,
+        }],
+        error: None,
+    });
+    deliver(
+        &mut model,
+        LiveResult::Text {
+            socket: 1,
+            text: test_shell::portal_snapshot(first),
+        },
+    );
+    let mut second = test_shell::snapshot("serve", 2);
+    second.board = None;
+    second.agents = None;
+    second.dogsled = String::new();
+    second.repos = Some(RepoList {
+        repos: Vec::new(),
+        error: Some("GitHub unavailable".into()),
+    });
+    deliver(
+        &mut model,
+        LiveResult::Text {
+            socket: 1,
+            text: test_shell::portal_snapshot(second),
+        },
+    );
+    let kept = &model.live.publications;
+    assert!(kept.board().is_some(), "the board stays");
+    assert_eq!(
+        kept.agents.as_ref().map(Vec::len),
+        Some(0),
+        "the agents stay"
+    );
+    let catalogue = kept.catalogue.as_ref().expect("a catalogue");
+    assert_eq!(catalogue.repos.len(), 1, "the choices stay");
+    assert!(catalogue.error.is_some(), "beside the new error");
+    assert_eq!(kept.version.as_deref(), Some("0.42.0"));
+    let view = Dogsled.view(&model).live;
+    assert_eq!(view.portal, Freshness::Current);
+    assert!(matches!(view.board, Freshness::Unavailable(_)));
+    assert!(matches!(view.agents, Freshness::Unavailable(_)));
+    assert_eq!(view.catalogue, Freshness::Current);
+    assert!(Dogsled.view(&model).board.data().is_some());
+}
+
+#[test]
+fn a_loss_marks_lanes_and_detail_and_moves_the_selection_once() {
+    let mut model = owned_portal();
+    drop(Dogsled.update(Event::Select(Some(key("w1"))), &mut model));
+    deliver(&mut model, LiveResult::Opened { socket: 1 });
+    let mut snapshot = test_shell::snapshot("serve", 1);
+    snapshot.autonomy = Some(AutonomyView {
+        fleet: vec!["local".into()],
+        unsupported: Vec::new(),
+    });
+    deliver(
+        &mut model,
+        LiveResult::Text {
+            socket: 1,
+            text: test_shell::portal_snapshot(snapshot),
+        },
+    );
+    let id = model.live.selection.id;
+    send(
+        &mut model,
+        1,
+        &ServerFrame::AgentUnavailable {
+            id,
+            error: "busy".into(),
+        },
+    );
+    send(&mut model, 1, &ServerFrame::ActivityUnavailable { id });
+    assert!(model.live.publications.autonomy.is_some());
+
+    // Lost before the inbox's first result.
+    deliver(
+        &mut model,
+        LiveResult::Disconnected {
+            socket: 1,
+            code: None,
+        },
+    );
+    let view = Dogsled.view(&model).live;
+    assert_eq!(view.portal, Freshness::Stale);
+    assert!(matches!(
+        view.inbox,
+        Freshness::Unavailable(RequestError::Offline { .. })
+    ));
+    let selection = &model.live.selection;
+    assert_eq!(
+        selection.agent.as_ref().map(|agent| agent.as_ref().err()),
+        Some(Some(&Gap::Lost))
+    );
+    assert_eq!(
+        selection
+            .activity
+            .as_ref()
+            .map(|activity| activity.as_ref().err()),
+        Some(Some(&Gap::Lost))
+    );
+    assert!(
+        model.live.publications.autonomy.is_none(),
+        "autonomy is unknown"
+    );
+    assert_eq!(
+        selection.id,
+        id + 1,
+        "a fresh selection for the next connection"
+    );
+
+    // The next connection clears the old detail and keeps that one fresh ID.
+    deliver(&mut model, LiveResult::Opened { socket: 2 });
+    assert!(model.live.selection.agent.is_none());
+    assert_eq!(model.live.selection.id, id + 1);
+    // A newer connection without a reported loss retires the old one the same way.
+    deliver(&mut model, LiveResult::Opened { socket: 3 });
+    assert_eq!(model.live.selection.id, id + 2);
+}
+
+#[test]
+fn a_selected_history_failure_is_shown_without_a_history() {
+    let mut shell = Shell::new();
+    let id = selected(&mut shell, "w1");
+    let unavailable = ConversationUpdate::Unavailable {
+        error: "read failed".into(),
+    };
+    shell.text(1, conversation(id, unavailable));
+    let view = shell.core.view().conversation.expect("a conversation");
+    assert_eq!(view.history, None, "no turns and no cursor");
+    assert!(matches!(
+        view.unavailable,
+        Some(RequestError::Unavailable { .. })
+    ));
+}
+
+#[test]
+fn each_step_writes_once_so_a_fifo_shell_keeps_the_core_order() {
+    let mut shell = Shell::new();
+    shell.admit(Some(TOKEN));
+    let mut sent: Vec<Value> = Vec::new();
+    let mut step = |effects: Vec<crate::app::Effect>, shell: &mut Shell| {
+        let written = writes(&effects);
+        assert!(written.len() <= 1, "one write per step: {written:?}");
+        // A FIFO shell sends each write's frames in order, after the previous write.
+        sent.extend(written.into_iter().flat_map(|(_, frames)| frames));
+        shell.acknowledge(effects);
+    };
+    let effects = shell.event(Event::Select(Some(key("w1"))));
+    step(effects, &mut shell);
+    let effects = shell.opened(1);
+    step(effects, &mut shell);
+    let effects = shell.event(Event::CredentialsRefreshed(credentials("second", 2_000)));
+    step(effects, &mut shell);
+    let effects = shell.event(Event::Select(Some(key("w2"))));
+    step(effects, &mut shell);
+    let effects = shell.text(1, portal("serve", 1));
+    step(effects, &mut shell);
+    let effects = shell.event(Event::Select(Some(key("w3"))));
+    step(effects, &mut shell);
+    let effects = shell.event(Event::CredentialsRefreshed(credentials("third", 3_000)));
+    step(effects, &mut shell);
+    let kinds: Vec<(String, Value)> = sent
+        .iter()
+        .map(|frame| {
+            let detail = if frame["type"] == "authenticate" {
+                frame["token"].clone()
+            } else {
+                frame["address"]["pane"].clone()
+            };
+            (
+                frame["type"].as_str().unwrap_or_default().to_owned(),
+                detail,
+            )
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("authenticate".to_owned(), json!(TOKEN)),
+            ("authenticate".to_owned(), json!("second")),
+            ("open".to_owned(), json!("w2")),
+            ("open".to_owned(), json!("w3")),
+            ("authenticate".to_owned(), json!("third")),
+        ]
+    );
+    let ops = shell
+        .live
+        .iter()
+        .filter(|op| matches!(op, LiveOperation::Write { .. }))
+        .count();
+    assert_eq!(ops, 5, "every write was recorded");
+}
+
+#[test]
+fn a_stream_that_the_shell_drops_ends_with_one_close_and_a_retry() {
     let mut shell = Shell::new();
     shell.admit(None);
     shell.opened(1);
     shell.text(1, portal("serve", 1));
-    let effects = shell.text(1, "not a frame".into());
-    assert_eq!(closes(&effects), 1, "the shell stops connecting");
-    let view = shell.core.view();
-    let LiveConnection::Ended(RequestError::InvalidReply { view: error }) = view.live.connection
+    drop(shell.streams.pop());
+    // Any event drives the core, which now sees the end of the stream.
+    let effects = shell.event(Event::Select(Some(key("w1"))));
+    assert_eq!(closes(&effects), 1, "one Close");
+    let LiveConnection::Ended(RequestError::Offline { view }) = shell.core.view().live.connection
     else {
-        panic!("an ended stream");
+        panic!("the stream ended");
     };
-    assert_eq!(error.actions[0].recovery, Recovery::Retry(Region::Live));
-    assert_eq!(view.live.portal, Freshness::Stale);
-    assert!(view.board.data().is_some(), "the board stays");
-
-    // Only an explicit retry opens a new stream.
-    shell.stream = None;
+    assert_eq!(view.actions[0].recovery, Recovery::Retry(Region::Live));
+    assert_eq!(
+        closes(&shell.event(Event::Select(None))),
+        0,
+        "only one Close"
+    );
     shell.event(Event::Recover(Recovery::Retry(Region::Live)));
-    assert!(shell.stream.is_some());
+    assert_eq!(shell.opens(), 1, "a new stream");
     assert_eq!(
         shell.core.view().live.connection,
         LiveConnection::Connecting
     );
+}
 
+#[test]
+fn unsupported_ends_the_stream_without_a_retry() {
+    let mut shell = Shell::new();
+    shell.admit(None);
+    shell.opened(1);
+    shell.text(1, portal("serve", 1));
     let effects = shell.deliver(LiveResult::Unsupported);
-    assert_eq!(closes(&effects), 1);
-    let LiveConnection::Ended(RequestError::Unavailable { view: error, .. }) =
-        shell.core.view().live.connection
+    assert_eq!(closes(&effects), 1, "the shell stops connecting");
+    let view = shell.core.view();
+    let LiveConnection::Ended(RequestError::Unavailable { view: error, .. }) = view.live.connection
     else {
         panic!("unsupported ends the stream");
     };
     assert!(error.actions.is_empty(), "a retry cannot help");
+    assert_eq!(view.live.portal, Freshness::Stale);
+    assert!(view.board.data().is_some(), "the board stays");
+    // The old consumer is gone: the shell cannot deliver on it any more.
+    let old = shell.streams.last_mut().expect("the old stream");
+    assert!(
+        old.resolve(LiveResult::Opened { socket: 2 }).is_err(),
+        "the ended stream refuses deliveries"
+    );
 }
 
 #[test]
@@ -242,11 +625,16 @@ fn history_resets_then_splices_then_confirms() {
         1,
         conversation(id, reset(vec![short("a"), short("b"), short("c")])),
     );
-    let view = shell.core.view().conversation.expect("a conversation");
-    assert_eq!(
-        (view.session.as_str(), view.turns, view.cursor.revision),
-        ("native", 3, 1)
-    );
+    let history = |shell: &Shell| {
+        shell
+            .core
+            .view()
+            .conversation
+            .and_then(|view| view.history)
+            .expect("a history")
+    };
+    let view = history(&shell);
+    assert_eq!((view.turns, view.revision), (3, 1));
     let splice = ConversationUpdate::Splice {
         base: cursor(1),
         cursor: cursor(2),
@@ -256,22 +644,16 @@ fn history_resets_then_splices_then_confirms() {
         truncated: true,
     };
     assert!(writes(&shell.text(1, conversation(id, splice))).is_empty());
-    let view = shell.core.view().conversation.expect("a conversation");
-    assert_eq!(
-        (view.turns, view.cursor.revision, view.truncated),
-        (3, 2, true)
-    );
+    let view = history(&shell);
+    assert_eq!((view.turns, view.revision, view.truncated), (3, 2, true));
     let confirm = ConversationUpdate::Confirm { cursor: cursor(2) };
     assert!(writes(&shell.text(1, conversation(id, confirm))).is_empty());
     // A frame for another ID changes nothing.
     shell.text(1, conversation(id + 7, reset(Vec::new())));
-    assert_eq!(
-        shell.core.view().conversation.map(|view| view.turns),
-        Some(3)
-    );
+    assert_eq!(history(&shell).turns, 3);
 
     // After a loss the cached cursor is offered again, under a fresh ID.
-    shell.deliver(LiveResult::Disconnected { socket: 1 });
+    shell.lost(1, None);
     shell.opened(2);
     let open = only_frame(&shell.text(2, portal("serve", 1)), 2);
     assert!(selection_id(&open) > id);
@@ -298,39 +680,34 @@ fn a_bad_range_reopens_without_a_cursor_and_unavailable_keeps_the_history() {
     let fresh = selection_id(&open);
     assert!(fresh > id);
     assert!(open["conversation"].is_null(), "reopen without a cursor");
-    let view = shell.core.view().conversation.expect("the history stays");
-    assert_eq!((view.turns, view.cursor.revision), (1, 1));
+    let turns = |shell: &Shell| {
+        shell
+            .core
+            .view()
+            .conversation
+            .and_then(|view| view.history)
+            .map(|history| (history.turns, history.revision))
+    };
+    assert_eq!(turns(&shell), Some((1, 1)), "the history stays");
     // The old subscription's late frames cannot change it.
     shell.text(1, conversation(id, reset(Vec::new())));
-    assert_eq!(
-        shell.core.view().conversation.map(|view| view.turns),
-        Some(1)
-    );
+    assert_eq!(turns(&shell), Some((1, 1)));
 
     let unavailable = ConversationUpdate::Unavailable {
         error: "read failed".into(),
     };
     shell.text(1, conversation(fresh, unavailable));
-    let view = shell.core.view().conversation.expect("the history stays");
-    assert_eq!(view.turns, 1);
+    let view = shell.core.view().conversation.expect("a conversation");
+    assert_eq!(view.history.map(|history| history.turns), Some(1));
     assert!(matches!(
         view.unavailable,
-        Some(RequestError::Unavailable { message, .. }) if message == "read failed"
+        Some(RequestError::Unavailable { .. })
     ));
-}
-
-/// Drive the app's own reducer on an owned model: `Core` does not lend its model, and the
-/// test must look at the retained turns themselves.
-fn deliver(model: &mut Model, result: LiveResult) {
-    let stream = model.live.stream.as_ref().expect("an open stream").id;
-    drop(Dogsled.update(Event::LiveDone { stream, result }, model));
 }
 
 #[test]
 fn a_large_history_is_spliced_in_place_and_the_view_stays_small() {
-    let mut model = Model::default();
-    model.session.entrance = Entrance::Portal;
-    drop(super::open(&mut model));
+    let mut model = owned_portal();
     drop(Dogsled.update(Event::Select(Some(key("w1"))), &mut model));
     deliver(&mut model, LiveResult::Opened { socket: 1 });
     deliver(
@@ -398,7 +775,13 @@ fn a_large_history_is_spliced_in_place_and_the_view_stays_small() {
     assert_eq!(history.turns[699].text, "new");
 
     let view = Dogsled.view(&model);
-    assert_eq!(view.conversation.as_ref().map(|view| view.turns), Some(700));
+    assert_eq!(
+        view.conversation
+            .as_ref()
+            .and_then(|view| view.history.as_ref())
+            .map(|history| history.turns),
+        Some(700)
+    );
     let bytes = bincode::serialize(&view).expect("a view").len();
     println!("root view: {bytes} bytes for a {history_bytes}-byte history");
     assert!(bytes < 1_024, "the root view is small: {bytes} bytes");

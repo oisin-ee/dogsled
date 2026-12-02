@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AuthOperation, AuthResult,
+    api_request::ObservationStamp,
     live::{self, LiveOperation, LiveResult, LiveView},
     region::{Recovery, Submission, region},
     request_failure::RequestFailure,
@@ -21,9 +22,13 @@ use crate::{
 
 mod session;
 
-pub use session::Entrance;
+pub use session::{Credentials, Entrance};
+pub(crate) use session::{deny, read_board};
 
 /// Events from the shell, and the core's own results, which a shell cannot construct.
+///
+/// Every public variant stays before the skipped ones: serde numbers variants by declaration
+/// and the generated shells by the public variants alone, so the tags agree only that way.
 // No Debug: `Session` and `CredentialsRefreshed` carry a bearer token.
 #[derive(Facet, Clone, Serialize, Deserialize)]
 #[repr(C)]
@@ -34,13 +39,12 @@ pub enum Event {
     },
     /// A restored session, a sign-in, a sign-out, or another identity. It resets private state.
     Session {
-        token: Option<String>,
+        credentials: Option<Credentials>,
         api_url: String,
     },
-    /// A new token for the same identity. The selection, the history and the socket stay.
-    CredentialsRefreshed {
-        token: String,
-    },
+    /// A new token for the same identity: the same `subject` and a later `expires_at`. The
+    /// selection, the history and the socket stay. Any other refresh changes nothing.
+    CredentialsRefreshed(Credentials),
     SignIn(String),
     SignOut,
     /// Follow one agent's detail and conversation, or none.
@@ -62,11 +66,9 @@ pub enum Event {
     #[facet(skip)]
     BoardRead {
         #[facet(opaque)]
-        epoch: u64,
+        read: session::Read,
         #[facet(opaque)]
-        credential: u64,
-        #[facet(opaque)]
-        result: Box<Result<BoardView, RequestFailure<NoError>>>,
+        result: Box<Result<(BoardView, ObservationStamp), RequestFailure<NoError>>>,
     },
     #[serde(skip)]
     #[facet(skip)]
@@ -76,7 +78,15 @@ pub enum Event {
         #[facet(opaque)]
         result: LiveResult,
     },
-    /// The acknowledgement of a one-shot `Write` or `Close`. Losses arrive on the stream.
+    /// The shell ended the `Open` stream without a `Close`.
+    #[serde(skip)]
+    #[facet(skip)]
+    LiveEnded {
+        #[facet(opaque)]
+        stream: u64,
+    },
+    /// The acknowledgement of a one-shot `Write`, `Reconnect` or `Close`. Losses arrive on
+    /// the stream.
     #[serde(skip)]
     #[facet(skip)]
     LiveAck,
@@ -181,8 +191,11 @@ impl App for Dogsled {
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
         match event {
             Event::Start { api_url } => session::start(model, api_url),
-            Event::Session { token, api_url } => session::replace(model, token, api_url),
-            Event::CredentialsRefreshed { token } => session::refresh(model, token),
+            Event::Session {
+                credentials,
+                api_url,
+            } => session::replace(model, credentials, api_url),
+            Event::CredentialsRefreshed(credentials) => session::refresh(model, credentials),
             Event::SignIn(email) => session::sign_in(model, email),
             Event::SignOut => session::sign_out(model),
             Event::Select(key) => live::select(model, key.map(AgentAddress::from)),
@@ -192,12 +205,9 @@ impl App for Dogsled {
                 action,
                 result,
             } => session::auth_done(model, epoch, action, result),
-            Event::BoardRead {
-                epoch,
-                credential,
-                result,
-            } => session::board_read(model, epoch, credential, *result),
+            Event::BoardRead { read, result } => session::board_read(model, read, *result),
             Event::LiveDone { stream, result } => live::receive(model, stream, result),
+            Event::LiveEnded { stream } => live::ended(model, stream),
             Event::LiveAck => Command::done(),
             // Slices: each adds `Event::X(event) => x::update(event, model)` here.
         }
