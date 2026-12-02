@@ -467,6 +467,9 @@ fn matching_done_mark<'a>(
     id: &str,
     marks: impl IntoIterator<Item = &'a crate::done::Mark>,
 ) -> Option<&'a crate::done::Mark> {
+    if progress.request.id != id || !progress.confirmed || !progress.attempted {
+        return None;
+    }
     marks.into_iter().find(|mark| {
         mark.item.as_deref() == Some(id)
             && progress.pane.as_ref() == Some(&mark.pane)
@@ -488,7 +491,10 @@ fn ordinary_progress_with_closure(
     id: &str,
     mut progress: Progress,
 ) -> Result<Progress> {
-    if progress.closed_ms.is_some() || progress.request.unit.is_some() {
+    if progress.closed_ms.is_some()
+        || progress.request.unit.is_some()
+        || !matches!(progress.request.action, Action::Agent { .. })
+    {
         return Ok(progress);
     }
     let marks;
@@ -516,6 +522,7 @@ fn ordinary_progress_with_closure(
         crate::launch_store::update_progress(evidence.ledger, id, |current| {
             let fill = current.closed_ms.is_none()
                 && current.request.unit.is_none()
+                && matches!(current.request.action, Action::Agent { .. })
                 && matching_done_mark(current, id, [mark]).is_some();
             if fill {
                 crate::jobs::validate_id(id)?;
@@ -693,6 +700,11 @@ struct ReleaseFailure {
     logged_error: String,
 }
 
+enum ReleaseCandidate<'a> {
+    RefusedJob(&'a Launch),
+    OwnedItem(&'a crate::items::Item, &'a work::Attempt),
+}
+
 impl ReleaseRetries {
     fn release(
         &self,
@@ -705,28 +717,61 @@ impl ReleaseRetries {
         let mut failures = self
             .failures
             .lock()
-            .map_err(|_| Error::Invalid("refused-job release retries lock poisoned".into()))?;
-        let launches: std::collections::BTreeMap<_, _> = crate::admissions::all(fleet.ledger)?
+            .map_err(|_| Error::Invalid("ordinary release retries lock poisoned".into()))?;
+        let items: std::collections::BTreeMap<_, _> = crate::items::list(fleet.ledger)?
             .into_iter()
-            .filter(|attempt| {
-                attempt.unit.is_none() && attempt.placement.is_none() && attempt.result.is_none()
-            })
-            .filter_map(|attempt| attempt.launch)
-            .filter(|launch| matches!(launch.action, Action::Job { .. }))
-            .map(|launch| (launch.id.clone(), launch))
+            .map(|item| (item.id.clone(), item))
             .collect();
-        failures.retain(|id, _| launches.contains_key(id));
-        for (id, launch) in launches {
+        let attempts = crate::admissions::all(fleet.ledger)?;
+        let candidates: std::collections::BTreeMap<_, _> = attempts
+            .iter()
+            .filter_map(|attempt| {
+                let launch = attempt.launch.as_ref()?;
+                if attempt.unit.is_some()
+                    || attempt.placement.is_some()
+                    || (attempt.finished_ms.is_some()
+                        && attempt
+                            .ordinary_release
+                            .as_ref()
+                            .is_some_and(|intent| intent.acknowledgement.is_some()))
+                {
+                    return None;
+                }
+                let id = launch.id.clone();
+                match items.get(&id) {
+                    Some(item) if ordinary_item_ready(item, attempt.ordinary_release.is_some()) => {
+                        Some((id, ReleaseCandidate::OwnedItem(item, attempt)))
+                    }
+                    None if attempt.result.is_none()
+                        && matches!(launch.action, Action::Job { .. }) =>
+                    {
+                        Some((id, ReleaseCandidate::RefusedJob(launch)))
+                    }
+                    Some(_) | None => None,
+                }
+            })
+            .collect();
+        failures.retain(|id, _| candidates.contains_key(id));
+        for (id, candidate) in candidates {
             if failures
                 .get(&id)
                 .is_some_and(|failure| !failure.backoff.ready(now))
             {
                 continue;
             }
-            match release_refused_job(fleet, &launch) {
+            let (operation, result) = match candidate {
+                ReleaseCandidate::RefusedJob(launch) => {
+                    ("job refusal", release_refused_job(fleet, launch))
+                }
+                ReleaseCandidate::OwnedItem(item, attempt) => (
+                    "ordinary reference release",
+                    release_owned_item(fleet, item, attempt),
+                ),
+            };
+            match result {
                 Ok(()) => {
                     if failures.remove(&id).is_some() {
-                        log(format!("dogsled job refusal {id}: recovered"));
+                        log(format!("dogsled {operation} {id}: recovered"));
                     }
                 }
                 Err(error) => {
@@ -735,9 +780,9 @@ impl ReleaseRetries {
                         .get(&id)
                         .is_none_or(|failure| failure.logged_error != text);
                     let failure = failures.entry(id.clone()).or_default();
-                    failure.backoff.fail(now, &launch.id);
+                    failure.backoff.fail(now, &id);
                     if changed {
-                        log(format!("dogsled job refusal {id}: {text}"));
+                        log(format!("dogsled {operation} {id}: {text}"));
                         failure.logged_error = text;
                     }
                 }
@@ -756,74 +801,88 @@ pub(crate) fn release_owned(
 ) -> Result<()> {
     crate::work::settle_failed_jobs(fleet.ledger)?;
     crate::work::release_unstarted_jobs(fleet)?;
-    retries.release(fleet, now, |line| eprintln!("{line}"))?;
-    for job in crate::jobs::list(fleet.ledger)?
-        .iter()
-        .filter(|job| crate::jobs::terminal(job))
-    {
-        crate::items::job_finished(fleet.ledger, job)?;
-    }
-    for mut item in crate::items::list(fleet.ledger)? {
-        if item.kind == "job" && item.closed_ms.is_none() {
-            let host = crate::hosts::command_host(fleet, &item.host)?;
-            if !host.is_local() {
-                match fleet.remote::<crate::jobs::Job>(&host, &["job".into(), item.id.clone()]) {
-                    Ok(job)
-                        if job.id == item.id
-                            && job.host == item.host
-                            && crate::jobs::terminal(&job) =>
-                    {
-                        crate::items::job_finished(fleet.ledger, &job)?;
-                        item.closed_ms = job.ended_ms;
-                        item.job_ended_ms = job.ended_ms;
-                    }
-                    Ok(_) => (),
-                    Err(error) => eprintln!("dogsled job completion {}: {error}", item.id),
-                }
-            }
-        }
-        if item.closed_ms.is_none()
-            || item.resource_closed_ms.is_some()
-            || item.recovery.is_some()
-            || (item.dropped_ms.is_none()
-                && item.branch.as_ref().is_some_and(|branch| !branch.landed))
-        {
-            continue;
-        }
-        let result = release_owned_item(fleet, &item);
-        if let Err(error) = result {
-            eprintln!(
-                "dogsled ordinary reference release {}: awaiting origin reference release: {error}",
-                item.id
-            );
-        }
-    }
-    Ok(())
+    refresh_job_ends(fleet.ledger, now)?;
+    retries.release(fleet, now, |line| eprintln!("{line}"))
 }
 
-fn release_owned_item(fleet: &crate::hosts::Fleet, item: &crate::items::Item) -> Result<()> {
-    let Some(attempt) = crate::admissions::get(fleet.ledger, &item.id)? else {
-        return Ok(());
-    };
-    if attempt.unit.is_some() || attempt.placement.is_some() {
-        return Ok(());
-    }
-    let Some(launch) = attempt.launch else {
-        return Ok(());
-    };
-    let host = crate::hosts::command_host(fleet, &item.host)?;
-    let intent = if let Some(intent) = attempt.ordinary_release {
-        intent
-    } else {
-        if item.kind != "job" && (!item.native_done || item.reply.is_none()) {
-            return Ok(());
+fn refresh_job_ends(ledger: &Ledger, now: u64) -> Result<()> {
+    use crate::items::{job_needs_completion, jobs_finished};
+
+    let items = crate::items::list(ledger)?;
+    let hosts: std::collections::BTreeSet<_> = items
+        .iter()
+        .filter(|item| job_needs_completion(item))
+        .map(|item| item.host.as_str())
+        .collect();
+    let mut jobs = Vec::new();
+    for host in hosts {
+        if host == crate::hosts::LOCAL {
+            jobs.extend(
+                crate::jobs::list(ledger)?
+                    .into_iter()
+                    .filter(|job| job.host == host),
+            );
+        } else if let Some(peer) = crate::host_store::peer(ledger, host)?
+            && crate::observation::peers::cached_fresh(&peer, now)
+            && let Some(snapshot) = peer.snapshot
+        {
+            jobs.extend(snapshot.jobs.into_iter().filter(|job| job.host == host));
         }
+    }
+    jobs_finished(ledger, &jobs)
+}
+
+fn ordinary_item_ready(item: &crate::items::Item, has_intent: bool) -> bool {
+    item.closed_ms.is_some()
+        && item.resource_closed_ms.is_none()
+        && item.recovery.is_none()
+        && (item.dropped_ms.is_some() || item.branch.as_ref().is_none_or(|branch| branch.landed))
+        && if item.kind == "job" {
+            item.job_ended_ms.is_some()
+        } else {
+            has_intent || item.native_done_reply().is_some()
+        }
+}
+
+fn release_owned_item(
+    fleet: &crate::hosts::Fleet,
+    item: &crate::items::Item,
+    attempt: &work::Attempt,
+) -> Result<()> {
+    let Some(launch) = &attempt.launch else {
+        return Ok(());
+    };
+    if launch.host != item.host {
+        return Err(crate::unit_transport::conflict("origin item host changed"));
+    }
+    let verify_terminal = |terminal: &OrdinaryTerminal| {
+        if item.kind == "job"
+            && !matches!(terminal, OrdinaryTerminal::Job { job }
+                if crate::items::job_matches(item, job)
+                    && crate::jobs::terminal(job)
+                    && job.ended_ms == item.job_ended_ms)
+        {
+            return Err(crate::unit_transport::conflict(
+                "origin job terminal evidence changed",
+            ));
+        }
+        Ok(())
+    };
+    let intent = if let Some(intent) = &attempt.ordinary_release {
+        if &intent.certificate.launch != launch {
+            return Err(crate::unit_transport::conflict("origin launch changed"));
+        }
+        verify_terminal(&intent.certificate.terminal_evidence)?;
+        intent.clone()
+    } else {
+        let host = crate::hosts::command_host(fleet, &item.host)?;
         let evidence = fleet.ordinary_evidence(&host, &item.id)?;
-        if evidence.launch != launch {
+        if &evidence.launch != launch {
             return Err(crate::unit_transport::conflict(
                 "origin execution evidence changed",
             ));
         }
+        verify_terminal(&evidence.terminal_evidence)?;
         let retained = if item.kind == "job" {
             crate::watchdog::item_tail(fleet, item, &host)?
         } else {
@@ -831,7 +890,7 @@ fn release_owned_item(fleet: &crate::hosts::Fleet, item: &crate::items::Item) ->
                 .as_ref()
                 .map_or(String::new(), |reply| reply.text.clone())
         };
-        save_ordinary_intent(fleet.ledger, &launch, evidence.terminal_evidence, retained)?
+        save_ordinary_intent(fleet.ledger, launch, evidence.terminal_evidence, retained)?
     };
     acknowledge_ordinary_release(fleet, &intent, item.closed_ms)
 }
@@ -899,16 +958,17 @@ fn acknowledge_ordinary_release(
     finished: Option<u64>,
 ) -> Result<()> {
     let id = &intent.certificate.launch.id;
-    let host = crate::hosts::command_host(fleet, &intent.certificate.launch.host)?;
     if intent.acknowledgement.is_some()
         && crate::admissions::get(fleet.ledger, id)?
             .is_some_and(|attempt| attempt.finished_ms.is_some())
     {
         return Ok(());
     }
-    let acknowledgement = match &intent.acknowledgement {
-        Some(ack) => ack.clone(),
-        None => fleet.release_ordinary(&host, &intent.certificate)?,
+    let acknowledgement = if let Some(ack) = &intent.acknowledgement {
+        ack.clone()
+    } else {
+        let host = crate::hosts::command_host(fleet, &intent.certificate.launch.host)?;
+        fleet.release_ordinary(&host, &intent.certificate)?
     };
     crate::admissions::lock(fleet.ledger, id, || {
         let mut attempt = crate::admissions::get(fleet.ledger, id)?
@@ -925,13 +985,13 @@ fn acknowledge_ordinary_release(
             ));
         }
         saved.acknowledgement = Some(acknowledgement);
-        if attempt.finished_ms.is_none() {
-            attempt.finished_ms = finished.or(match &intent.certificate.terminal_evidence {
-                OrdinaryTerminal::Job { job } => job.ended_ms,
-                OrdinaryTerminal::Refused { finished_ms, .. } => Some(*finished_ms),
-                OrdinaryTerminal::Agent { closed_ms, .. } => Some(*closed_ms),
-            });
-        }
+        let earlier = attempt.finished_ms.or(finished);
+        attempt.finished_ms = match &intent.certificate.terminal_evidence {
+            // Legacy jobs may already have copied a pane-based closure to the admission.
+            OrdinaryTerminal::Job { job } => job.ended_ms,
+            OrdinaryTerminal::Refused { finished_ms, .. } => earlier.or(Some(*finished_ms)),
+            OrdinaryTerminal::Agent { closed_ms, .. } => earlier.or(Some(*closed_ms)),
+        };
         crate::admissions::put(fleet.ledger, id, &attempt)
     })
 }
@@ -1052,6 +1112,10 @@ impl<'a> RetentionEvidence<'a> {
 
 pub(crate) fn ordinary_released(source: RetentionEvidence<'_>, id: &str, now: u64) -> Result<bool> {
     let Some(release) = source.ordinary(id)? else {
+        // A sealed native close can prove completion even while references remain held.
+        if let Some(progress) = source.progress(id)? {
+            ordinary_progress_with_closure(source, id, progress)?;
+        }
         return Ok(false);
     };
     release.certificate.validate()?;
@@ -3378,6 +3442,105 @@ mod release_retry_tests {
         assert!(retries.failures.lock().unwrap().is_empty());
         assert_eq!(rig.attempts(), 3);
         assert_eq!(logs.len(), 3, "pruning does not claim recovery");
+    }
+
+    #[test]
+    fn ordinary_release_waits_for_terminal_job_proof_and_retries_only_when_due() {
+        let ledger = Ledger::temporary();
+        let shell = crate::shell::System::default();
+        let policy = crate::config::Policy::default();
+        let host = Host::local();
+        let fleet = Fleet::cold(&shell, &ledger, &policy, "/".into(), vec![host.clone()]);
+        let id = "legacy-job";
+        let mut job: crate::jobs::Job = serde_json::from_value(json!({
+            "id":id,"cmd":["true"],"cwd":"/","host":"local","owner":"owner","pane":"child",
+            "state":"working","started_ms":50
+        }))
+        .unwrap();
+        let launch = json!({
+            "id":id,"action":{"type":"job","cmd":["true"]},"host":"local","cwd":"/",
+            "owner":"owner","owner_host":crate::inbox::hostname()
+        });
+        crate::admissions::put_value(
+            &ledger,
+            id,
+            &json!({
+                "request":{"id":id,"action":launch["action"],"cwd":"/","owner":"owner",
+                    "owner_host":launch["owner_host"]},"host":host,"launch":launch,"finished_ms":60
+            }),
+        )
+        .unwrap();
+        crate::items::record(
+            &ledger,
+            crate::items::Item {
+                id: id.into(),
+                kind: "job".into(),
+                host: "local".into(),
+                pane: "child".into(),
+                owner_pane: "owner".into(),
+                created_ms: 40,
+                closed_ms: Some(60),
+                ..crate::items::Item::default()
+            },
+        )
+        .unwrap();
+        crate::job_store::put(&ledger, &job).unwrap();
+        let retries = ReleaseRetries::default();
+        let mut logs = Vec::new();
+        for now in [100, 101] {
+            refresh_job_ends(&ledger, now).unwrap();
+            retries
+                .release(&fleet, now, |line| logs.push(line))
+                .unwrap();
+        }
+        assert_eq!(logs, Vec::<String>::new());
+        assert!(retries.failures.lock().unwrap().is_empty());
+        assert!(crate::launch_store::release(&ledger, id).unwrap().is_none());
+
+        job.state = "idle".into();
+        job.ended_ms = Some(75);
+        crate::job_store::put(&ledger, &job).unwrap();
+        refresh_job_ends(&ledger, 102).unwrap();
+        let item = &crate::items::list(&ledger).unwrap()[0];
+        assert_eq!((item.closed_ms, item.job_ended_ms), (Some(75), Some(75)));
+        // The correlated job is terminal, but the launch receipt is temporarily unavailable.
+        retries
+            .release(&fleet, 102, |line| logs.push(line))
+            .unwrap();
+        assert_eq!(logs.len(), 1);
+        assert!(logs[0].contains("ordinary launch receipt missing"));
+        crate::launch_store::put_receipt(
+            &ledger,
+            id,
+            &json!({
+                "id":id,"host":"local","pane":"child","launch":launch
+            }),
+        )
+        .unwrap();
+        let next = 102 + crate::backoff::delay(1, id);
+        retries
+            .release(&fleet, next - 1, |line| logs.push(line))
+            .unwrap();
+        assert_eq!(logs.len(), 1);
+        assert!(crate::launch_store::release(&ledger, id).unwrap().is_none());
+        retries
+            .release(&fleet, next, |line| logs.push(line))
+            .unwrap();
+        assert_eq!(
+            logs[1],
+            "dogsled ordinary reference release legacy-job: recovered"
+        );
+        assert!(crate::launch_store::release(&ledger, id).unwrap().is_some());
+        let attempt = crate::admissions::get(&ledger, id).unwrap().unwrap();
+        assert_eq!(attempt.finished_ms, Some(75));
+        assert!(attempt.ordinary_release.unwrap().acknowledgement.is_some());
+        let (_, writes) = crate::store::transaction_counts();
+        retries
+            .release(&fleet, next + 1, |line| logs.push(line))
+            .unwrap();
+        assert_eq!(logs.len(), 2);
+        assert_eq!(crate::store::transaction_counts().1, writes);
+        std::fs::remove_dir_all(ledger.dir).unwrap();
     }
 
     #[test]

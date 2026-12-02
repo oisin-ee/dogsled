@@ -3364,6 +3364,9 @@ fn transient_ssh(error: &Error) -> bool {
 /// Owner-specific closure evidence remains distinct from unit settlement and resources.
 fn reconcile_finished(ledger: &Ledger) -> Result<()> {
     for item in items::list(ledger)? {
+        if items::job_needs_completion(&item) {
+            continue;
+        }
         let Some(closed) = item.closed_ms.filter(|_| item.resource_closed_ms.is_none()) else {
             continue;
         };
