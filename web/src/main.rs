@@ -14,6 +14,7 @@ mod decisions;
 mod end_state;
 mod files;
 mod highlight;
+mod host_meter;
 mod lead_work;
 mod metrics;
 mod model_picker;
