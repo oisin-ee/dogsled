@@ -3,6 +3,7 @@ inheritedBy:
   tag: javascript
 implicitInputs:
   - /package.json
+  - /packages/pi-dogsled/package.json
   - /pnpm-lock.yaml
   - /pnpm-workspace.yaml
   - /tsconfig.base.json

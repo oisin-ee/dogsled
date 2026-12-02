@@ -46,3 +46,6 @@ What the decisions need that does not exist yet:
 - Revision 1 (commit `28d02d9`): a writer's book that kept the current layout, with seven screens and budgets without a baseline.
 - Revision 2: rewritten from the owner's thesis, with measured baselines, ten screens, the removals and the decisions.
 - Revision 3: the owner's decisions, with a PRs tab and a Herdr control that names the machine.
+- After revision 3, `main` changed parts of the book. Read `plans/momokaya-app.md`, decision 19, before you draw from it.
+  #510 removed the "Landed in main" receipt and the decision card from a thread (screen G). #521 put Needs you at the
+  top of the list and grouped the Team tab (screens A and F).
