@@ -1,8 +1,8 @@
 # Dogsled as a momokaya-template app
 
 Status: approved, revision 4, 2026-12-02. The owner approved it in portal review `68561c4e`, with release-chain choice
-A. The SMTP sender (choice 2) is still open. W1 is drawn and waits for the owner's approval of the canvas. B1 is
-merged (#539, `af7c6a79`). No other unit started.
+A. The SMTP sender (choice 2) is still open. W1 is drawn; a reviewer checks each frame against `main`, and the owner can change any frame. B1 is merged
+(#539, `af7c6a79`). T1 is merged in momokaya-template (#81, `c08c6a73`); its release v1.10.0 is in acceptance.
 
 Correction, 2026-12-02: the first canvas copied the north-star book and put back two things that the owner removed in
 #510: the "Landed in main" receipt and the decision card in a thread. Decision 19 and the redrawn canvas replace it.
@@ -341,9 +341,10 @@ time: the gateway (G1, G2, I1) and the core and web shell (F1, F2, S1).
 
 ### G1. Gateway
 
-- First check: read `supabase-client-auth` 0.2.2 and GoTrue `v2.197.0` to learn whether sign-in works with an empty
-  publishable key behind Caddy. The bundle has no build-time addresses. If GoTrue needs the key, the gateway's 401
-  reply carries it, and the core passes it to the shell's Auth adapter.
+- First check, answered on 2026-12-02 from source: sign-in works with an empty publishable key. The crate
+  `supabase-client-auth` 0.2.2 only sends the key as an `apikey` header (`src/client.rs:71-103`), and no handler or
+  middleware of GoTrue `v2.197.0` reads that header. So the bundle needs no build-time value, and the gateway's 401
+  reply carries no key. Not verified: a live sign-in, which the check of this unit observes.
 - `apps/api/src/`: the forwarder of the design above, beside the sample greeting route. `apps/api/config/`: `[gateway]
   owners`, the entrance address, and the token path. The research note names the versions of `axum`, `reqwest` and
   `tokio-tungstenite` from `Cargo.lock`.
