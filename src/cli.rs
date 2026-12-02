@@ -329,7 +329,7 @@ pub enum Command {
         #[arg(long)]
         kind: portal_types::agents::EndTurnKind,
         /// The final reply the owner reads.
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         message: String,
         /// The form the owner answers, as JSON or the path of a JSON file. `ask` needs it,
         /// and the other kinds refuse it.
