@@ -123,11 +123,24 @@ impl ComposerState {
                         }
                     }
                     Err(failure) => {
-                        outbox.write().retain(|item| item.id != sent.id);
-                        // The text comes back unless the owner has started a new message.
                         if draft.peek().is_empty() && images.peek().is_empty() {
+                            outbox.write().retain(|item| item.id != sent.id);
                             draft.set(sent.text);
                             images.set(sent.images);
+                        } else {
+                            // Keep the new draft untouched. The failed text stays in history
+                            // for inspection or recall; it must never reenter the send queue.
+                            let mut pending = outbox.write();
+                            if let Some(item) = pending.iter_mut().find(|item| item.id == sent.id) {
+                                item.delivery = Delivery::Unconfirmed;
+                            } else {
+                                pending.push(Outgoing {
+                                    id: sent.id,
+                                    text: sent.message,
+                                    delivery: Delivery::Unconfirmed,
+                                    after: None,
+                                });
+                            }
                         }
                         error.set(Some(failure));
                     }
@@ -186,6 +199,8 @@ pub(crate) enum Delivery {
     Queued,
     /// The agent has the message and has not recorded it yet.
     Sent,
+    /// A failed send whose original text a newer draft must not displace.
+    Unconfirmed,
 }
 
 impl Delivery {
@@ -194,6 +209,7 @@ impl Delivery {
             Self::Sending => "Sending…",
             Self::Queued => "Queued",
             Self::Sent => "Sent",
+            Self::Unconfirmed => "Not confirmed",
         }
     }
 
@@ -204,6 +220,7 @@ impl Delivery {
                 "The agent is working. It reads this message when its current step ends."
             }
             Self::Sent => "The agent has this message. It shows here until the agent records it.",
+            Self::Unconfirmed => "Check the conversation before sending again.",
         }
     }
 }
@@ -1011,7 +1028,8 @@ fn AgentSession(
     let mut detail = use_context::<crate::app::LeadDetail>().0;
     let worker_view = root.is_none() && (row.is_some() || lead.is_some());
     let switch_pane = address.clone();
-    let switch_disabled = !matches!(&*metadata.read(), AgentMetadata::Present(_)) || switch_busy();
+    let switch_disabled =
+        details_delayed || !matches!(&*metadata.read(), AgentMetadata::Present(_)) || switch_busy();
     let placeholder = worker_view.then(|| "Message the worker…".to_owned());
     let completed: usize = todos
         .iter()
@@ -1085,9 +1103,11 @@ fn AgentSession(
     let wide = width() >= 1400;
     let decisions_open =
         !plan_open && (if wide { detail() } else { panel() }) == crate::app::LeadPanel::Decisions;
-    let decision_request = decisions_open.then(|| (address.clone(), decision_mark));
+    let decision_request = window()
+        .filter(|_| decisions_open)
+        .map(|epoch| (address.clone(), decision_mark, session.clone(), epoch));
     let decisions = use_resource(use_reactive(&decision_request, |request| async move {
-        if let Some((address, _)) = request.as_ref() {
+        if let Some((address, _, _, _)) = request.as_ref() {
             let result = api::decisions(address).await;
             Some((request, result))
         } else {
@@ -1202,7 +1222,7 @@ fn AgentSession(
                     on_change: move |on| {
                         let pane = switch_pane.clone();
                         async move {
-                            if switch_disabled || switch_busy() { return; }
+                            if delayed() || switch_disabled || switch_busy() { return; }
                             switch_busy.set(true);
                             action_error.set(None);
                             action_error.set(api::switch_agent(&pane, on).await.err());
@@ -1329,7 +1349,7 @@ fn AgentSession(
                                 crate::files::Files { state: files() }
                             }
                             TabContent { class: "detail-content", value: "decisions", index: 4usize,
-                                if decisions_open { Decisions { address: address.clone(), autonomous: autonomy_cause.is_some(), result: decision_result.clone() } }
+                                if decisions_open && details_delayed { p { "Waiting for {host} to load decisions." } } else if decisions_open { Decisions { address: address.clone(), autonomous: autonomy_cause.is_some(), result: decision_result.clone() } }
                             }
                         }
                     }
@@ -1351,7 +1371,7 @@ fn AgentSession(
                         crate::files::Files { state: files() }
                     }
                     TabContent { class: "decisions-tab", value: "decisions", index: 5usize,
-                        if decisions_open { Decisions { address: address.clone(), autonomous: autonomy_cause.is_some(), result: decision_result } }
+                        if decisions_open && details_delayed { p { "Waiting for {host} to load decisions." } } else if decisions_open { Decisions { address: address.clone(), autonomous: autonomy_cause.is_some(), result: decision_result } }
                     }
                 }
             }
@@ -1552,13 +1572,17 @@ fn pending_tab(
             reviews.is_none_or(|items| {
                 items
                     .iter()
-                    .any(|item| item.id == *id && item.decision.is_none())
+                    .any(|item| item.id == *id && item.pane == pane && item.decision.is_none())
             })
         })
         .map(review_tab)
         .or_else(|| {
             question
-                .filter(|id| questions.is_none_or(|items| items.iter().any(|item| item.id == *id)))
+                .filter(|id| {
+                    questions.is_none_or(|items| {
+                        items.iter().any(|item| item.id == *id && item.pane == pane)
+                    })
+                })
                 .map(question_tab)
         })
         .or_else(|| {
