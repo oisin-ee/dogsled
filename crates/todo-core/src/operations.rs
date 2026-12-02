@@ -123,41 +123,33 @@ pub(crate) fn legacy(items: Vec<String>) -> Result<TodoList, TodoError> {
     Ok(list)
 }
 
-const fn changes_nothing(request: &Request) -> bool {
-    request.contract.is_none() && request.description.is_none()
-}
-
 const fn arguments(request: &Request) -> Result<(), TodoError> {
-    let invalid = match request.op {
-        Operation::Init => request.parent.is_some() || request.task.is_some(),
-        Operation::Append => request.task.is_some(),
-        Operation::Start => {
-            request.items.is_some() || request.task.is_none() || request.start.is_some()
-        }
-        Operation::Update => {
-            request.items.is_some() || request.task.is_none() || changes_nothing(request)
-        }
-        Operation::Done | Operation::Drop => {
-            request.items.is_some()
-                || request.start.is_some()
-                || matches!((&request.parent, &request.task), (Some(_), None))
-        }
-        Operation::View => {
-            request.items.is_some()
-                || request.task.is_some()
-                || request.parent.is_some()
-                || request.start.is_some()
-        }
-    };
-    if invalid
-        || ((request.contract.is_some() || request.description.is_some())
-            && !matches!(request.op, Operation::Update))
-        || (request.evidence.is_some() && !matches!(request.op, Operation::Done))
-    {
-        Err(TodoError::InvalidRequest)
+    use Operation::{Append, Done, Drop, Init, Start, Update, View};
+
+    let op = request.op;
+    let has_update_fields = request.contract.is_some() || request.description.is_some();
+    let reason = if has_update_fields && !matches!(op, Update) {
+        "Top-level description and contract are accepted only by update"
+    } else if request.evidence.is_some() && !matches!(op, Done) {
+        "evidence is accepted only by done"
+    } else if request.items.is_some() && !matches!(op, Init | Append) {
+        "items are accepted only by init and append"
+    } else if request.task.is_some() && matches!(op, Init | Append | View) {
+        "task is accepted only by start, update, done, and drop"
+    } else if request.parent.is_some() && matches!(op, Init | View) {
+        "parent is accepted only by append, start, update, done, and drop"
+    } else if request.start.is_some() && !matches!(op, Init | Append | Update) {
+        "The start field is accepted only by init, append, and update"
+    } else if request.task.is_none() && matches!(op, Start | Update) {
+        "start and update require task"
+    } else if request.task.is_none() && request.parent.is_some() && matches!(op, Done | Drop) {
+        "done and drop require task when parent is set"
+    } else if matches!(op, Update) && !has_update_fields {
+        "update requires description or contract"
     } else {
-        Ok(())
-    }
+        return Ok(());
+    };
+    Err(TodoError::InvalidRequest(reason))
 }
 
 fn draft_item(
@@ -277,7 +269,9 @@ fn add(
             .iter()
             .any(|item| matches!(item, Item::Outcome { .. }))
     {
-        return Err(TodoError::InvalidRequest);
+        return Err(TodoError::InvalidRequest(
+            "Invalid arguments for todo operation; children accept string items only",
+        ));
     }
     let Created { tasks, keys } = create(items, context, offset)?;
     if let Some(parent) = &request.parent {
