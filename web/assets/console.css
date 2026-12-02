@@ -1755,7 +1755,7 @@ dogsled-read-edge { display: block; height: 1px; }
   font: inherit;
 }
 .console-provider .console-shell .model-trigger:hover { background: var(--console-selected); }
-.console-provider .console-shell .model-trigger > span:first-child {
+.console-provider .console-shell .model-trigger > span:not(.effort-ring) {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1808,11 +1808,24 @@ dogsled-read-edge { display: block; height: 1px; }
 .model-options [data-selected="true"] .repo-slug::before { content: "✓ "; color: var(--console-accent); }
 .model-options [data-highlighted="true"] { background: var(--console-line); }
 .model-scope { margin-inline-start: 8px; color: var(--console-muted); }
-.model-effort { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 10px; border-radius: 7px; background: var(--console-raised); color: var(--console-muted); }
-.model-effort:focus-within { outline: 2px solid var(--console-accent); outline-offset: -1px; }
-.model-effort select { color: var(--console-text); background: transparent; border: 0; font: inherit; }
-.model-effort select:focus-visible { outline: none; }
-.model-effort option { background: var(--console-panel); }
+.console-provider .console-shell .composer-select-menu {
+  position: absolute;
+  z-index: 20;
+  bottom: calc(100% + 6px);
+  inset-inline-start: 0;
+  width: max-content;
+  min-width: 100%;
+  max-width: min(18rem, 80vw);
+  max-height: 40dvh;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--console-line-strong);
+  border-radius: 10px;
+  background: var(--console-raised);
+  color: var(--console-text);
+}
+.console-provider .console-shell .composer-select-menu [data-disabled="true"] { color: var(--console-muted); }
+.console-provider .console-shell .model-trigger:focus-visible { outline: 2px solid var(--console-accent); }
 .console-provider .console-shell .model-readonly {
   min-width: 0;
   max-width: 240px;
