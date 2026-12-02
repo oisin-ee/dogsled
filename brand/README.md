@@ -5,12 +5,12 @@ The brand tokens are the only source of the app colors, the corner radius, the s
 | File | Contents |
 | --- | --- |
 | `palette.tokens.json` | The palette. The theme roles and the Android Material roles refer to it. |
-| `theme.tokens.json` | The light roles: background, surface, text, muted text, border, primary, on-primary, focus, error. |
+| `theme.tokens.json` | The light roles: background, surface, text, muted text, border, primary, on-primary, focus, error. The `portal` roles of the dark Dogsled console, which the web `console.css` reads as `--console-*`. |
 | `theme.dark.tokens.json` | The dark value of each role. |
 | `android-material.tokens.json` | The Material 3 color roles of the Android light theme. Only Android uses them. |
 | `android-material.dark.tokens.json` | The same roles for the Android dark theme. |
-| `size.tokens.json` | The radius and the spacing steps. |
-| `font.tokens.json` | The web system font stack and the iOS display-font name. |
+| `size.tokens.json` | The radius and the spacing steps, and the console radius and spacing scales. |
+| `font.tokens.json` | The web system font stack, the console font stacks, and the iOS display-font name. |
 
 `moon run brand:tokens` runs Style Dictionary. It writes the git-ignored `generated/` directory. Never edit `generated/`. Change a token, then run the task again.
 
