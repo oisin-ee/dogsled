@@ -156,8 +156,8 @@ fn model_picker_scrolls_and_selects_without_optimistically_changing_the_model() 
     assert!(html.contains(r#"aria-setsize="1000""#));
     assert!(!html.contains("Choice 999"));
     assert!(html.contains("Scoped"));
-    assert!(html.contains(r#"value="high""#));
-    assert!(!html.contains(r#"value="max""#));
+    assert!(html.contains(r#"aria-label="Effort: high""#));
+    assert!(!html.contains("<select"));
     // Scroll without touching the keyboard. A key jump updates the window through a
     // different handler and would pass even if mouse/touch scrolling stopped working.
     let scroll = |dom: &mut VirtualDom, top: f64| {

@@ -431,6 +431,9 @@ pub struct PromptBody {
 #[serde(deny_unknown_fields)]
 pub struct CreateLeadBody {
     pub repo: String,
+    /// A published fleet label. Omit for automatic placement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
     pub prompt: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<crate::models::ModelRef>,

@@ -17,6 +17,9 @@ pub(super) struct Delivery {
     pub thinking: Option<portal_types::models::ThinkingLevel>,
     pub validity: crate::jobs::Validity,
     pub host: String,
+    // Origin-only request intent for idempotent replay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_host: Option<String>,
     // Origin-only transport settings. Never sent to the peer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     route: Option<Route>,
@@ -49,7 +52,7 @@ pub(super) fn create(
     model: Option<portal_types::models::ModelRef>,
     thinking: Option<portal_types::models::ThinkingLevel>,
 ) -> std::result::Result<Started, Failure> {
-    let placed = place(context, slug, prompt, model, thinking)?;
+    let placed = place(context, slug, prompt, model, thinking, None)?;
     let delivery = crate::store::write(context.ledger, |tx| placed.record_in(tx))
         .map_err(|error| correlated(&placed.id, error))?;
     deliver(&context.launch_context(), &delivery)
@@ -63,6 +66,7 @@ pub(super) struct Placement {
     model: Option<portal_types::models::ModelRef>,
     thinking: Option<portal_types::models::ThinkingLevel>,
     floor: u64,
+    requested_host: Option<String>,
     host: String,
     route: Option<Route>,
 }
@@ -73,6 +77,7 @@ pub(super) fn place(
     prompt: &str,
     model: Option<portal_types::models::ModelRef>,
     thinking: Option<portal_types::models::ThinkingLevel>,
+    requested_host: Option<&str>,
 ) -> std::result::Result<Placement, Failure> {
     let invalid = |error| super::failure(FailureKind::Invalid, error);
     let unavailable = |error| super::failure(FailureKind::Unavailable, error);
@@ -86,9 +91,16 @@ pub(super) fn place(
     )
     .map_err(unavailable)?;
     let reports = fleet.reports().map_err(unavailable)?;
+    if let Some(label) = requested_host
+        && !reports.iter().any(|report| report.host.label == label)
+    {
+        return Err(invalid(Error::UnknownMachine(label.to_owned())));
+    }
     let evaluations: Vec<_> = reports
         .iter()
-        .filter(|report| report.reachable)
+        .filter(|report| {
+            report.reachable && requested_host.is_none_or(|label| label == report.host.label)
+        })
         .filter_map(|report| {
             report.headroom.clone().map(|mut score| {
                 // Leads consume no reservation or capacity. Keep placement's exact score
@@ -100,9 +112,10 @@ pub(super) fn place(
         })
         .collect();
     let selected = crate::plan::choose(&evaluations).ok_or_else(|| {
-        unavailable(Error::Invalid(
-            "no reachable fleet host has published headroom".into(),
-        ))
+        unavailable(Error::Invalid(requested_host.map_or_else(
+            || "no reachable fleet host has published headroom".into(),
+            |label| format!("host {label} is unreachable or has no published headroom"),
+        )))
     })?;
     let host = fleet.find(&selected.host).map_err(unavailable)?;
     let id = super::new_id();
@@ -120,6 +133,7 @@ pub(super) fn place(
         thinking,
         floor,
         host: host_label,
+        requested_host: requested_host.map(str::to_owned),
         route,
     })
 }
@@ -138,6 +152,7 @@ impl Placement {
             thinking: self.thinking,
             validity,
             host: self.host.clone(),
+            requested_host: self.requested_host.clone(),
             route: self.route.clone(),
         })
     }
@@ -176,6 +191,7 @@ fn send(
 ) -> std::result::Result<Started, Failure> {
     let args = ["lead".into(), "--input".into(), "-".into()];
     let wire = Delivery {
+        requested_host: None,
         route: None,
         ..delivery.clone()
     };
@@ -262,7 +278,11 @@ pub(super) fn peer(context: &CreateContext<'_>, input: &str) -> Result<serde_jso
     let delivery: Delivery = serde_json::from_str(input)?;
     super::checkout::validate(&delivery.repo, &delivery.prompt)?;
     crate::jobs::validate_id(&delivery.id)?;
-    if delivery.version != 1 || delivery.host.is_empty() || delivery.route.is_some() {
+    if delivery.version != 1
+        || delivery.host.is_empty()
+        || delivery.route.is_some()
+        || delivery.requested_host.is_some()
+    {
         return Err(Error::Invalid("unsupported lead delivery".into()));
     }
     let locks = context.ledger.child("lead-ingress");

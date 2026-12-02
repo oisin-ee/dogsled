@@ -174,28 +174,45 @@ pub(crate) fn ModelPicker(
     }
 }
 
-/// The selected model's thinking levels, as a native select beside the model.
+/// A compact listbox in the composer. The session or launch draft owns its value.
+#[component]
+pub(crate) fn ComposerSelect<T: Clone + PartialEq + 'static>(
+    label: &'static str,
+    display: String,
+    selected: ReadSignal<Option<T>>,
+    disabled: bool,
+    icon: Element,
+    on_change: EventHandler<T>,
+    children: Element,
+) -> Element {
+    use dioxus_primitives::select::{Select, SelectList, SelectTrigger};
+    rsx! {
+        Select::<T> { class: "model-picker", value: Some(selected), disabled,
+            on_value_change: move |value| { if let Some(value) = value { on_change.call(value); } },
+            SelectTrigger { class: "model-trigger", aria_label: "{label}: {display}", title: "{label}: {display}",
+                {icon} span { "{display}" } dioxus_icons::lucide::ChevronDown { size: 12 }
+            }
+            SelectList { class: "composer-select-menu", aria_label: label, {children} }
+        }
+    }
+}
+
 #[component]
 pub(crate) fn EffortSelect(
     levels: Vec<ThinkingLevel>,
-    selected_level: Option<ThinkingLevel>,
+    selected_level: ReadSignal<Option<ThinkingLevel>>,
     busy: bool,
     on_change: EventHandler<SettingsChange>,
 ) -> Element {
-    let effort = selected_level.map_or("Pi default", ThinkingLevel::as_str);
+    use crate::components::select::SelectOption;
+    let effort = selected_level().map_or("Pi default", ThinkingLevel::as_str);
     rsx! {
-        label { class: "model-effort", title: "Effort: {effort}",
-            span { class: "effort-ring", "data-level": effort, aria_hidden: "true" }
-            select { aria_label: "Effort", disabled: busy || levels.is_empty(), value: effort,
-                onchange: { let levels = levels.to_vec(); move |event| {
-                    if let Some(thinking) = levels.iter().copied().find(|level| level.as_str() == event.value()) {
-                        on_change.call(SettingsChange { model: None, thinking: Some(thinking) });
-                    }
-                } },
-                if selected_level.is_none() { option { value: "Pi default", selected: true, disabled: true, "Pi default" } }
-                for level in levels.iter().copied() {
-                    option { value: level.as_str(), selected: Some(level) == selected_level, "{level.as_str()}" }
-                }
+        ComposerSelect::<ThinkingLevel> { label: "Effort", display: effort, selected: selected_level,
+            disabled: busy || levels.is_empty(),
+            icon: rsx! { span { class: "effort-ring", "data-level": effort, aria_hidden: "true" } },
+            on_change: move |thinking| on_change.call(SettingsChange { model: None, thinking: Some(thinking) }),
+            for (index, level) in levels.into_iter().enumerate() {
+                SelectOption::<ThinkingLevel> { key: "{level.as_str()}", index, value: level, text_value: level.as_str(), "{level.as_str()}" }
             }
         }
     }

@@ -718,6 +718,7 @@ async fn create_lead(
             &body.prompt,
             body.model,
             body.thinking,
+            body.host.as_deref(),
         )?
         .view()
         .map_err(AcceptFailure::Store)
@@ -1361,20 +1362,43 @@ mod tests {
             views: crate::observation::Domains::from([("hosts".into(), json!({"data":[{
                 "id":"local", "label":"local", "service":"running", "reachable":true,
                 "jobs":[], "headroom":{"host":"local","headroom":5.0,"eligible":true,"live_agents":0}
+            },{
+                "id":"peer-id", "label":"peer", "target":"dev@peer", "service":"running", "reachable":true,
+                "jobs":[], "headroom":{"host":"peer-id","headroom":1.0,"eligible":false,"live_agents":3}
+            },{
+                "id":"down", "label":"down", "service":"down", "reachable":false, "jobs":[]
             }],"gaps":[]}))]).into(),
             gaps: vec![],
         }).unwrap();
         let mut server = ipc::Server::new(&state.web.dir).unwrap();
         server.bind(publisher.subscribe()).unwrap();
-        let input = r#"{"repo":"owner/repo","prompt":"first"}"#;
+        for (host, expected) in [
+            ("missing", StatusCode::BAD_REQUEST),
+            ("down", StatusCode::SERVICE_UNAVAILABLE),
+        ] {
+            let input = json!({"repo":"owner/repo","prompt":"first","host":host});
+            let (status, error) = post_lead(state.clone(), &input.to_string()).await;
+            assert_eq!(status, expected, "{error}");
+        }
+        let input = r#"{"repo":"owner/repo","prompt":"first","host":"peer"}"#;
         let (status, accepted) = post_lead(state.clone(), input).await;
         assert_eq!(status, StatusCode::ACCEPTED, "{accepted}");
         assert_eq!(accepted["state"], "accepted");
         assert_eq!(accepted["revision"], 1);
         assert!(accepted["address"].is_null());
         assert!(accepted.get("prompt").is_none());
+        let id = accepted["id"].as_str().unwrap();
+        assert_eq!(
+            crate::job_store::selection(&state.web, id)
+                .unwrap()
+                .as_deref(),
+            Some("peer")
+        );
         drop(server);
         assert_eq!(post_lead(state.clone(), input).await, (status, accepted));
+        let (status, _) =
+            post_lead(state.clone(), r#"{"repo":"owner/repo","prompt":"first"}"#).await;
+        assert_eq!(status, StatusCode::CONFLICT);
         let (status, _) = post_lead(state, r#"{"repo":"owner/repo","prompt":"second"}"#).await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert!(shell.calls.lock().unwrap().is_empty());
