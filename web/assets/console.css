@@ -1954,10 +1954,6 @@ dogsled-read-edge { display: block; height: 1px; }
 .console-provider .console-shell .inbox-kind .end-state {
   align-self: center;
 }
-.console-provider .console-shell .inbox-actions {
-  display: flex;
-  padding: 0 12px 10px;
-}
 
 /* Team pips: green dot running, yellow square needs you, indigo ring done, grey ring idle. */
 .console-provider .console-shell .team-pips {

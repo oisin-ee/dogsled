@@ -1147,7 +1147,6 @@ pub(crate) fn NeedsYou(
                             let age = age(item.age_ms.saturating_add(elapsed_ms));
                             let owner = agent.row.address();
                             let prompt_address = address.clone();
-                            let answer_pick = item.selection.clone();
                             let is_lead = owner.as_ref() == Some(&address);
                             let reachable = reachable && !delayed.contains(&address.host);
                             let options = agents.iter().find(|agent| agent.host == address.host && agent.pane == address.pane)
@@ -1184,24 +1183,6 @@ pub(crate) fn NeedsYou(
                                                 }
                                             }
                                         },
-                                    }
-                                    if kind == InboxKind::Question {
-                                        {
-                                            let address = prompt_address.clone();
-                                            let picked = answer_pick.clone();
-                                            rsx! {
-                                                div { class: "inbox-actions",
-                                                    Button { variant: ButtonVariant::Secondary, r#type: "button", "data-part": "answer",
-                                                        onclick: move |_| {
-                                                            selected.set(Some(address.clone()));
-                                                            selection.set(Some(picked.clone()));
-                                                            panel.set(LeadPanel::Chat);
-                                                        },
-                                                        "Answer"
-                                                    }
-                                                }
-                                            }
-                                        }
                                     }
                                     if kind == InboxKind::Prompt && !options.is_empty() {
                                         div { class: "inbox-keys",
