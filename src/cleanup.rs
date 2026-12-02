@@ -515,6 +515,7 @@ fn missing(path: &str) -> bool {
 
 /// The `kind` of a worktree entry whose directory remains but that Git can no longer remove.
 pub const UNLINKED: &str = "unlinked";
+const STALE_REGISTRATION: &str = "stale_registration";
 
 fn unlinked_reason(tree: &Tree, prunable: Option<bool>) -> Option<&'static str> {
     crate::worktree::unlinked_reason(&tree.path, prunable)
@@ -569,6 +570,7 @@ fn repositories(
                 true,
             );
             if tree.identity.is_some() {
+                stale.kind = Some(STALE_REGISTRATION.into());
                 stale.tree = Some(tree.clone());
             }
             plan.entries.push(stale);
@@ -2064,6 +2066,7 @@ fn vanished(node: &Node<'_>, tree: &Tree) -> Option<Entry> {
                 "removed during the survey; drops the stale registration".into(),
                 true,
             );
+            vanished.kind = Some(STALE_REGISTRATION.into());
             vanished.tree = Some(tree.clone());
             vanished
         })
@@ -2179,6 +2182,14 @@ pub fn forget_matching(ledger: &Ledger, tree: &Tree) -> Result<()> {
     })
 }
 
+fn forget_absent(node: &Node<'_>, tree: &Tree) -> Result<Outcome> {
+    forget_matching(node.ledger, tree)?;
+    Ok(Outcome::Done(format!(
+        "{} was already removed; dropped its registration",
+        tree.path
+    )))
+}
+
 fn remove_tree(
     guard: &crate::worktree::Guard,
     node: &Node<'_>,
@@ -2193,14 +2204,7 @@ fn remove_tree(
     let (held, evidence) = match validate_tree(guard, node, tree)? {
         Recheck::Removable(held, evidence) => (held, evidence),
         Recheck::Refused(reason) => return Ok(Outcome::Skipped(reason)),
-        Recheck::Gone => {
-            // Another actor removed it after the survey. The goal holds; reconcile the record.
-            forget_matching(node.ledger, tree)?;
-            return Ok(Outcome::Done(format!(
-                "{} was already removed; dropped its registration",
-                tree.path
-            )));
-        }
+        Recheck::Gone => return forget_absent(node, tree),
     };
     let linked = crate::worktree::Linked {
         checkout: tree.repo.clone().into(),
@@ -2501,7 +2505,19 @@ fn apply_scoped(
             node.shell,
             node.ledger,
             Path::new(&tree.repo),
-            |guard| remove_tree(guard, node, tree, scope),
+            |guard| {
+                // A stale registration is never an instruction to remove a checkout.
+                if requested.kind.as_deref() == Some(STALE_REGISTRATION) {
+                    if !gone(guard, node.shell, tree) {
+                        return Ok(Outcome::Skipped(format!(
+                            "refuse {}: cannot verify checkout absence; kept its registration",
+                            tree.path
+                        )));
+                    }
+                    return forget_absent(node, tree);
+                }
+                remove_tree(guard, node, tree, scope)
+            },
         );
     }
     if matches!(requested.class.as_str(), "disk" | "processes") {
