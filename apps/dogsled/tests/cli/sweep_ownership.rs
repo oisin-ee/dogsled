@@ -124,6 +124,7 @@ fn push_work(repo: &Path, tree: &Path, branch: &str) {
 
 fn child(name: &str, closed: bool) -> (Rig, PathBuf, PathBuf) {
     let (rig, repo) = repository(name);
+    rig.reserve_request("child-request", "w1:p1", false);
     let (code, prepared) = rig.json(&[
         "host",
         "prepare",
@@ -142,7 +143,8 @@ fn child(name: &str, closed: bool) -> (Rig, PathBuf, PathBuf) {
         "action":{"type":"agent","kind":"pi","name":"child","message":"work"},
         "host":"local", "cwd":tree, "pane":prepared["pane_id"],
         "terminal":prepared["terminal_id"], "workspace":prepared["workspace_id"],
-        "workspace_name":"child", "owner":"w1:p1", "preparation_protocol":1,
+        "workspace_name":"child", "owner":"w1:p1", "owner_host":"origin",
+        "preparation_protocol":1,
         "preparation":prepared["binding"]});
     let (code, launched) = rig.json(&["host", "launch", "--request", &request.to_string()]);
     assert_eq!(code, 0, "{launched}");
