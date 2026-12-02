@@ -719,15 +719,13 @@ impl<'a> Fleet<'a> {
                         .with_diagnostic(diagnostic),
                 );
             }
-            let refusal = serde_json::from_str::<serde_json::Value>(&out.stdout)
-                .ok()
-                .and_then(|v| {
-                    v["code"]
-                        .as_str()
-                        .and_then(crate::error::Refusal::from_code)
-                });
-            let detail = serde_json::from_str::<serde_json::Value>(&out.stdout)
-                .ok()
+            let value = serde_json::from_str::<serde_json::Value>(&out.stdout).ok();
+            let refusal = value
+                .as_ref()
+                .and_then(|v| v["code"].as_str())
+                .and_then(crate::error::Refusal::from_code);
+            let detail = value
+                .as_ref()
                 .and_then(|v| v["error"].as_str().map(str::to_owned))
                 .unwrap_or_else(|| out.stderr.trim().to_owned());
             record_ssh_detail(&host.label, &format!("exit {}: {detail}", out.status));
@@ -736,13 +734,25 @@ impl<'a> Fleet<'a> {
                 failure: Failure::of_ssh(out.status, &out.stderr),
                 refusal,
             };
-            let value = serde_json::from_str::<serde_json::Value>(&out.stdout).ok();
             let diagnostic = crate::diagnostic::Diagnostic::remote(
                 value.as_ref().and_then(|v| v.get("diagnostic")),
                 args,
                 Some(out.status),
                 &host.label,
             );
+            if operation == crate::diagnostic::Operation::Close {
+                return Err(
+                    if matches!(
+                        refusal,
+                        Some(crate::error::Refusal::CloseBusy | crate::error::Refusal::CloseHeld)
+                    ) && !diagnostic.context.holders.is_empty()
+                    {
+                        error.with_diagnostic(diagnostic)
+                    } else {
+                        error
+                    },
+                );
+            }
             if operation == crate::diagnostic::Operation::Other
                 && value.as_ref().is_none_or(|v| v.get("diagnostic").is_none())
             {

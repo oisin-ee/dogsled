@@ -273,6 +273,52 @@ fn mcp_disconnect_finishes_preservation_and_owner_retry_replays_the_result() {
 }
 
 #[test]
+fn close_replays_saved_result_by_id_name_and_pane() {
+    let (rig, tree) = close_rig("close-replay");
+    fs::write(tree.join("work"), "unmerged\n").unwrap();
+    git(&tree, &["add", "work"]);
+    git(&tree, &["commit", "-q", "-m", "unmerged work"]);
+    panes(&rig, "idle", &tree);
+    item(&rig, "local");
+    let (code, closed) = rig.json(&["close", "worker"]);
+    assert_eq!(code, 0, "{closed}");
+    assert_eq!(closed["already_closed"], false);
+    assert_eq!(closed["retained_branch"]["name"], "feat/x");
+    assert!(closed["recovery"]["id"].is_string(), "{closed}");
+    assert_eq!(rig.log("hook.log").lines().count(), 1);
+    let herdr = rig.log("herdr.log");
+    for target in ["i1", "worker", "w2:p1"] {
+        let (code, replay) = rig.json(&["close", target]);
+        assert_eq!(code, 0, "{replay}");
+        assert_eq!(replay["already_closed"], true);
+        for field in ["pane", "retained_branch", "recovery"] {
+            assert_eq!(replay[field], closed[field], "{target}: {field}");
+        }
+    }
+    let text = rig.run(&["close", "worker"]);
+    assert!(text.status.success(), "{text:?}");
+    assert!(
+        String::from_utf8_lossy(&text.stdout).contains("pane w2:p1 on local was already closed")
+    );
+    assert_eq!(rig.log("hook.log").lines().count(), 1);
+    assert_eq!(
+        rig.log("herdr.log"),
+        herdr,
+        "replay must not check or close a pane"
+    );
+
+    // An open replacement owns the pane name, not the closed item.
+    let former = rig.items()[0].clone();
+    rig.put_items(
+        &json!([former, {"id":"replacement","kind":"agent","host":"local",
+        "pane":"w2:p1","owner_pane":"w1:p1","created_ms":2,"closed_ms":null}]),
+    );
+    let (code, refused) = rig.json(&["close", "w2:p1"]);
+    assert_eq!(code, 2, "{refused}");
+    assert_eq!(refused["code"], "CLOSE_PANE_MISSING");
+}
+
+#[test]
 fn close_runs_teardown_removes_the_worktree_and_deletes_an_integrated_branch() {
     let (rig, tree) = close_rig("close-worktree");
     advance_main(&rig);
@@ -447,6 +493,53 @@ esac
     assert!(tree.exists());
 }
 
+#[test]
+fn peer_close_refusal_keeps_only_valid_holder_fields() {
+    let (rig, _) = close_rig("close-peer-held");
+    rig.peer();
+    item(&rig, "8103");
+    rig.put("remote-close.json", &json!({
+        "code": "CLOSE_HELD",
+        "error": "UNTRUSTED peer text",
+        "diagnostic": {
+            "version": 1,
+            "operation": "close",
+            "cause": "checkout_held",
+            "host": "UNTRUSTED peer host",
+            "context": {
+                "holders": [
+                    {"kind": "job", "job": "peer-job", "pane": "UNTRUSTED pane", "text": "UNTRUSTED holder text"},
+                    {"kind": "UNTRUSTED kind", "job": "bogus"}
+                ]
+            }
+        }
+    }));
+    rig.script(
+        "ssh",
+        r#"#!/bin/sh
+case "$*" in
+  *'host snapshot'*) cat "$RIG/remote.json" ;;
+  *'host close '*) cat "$RIG/remote-close.json"; exit 2 ;;
+  *) echo unexpected >&2; exit 2 ;;
+esac
+"#,
+    );
+    let _publisher = super::observation::resolved(&rig);
+    let (code, error) = rig.json(&["close", "w2:p1", "--host", "8103"]);
+    assert_eq!(code, 2, "{error}");
+    assert_eq!(
+        error["diagnostic"]["context"]["holders"],
+        json!([{"kind":"job","job":"peer-job"}])
+    );
+    assert!(
+        error["error"]
+            .as_str()
+            .unwrap()
+            .contains("job peer-job: run `dogsled stop peer-job`")
+    );
+    assert!(!error.to_string().contains("UNTRUSTED"), "{error}");
+}
+
 /// This fixture has no ancestry under fake Herdr's shell (pid 10), and leads its own
 /// process group. Only its inherited pane/server identity can attribute it to the agent.
 /// macOS returns no environment for Apple platform binaries such as `/bin/sleep`, and kills
@@ -529,6 +622,77 @@ fn detached_foreign_tool_refuses_close_with_its_pid() {
     assert!(tree.exists());
     assert!(!rig.log("herdr.log").contains("workspace close"));
     assert_eq!(rig.log("hook.log"), "");
+}
+
+#[test]
+fn close_holds_name_the_job_and_foreign_process_commands() {
+    let (rig, tree) = close_rig("close-next-commands");
+    advance_main(&rig);
+    panes(&rig, "idle", &tree);
+    item(&rig, "local");
+    rig.put_job(
+        "checkout-job",
+        &json!({
+            "id":"checkout-job", "cmd":["true"], "cwd":tree,
+            "host":"local", "owner":"w1:p1", "pane":"w3:p1", "state":"working"
+        }),
+    );
+    let mut process = detached_tool(&rig, &tree, false);
+    let pid = process.child_mut().id();
+    let (code, refused) = rig.json(&["close", "w2:p1"]);
+    assert_eq!(code, 2, "{refused}");
+    assert_eq!(refused["code"], "CLOSE_HELD");
+    let error = refused["error"].as_str().unwrap();
+    assert!(
+        error.contains("job checkout-job: run `dogsled stop checkout-job`"),
+        "{error}"
+    );
+    assert!(
+        error.contains(&format!(
+            "process {pid}: run `dogsled run --host local -- ps -o pid,etime,command -p {pid}`"
+        )),
+        "{error}"
+    );
+    assert!(tree.exists());
+    assert_eq!(rig.log("hook.log"), "");
+}
+
+#[test]
+fn close_records_three_stage_starts_and_loads_legacy_operations() {
+    let (rig, tree) = close_rig("close-stage-times");
+    advance_main(&rig);
+    panes(&rig, "idle", &tree);
+    item(&rig, "local");
+    fs::write(rig.dir.join("hook-fails"), "").unwrap();
+    let output = rig.run(&["close", "w2:p1"]);
+    assert_eq!(output.status.code(), Some(2));
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(text.contains("stage TeardownEntered started "), "{text}");
+    let operations = rig.state(&["preservation-operations"]);
+    let saved = operations.as_object().unwrap().values().next().unwrap();
+    let stages = saved["stage_started_ms"].as_object().unwrap();
+    assert_eq!(stages.len(), 3, "{saved}");
+    let time = |stage: &str| stages.get(stage).and_then(Value::as_u64).unwrap();
+    assert!(time("intent") <= time("captured"));
+    assert!(time("captured") <= time("teardown_entered"));
+
+    // Recreate revision 15 with an entered teardown whose outcome was not recorded.
+    rig.database()
+        .execute_batch(
+            "DROP TABLE close_stage_times;
+        UPDATE store_revision SET revision = 15;
+        UPDATE host_operations_entries SET blocker = NULL;",
+        )
+        .unwrap();
+    let operations = rig.state(&["preservation-operations"]);
+    let legacy = operations.as_object().unwrap().values().next().unwrap();
+    assert_eq!(legacy["id"], saved["id"]);
+    assert_eq!(legacy["stage"], "teardown_entered");
+    assert!(legacy.get("stage_started_ms").is_none(), "{legacy}");
+    let output = rig.run(&["close", "w2:p1"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown teardown outcome"));
+    assert_eq!(rig.log("hook.log").lines().count(), 1);
 }
 
 #[test]

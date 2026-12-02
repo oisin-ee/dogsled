@@ -1,4 +1,4 @@
-//! Credential-safe launch and placement diagnostics. Peer text never becomes a message.
+//! Credential-safe operation diagnostics. Peer text never becomes a message.
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -10,6 +10,7 @@ pub enum Operation {
     Checkout,
     Launch,
     Reserve,
+    Close,
     Other,
 }
 
@@ -20,6 +21,7 @@ impl Operation {
             Some("checkout") => Self::Checkout,
             Some("launch") => Self::Launch,
             Some("reserve" | "placement-finished") => Self::Reserve,
+            Some("close") => Self::Close,
             _ => Self::Other,
         }
     }
@@ -53,6 +55,7 @@ pub enum Cause {
     PaneUnavailable,
     PaneIdentityMismatch,
     PaneBusy,
+    CheckoutHeld,
     WorkspaceUnavailable,
     BranchInvalid,
     ProfileInvalid,
@@ -83,6 +86,7 @@ impl Cause {
                 | Self::CloneFailed
                 | Self::SetupFailed
                 | Self::OutcomeUnrecorded
+                | Self::CheckoutHeld
                 | Self::Unavailable
         )
     }
@@ -125,6 +129,7 @@ impl Cause {
             Self::PaneUnavailable => "launch pane or terminal identity is unavailable",
             Self::PaneIdentityMismatch => "launch terminal changed; refusing to take it over",
             Self::PaneBusy => "pane is busy or belongs to another agent; refusing to take it over",
+            Self::CheckoutHeld => "checkout is held",
             Self::WorkspaceUnavailable => "caller workspace name or root pane is unavailable",
             Self::BranchInvalid => "requested branch name is invalid",
             Self::ProfileInvalid => "agent profile is invalid or incompatible with the launch",
@@ -186,6 +191,7 @@ impl Cause {
             Self::PaneUnavailable => "pane_unavailable",
             Self::PaneIdentityMismatch => "pane_identity_mismatch",
             Self::PaneBusy => "pane_busy",
+            Self::CheckoutHeld => "checkout_held",
             Self::WorkspaceUnavailable => "workspace_unavailable",
             Self::BranchInvalid => "branch_invalid",
             Self::ProfileInvalid => "profile_invalid",
@@ -224,6 +230,122 @@ pub enum Occupancy {
     OpenWorkspace,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HolderKind {
+    Process,
+    Job,
+    Pane,
+    Lead,
+    Caller,
+    Launch,
+    Lock,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Holder {
+    pub kind: HolderKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane: Option<String>,
+}
+
+impl Holder {
+    pub fn new(kind: HolderKind) -> Self {
+        Self {
+            kind,
+            pid: None,
+            job: None,
+            pane: None,
+        }
+    }
+
+    pub fn pane(kind: HolderKind, pane: &str) -> Self {
+        Self {
+            pane: Some(pane.into()),
+            ..Self::new(kind)
+        }
+    }
+
+    fn remote(value: &serde_json::Value) -> Option<Self> {
+        let kind = serde_json::from_value(value.get("kind")?.clone()).ok()?;
+        Some(Self {
+            kind,
+            pid: value["pid"]
+                .as_u64()
+                .and_then(|n| i32::try_from(n).ok())
+                .filter(|&n| n > 0)
+                .map(i32::unsigned_abs),
+            job: value["job"]
+                .as_str()
+                .filter(|id| safe_id(id) && crate::jobs::validate_id(id).is_ok())
+                .map(str::to_owned),
+            pane: value["pane"]
+                .as_str()
+                .filter(|id| pane_id(id))
+                .map(str::to_owned),
+        })
+    }
+
+    fn next_action(&self, f: &mut fmt::Formatter<'_>, host: &str) -> fmt::Result {
+        let host = crate::shell::quote(host);
+        let kind = match self.kind {
+            HolderKind::Process => "process",
+            HolderKind::Job => "job",
+            HolderKind::Pane => "pane",
+            HolderKind::Lead => "lead",
+            HolderKind::Caller => "caller",
+            HolderKind::Launch => "launch",
+            HolderKind::Lock => "lock",
+            HolderKind::Other => "other holder",
+        };
+        if self.kind == HolderKind::Job
+            && let Some(job) = &self.job
+        {
+            let separator = if job.starts_with('-') { "-- " } else { "" };
+            return write!(f, "job {job}: run `dogsled stop {separator}{job}`");
+        }
+        if self.kind == HolderKind::Process
+            && let Some(pid) = self.pid
+        {
+            return write!(
+                f,
+                "process {pid}: run `dogsled run --host {host} -- ps -o pid,etime,command -p {pid}`"
+            );
+        }
+        if let Some(pane) = &self.pane {
+            let name = if self.kind == HolderKind::Pane {
+                ""
+            } else {
+                kind
+            };
+            let prefix = if name.is_empty() { "" } else { " " };
+            return write!(
+                f,
+                "{name}{prefix}pane {pane}: run `dogsled read {pane} --host {host}`"
+            );
+        }
+        write!(f, "{kind}: run `dogsled doctor --host {host}`")
+    }
+}
+
+fn pane_id(value: &str) -> bool {
+    value.len() <= 64
+        && value
+            .strip_prefix('w')
+            .and_then(|id| id.split_once(":p"))
+            .is_some_and(|(workspace, pane)| {
+                !workspace.is_empty()
+                    && workspace.bytes().all(|b| b.is_ascii_alphanumeric())
+                    && !pane.is_empty()
+                    && pane.bytes().all(|b| b.is_ascii_alphanumeric())
+            })
+}
+
 /// No origins, command output, prompts, or scripts are permitted in this context.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -240,6 +362,8 @@ pub struct Context {
     pub occupancy: Option<Occupancy>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub new_worktree_removed: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holders: Vec<Holder>,
 }
 
 impl Context {
@@ -248,9 +372,7 @@ impl Context {
             branch: branch.filter(|s| safe_ref(s)).map(str::to_owned),
             base: base.filter(|s| safe_ref(s)).map(str::to_owned),
             workspace: workspace.filter(|s| safe_path(s)).map(str::to_owned),
-            directory: None,
-            occupancy: None,
-            new_worktree_removed: false,
+            ..Self::default()
         }
     }
 
@@ -344,6 +466,17 @@ impl Diagnostic {
         }
     }
 
+    pub fn close(cause: Cause, holders: Vec<Holder>) -> Self {
+        Self::new(
+            Operation::Close,
+            cause,
+            Context {
+                holders,
+                ..Context::default()
+            },
+        )
+    }
+
     /// Project every peer failure into a typed envelope. No source text enters it.
     pub fn for_error(error: &crate::error::Error, args: &[String]) -> Self {
         use crate::error::{Error, Refusal};
@@ -378,8 +511,25 @@ impl Diagnostic {
         self
     }
 
+    fn decode_close(value: &serde_json::Value) -> Option<Self> {
+        let mut diagnostic: Self = serde_json::from_value(serde_json::json!({
+            "version": value["version"],
+            "operation": value["operation"],
+            "cause": value["cause"],
+            "context": {},
+        }))
+        .ok()?;
+        diagnostic.context.holders = value["context"]["holders"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Holder::remote)
+            .collect();
+        Some(diagnostic)
+    }
+
     /// Operation, status, and correlation come from this invocation, never the peer.
-    /// Invalid or unknown envelopes are discarded as a whole, including their context.
+    /// Close imports only allowlisted holder fields; other envelopes require valid context.
     pub fn remote(
         value: Option<&serde_json::Value>,
         args: &[String],
@@ -399,7 +549,13 @@ impl Diagnostic {
                     .filter(|s| safe_id(s))
                     .map(str::to_owned)
             });
-        let decoded = value.and_then(|v| serde_json::from_value::<Self>(v.clone()).ok());
+        let decoded = value.and_then(|v| {
+            if operation == Operation::Close {
+                Self::decode_close(v)
+            } else {
+                serde_json::from_value::<Self>(v.clone()).ok()
+            }
+        });
         let valid = decoded.filter(|d| {
             d.version == 1
                 && d.operation == operation
@@ -418,6 +574,7 @@ impl Diagnostic {
                         d.cause,
                         Cause::CheckoutIdentityMismatch | Cause::CloneFailed | Cause::SetupFailed
                     ),
+                    Operation::Close => matches!(d.cause, Cause::PaneBusy | Cause::CheckoutHeld),
                     Operation::Launch | Operation::Reserve | Operation::Other => false,
                 }
                 || (d.version == 1
@@ -452,6 +609,9 @@ impl Diagnostic {
                     .map(|p| p[1].as_str())
             };
             let mut context = Context::new(arg("--branch"), arg("--base"), arg("--path"));
+            if operation == Operation::Close {
+                context.holders = diagnostic.context.holders;
+            }
             context.occupancy = diagnostic.context.occupancy;
             context.new_worktree_removed = diagnostic.context.new_worktree_removed;
             // A launch's cwd is already mapped by the origin. Never import a peer path.
@@ -473,6 +633,16 @@ impl Diagnostic {
 
 impl fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.operation == Operation::Close && !self.context.holders.is_empty() {
+            let host = self.host.as_deref().unwrap_or(crate::hosts::LOCAL);
+            for (index, holder) in self.context.holders.iter().enumerate() {
+                if index > 0 {
+                    write!(f, "; ")?;
+                }
+                holder.next_action(f, host)?;
+            }
+            return Ok(());
+        }
         let message = self.cause.message();
         let code = self.cause.code();
         if self.cause != Cause::Unavailable
@@ -483,6 +653,7 @@ impl fmt::Display for Diagnostic {
                 Operation::Checkout => "checkout",
                 Operation::Launch => "launch",
                 Operation::Reserve => "placement",
+                Operation::Close => "close",
                 Operation::Other => "operation",
             };
             write!(f, "{host} refused the {operation}: {code}: ")?;
@@ -608,5 +779,19 @@ mod tests {
         let diagnostic = Diagnostic::remote(Some(&value), &args, Some(2), "netcup");
         assert_eq!(diagnostic.cause, Cause::Unavailable);
         assert_eq!(diagnostic.omission, Omission::InvalidEnvelope);
+    }
+}
+
+#[cfg(test)]
+mod holder_tests {
+    use super::*;
+
+    #[test]
+    fn a_peer_holder_keeps_a_pane_id_with_letters_and_drops_other_text() {
+        let kept = Holder::remote(&serde_json::json!({"kind":"pane","pane":"w197:p2A"})).unwrap();
+        assert_eq!(kept.pane.as_deref(), Some("w197:p2A"));
+        let dropped =
+            Holder::remote(&serde_json::json!({"kind":"pane","pane":"w1:p1; rm -rf /"})).unwrap();
+        assert_eq!(dropped.pane, None);
     }
 }

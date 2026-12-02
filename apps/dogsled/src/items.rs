@@ -114,6 +114,18 @@ pub struct Reply {
 }
 
 impl Item {
+    /// Replay only the facts saved on the owner item, not effects of the last close.
+    pub(crate) fn saved_close(&self) -> crate::close::Closed {
+        crate::close::Closed {
+            pane: self.pane.clone(),
+            worktree: None,
+            pane_closed: false,
+            already_closed: true,
+            retained_branch: self.branch.clone(),
+            recovery: self.recovery.clone(),
+        }
+    }
+
     /// A captured reply the owner has not been told yet.
     pub fn untold(&self) -> Option<&Reply> {
         self.reply.as_ref().filter(|r| r.reported_ms.is_none())
@@ -504,6 +516,27 @@ pub(crate) fn expire_with(
 
 pub fn list(ledger: &Ledger) -> Result<Vec<Item>> {
     crate::store::read(ledger, crate::tables::items)
+}
+
+/// Historical panes are replayable only for their owner and when the host is unambiguous.
+pub(crate) fn closed_child_on_pane<'a>(
+    items: &'a [Item],
+    pane: &str,
+    host: Option<&str>,
+    owner: &str,
+) -> Option<&'a Item> {
+    let matching = || {
+        items
+            .iter()
+            .filter(|item| item.pane == pane && host.is_none_or(|host| host == item.host))
+    };
+    let first = matching().next()?;
+    if matching().any(|item| item.host != first.host || item.closed_ms.is_none()) {
+        return None;
+    }
+    matching()
+        .filter(|item| item.kind == "agent" && item.owner_pane == owner)
+        .max_by_key(|item| item.created_ms)
 }
 
 pub fn record(ledger: &Ledger, item: Item) -> Result<()> {
