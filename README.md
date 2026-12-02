@@ -895,6 +895,13 @@ Plugin commands end with `|| true`. Pi also leaves the prompt unchanged if the b
 
 `dogsled mcp` serves the dogsled commands as MCP tools over stdio: `status`, `spawn`, `run`, `send`, `inbox`, `read`, `close`, `drop`, `end_turn`, `decide`, `stop`, `cancel`, and `place`.
 Tools share the CLI action code. `spawn` returns a durable queued ticket, even when a host has room.
+
+For [todo units](docs/todo-workflows.md), `scope.repositoryId` is optional. Pi-todo derives it from the checkout origin if you omit it.
+If a repeat `spawn` refuses a placement change for the same revision, follow the earlier request's state:
+
+- Queued: `cancel` the named ticket, then call `todo update` and `spawn`.
+- Running: `send` to the named child or `close` it.
+- Ended: Call `todo update` for a new revision, then call `spawn`.
 The service owns startup confirmation outside the MCP call budget. `dogsled agent` still starts synchronously under `--max`.
 Startup errors include recent pane output in the launch record and ticket when the pane read succeeds.
 A failed pane read preserves the original error. Native refusals and unknown startup outcomes keep their existing recovery rules.

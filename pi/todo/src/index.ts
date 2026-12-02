@@ -1,6 +1,8 @@
 import type { ApprovedPlan, PlanContext } from "./plan-approved.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { ownsTodo, settle } from "./lifecycle.ts";
+import { parameters, withRepository } from "./schema.ts";
+import type { Origin } from "./schema.ts";
 import { PlanApprovedHandoff } from "./plan-approved.ts";
 import { TaskProvider } from "./provider.ts";
 import type { TaskProviderV1 } from "./provider-contract.ts";
@@ -8,7 +10,6 @@ import { TodoPresentation } from "./presentation.ts";
 import { TodoWork } from "./work.ts";
 import type { WorkHost } from "./work.ts";
 import { WorkerImport } from "./handoff.ts";
-import { parameters } from "./schema.ts";
 import { registerGate } from "./gate.ts";
 
 type TodoAPI = WorkHost & { readonly events: Readonly<ExtensionAPI["events"]> } & Readonly<
@@ -25,29 +26,33 @@ type TodoAPI = WorkHost & { readonly events: Readonly<ExtensionAPI["events"]> } 
     >
   >;
 
+interface TodoOptions {
+  readonly afterClose?: (ctx: ExtensionContext) => Promise<void>;
+  readonly origin?: Origin;
+  readonly seedPath?: () => string | undefined;
+}
+
 interface TodoParts {
   readonly tasks: () => TaskProviderV1 | undefined;
   readonly approve: (plan: ApprovedPlan, ctx: PlanContext) => void;
   readonly work: TodoWork;
 }
 
-type AfterClose = (ctx: ExtensionContext) => Promise<void>;
-
 const registerTodoTool = (
     pi: Readonly<Pick<TodoAPI, "registerTool">>,
     provider: Readonly<TaskProvider>,
     work: Readonly<TodoWork>,
     presentation: Readonly<TodoPresentation>,
-    afterClose: AfterClose | undefined,
+    options: TodoOptions,
   ): void => {
     pi.registerTool({
-      description: "Track branch work by ID.",
+      description: "Track work by ID.",
       async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-        const result = provider.run(params, ctx);
+        const result = provider.run(await withRepository(params, options.origin, ctx.cwd), ctx);
         work.publish(ctx);
         presentation.refresh(ctx);
         if (params.op === "done" || params.op === "drop") {
-          await afterClose?.(ctx);
+          await options.afterClose?.(ctx);
         }
         return result;
       },
@@ -60,16 +65,10 @@ const registerTodoTool = (
   /**
    * Registers the branch-backed todo tool and exposes its in-process capabilities.
    * @param {TodoAPI} pi The extension API methods used here.
-   * @param {object} options Executor-owned startup transport.
+   * @param {TodoOptions} options Executor-owned transport.
    * @returns {TodoParts} Direct task and presentation capabilities.
    */
-  createTodo = (
-    pi: TodoAPI,
-    options: {
-      readonly seedPath?: () => string | undefined;
-      readonly afterClose?: AfterClose;
-    } = {},
-  ): TodoParts => {
+  createTodo = (pi: TodoAPI, options: TodoOptions = {}): TodoParts => {
     const handoff = new PlanApprovedHandoff(pi),
       presentation = new TodoPresentation(),
       work = new TodoWork(pi, presentation),
@@ -78,7 +77,7 @@ const registerTodoTool = (
     work.register(pi);
     provider.register();
     registerGate(pi, provider);
-    registerTodoTool(pi, provider, work, presentation, options.afterClose);
+    registerTodoTool(pi, provider, work, presentation, options);
     pi.on("session_start", async (event, ctx) => {
       provider.context(ctx);
       await workerImport.start(event, ctx);
@@ -113,4 +112,4 @@ export default function piTodo(pi: TodoAPI): void {
 }
 
 export { createTodo };
-export type { TodoParts };
+export type { TodoOptions, TodoParts };

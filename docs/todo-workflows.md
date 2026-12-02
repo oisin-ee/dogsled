@@ -16,7 +16,6 @@ Pi-todo implements contracts, local execution gates, provider handoff, worker im
       "contract": {
         "deliverable": "Validated contracts through the todo tool",
         "scope": {
-          "repositoryId": "github.com/oisin-ee/oisinpi",
           "owns": ["crates/todo-core/", "pi/todo/src/"],
           "reads": ["plans/todo-workflows.md"],
           "generates": ["pi/todo/src/generated/"]
@@ -65,6 +64,9 @@ Appending children to a completed or dropped root fails without changing its sna
 
 ## Scope and prerequisites
 
+In Dogsled, `scope.repositoryId` is optional. Pi-todo gets it from the checkout origin if you omit it.
+Use `host/owner/name` to name another repository explicitly.
+
 Scope paths are repository-relative files or directory prefixes. Absolute paths, parent traversal, glob patterns, and duplicate paths are invalid. Empty ownership permits read-only work. Read paths do not claim ownership.
 
 Unknown prerequisite IDs and cycles reject the whole mutation. Completed prerequisites satisfy dependencies. Dropped prerequisites do not. Concurrent worker units and one local unit may declare overlapping owned or generated paths. Scope declarations are not filesystem permissions.
@@ -86,7 +88,13 @@ Rust owns claim and settlement validation. A claim stores the binding and exact 
 Same-execution replay returns the frozen export. Settlement stores accepted event identities across later revisions, so reordered duplicates cannot release a newer binding.
 `not_started` identifies only the origin and execution. Returned and stopped results also require the exact export digest.
 Held bindings block task replacement, updates, completion, and parent cascades. Released evidence permits explicit `todo done` review, not automatic acceptance.
-A new execution requires `update` to establish a new revision, even when the draft fields stay unchanged.
+A new execution requires `todo update` to establish a new revision, even when the draft fields stay unchanged.
+
+If `spawn` refuses a placement change for the same unit revision, it names the earlier request and the next call:
+
+- Queued: `cancel` the named ticket. Then call `todo update` on the unit and call `spawn` again.
+- Running: `send` to the named child or `close` it.
+- Ended: Call `todo update` to create a new revision. Then call `spawn` again.
 
 The digest is SHA-256 over compact UTF-8 JSON, excluding `digest`. Field order follows the normative schema and preserves array order.
 The fixed brief contains title, deliverable, repository, owned/read/generated paths, acceptance, and origin.
@@ -102,7 +110,7 @@ An undefined path means an ordinary launch. An empty or invalid path rejects imp
 Pi-todo owns seed parsing and validation. The path function cannot dispatch, claim, or accept work.
 
 Dogsled supplies `--todo-unit-file` with `{version:1, execution, binding, exported}`. Pi-todo validates the digest, correlation, contract, and prerequisite evidence.
-The checkout origin must match `scope.repositoryId`: canonical lowercase host plus case-preserved repository path, without `.git`. SSH and HTTPS origins identify the same repository.
+The checkout origin must match the stored `scope.repositoryId`: a lowercase host plus a case-preserved repository path without `.git`. SSH and HTTPS origins identify the same repository.
 A fresh worker imports one atomic snapshot and activates the exact contract without a model-authored todo call. Assignment remains `worker`; imported evidence replaces local prerequisite tasks.
 Repeated startup uses the recorded branch, not the seed file. It never resets progress. Another repository, changed payload, or existing unseeded session rejects import.
 The worker cannot replace, reassign, expand, or reopen its contract. Normal `todo done` or `todo drop` records a seal in the closure snapshot.
