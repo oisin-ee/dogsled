@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
 import { rig } from "./unit-fixture.test.ts";
 import { repositoryIdentity, type Result } from "./unit-protocol.ts";
 import { UnitBridge } from "./unit-bridge.ts";
@@ -83,6 +87,33 @@ test("prepared envelopes cannot be pasted into a new model call", async () => {
 	assert.equal(r.calls.length, 0);
 	assert.equal((await r.bridge.call(r.event({ unit: { id: "u-1" }, task: "override" }), r.ctx))?.block, true);
 	assert.equal(r.calls.length, 0);
+});
+
+test("a repository mismatch names both identities and does not prepare", async () => {
+	const r = rig(), { test: todo, id } = await worker("owner/repo");
+	const cwd = await mkdtemp(join(tmpdir(), "dogsled-unit-origin-"));
+	const bridge = new UnitBridge({ ...r.api, async exec(binary, args, options) {
+		if (binary !== "git") return r.api.exec(binary, args, options);
+		const result = spawnSync(binary, args, { cwd: options?.cwd, encoding: "utf8" });
+		return { code: result.status ?? 1, stdout: result.stdout, stderr: result.stderr, killed: false };
+	} }, "dogsled", todo.provider);
+	try {
+		execFileSync("git", ["init", "--quiet"], { cwd });
+		const ctx = { ...r.ctx, cwd, sessionManager: todo.manager };
+		bridge.start();
+		assert.deepEqual(await bridge.call(r.event({ unit: { id } }), ctx), {
+			block: true,
+			reason: "Error: REQUEST_CONFLICT: cannot read the checkout origin as a repository identity",
+		});
+		execFileSync("git", ["remote", "add", "origin", "git@github.com:owner/repo.git"], { cwd });
+		assert.deepEqual(await bridge.call(r.event({ unit: { id } }), ctx), {
+			block: true,
+			reason: 'Error: REQUEST_CONFLICT: scope.repositoryId is "owner/repo", but the checkout origin is "github.com/owner/repo"; update the unit with that value, or omit repositoryId',
+		});
+		assert.equal(r.calls.some(([, group, verb]) => group === "unit" && verb === "prepare"), false);
+	} finally {
+		await rm(cwd, { force: true, recursive: true });
+	}
 });
 
 test("legacy spawn stays unchanged and missing capability does not prepare", async () => {

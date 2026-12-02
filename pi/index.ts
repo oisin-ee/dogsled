@@ -38,6 +38,10 @@ export default function dogsled(pi: ExtensionAPI) {
 			const value = pi.getFlag("todo-unit-file");
 			return typeof value === "string" ? value : undefined;
 		},
+		origin: async cwd => {
+			const result = await pi.exec("git", ["remote", "get-url", "origin"], { cwd });
+			return result.code === 0 ? result.stdout : undefined;
+		},
 		afterClose: ctx => units.release(ctx),
 	});
 	const binary = process.env["DOGSLED_BIN"] ?? "dogsled";
