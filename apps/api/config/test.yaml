@@ -1,6 +1,7 @@
 # The API harness (tests/common/harness.rs) loads this file, then points
 # `database.uri` at its real Postgres container.
-# It also points `settings` at its own Auth double.
+# It also points `settings` at its own Auth double and `settings.gateway` at
+# its own upstream.
 logger:
   enable: false
   level: info
@@ -15,6 +16,13 @@ settings:
   supabase_url: http://127.0.0.1:1
   publishable_key: test-publishable-key
   send_email_hook_secret: v1,whsec_dGVzdC1ob29rLXNlY3JldC10ZXN0LWhvb2stc2VjcmV0
+  mail_from: App <no-reply@app.test>
+  # The harness points `entrance` and `token_path` at its own `dogsled web`, or
+  # at a closed port and a token file of its own.
+  gateway:
+    owners: [owner@example.test]
+    entrance: 127.0.0.1:9
+    token_path: /nonexistent/dogsled-web-token
 database:
   uri: postgres://127.0.0.1:1/test
   enable_logging: false

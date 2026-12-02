@@ -14,8 +14,9 @@ tasks:
       runFromWorkspaceRoot: true
   # Real containers use the checkout's test Compose project.
   # Stop them with moon run dev-reset after the tests.
+  # The shared task runs `cargo test --locked` on this manifest. A command
+  # here would be appended to it as a test name filter.
   test:
-    command: cargo test -p api
     options:
       cache: false
       runFromWorkspaceRoot: true

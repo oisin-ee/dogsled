@@ -11,7 +11,7 @@ async fn greeting_returns_the_message_without_header_identity() {
     response.assert_status_ok();
     assert_eq!(
         response.json::<serde_json::Value>(),
-        json!({"message": (["Hello", ", ", &format!("{}@example.test", user.id), "!"].concat())})
+        json!({"message": (["Hello", ", ", OWNER, "!"].concat())})
     );
 }
 
@@ -33,7 +33,10 @@ async fn greeting_and_one_shot_faults_are_typed() {
             .await
             .assert_status(StatusCode::NO_CONTENT);
         // A different path must not consume the armed fault.
-        api.server.get("/unrelated").await.assert_status_not_found();
+        api.server
+            .get("/api/unrelated")
+            .await
+            .assert_status_not_found();
         let failed = api
             .server
             .get("/api/greeting")
@@ -61,7 +64,7 @@ async fn greeting_and_one_shot_faults_are_typed() {
         assert_eq!(recovered.status_code(), StatusCode::OK);
         assert_eq!(
             recovered.json::<Greeting>().message,
-            ["Hello", ", ", &format!("{}@example.test", user.id), "!"].concat()
+            ["Hello", ", ", OWNER, "!"].concat()
         );
     }
 }

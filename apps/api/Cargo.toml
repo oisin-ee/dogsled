@@ -16,9 +16,21 @@ loco-rs = { version = "=1.2.0", default-features = false, features = [
   "cache_inmem",
   "worker",
 ] }
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
 async-trait = "0.1"
-tokio = { version = "1", features = ["rt-multi-thread"] }
+futures-util = { version = "0.3.34", default-features = false, features = [
+  "sink",
+  "std",
+] }
+tokio = { version = "1", features = [
+  "macros",
+  "net",
+  "rt-multi-thread",
+  "time",
+] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = [
+  "connect",
+] }
 serde.workspace = true
 serde_json.workspace = true
 dogsled-contract = { path = "../../crates/dogsled-contract" }
@@ -29,6 +41,7 @@ migration = { path = "migration" }
 reqwest = { version = "=0.13.5", default-features = false, features = [
   "json",
   "rustls-no-provider",
+  "stream",
 ] }
 rustls = { version = "0.23", default-features = false, features = [
   "ring",

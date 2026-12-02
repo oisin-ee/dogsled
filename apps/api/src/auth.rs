@@ -29,59 +29,21 @@ impl Supabase {
                 .build(),
         })
     }
-}
-#[derive(Clone, Deserialize)]
-struct Claims {
-    sub: String,
-    email: String,
-}
-#[derive(Deserialize)]
-struct LiveUser {
-    id: String,
-}
-pub struct Auth {
-    pub email: String,
-}
-impl FromRequestParts<AppContext> for Auth {
-    type Rejection = CommonError;
-    async fn from_request_parts(
-        parts: &mut Parts,
-        ctx: &AppContext,
-    ) -> Result<Self, Self::Rejection> {
-        if parts.headers.get_all(AUTHORIZATION).iter().count() != 1 {
-            return Err(CommonError::unauthorized());
-        }
-        let header = parts
-            .headers
-            .get(AUTHORIZATION)
-            .ok_or_else(CommonError::unauthorized)?
-            .to_str()
-            .map_err(|_| CommonError::unauthorized())?;
-        let mut fields = header.split_whitespace();
-        if !fields
-            .next()
-            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("Bearer"))
-        {
-            return Err(CommonError::unauthorized());
-        }
-        let token = fields.next().ok_or_else(CommonError::unauthorized)?;
-        if fields.next().is_some() {
-            return Err(CommonError::unauthorized());
-        }
-        let auth = ctx
-            .shared_store
-            .get::<Arc<Supabase>>()
-            .ok_or_else(CommonError::unavailable)?;
+
+    /// Check one session token: ES256, a known key, the issuer, the audience
+    /// and the expiry with zero leeway, then the live user of the token.
+    /// A token that fails is unauthorized; an unreachable Auth is unavailable.
+    pub async fn verify(&self, token: &str) -> Result<Verified, CommonError> {
         let header = decode_header(token).map_err(|_| CommonError::unauthorized())?;
         if header.alg != Algorithm::ES256 {
             return Err(CommonError::unauthorized());
         }
         let kid = header.kid.ok_or_else(CommonError::unauthorized)?;
-        let keys = auth
+        let keys = self
             .keys
             .try_get_with((), async {
-                auth.client
-                    .get(format!("{}/.well-known/jwks.json", auth.issuer))
+                self.client
+                    .get(format!("{}/.well-known/jwks.json", self.issuer))
                     .send()
                     .await?
                     .error_for_status()?
@@ -93,18 +55,18 @@ impl FromRequestParts<AppContext> for Auth {
         let jwk = keys.find(&kid).ok_or_else(CommonError::unauthorized)?;
         let key = DecodingKey::from_jwk(jwk).map_err(|_| CommonError::unavailable())?;
         let mut validation = Validation::new(Algorithm::ES256);
-        validation.set_issuer(&[&auth.issuer]);
+        validation.set_issuer(&[&self.issuer]);
         validation.set_audience(&["authenticated"]);
         validation.set_required_spec_claims(&["iss", "aud", "exp", "sub"]);
         validation.leeway = 0;
-        let claims = decode::<Claims>(token, &key, &validation)
+        let claims = decode::<Verified>(token, &key, &validation)
             .map_err(|_| CommonError::unauthorized())?
             .claims;
-        let response = auth
+        let response = self
             .client
-            .get(format!("{}/user", auth.issuer))
+            .get(format!("{}/user", self.issuer))
             .bearer_auth(token)
-            .header("apikey", &auth.publishable_key)
+            .header("apikey", &self.publishable_key)
             .send()
             .await
             .map_err(|_| CommonError::unavailable())?;
@@ -120,8 +82,73 @@ impl FromRequestParts<AppContext> for Auth {
         if user.id != claims.sub {
             return Err(CommonError::unauthorized());
         }
-        Ok(Self {
-            email: claims.email,
-        })
+        Ok(claims)
     }
+}
+
+/// The identity of a verified session token.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Verified {
+    pub sub: String,
+    pub email: String,
+    /// Unix seconds.
+    pub exp: u64,
+}
+
+#[derive(Deserialize)]
+struct LiveUser {
+    id: String,
+}
+
+/// A signed-in owner: a verified session whose email is in `settings.gateway.owners`.
+pub struct Owner(pub Verified);
+
+impl Owner {
+    /// Verify a token, then require an owner's email.
+    pub async fn admit(ctx: &AppContext, token: &str) -> Result<Self, CommonError> {
+        let auth = ctx
+            .shared_store
+            .get::<Arc<Supabase>>()
+            .ok_or_else(CommonError::unavailable)?;
+        let gateway = ctx
+            .shared_store
+            .get::<Arc<crate::gateway::Gateway>>()
+            .ok_or_else(CommonError::unavailable)?;
+        let verified = auth.verify(token).await?;
+        if !gateway.is_owner(&verified.email) {
+            return Err(CommonError::forbidden());
+        }
+        Ok(Self(verified))
+    }
+}
+
+impl FromRequestParts<AppContext> for Owner {
+    type Rejection = CommonError;
+    async fn from_request_parts(
+        parts: &mut Parts,
+        ctx: &AppContext,
+    ) -> Result<Self, Self::Rejection> {
+        Self::admit(ctx, bearer(parts)?).await
+    }
+}
+
+/// Exactly one well-formed `Authorization: Bearer <token>` header.
+fn bearer(parts: &Parts) -> Result<&str, CommonError> {
+    let mut values = parts.headers.get_all(AUTHORIZATION).iter();
+    let (Some(value), None) = (values.next(), values.next()) else {
+        return Err(CommonError::unauthorized());
+    };
+    let header = value.to_str().map_err(|_| CommonError::unauthorized())?;
+    let mut fields = header.split_whitespace();
+    if !fields
+        .next()
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("Bearer"))
+    {
+        return Err(CommonError::unauthorized());
+    }
+    let token = fields.next().ok_or_else(CommonError::unauthorized)?;
+    if fields.next().is_some() {
+        return Err(CommonError::unauthorized());
+    }
+    Ok(token)
 }

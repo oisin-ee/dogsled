@@ -6,12 +6,13 @@ use axum::routing::post;
 use dogsled_contract::{GetGreeting, Greeting};
 use loco_rs::controller::Routes;
 
-async fn greeting(auth: crate::auth::Auth) -> Reply<GetGreeting> {
+async fn greeting(crate::auth::Owner(owner): crate::auth::Owner) -> Reply<GetGreeting> {
     Ok(Success(Greeting {
-        message: ["Hello", ", ", &auth.email, "!"].concat(),
+        message: ["Hello", ", ", &owner.email, "!"].concat(),
     }))
 }
 
+/// The template's own routes. The gateway's routes are in `crate::gateway`.
 pub fn routes() -> Routes {
     Routes::new()
         .endpoint::<GetGreeting, _, _>(greeting)

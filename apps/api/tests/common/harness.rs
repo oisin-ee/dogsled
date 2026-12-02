@@ -1,5 +1,6 @@
 // The API uses real Postgres and optional OpenFGA containers.
 // A local Auth double serves the JWKS and the live user of each token.
+// The gateway tests also start a real `dogsled web` (common/dogsled.rs).
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{
     io::Write,
@@ -97,8 +98,12 @@ async fn stack() -> &'static Stack {
         .await
 }
 
+/// The owner in `config/test.yaml`.
+const OWNER: &str = "owner@example.test";
+
 struct User {
     id: String,
+    email: String,
     token: String,
 }
 
@@ -106,13 +111,26 @@ struct User {
 /// Each API owns its Auth double.
 struct TestApi {
     server: TestServer,
+    router: axum::Router,
     auth: MockServer,
     key: EncodingKey,
     kid: String,
 }
 
 impl TestApi {
+    /// An API whose gateway entrance is a closed port.
     async fn start() -> Self {
+        let token = std::env::temp_dir().join(format!("gw-token-{}", std::process::id()));
+        std::fs::write(&token, "test-portal-token\n").unwrap();
+        Self::start_with("127.0.0.1:9", &token).await
+    }
+
+    /// An API whose gateway forwards to a real `dogsled web`.
+    async fn start_gateway(dogsled: &Dogsled) -> Self {
+        Self::start_with(&dogsled.entrance(), &dogsled.token_path()).await
+    }
+
+    async fn start_with(entrance: &str, token_path: &std::path::Path) -> Self {
         let stack = stack().await;
         let auth = MockServer::start().await;
         let secret = p256::SecretKey::random(&mut OsRng);
@@ -129,27 +147,62 @@ impl TestApi {
         config.database.uri = stack.database_url.clone();
         let settings = config.settings.as_mut().unwrap();
         settings["supabase_url"] = json!(auth.uri());
+        settings["gateway"]["entrance"] = json!(entrance);
+        settings["gateway"]["token_path"] = json!(token_path);
         let boot = App::boot(StartMode::ServerOnly, &Environment::Test, config)
             .await
             .unwrap();
+        let router = boot.router.unwrap();
         let server = TestServer::new(
-            boot.router
+            router
                 .clone()
-                .unwrap()
                 .into_make_service_with_connect_info::<SocketAddr>(),
         )
         .unwrap();
         Self {
             server,
+            router,
             auth,
             key,
             kid,
         }
     }
 
-    /// A signed-in user: an ES256 token of the test key, and its live user.
+    /// The app router on a real loopback listener, for sockets and streams.
+    async fn listen(&self) -> SocketAddr {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let service = self
+            .router
+            .clone()
+            .into_make_service_with_connect_info::<SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, service).await });
+        address
+    }
+
+    /// The signed-in owner.
     async fn user(&self) -> User {
+        self.sign_in(OWNER, 600).await
+    }
+
+    /// A signed-in user of `email` whose token expires in `lifetime` seconds.
+    async fn sign_in(&self, email: &str, lifetime: u64) -> User {
         let id = Uuid::new_v4().to_string();
+        let token = self.token(&id, email, lifetime).await;
+        User {
+            id,
+            email: email.to_owned(),
+            token,
+        }
+    }
+
+    /// A new token of the same user, as a session refresh gives.
+    async fn renew(&self, user: &User, lifetime: u64) -> String {
+        self.token(&user.id, &user.email, lifetime).await
+    }
+
+    /// An ES256 token of the test key, and its live user.
+    async fn token(&self, id: &str, email: &str, lifetime: u64) -> String {
         let mut header_fields = Header::new(Algorithm::ES256);
         header_fields.kid = Some(self.kid.clone());
         let now = SystemTime::now()
@@ -160,8 +213,8 @@ impl TestApi {
             "iss": format!("{}/auth/v1", self.auth.uri()),
             "aud": "authenticated",
             "sub": id,
-            "email": format!("{id}@example.test"),
-            "exp": now + 600,
+            "email": email,
+            "exp": now + lifetime,
         });
         let token = jsonwebtoken::encode(&header_fields, &claims, &self.key).unwrap();
         Mock::given(method("GET"))
@@ -170,7 +223,7 @@ impl TestApi {
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": id })))
             .mount(&self.auth)
             .await;
-        User { id, token }
+        token
     }
 }
 

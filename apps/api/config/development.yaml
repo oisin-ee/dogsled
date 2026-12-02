@@ -28,6 +28,13 @@ settings:
   supabase_url: '<%= get_env(name="SUPABASE_URL") %>'
   publishable_key: '<%= get_env(name="SUPABASE_PUBLISHABLE_KEY") %>'
   send_email_hook_secret: '<%= get_env(name="SEND_EMAIL_HOOK_SECRET") %>'
+  mail_from: App <no-reply@app.test>
+  # The token-only entrance of the dev stack's `dogsled web`. An empty value
+  # stops the start with an error that names the setting.
+  gateway:
+    owners: ['<%= get_env(name="DOGSLED_GATEWAY_OWNER", default="") %>']
+    entrance: '127.0.0.1:<%= get_env(name="DOGSLED_GATEWAY_PORT", default="") %>'
+    token_path: '<%= get_env(name="DOGSLED_GATEWAY_TOKEN_PATH", default="") %>'
 database:
   uri: '<%= get_env(name="DATABASE_URL") %>'
   enable_logging: false
