@@ -43,7 +43,7 @@ Metrics live in `<state dir>/metrics.db`, owned by `src/metrics/store.rs`. The i
 - Metrics are derived data. A metrics schema change can drop and rebuild `metrics.db` from transcripts. A `state.db` schema change empties the work state on every host (`src/store.rs`, `open`).
 - Tool calls are the largest row set on a host: about 3,000 rows a day in the probe.
 
-`metrics.db` uses the `state.db` connection settings: WAL, `synchronous=NORMAL` (derived data), foreign keys, and a busy timeout from the `Budget`. Its `user_version` starts at 1. An older version drops every table and recreates the schema; the next pass rebuilds from transcripts. A newer version refuses, as `state.db` does.
+`metrics.db` uses the `state.db` connection settings: WAL, `synchronous=NORMAL` (derived data), foreign keys, and a busy timeout from the `Budget`. Its `user_version` is 3. An older version drops every table and recreates the schema. The next pass replays transcripts and harvests the orphans still in `state.db`. A newer version refuses.
 
 ### D3. Each host indexes its own transcripts (owner)
 
@@ -57,7 +57,7 @@ Rows older than `jobs::RECORD_KEEP_MS` (30 days) are deleted each pass. The inde
 
 `web_reviews` has no decision time. Plan review wait needs it, and `submit_plan` returns at once (`pi/plan-mode.ts`), so its tool duration is not the wait. Add `decided_ms INTEGER CHECK (decided_ms >= 0)` to `web_reviews`, set where the decision is stored (`src/web_store/reviews.rs`), with `CHECK ((decision IS NULL) = (decided_ms IS NULL))`. This bumps `state.db` to version 6. A host with an older store starts empty, as before: the changelog says to let queued work finish before the upgrade.
 
-## Data model (`metrics.db` v1)
+## Data model (`metrics.db` v3)
 
 ```sql
 CREATE TABLE transcripts (
@@ -72,7 +72,8 @@ CREATE TABLE transcripts (
   pane TEXT,                        -- set when observation binds this transcript to a pane
   item TEXT,                        -- the open item on (host, pane), when there is one
   lead TEXT,                        -- see "Attribution"
-  indexed_ms INTEGER NOT NULL
+  indexed_ms INTEGER NOT NULL,
+  last_activity_ms INTEGER          -- latest Pi transcript entry time
 ) STRICT;
 CREATE TABLE tool_calls (
   path TEXT NOT NULL REFERENCES transcripts(path) ON DELETE CASCADE,
@@ -82,9 +83,13 @@ CREATE TABLE tool_calls (
   started_ms INTEGER NOT NULL,
   ended_ms INTEGER,                 -- NULL while the result is not yet written
   error INTEGER CHECK (error IN (0,1)),
+  result_chars INTEGER CHECK (result_chars >= 0),
+  error_text TEXT,                 -- first line of a failed result, at most 240 characters
+  end_kind TEXT,                   -- kind of a recognized end_turn call
   PRIMARY KEY (path, call_id)
 ) STRICT;
 CREATE INDEX tool_calls_started ON tool_calls(started_ms);
+CREATE INDEX tool_calls_end_turn ON tool_calls(path) WHERE end_kind IS NOT NULL;
 CREATE TABLE index_state (          -- one row, written only after a whole pass succeeds
   id INTEGER PRIMARY KEY CHECK (id = 1),
   indexed_ms INTEGER NOT NULL CHECK (indexed_ms >= 0)
@@ -111,6 +116,12 @@ CREATE TABLE runs (
   closed_ms INTEGER,
   outcome TEXT NOT NULL CHECK (outcome IN ('running','done','ask','blocked','closed','dropped'))
 ) STRICT;
+CREATE TABLE orphans (
+  item TEXT PRIMARY KEY NOT NULL, host TEXT NOT NULL, since_ms INTEGER NOT NULL
+) STRICT;
+CREATE TABLE fleet_names (
+  name TEXT PRIMARY KEY NOT NULL, seen_ms INTEGER NOT NULL
+) STRICT;
 ```
 
 ## Indexer (`src/metrics/index.rs`)
@@ -120,7 +131,7 @@ One pass:
 1. List transcript files under each harness root, with the roots that `transcript::resolve` uses. Skip files not modified in the last 30 days.
 2. For each file, compare `file_id` and length with its `transcripts` row. A new `file_id` or a shorter file deletes the row (its calls cascade) and reads from 0 with `model` NULL. Otherwise read from `offset` to the last complete line, starting with the stored `model`.
 3. Decode each line with the per-harness entry rules that `src/activity.rs` uses for conversations. Move those rules into one decoder that both callers use; do not write a second parser.
-4. A call entry inserts a row with `ended_ms` NULL. A result entry with the same call ID sets `ended_ms` and `error`. `error` follows the `ToolStatus` rule in `src/activity.rs`. That rule marks every Codex `function_call_output` as completed, so a Codex call has `error` NULL. The error rate divides by calls with a known status only.
+4. A call entry inserts a row with `ended_ms` NULL. A result entry with the same call ID sets `ended_ms` and `error`. `error` follows the `ToolStatus` rule in `src/activity.rs`. That rule marks every Codex `function_call_output` as completed, so a Codex call has `error` NULL. The error rate divides by calls with a known status only. The indexer saves bounded error text and reuses the conversation decoder’s `end_turn` rule for `end_kind`.
 5. Write the rows, the new `offset`, and the current `model` in one `metrics.db` transaction per file. Codex sets the model in `turn_context` lines, not on each call, so a pass that ends between a model change and the next call must keep it. Pi and Claude carry the model on each assistant entry.
 
 Call time per harness:
@@ -157,6 +168,7 @@ Equal timestamps in one transcript are one row (`INSERT OR IGNORE`).
 
 Each pass reads `state.db` (read transaction only) and upserts into `metrics.db`:
 
+- `orphans` from the host store. The first observed `since_ms` stays for each item until retention removes the row.
 - `runs` from `items` with kind `agent`, joined to `tickets` on `tickets.request_id = items.id` for `queued_ms` (`src/work.rs`, `item`, sets the item ID from the request ID). Outcome order: `dropped_ms` set is `dropped`; reply done is `done`; open with `signal_kind` is that kind; `closed_ms` set is `closed`; else `running`. A row stays after retention deletes its item.
 - `owner_waits` of kind `question` from `web_questions`: `created_ms` to `answered_ms` (answered or rejected). Withdrawn questions are deleted from `web_questions` and are not counted.
 - `owner_waits` of kind `plan_review` from `web_reviews`: the first revision's `submitted_ms` to `decided_ms` (D5).
@@ -164,7 +176,7 @@ Each pass reads `state.db` (read transaction only) and upserts into `metrics.db`
 
 ## Service lane
 
-Add `Lane::Metrics` to `src/service.rs`. It runs the indexer, then the harvest, then the 30-day delete. After a whole pass succeeds, it writes `index_state.indexed_ms`, which the report gives as `HostCoverage.indexed_ms`. A failed pass leaves the previous value. A failure records the lane error in `service_lanes`, as the other lanes do. The lane writes only `metrics.db`, so it does not wake observation.
+Add `Lane::Metrics` to `src/service.rs`. It runs the indexer, then the harvest, then the 30-day delete. After a whole pass succeeds, it writes `index_state.indexed_ms`, which the report gives as `HostCoverage.indexed_ms`. A failed pass leaves the previous value. A failure records the lane error in `service_lanes`, as the other lanes do. The lane writes only `metrics.db`, so it does not wake observation. It also retains host labels and IDs from the fleet publication for masking.
 
 ## Report
 
@@ -183,10 +195,12 @@ Add `Lane::Metrics` to `src/service.rs`. It runs the indexer, then the harvest, 
 
 ### CLI
 
-`dogsled metrics [--window day|week|month] [--group tool|repository|model|host|lead|harness] [--run-group profile|model|harness] [--tool NAME] [--json]`
+`dogsled metrics [--window day|week|month] [--group tool|repository|model|host|lead|harness] [--run-group profile|model|harness] [--tool NAME] [--errors | --children] [--json]`
 
-- Without `--json`: three tables (tools, owner wait, runs) with p50, p95, and max in human units.
-- With `--json`: one `MetricsReport` for this host only. The portal uses this form for peers.
+- Without detail flags, text output has the standard tables. JSON output is one `MetricsReport`, which the portal uses for peers.
+- `--tool NAME --errors` groups failure causes for one tool. It sorts by count, highest first. The total matches the tool’s error count for the window. It masks request IDs, panes, unit names, paths, long hex strings, known fleet names, and numbers.
+- `--children` counts Pi child transcripts whose latest activity is in the window. A child transcript is under `launches/` or has an item binding. The last recognized `end_turn` call gives the kind, or `none` if there is no such call. The report also counts sessions with a refused `done` result in the window. It counts orphan items by their first observed `since_ms`.
+- Both detail flags support `--json`. The portal does not merge these reports.
 - Defaults: `--window week`, `--group tool`, `--run-group profile`.
 
 ### API

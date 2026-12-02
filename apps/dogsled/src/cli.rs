@@ -33,6 +33,12 @@ pub struct MetricsArgs {
     pub run_group: String,
     #[arg(long)]
     pub tool: Option<String>,
+    /// Group masked failures for the selected tool.
+    #[arg(long, requires = "tool", conflicts_with = "children")]
+    pub errors: bool,
+    /// Count child endings, refused done calls, and orphans.
+    #[arg(long)]
+    pub children: bool,
 }
 
 #[derive(Debug, Subcommand)]

@@ -76,13 +76,13 @@ pub fn prepare(fleet: &Fleet, input: PrepareInput, tool_call_id: String) -> Resu
     );
     admissions::lock(fleet.ledger, &lock, || {
         for attempt in admissions::owned(fleet.ledger, &owner)? {
-            if let Some(unit) = attempt.unit
+            if let Some(unit) = &attempt.unit
                 && unit.origin == input.origin
             {
                 if unit.placement != input.placement {
-                    return Err(conflict("placement changed for this origin"));
+                    return Err(placement_conflict(fleet.ledger, &attempt, unit)?);
                 }
-                return Ok(unit.execution);
+                return Ok(unit.execution.clone());
             }
         }
         let args = crate::cli::WorkArgs {
@@ -217,7 +217,10 @@ fn commit_using(
             return Err(conflict("execution references were permanently released"));
         }
         if unit.abandoned.is_some() {
-            return Err(conflict("prepared request was permanently abandoned"));
+            return Err(conflict(&format!(
+                "request {} ended (not_started): prepared request was permanently abandoned; {NEW_REVISION}",
+                input.execution.request_id
+            )));
         }
         if let Some(committed) = &unit.committed {
             if committed != input {
@@ -307,6 +310,109 @@ fn receipt(ledger: &Ledger, attempt: &Attempt) -> Result<Option<Value>> {
     Ok(None)
 }
 
+const NEW_REVISION: &str = "update the unit to a new revision with todo update, then spawn again";
+
+#[derive(Clone, Copy)]
+enum Phase<'a> {
+    Prepared,
+    Queued(&'a str),
+    Launching,
+    Running,
+    Idle,
+    Ended,
+    Returned,
+    Stopped,
+    NotStarted,
+    Unresolved,
+}
+
+impl Phase<'_> {
+    fn observed(self) -> &'static str {
+        match self {
+            Self::Prepared => "prepared",
+            Self::Queued(_) => "queued",
+            Self::Launching => "launching",
+            Self::Running => "running",
+            // An idle or ended child still needs durable settlement evidence.
+            Self::Idle | Self::Ended | Self::Unresolved => "unresolved",
+            Self::Returned => "returned",
+            Self::Stopped => "stopped",
+            Self::NotStarted => "not_started",
+        }
+    }
+}
+
+fn phase<'a>(
+    ledger: &Ledger,
+    attempt: &Attempt,
+    unit: &Prepared,
+    receipt: Option<&'a Value>,
+) -> Result<Phase<'a>> {
+    Ok(if unit.returned.is_some() {
+        Phase::Returned
+    } else if unit.stopped.is_some() {
+        Phase::Stopped
+    } else if unit.abandoned.is_some() {
+        Phase::NotStarted
+    } else if unit.committed.is_none() {
+        Phase::Prepared
+    } else if attempt.result.is_some() {
+        let item = crate::items::list(ledger)?
+            .into_iter()
+            .find(|item| item.id == unit.execution.request_id);
+        // A captured reply is prose, not an execution seal or terminal acknowledgement.
+        match item {
+            Some(item) if item.closed_ms.is_some() => Phase::Ended,
+            // A reply without a close is an idle child: its pane and checkout still exist.
+            Some(item) if item.reply.is_some() => Phase::Idle,
+            Some(_) => Phase::Running,
+            None => Phase::Unresolved,
+        }
+    } else if let Some(receipt) = receipt {
+        match receipt["ticket"].as_str() {
+            Some(ticket) if receipt["disposition"] == "queued" => Phase::Queued(ticket),
+            _ => Phase::Unresolved,
+        }
+    } else if attempt.host.is_none() {
+        Phase::Launching
+    } else {
+        Phase::Unresolved
+    })
+}
+
+fn placement_conflict(ledger: &Ledger, attempt: &Attempt, unit: &Prepared) -> Result<Error> {
+    let id = &unit.execution.request_id;
+    let receipt = receipt(ledger, attempt)?;
+    let phase = phase(ledger, attempt, unit, receipt.as_ref())?;
+    let next = match phase {
+        Phase::Queued(ticket) => {
+            format!(
+                "is queued on ticket {ticket}; cancel {ticket}, then todo update the unit, then spawn"
+            )
+        }
+        Phase::Running => format!("is running as child {id}; send to {id} or close {id}"),
+        Phase::Idle => {
+            format!("has replied and is still open as child {id}; send to {id} or close {id}")
+        }
+        Phase::Ended => format!("ended; {NEW_REVISION}"),
+        Phase::Returned | Phase::Stopped | Phase::NotStarted => {
+            format!("ended ({}); {NEW_REVISION}", phase.observed())
+        }
+        Phase::Prepared => format!(
+            "is prepared; abandon it with dogsled unit abandon-prepared, then {NEW_REVISION}"
+        ),
+        Phase::Launching | Phase::Unresolved => {
+            format!(
+                "is {}; check this request with dogsled unit observe",
+                phase.observed()
+            )
+        }
+    };
+    Ok(conflict(&format!(
+        "placement changed for this origin: request {id} {next}"
+    )))
+}
+
 pub fn observe(ledger: &Ledger, execution: &ExecutionRef) -> Result<Value> {
     let attempt = load(ledger, execution)?;
     let unit = attempt
@@ -314,39 +420,7 @@ pub fn observe(ledger: &Ledger, execution: &ExecutionRef) -> Result<Value> {
         .as_ref()
         .ok_or_else(|| conflict("not a unit request"))?;
     let receipt = receipt(ledger, &attempt)?;
-    let phase = if unit.returned.is_some() {
-        "returned"
-    } else if unit.stopped.is_some() {
-        "stopped"
-    } else if unit.abandoned.is_some() {
-        "not_started"
-    } else if unit.committed.is_none() {
-        "prepared"
-    } else if attempt.result.is_some() {
-        let item = crate::items::list(ledger)?
-            .into_iter()
-            .find(|item| item.id == execution.request_id);
-        // A captured reply is prose, not an execution seal or terminal acknowledgement.
-        if item
-            .as_ref()
-            .is_none_or(|item| item.reply.is_some() || item.closed_ms.is_some())
-        {
-            "unresolved"
-        } else {
-            "running"
-        }
-    } else if receipt
-        .as_ref()
-        .is_some_and(|r| r["disposition"] == "queued")
-    {
-        "queued"
-    } else if receipt.is_some() {
-        "unresolved"
-    } else if attempt.host.is_none() {
-        "launching"
-    } else {
-        "unresolved"
-    };
+    let phase = phase(ledger, &attempt, unit, receipt.as_ref())?.observed();
     let mut value = json!({"execution":execution,"origin":unit.origin,"phase":phase,"receipt":receipt,"settlement":settlement(unit)?});
     if let Some(release) = &unit.reference_release {
         value["referenceRelease"] = json!(release);
@@ -1641,6 +1715,81 @@ mod stopped_tests {
             text: "FINAL".into(),
         };
         (ledger, receipt)
+    }
+
+    #[test]
+    fn repeat_dispatch_names_the_queued_ticket_and_ended_request() {
+        let (ledger, _) = admission(false);
+        let mut attempt = admissions::get(&ledger, ID).unwrap().unwrap();
+        let unit = attempt.unit.as_ref().unwrap();
+        let mut request: work::Request = serde_json::from_value(attempt.request.clone()).unwrap();
+        // A request without recorded validity never queues.
+        let validity = crate::jobs::origin_validity(&ledger).unwrap();
+        crate::jobs::record_request_validity(&ledger, ID, Some(validity)).unwrap();
+        request.validity = Some(validity);
+        let ticket = work::enqueue(&ledger, request, false, 1).unwrap();
+        let error = placement_conflict(&ledger, &attempt, unit).unwrap();
+        assert_eq!(
+            error.root().to_string(),
+            format!(
+                "REQUEST_CONFLICT: placement changed for this origin: request {ID} is queued on ticket {ticket}; cancel {ticket}, then todo update the unit, then spawn"
+            )
+        );
+
+        crate::items::record(
+            &ledger,
+            crate::items::Item {
+                id: ID.into(),
+                kind: "agent".into(),
+                host: "local".into(),
+                pane: "w1:p2".into(),
+                owner_pane: "w1:p1".into(),
+                closed_ms: Some(2),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        attempt.result = Some(json!({"host":"local","pane":"w1:p2"}));
+        let error = placement_conflict(&ledger, &attempt, unit).unwrap();
+        assert_eq!(
+            error.root().to_string(),
+            format!(
+                "REQUEST_CONFLICT: placement changed for this origin: request {ID} ended; update the unit to a new revision with todo update, then spawn again"
+            )
+        );
+        std::fs::remove_dir_all(&ledger.dir).unwrap();
+    }
+
+    #[test]
+    fn repeat_dispatch_sends_the_caller_to_a_child_that_replied_and_is_still_open() {
+        let (ledger, _) = admission(false);
+        let mut attempt = admissions::get(&ledger, ID).unwrap().unwrap();
+        crate::items::record(
+            &ledger,
+            crate::items::Item {
+                id: ID.into(),
+                kind: "agent".into(),
+                host: "local".into(),
+                pane: "w1:p2".into(),
+                owner_pane: "w1:p1".into(),
+                reply: Some(crate::items::Reply {
+                    text: "partial".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        attempt.result = Some(json!({"host":"local","pane":"w1:p2"}));
+        let unit = attempt.unit.as_ref().unwrap();
+        let error = placement_conflict(&ledger, &attempt, unit).unwrap();
+        assert_eq!(
+            error.root().to_string(),
+            format!(
+                "REQUEST_CONFLICT: placement changed for this origin: request {ID} has replied and is still open as child {ID}; send to {ID} or close {ID}"
+            )
+        );
+        std::fs::remove_dir_all(&ledger.dir).unwrap();
     }
 
     #[test]

@@ -434,6 +434,220 @@ fn metrics_run_group_is_independent_of_tool_group() -> Result<()> {
     Ok(())
 }
 
+fn pi_tool_exchange(
+    body: &mut String,
+    id: &str,
+    tool: &str,
+    arguments: &serde_json::Value,
+    error: bool,
+    content: &serde_json::Value,
+) {
+    use std::fmt::Write as _;
+
+    // Calls share a timestamp so the children report must preserve file order.
+    let call = serde_json::json!({"type":"message","timestamp":START,"message":{
+        "role":"assistant","content":[{"type":"toolCall","id":id,"name":tool,"arguments":arguments}]
+    }});
+    let result = serde_json::json!({"type":"message","timestamp":START + 1000,"message":{
+        "role":"toolResult","toolCallId":id,"toolName":tool,"isError":error,"content":content
+    }});
+    writeln!(body, "{call}\n{result}").unwrap();
+}
+
+#[test]
+fn metrics_stores_first_failure_line_and_groups_masked_causes() -> Result<()> {
+    let ledger = Ledger::temporary();
+    let mut connection = store::open(&ledger)?;
+    let shell = crate::shell::System::default();
+    let long_line = "é".repeat(245);
+    let mut pi = String::new();
+    let first = "Refused r-111-22-3 (w1GK:p5) u-a10b /a/b 123abcd Alpha Node 26";
+    let second = "Refused r-999-8-7 (w2:p6) u-f00d src/cli.rs ABC987F beta -14.5";
+    for (id, error, content) in [
+        (
+            "a",
+            true,
+            serde_json::json!([{"type":"text","text":format!("{first}\r\nnext line")}]),
+        ),
+        ("b", true, serde_json::json!(second)),
+        (
+            "c",
+            true,
+            serde_json::json!([{"type":"text","text":long_line},{"type":"text","text":"next block"}]),
+        ),
+        ("d", true, serde_json::json!([])),
+        ("e", false, serde_json::json!("read succeeded")),
+    ] {
+        pi_tool_exchange(&mut pi, id, "read", &serde_json::json!({}), error, &content);
+    }
+    let path = file(&ledger, "errors.jsonl", &pi)?;
+    let report_hosts = ["Alpha Node", "beta"].map(|label| {
+        crate::hosts::cached_report(
+            &crate::hosts::Host {
+                id: label.to_lowercase(),
+                label: label.into(),
+                target: Some("peer".into()),
+            },
+            crate::hosts::Cached::default(),
+            NOW,
+            &crate::config::Thresholds::from(&crate::config::Policy::default()),
+        )
+    });
+    super::pass(&ledger, ledger.dir.to_str().unwrap(), &report_hosts)?;
+    index::file(&mut connection, &path, "pi", NOW, &shell)?;
+    for (id, expected) in [
+        ("a", Some(first.to_owned())),
+        ("c", Some("é".repeat(240))),
+        ("e", None),
+    ] {
+        let saved: Option<String> = connection.query_row(
+            "SELECT error_text FROM tool_calls WHERE call_id=?1",
+            [id],
+            |row| row.get(0),
+        )?;
+        assert_eq!(saved, expected);
+    }
+    let options = Options {
+        tool: Some("read".into()),
+        ..Options::default()
+    };
+    let local = report::local(&mut connection, &options, NOW)?;
+    let grouped = report::errors(&mut connection, options.window, "read", NOW)?;
+    assert_eq!(
+        serde_json::to_value(grouped)?,
+        serde_json::json!({
+            "total": local.tools[0].errors,
+            "rows": [
+                {"cause":"Refused <masked> <masked> <masked> <masked> <masked> <masked> <masked>","count":2},
+                {"cause":"(no error text)","count":1},
+                {"cause":"é".repeat(240),"count":1}
+            ]
+        })
+    );
+    assert_eq!(local.tools[0].errors, 4);
+    Ok(())
+}
+
+#[test]
+fn metrics_counts_last_child_end_turn_and_refused_done_sessions() -> Result<()> {
+    let ledger = Ledger::temporary();
+    let mut connection = store::open(&ledger)?;
+    let shell = crate::shell::System::default();
+    let mut pi = String::new();
+    for (id, kind, error) in [
+        ("refused", "done", true),
+        ("again", "done", true),
+        ("latest", "waiting", false),
+    ] {
+        pi_tool_exchange(
+            &mut pi,
+            id,
+            "end_turn",
+            &serde_json::json!({"kind":kind,"message":"Child reply"}),
+            error,
+            &serde_json::json!("result"),
+        );
+    }
+    let launches = ledger.dir.join("launches");
+    let child = file(&ledger, "launches/nested/child.jsonl", &pi)?;
+    let lead = file(&ledger, "lead.jsonl", &pi)?;
+    let non_pi = file(&ledger, "launches/claude.jsonl", CLAUDE)?;
+    let no_turn = file(
+        &ledger,
+        "launches/no-turn.jsonl",
+        &format!("{}\n", PI.lines().next().unwrap()),
+    )?;
+    let mut pi = String::new();
+    pi_tool_exchange(
+        &mut pi,
+        "done",
+        "mcp__dogsled__end_turn",
+        &serde_json::json!({"kind":"done","message":"Finished"}),
+        false,
+        &serde_json::json!("accepted"),
+    );
+    let attributed = file(&ledger, "attributed.jsonl", &pi)?;
+    // A refused `done` is not an ending: the last accepted call is.
+    let mut pi = String::new();
+    for (id, kind, error) in [("replied", "reply", false), ("refused-last", "done", true)] {
+        pi_tool_exchange(
+            &mut pi,
+            id,
+            "end_turn",
+            &serde_json::json!({"kind":kind,"message":"Child reply"}),
+            error,
+            &serde_json::json!("result"),
+        );
+    }
+    let refused_last = file(&ledger, "launches/refused-last.jsonl", &pi)?;
+    let old = file(
+        &ledger,
+        "launches/old.jsonl",
+        "{\"type\":\"session\",\"timestamp\":\"2026-10-01T12:00:00Z\"}\n",
+    )?;
+    for path in [child, lead, no_turn, old, attributed.clone(), refused_last] {
+        index::file(&mut connection, &path, "pi", NOW, &shell)?;
+    }
+    index::file(&mut connection, &non_pi, "claude", NOW, &shell)?;
+    connection.execute(
+        "UPDATE transcripts SET item='item' WHERE path=?1",
+        [attributed.to_str()],
+    )?;
+    let children = report::children(&mut connection, &launches, Options::default().window, NOW)?;
+    assert_eq!(
+        serde_json::to_value(children)?,
+        serde_json::json!({"endings":{"done":1,"none":1,"reply":1,"waiting":1},"refused_done":2,"orphans":0})
+    );
+    Ok(())
+}
+
+#[test]
+fn metrics_harvests_each_orphan_item_once_across_passes() -> Result<()> {
+    let ledger = Ledger::temporary();
+    let home = ledger.dir.to_str().unwrap();
+    let path = file(&ledger, "launches/child.jsonl", PI)?;
+    let now = crate::ledger::now_ms();
+    let window = Options::default().window;
+    let orphan = |item: &str, since_ms| crate::sweep::Orphan {
+        item: item.into(),
+        host: "local".into(),
+        pane: "child".into(),
+        owner_pane: "owner".into(),
+        name: None,
+        reason: "working".into(),
+        since_ms,
+        status: crate::sweep::CustodyState::default(),
+        claimed: false,
+        custodian_pane: None,
+    };
+    let first = now - 1000;
+    let old = now.saturating_sub(window.as_ms() + 1);
+    crate::host_store::put_orphans(&ledger, &[orphan("item", first), orphan("old", old)])?;
+    super::pass(&ledger, home, &[])?;
+    let mut connection = store::open(&ledger)?;
+    for now in [now, now + 1] {
+        let children = report::children(&mut connection, path.parent().unwrap(), window, now)?;
+        assert_eq!(serde_json::to_value(children)?["orphans"], 1);
+        crate::host_store::put_orphans(&ledger, &[orphan("item", now)])?;
+        super::pass(&ledger, home, &[])?;
+    }
+    crate::host_store::put_orphans(&ledger, &[])?;
+    super::pass(&ledger, home, &[])?;
+    let saved: i64 = connection.query_row(
+        "SELECT since_ms FROM orphans WHERE item='item'",
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(saved, crate::rows::integer(first)?);
+    let children = report::children(&mut connection, path.parent().unwrap(), window, now)?;
+    assert_eq!(serde_json::to_value(children)?["orphans"], 1);
+    store::retain(&mut connection, now + crate::jobs::RECORD_KEEP_MS)?;
+    let retained: i64 =
+        connection.query_row("SELECT COUNT(*) FROM orphans", [], |row| row.get(0))?;
+    assert_eq!(retained, 0);
+    Ok(())
+}
+
 #[test]
 fn metrics_checkpoint_advances_only_after_a_whole_successful_pass() -> Result<()> {
     let ledger = Ledger::temporary();
@@ -503,7 +717,7 @@ fn metrics_old_schema_rebuilds_and_retention_expires_derived_rows() -> Result<()
             0
         );
     }
-    connection.pragma_update(None, "user_version", 3)?;
+    connection.pragma_update(None, "user_version", 4)?;
     drop(connection);
     assert!(store::open(&ledger).is_err());
     Ok(())

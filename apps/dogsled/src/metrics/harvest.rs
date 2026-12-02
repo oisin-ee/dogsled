@@ -30,6 +30,7 @@ pub(super) struct Source {
     leads: BTreeMap<String, String>,
     tickets: BTreeMap<String, Ticket>,
     waits: Vec<Wait>,
+    orphans: Vec<crate::sweep::Orphan>,
 }
 
 impl Source {
@@ -60,6 +61,7 @@ impl Source {
                 leads,
                 tickets,
                 waits,
+                orphans: crate::host_store::orphans_rows(tx)?,
             })
         })
     }
@@ -124,6 +126,12 @@ impl Source {
             .map(|cwd| Ok((cwd, super::index::repository(shell, cwd)?)))
             .collect::<Result<_>>()?;
         super::store::write(connection, |tx| {
+            for orphan in &self.orphans {
+                tx.execute(
+                    "INSERT INTO orphans(item,host,since_ms) VALUES(?1,?2,?3) ON CONFLICT(item) DO NOTHING",
+                    params![orphan.item, orphan.host, crate::rows::integer(orphan.since_ms)?],
+                )?;
+            }
             // A withdrawn question has no wait. Keep harvested rows after state retention.
             let present: BTreeSet<_> = self
                 .waits

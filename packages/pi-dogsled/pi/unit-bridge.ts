@@ -94,8 +94,18 @@ export class UnitBridge {
 				throw new Error("PROVIDER_UNAVAILABLE: invalid inspected contract");
 			}
 			if (contract.ref.sessionId !== session) throw new Error("STALE_ORIGIN: task belongs to another session");
-			const origin = await this.pi.exec("git", ["remote", "get-url", "origin"], { cwd: ctx.cwd });
-			if (origin.code !== 0 || repositoryIdentity(origin.stdout) !== contract.scope.repositoryId) throw new Error("REQUEST_CONFLICT: checkout origin differs from repositoryId");
+			let expected: string;
+			try {
+				const origin = await this.pi.exec("git", ["remote", "get-url", "origin"], { cwd: ctx.cwd });
+				if (origin.code !== 0) throw new Error("git remote get-url origin failed");
+				expected = repositoryIdentity(origin.stdout);
+			} catch {
+				throw new Error("REQUEST_CONFLICT: cannot read the checkout origin as a repository identity");
+			}
+			const given = contract.scope.repositoryId;
+			if (expected !== given) throw new Error(
+				`REQUEST_CONFLICT: scope.repositoryId is ${JSON.stringify(given)}, but the checkout origin is ${JSON.stringify(expected)}; update the unit with that value, or omit repositoryId`,
+			);
 			this.current(epoch, session, ctx);
 			// Retain the origin before I/O: prepare may persist while its response is lost.
 			const invocation: Invocation = { origin: contract.ref, cwd: ctx.cwd, ended: false };
