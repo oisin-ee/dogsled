@@ -334,7 +334,6 @@ pub fn observe(ledger: &Ledger, agents: &mut [Agent]) -> Result<()> {
         let owners = owners(ledger)?;
         let leads = crate::lead_store::list(ledger)?;
         for agent in agents {
-            withdraw_unanswered(tx, agent)?;
             // A lead has no completion contract. It still publishes its lifecycle and work.
             if crate::leads::protected(&leads, &agent.pane, agent.terminal_id.as_deref()) {
                 agent.signal = None;
@@ -409,23 +408,6 @@ pub fn observe(ledger: &Ledger, agents: &mut [Agent]) -> Result<()> {
         }
         Ok(())
     })
-}
-
-/// A proven next turn of the same session withdraws the form that `end_turn` ask posted in an
-/// earlier turn and that nobody answered: the agent went on without the answer.
-fn withdraw_unanswered(tx: &rusqlite::Transaction<'_>, agent: &Agent) -> Result<()> {
-    let session = agent.agent_session.as_deref().unwrap_or("");
-    for entry in crate::web_store::questions::asked_open(tx, &agent.pane)? {
-        if entry.pending.session == session
-            && entry
-                .asked
-                .as_ref()
-                .is_some_and(|asked| asked.turn.precedes(agent))
-        {
-            crate::web_store::questions::remove(tx, &entry.pending.id)?;
-        }
-    }
-    Ok(())
 }
 
 pub fn finished(ledger: &Ledger, agents: &[Agent]) -> Result<BTreeSet<String>> {
@@ -720,11 +702,17 @@ fn ask(
                 terminal,
                 turn: working.0.clone(),
             };
-            if let Some(open) = crate::web_store::questions::asked_open(tx, pane)?
-                .into_iter()
-                .find(|entry| entry.asked.as_ref().is_some_and(|a| a.turn.same_as(&asked.turn)))
-            {
-                return Ok((signal, open.pending.id));
+            let open = crate::web_store::questions::asked_open(tx, pane)?;
+            if let Some(retry) = open.iter().find(|entry| {
+                entry.pending.session == working.1
+                    && entry.asked.as_ref().is_some_and(|a| {
+                        a.terminal == asked.terminal && a.turn.same_as(&asked.turn)
+                    })
+            }) {
+                return Ok((signal, retry.pending.id.clone()));
+            }
+            for entry in open {
+                crate::web_store::questions::release(tx, &entry.pending.id, now)?;
             }
             Ok((signal, form.save(tx, ledger, asked, now)?))
         })
