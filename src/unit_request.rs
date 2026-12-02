@@ -318,6 +318,7 @@ enum Phase<'a> {
     Queued(&'a str),
     Launching,
     Running,
+    Idle,
     Ended,
     Returned,
     Stopped,
@@ -332,8 +333,8 @@ impl Phase<'_> {
             Self::Queued(_) => "queued",
             Self::Launching => "launching",
             Self::Running => "running",
-            // An ended child still needs durable settlement evidence.
-            Self::Ended | Self::Unresolved => "unresolved",
+            // An idle or ended child still needs durable settlement evidence.
+            Self::Idle | Self::Ended | Self::Unresolved => "unresolved",
             Self::Returned => "returned",
             Self::Stopped => "stopped",
             Self::NotStarted => "not_started",
@@ -361,7 +362,9 @@ fn phase<'a>(
             .find(|item| item.id == unit.execution.request_id);
         // A captured reply is prose, not an execution seal or terminal acknowledgement.
         match item {
-            Some(item) if item.reply.is_some() || item.closed_ms.is_some() => Phase::Ended,
+            Some(item) if item.closed_ms.is_some() => Phase::Ended,
+            // A reply without a close is an idle child: its pane and checkout still exist.
+            Some(item) if item.reply.is_some() => Phase::Idle,
             Some(_) => Phase::Running,
             None => Phase::Unresolved,
         }
@@ -388,6 +391,9 @@ fn placement_conflict(ledger: &Ledger, attempt: &Attempt, unit: &Prepared) -> Re
             )
         }
         Phase::Running => format!("is running as child {id}; send to {id} or close {id}"),
+        Phase::Idle => {
+            format!("has replied and is still open as child {id}; send to {id} or close {id}")
+        }
         Phase::Ended => format!("ended; {NEW_REVISION}"),
         Phase::Returned | Phase::Stopped | Phase::NotStarted => {
             format!("ended ({}); {NEW_REVISION}", phase.observed())
@@ -1716,7 +1722,11 @@ mod stopped_tests {
         let (ledger, _) = admission(false);
         let mut attempt = admissions::get(&ledger, ID).unwrap().unwrap();
         let unit = attempt.unit.as_ref().unwrap();
-        let request = serde_json::from_value(attempt.request.clone()).unwrap();
+        let mut request: work::Request = serde_json::from_value(attempt.request.clone()).unwrap();
+        // A request without recorded validity never queues.
+        let validity = crate::jobs::origin_validity(&ledger).unwrap();
+        crate::jobs::record_request_validity(&ledger, ID, Some(validity)).unwrap();
+        request.validity = Some(validity);
         let ticket = work::enqueue(&ledger, request, false, 1).unwrap();
         let error = placement_conflict(&ledger, &attempt, unit).unwrap();
         assert_eq!(
@@ -1745,6 +1755,38 @@ mod stopped_tests {
             error.root().to_string(),
             format!(
                 "REQUEST_CONFLICT: placement changed for this origin: request {ID} ended; update the unit to a new revision with todo update, then spawn again"
+            )
+        );
+        std::fs::remove_dir_all(&ledger.dir).unwrap();
+    }
+
+    #[test]
+    fn repeat_dispatch_sends_the_caller_to_a_child_that_replied_and_is_still_open() {
+        let (ledger, _) = admission(false);
+        let mut attempt = admissions::get(&ledger, ID).unwrap().unwrap();
+        crate::items::record(
+            &ledger,
+            crate::items::Item {
+                id: ID.into(),
+                kind: "agent".into(),
+                host: "local".into(),
+                pane: "w1:p2".into(),
+                owner_pane: "w1:p1".into(),
+                reply: Some(crate::items::Reply {
+                    text: "partial".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        attempt.result = Some(json!({"host":"local","pane":"w1:p2"}));
+        let unit = attempt.unit.as_ref().unwrap();
+        let error = placement_conflict(&ledger, &attempt, unit).unwrap();
+        assert_eq!(
+            error.root().to_string(),
+            format!(
+                "REQUEST_CONFLICT: placement changed for this origin: request {ID} has replied and is still open as child {ID}; send to {ID} or close {ID}"
             )
         );
         std::fs::remove_dir_all(&ledger.dir).unwrap();
