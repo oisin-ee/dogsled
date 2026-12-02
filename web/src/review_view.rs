@@ -1164,7 +1164,7 @@ mod tests {
         );
     }
 
-    fn decision_controls_fixture(props: (bool, bool, bool)) -> Element {
+    fn decision_controls_fixture(props: (bool, bool, bool, bool)) -> Element {
         let busy = use_signal(|| props.0);
         let editing = use_signal(|| {
             props.1.then(|| Annotation {
@@ -1179,16 +1179,17 @@ mod tests {
         });
         let can_request = use_memo(move || props.2);
         let decide = use_callback(|_| {});
-        rsx! { ReviewDecisionActions { controls: ReviewControls { busy, editing, can_request, decide } } }
+        rsx! { ReviewDecisionActions { controls: ReviewControls { busy, editing, can_request, decide, stale: props.3 } } }
     }
 
     #[test]
     fn official_decision_buttons_preserve_disabled_states() {
         for (state, disabled) in [
-            ((false, false, true), 0),
-            ((false, false, false), 1),
-            ((true, false, true), 2),
-            ((false, true, true), 2),
+            ((false, false, true, false), 0),
+            ((false, false, false, false), 1),
+            ((true, false, true, false), 2),
+            ((false, true, true, false), 2),
+            ((false, false, true, true), 2),
         ] {
             let mut dom = VirtualDom::new_with_props(decision_controls_fixture, state);
             dom.rebuild_in_place();
