@@ -1,27 +1,37 @@
-# Dependable Dogsled children: close, address, start, and supply
+# Dependable Dogsled children: close, address, start, supply, retry, and orphans
 
-**Proposal, revision 2 · 2 December 2026.** Revision 1 (`eca1fecf`) argued from how other systems work. This revision starts from 30 days of Dogsled tool calls and orders the work by measured failures.
+**Plan, revision 3 · 2 December 2026.** The work is ordered by 30 days of measured tool failures. The owner answered each open choice in a form on 2 December. This document records those answers as decisions and holds no open question.
 
-Changes since revision 1:
+## Decisions
 
-- **Close is now the first step.** It fails more than any other child operation. A successful close also holds the lead for a median of 99 seconds.
-- **Two causes are new:** a hand-typed `repositoryId` causes 46% of spawn failures, and `run` returns a ticket that `read` cannot read.
-- **Three items are cut:** caller idempotency keys, native resume trials for Claude and Codex, and returned-file receipts. The data does not support them yet.
+The owner made these decisions on 2 December 2026.
 
-## Recommendation
+| Topic | Decision |
+| --- | --- |
+| Order | Work from the measured order of revision 2, not from revision 1 (`eca1fecf`) |
+| Close | The `close` tool returns `closing` after 30 seconds. The service finishes the close, and the result goes to the inbox |
+| `repositoryId` | Optional. pi-todo derives it from the origin of the checkout |
+| Files | `run` and `spawn` accept `files` at launch. A launch does not carry commits or uncommitted work |
+| Metrics | `metrics.db` keeps the first line of each failed tool result, on its own host, masked in reports |
+| Retry | `spawn {unit, retry: true}` is part of this plan. If the earlier attempt is still queued, the call cancels it and starts the new one |
+| Orphans | The portal shows an orphan under Needs you with its last reply or question. The owner can answer it, hand it to another lead, or close it |
+| Children without `done` | This plan diagnoses why children end without a `done` reply |
+| Kept out | Follow-up to a finished child, native resume for Claude and Codex, idempotency keys, and host checks at admission |
 
-Approve steps 0 to 4. Decide step 5 after one week of data from step 3.
+## Steps
 
-| Step | What the lead gets | Measured today (30 days) |
+| Step | What changes | Measured today (30 days) |
 | --- | --- | --- |
-| 0 | One command shows why a Dogsled tool fails | The causes below needed a one-off transcript parse, as on 18 November |
+| 0 | One command shows why a Dogsled tool fails, and how children end | The causes below needed a one-off transcript parse, as on 18 November |
 | 1 | A refused `close` names the next action. A slow `close` finishes in the background | 285 of 418 calls failed. 21 of 48 failed in the last 7 days |
 | 2 | One ID works for `read`, `send`, `transfer`, `close`, `drop`, and `cancel` | 224 reads failed with `result unavailable`. 25 drops and 48 sends found no target |
 | 3 | `spawn` derives the repository and names the fix for a repeat dispatch | 186 of 665 calls failed. 86 were `repositoryId`. 49 were repeat dispatches |
 | 4 | A local file reaches a peer job or child without `scp` | 3 `transfer_send` calls against 735 `scp` commands |
-| 5 | One call starts a new attempt of a unit (decide later) | Depends on step 3 |
+| 5 | One call starts a new attempt of a unit | 49 repeat-dispatch failures |
+| 6 | An orphan reaches the owner in the portal | 4 orphans now. No Pi session on the Mac called `claim` in 30 days |
+| 7 | Each child that ends without `done` has a known cause | 56 of 140 children in the last 14 days |
 
-The portal does not change. Placement, custody, and the loss rule do not change.
+Placement, custody rules, and the loss rule do not change. The portal changes only in step 6.
 
 ## Evidence
 
@@ -56,17 +66,21 @@ Limits: this is one host, the one where most leads run. It covers Pi sessions on
 | Close | Claude Code checks a subagent worktree when the subagent finishes. It removes a clean one at once and [keeps a changed one for a later sweep](https://code.claude.com/docs/en/worktrees#isolate-subagents-with-worktrees). The parent does not wait. | Step 1 |
 | Address | Claude Code gives the parent an agent ID. `SendMessage` [refuses a name that now reaches a newer agent](https://code.claude.com/docs/en/sub-agents#resume-subagents). Codex [addresses a thread by ID](https://github.com/openai/codex/blob/360319d8dee62d87e2d59fc0c21805d79519cfed/codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs). | Step 2 |
 | Files | Both run subagents on the machine of the parent. Files need no transfer. | Step 4. A fleet has no shared filesystem, so inputs must travel with the launch |
-| Follow-up | Claude Code resumes a finished subagent with its history. Dogsled closes a finished child. | Not planned. Leads sent to a finished child 8 times in 30 days |
+| Follow-up | Claude Code resumes a finished subagent with its history. Dogsled closes a finished child. | Kept out by the owner. Leads sent to a finished child 8 times in 30 days |
 
 ## Changes
 
-Each step lists its cause in the source at `eca1fecf`, the change, and a pass condition.
+Each step lists its cause in the source at `f821e4bf`, the change, and a pass condition.
 
 ### 0. Report failure causes
 
 - **Cause.** `tool_calls` in [`src/metrics/store.rs`](../../../src/metrics/store.rs) stores an error flag and no text. Each investigation parses transcripts again.
-- **Change.** The indexer saves the first line of a failed result. `dogsled metrics --tool NAME --errors` lists the causes with counts. It masks IDs, panes, paths, and host names. The list is a CLI report of the local host, and the portal does not merge it. `metrics.db` is derived data, so the schema change rebuilds it from transcripts ([`plans/metrics.md`](../../../plans/metrics.md), D2).
-- **Pass.** The command lists the causes of the `close` failures. Their counts add up to the error count of `close`.
+- **Change.**
+  1. The indexer saves the first line of a failed result. `dogsled metrics --tool NAME --errors` lists the causes with counts. It masks IDs, panes, paths, and host names. The list is a CLI report of the local host, and the portal does not merge it.
+  2. The `runs` rows also record the kind of the last `end_turn` call of each child, and if a `done` call was refused. Steps 6 and 7 use this.
+  3. The report counts the children that became orphans in the window.
+- **Note.** `metrics.db` is derived data, so the schema change rebuilds it from transcripts ([`plans/metrics.md`](../../../plans/metrics.md), D2).
+- **Pass.** The command lists the causes of the `close` failures. Their counts add up to the error count of `close`. The runs report shows how many children ended with each `end_turn` kind.
 
 ### 1. Close names the next action and stops holding the lead
 
@@ -115,28 +129,57 @@ Each step lists its cause in the source at `eca1fecf`, the change, and a pass co
 - **No change.** A launch still does not copy commits or uncommitted work. The owner cut that on 10 November ([`plans/repository-transfer.md`](../../../plans/repository-transfer.md)). Changes still need `transfer_send --changes` and an explicit apply.
 - **Pass.** From the Mac, run a local script on a peer with one `run` call. Spawn a child on a peer with one input file: the file exists before the first prompt. An 11 MiB file is refused before a write. A peer without the capability refuses before a write.
 
-### 5. One call for a new attempt (decide later)
+### 5. One call starts a new attempt of a unit
 
-Today a repeat dispatch needs `todo update` and then `spawn`. Step 3 makes the errors say so. If step 0 still shows repeat-dispatch failures after one week, add `spawn {unit, retry: true}`. The provider issues a new revision. Dogsled prepares a new request that links to the earlier one, as Temporal gives each retry [a new run ID in one chain](https://docs.temporal.io/workflow-execution/workflowid-runid). The call refuses while the earlier attempt can still run. An unreachable host, a failed ticket, or a timeout is not proof that it stopped.
+- **Cause.** A second `spawn` of one unit revision with another placement is a conflict (`placement changed for this origin` in [`src/unit_request.rs`](../../../src/unit_request.rs)). pi-todo binds one revision to one execution and needs a `todo update` before another ([`crates/todo-core/src/provider.rs`](../../../crates/todo-core/src/provider.rs), [`operations.rs`](../../../crates/todo-core/src/operations.rs)). The spawn bridge has no retry path ([`pi/unit-bridge.ts`](../../../pi/unit-bridge.ts)). The lead must know these rules and make two or three calls.
+- **Change.** `spawn {unit: {id}, retry: true}` takes the same placement arguments as `spawn`. The result depends on the earlier attempt:
 
-## Decisions for the owner
+  | Earlier attempt | Result of the call |
+  | --- | --- |
+  | Queued, not admitted | The bridge cancels the ticket, applies the `not_started` settlement, takes a new revision, and dispatches. Cancellation is atomic against admission ([`work::cancel`](../../../src/work.rs)) |
+  | Ended, and its binding is released | The bridge takes a new revision and dispatches |
+  | Launched, and it can still run | Refused. The error names the child ID, its state, and the next call: `send` or `close`. This includes a stopped child that is open, a `closing` child, and a child on a host that does not answer |
+  | The unit is completed or dropped | Refused. Completed and dropped units cannot restart ([`docs/todo-workflows.md`](../../todo-workflows.md)). The error says to add a follow-up unit |
 
-| Decision | Recommendation | Why |
-| --- | --- | --- |
-| Does `close` return before the checkout is removed? This revises the choice of `133920cc`, which made the client wait. | Yes | The wait removed the timeouts. It also holds the lead for a median of 99 s for each close |
-| Does `repositoryId` become optional? | Yes | 812 of 1,670 hand-written values did not have the form that `spawn` needs. Dogsled can read the correct one |
-| Do `run` and `spawn` accept `files` at launch? | Yes | 503 shell calls pushed a script or a patch by `scp` |
-| Does a launch also carry the commits or uncommitted work of the caller? The owner cut this on 10 November. | Not in this plan | 132 calls moved a patch or a bundle by hand. With step 4, a job can apply a patch file. Count again after step 4 |
-| Does `metrics.db` keep the first line of each failed result? | Yes, on its host only | Without it, each review of failures needs a transcript parse |
+  1. The provider gets one new capability method that starts a new revision of a unit with no held binding. It applies the rule that `todo update` applies today. The contract fields do not change.
+  2. The new request records the ID of the earlier request. `read` of each ID names the other. Temporal links the runs of one workflow [in the same way](https://docs.temporal.io/workflow-execution/workflowid-runid).
+  3. A `spawn` without `retry` does not change. It gives the errors of step 3.
+- **No change.** There is never a second writer for one unit. A timeout, a failed ticket, or an unreachable host is not proof that the earlier attempt stopped.
+- **Pass.** Queue a unit on a full host and retry it on another host: one call, the first ticket is cancelled, and one child starts. Retry a unit with a working child: the call is refused and names the child. Close that child and retry: a new child starts on the same branch, and `read` names the earlier request. Retry at the moment of admission: one child starts, never two.
+
+### 6. An orphan reaches the owner in the portal
+
+- **Cause.** A child is an orphan when the pane of its custodian is gone or its session ended ([`custody::classify`](../../../src/custody.rs)). The service closes an orphan that is done or stopped ([`src/sweep.rs`](../../../src/sweep.rs)). A working, asking, or blocked orphan stays open. Its replies and questions go to no one ([`src/holds.rs`](../../../src/holds.rs), `child_event_undelivered`). Only `dogsled status` lists it. The portal has no row for a child without a lead ([`PRODUCT.md`](../../../PRODUCT.md), principle 7).
+- **Change.**
+  1. The portal publication includes each orphan with its state, its last reply, and its open question.
+  2. The portal shows the orphan under Needs you.
+  3. **Answer** sends the text of the owner to the inbox of the child. An open `ask` form is answered as for any child.
+  4. **Hand to a lead** gives custody to a lead that the owner selects. The service makes the claim with the live pane and session of that lead ([`custody::claim`](../../../src/custody.rs)). Later replies go to that lead.
+  5. **Close** uses the close of step 1.
+  6. `PRODUCT.md` principle 7 gets this exception.
+- **Wireframe first.** Draw the orphan item and its three actions in Squig, in `docs/plans/subagent-lifecycle/orphans.squig.json`. The owner reviews the wireframe before UI code starts.
+- **No change.** The service still closes done and stopped orphans. `claim` still works for a lead. A hand-over does not change the original owner or the task binding.
+- **Pass.** With disposable children: end the pane of a lead that has one working child and one blocked child. The two children appear under Needs you with the last reply and the blocker. Answer the blocked child in the portal: it continues. Hand the working child to another lead: its next reply reaches the inbox of that lead. Close a child from the portal.
+
+### 7. Each child that ends without `done` has a known cause
+
+- **Measured.** Of the 140 children of the last 14 days, 79 ended with a `done` handoff. 48 were closed with no reply, and 8 were closed with a reply and no `done`. 36 of the 48 have a recovery snapshot, which an explicit close makes. The 48 lived for a median of 92 minutes. The 79 lived for a median of 23 minutes.
+- **First cause.** Nine of the local children have a readable transcript. Five of them called `end_turn` with kind `done`, and the call succeeded. None had closed its unit with `todo done`. Each stayed open until its lead closed it, 6 minutes to 3.5 days later. Commit `f5664148` (2 December) refuses that `done` and names the open unit. No release contains it yet.
+- **Second cause.** For two more, `done` was refused for uncommitted changes. The child then ended with `blocked` or `reply` and stayed open.
+- **Work.**
+  1. After the release of `f5664148`, use the step 0 report on each host for one week.
+  2. Group each child that ended without `done` by its last `end_turn` kind, a refused `done`, and how it was closed.
+  3. For each group, name the cause in the source, or state that the lead closed the child on purpose.
+  4. Report the groups to the owner. A cause that needs a product choice goes to the owner as a form. A defect gets its own fix.
+- **Pass.** Each child of that week that ended without `done` is in a group with a cause. No child that called `done` with success is still open after its turn ended.
 
 ## Not in this plan
 
-- **Follow-up to a finished child, and native resume for Claude and Codex.** Leads sent to a finished child 8 times in 30 days. All 665 `spawn` calls asked for a Pi child.
-- **Caller idempotency keys for `send` and `spawn`.** Duplicate deliveries were not measured. 40 sends ended with an unknown result at a peer, and 4 of those were in the last two weeks.
+- **Follow-up to a finished child, and native resume for Claude and Codex.** The owner kept these out. Leads sent to a finished child 8 times in 30 days, and all 665 `spawn` calls asked for a Pi child.
+- **Caller idempotency keys for `send` and `spawn`.** The owner kept these out. Duplicate deliveries were not measured.
+- **Host checks at admission.** The owner kept these out. A missing profile or directory on the selected host caused 24 `spawn` and `place` failures.
+- **Commits or uncommitted work at launch.** The owner cut this on 10 November and confirmed the cut on 2 December.
 - **The hold backlog.** The fleet reports 1,623 holds, and the status publication is 6.5 MB. [`plans/lifecycle-cleanup.md`](../../../plans/lifecycle-cleanup.md) owns retention.
-- **Children that end without `done`.** In the last 14 days, 56 of 140 children were closed or dropped with no recorded `done` reply. The cause is not known. Diagnose it as a separate task.
-- **Host checks at admission.** A missing profile or directory on the selected host caused 24 `spawn` and `place` failures.
-- **Orphans.** Four children are orphans now. For two of them, the pane of the lead is gone. No Pi session on the Mac called `claim` in 30 days. The metrics do not count orphans, so add a count before a design.
 
 ## Delivery
 
@@ -147,8 +190,11 @@ Today a repeat dispatch needs `todo update` and then `spawn`. Step 3 makes the e
 | 2 | The resolver, `src/inbox.rs`, `src/drop.rs`, `src/work.rs`, and the other paths of `src/runtime.rs`, `src/mcp.rs`, `src/cli.rs` | Step 1, because both change the same files |
 | 3 | `pi/todo/src/`, `pi/unit-bridge.ts`, `src/unit_request.rs` (error text), `docs/todo-workflows.md` | Nothing |
 | 4 | `src/transfer/`, and the launch paths of `src/work.rs`, `src/mcp.rs` | Step 2 |
+| 5 | `pi/unit-bridge.ts`, `pi/unit-protocol.ts`, the provider capability in `pi/todo/src/` and `crates/todo-core/`, `src/unit_request.rs` | Steps 2 and 3 |
+| 6 | The wireframe, `portal-types/`, `web/`, `src/web/`, the hand-over path of `src/custody.rs`, `PRODUCT.md` | Steps 1 and 2 |
+| 7 | No source file. It is a read-only diagnosis | Step 0 and a release that contains `f5664148` |
 
-1. **Order.** Step 0 lands first. Step 3 owns separate files and can run at the same time as step 1. Steps 1, 2, and 4 run in sequence in one lead session.
+1. **Order.** Step 0 lands first. Step 3 owns separate files and can run at the same time as step 1. Steps 1, 2, and 4 run in sequence in one lead session. Step 5 follows step 3. Step 6 follows step 2, and its wireframe can start at once.
 2. **Checks for each step.** The pre-commit hook, and the tests of the changed files as a job on a fleet host. Then the pass condition on real hosts, with a disposable repository and disposable children. No new end-to-end suite. Full builds run only before a release.
 3. **Compatibility.** Each new peer operation has a capability check before a write, as `transfer` has (`TRANSFER_VERSION` in [`src/node.rs`](../../../src/node.rs)). Store changes are additive revisions ([`src/store.rs`](../../../src/store.rs)). Current arguments and result fields stay.
 4. **Documentation.** Each step updates `README.md`, `docs/lifecycle.md` or `docs/transfer.md`, and the command reference of the Dogsled skill in the same change.
@@ -157,7 +203,14 @@ Today a repeat dispatch needs `todo update` and then `spawn`. Step 3 makes the e
    - `result unavailable`, for the ID or ticket of a queued or running child or job.
    - `unknown item`, for a child of the caller.
    - `checkout origin differs from repositoryId`.
+   - `placement changed for this origin`, for a call with `retry`.
 
-   Each `close` refusal that remains must name its holder and a next command.
+   Each `close` refusal that remains must name its holder and a next command. Each orphan with an open question must show under Needs you.
 
-Stop a step and report in these two cases: a close removes content that no ref holds, or a message reaches a terminal that the launch record does not name. Do not work on the four open orphans or the held checkouts as part of this plan.
+Stop a step and report in these three cases:
+
+- A close removes content that no ref holds.
+- A message reaches a terminal that the launch record does not name.
+- Two children run for one unit.
+
+Do not work on the four open orphans or the held checkouts as part of this plan.
