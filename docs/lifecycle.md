@@ -173,7 +173,9 @@ dogsled recovery restore RECOVERY_ID --repo /path/to/repo --to /path/to/new-chec
 dogsled recovery restore RECOVERY_ID --repo /path/to/repo --to /path/to/new-checkout --branch recovered/work
 ```
 
-`close` refuses busy work and removal that loses unsaved content.
+`dogsled close` waits for the result. Close refuses busy work and removal that loses unsaved content.
+
+For an owned child, the `close` tool can return `closing` after 30 seconds. The service sends the result to your inbox. A `closing` child still counts as open for `done`.
 
 If the owner closes the same child again by ID, name, or pane, Dogsled returns the saved pane, retained branch, and recovery.
 The JSON result sets `already_closed`. Dogsled does not contact the execution host or run teardown again.

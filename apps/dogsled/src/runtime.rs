@@ -394,27 +394,43 @@ pub fn agent_action(
     })
 }
 
-/// Close a pane, a lead named by the caller, or a child by its name or ID.
-/// Replay a recorded closure without contacting the execution host.
+#[derive(Debug)]
+pub(crate) enum CloseTarget {
+    Lead(crate::leads::Record),
+    Saved(crate::close::Closed, String),
+    Pane {
+        pane: String,
+        host: crate::hosts::Host,
+        request: Option<crate::preservation::CloseRequest>,
+        owned_child: bool,
+    },
+}
+
+/// The CLI still runs the close and waits for the result.
 pub fn close(
     fleet: &Fleet,
     target: &str,
     host: Option<&str>,
     rerun_teardown: bool,
 ) -> Result<(crate::close::Closed, String)> {
+    let caller = crate::close::Caller::from_env();
+    close_target(fleet, target, host, &caller)?.run(fleet, &caller, rerun_teardown)
+}
+
+/// Resolve the target without running teardown or removing anything.
+pub(crate) fn close_target(
+    fleet: &Fleet,
+    target: &str,
+    host: Option<&str>,
+    caller: &crate::close::Caller,
+) -> Result<CloseTarget> {
     let pane = target;
     // A local lead's name closes its pane only while the stored terminal still runs there.
     if host.is_none_or(|host| host == crate::hosts::LOCAL)
         && let Some(lead) = crate::leads::resolve_local(fleet.ledger, pane)?
         && lead.name == pane
     {
-        let closed = crate::close::lead(
-            fleet.shell,
-            fleet.ledger,
-            &lead,
-            &crate::close::Caller::from_env(),
-        )?;
-        return Ok((closed, crate::hosts::LOCAL.to_owned()));
+        return Ok(CloseTarget::Lead(lead));
     }
     let records = items::list(fleet.ledger)?;
     let host_id = host
@@ -426,7 +442,6 @@ pub fn close(
             }
         })
         .transpose()?;
-    let caller = crate::close::Caller::from_env();
     let named = named_child(&records, target, host_id.as_deref(), caller.pane.as_deref());
     let saved = match named {
         Some(item) => item.closed_ms.is_some().then_some(item),
@@ -439,7 +454,7 @@ pub fn close(
             |_| host.unwrap_or(&item.host).to_owned(),
             |host| host.label.clone(),
         );
-        return Ok((item.saved_close(), label));
+        return Ok(CloseTarget::Saved(item.saved_close(), label));
     }
     let pane = named.map_or(pane, |item| item.pane.as_str());
     let host = match (host, named) {
@@ -447,21 +462,75 @@ pub fn close(
         (Some(host), _) => crate::hosts::command_host(fleet, host)?,
         (None, None) => close_host(fleet, pane)?,
     };
-    let request = records
+    let item = records
         .iter()
         .rev()
-        .find(|item| item.host == host.id && item.pane == pane)
-        .map(crate::preservation::CloseRequest::of);
+        .find(|item| item.host == host.id && item.pane == pane);
+    let owned_child = item.is_some_and(|item| {
+        item.kind == "agent"
+            && item.closed_ms.is_none()
+            && caller.pane.as_deref() == Some(item.owner_pane.as_str())
+    });
+    Ok(CloseTarget::Pane {
+        pane: pane.to_owned(),
+        host,
+        request: item.map(crate::preservation::CloseRequest::of),
+        owned_child,
+    })
+}
+
+impl CloseTarget {
+    pub(crate) fn run(
+        self,
+        fleet: &Fleet,
+        caller: &crate::close::Caller,
+        rerun_teardown: bool,
+    ) -> Result<(crate::close::Closed, String)> {
+        match self {
+            Self::Lead(lead) => Ok((
+                crate::close::lead(fleet.shell, fleet.ledger, &lead, caller)?,
+                crate::hosts::LOCAL.to_owned(),
+            )),
+            Self::Saved(closed, label) => Ok((closed, label)),
+            Self::Pane {
+                pane,
+                host,
+                request,
+                ..
+            } => {
+                let closed = close_item(
+                    fleet,
+                    &pane,
+                    &host,
+                    caller,
+                    request.as_ref(),
+                    rerun_teardown,
+                )?;
+                Ok((closed, host.label))
+            }
+        }
+    }
+}
+
+/// Use the same close checks locally and on the execution host, with the original caller.
+pub(crate) fn close_item(
+    fleet: &Fleet,
+    pane: &str,
+    host: &crate::hosts::Host,
+    caller: &crate::close::Caller,
+    request: Option<&crate::preservation::CloseRequest>,
+    rerun_teardown: bool,
+) -> Result<crate::close::Closed> {
     let outcome = (|| -> Result<crate::close::Closed> {
         let closed: crate::close::Closed = if host.is_local() {
             crate::close::with_request(
                 fleet.shell,
                 fleet.ledger,
                 pane,
-                &caller,
+                caller,
                 crate::close::Options {
                     guard: crate::close::Guard::Clean,
-                    request: request.as_ref(),
+                    request,
                     rerun_teardown,
                 },
                 |closed| {
@@ -474,25 +543,19 @@ pub fn close(
             if rerun_teardown {
                 args.push("--rerun-teardown".into());
             }
-            if let Some(request) = &request {
+            if let Some(request) = request {
                 args.extend([
                     "--preservation-request".into(),
                     serde_json::to_string(request)?,
                 ]);
             }
-            let closed = fleet.remote_setup(&host, &args)?;
+            let closed = fleet.remote_setup(host, &args)?;
             items::close_result(fleet.ledger, &host.id, &closed, now_ms())?;
             closed
         };
         Ok(closed)
     })();
-    let closed = match outcome {
-        Ok(closed) => closed,
-        Err(error) => {
-            return Err(close_failed(fleet.ledger, request.as_ref(), error));
-        }
-    };
-    Ok((closed, host.label.clone()))
+    outcome.map_err(|error| close_failed(fleet.ledger, request, error))
 }
 
 /// Failure recording must finish independently of an expired close command.
@@ -652,7 +715,7 @@ fn read_on(fleet: &Fleet, item: Item, host: &crate::hosts::Host) -> Result<Value
             result => result?,
         }
     };
-    Ok(json!({
+    let mut value = json!({
         "name": item.name,
         "kind": item.kind,
         "host": host.label,
@@ -663,7 +726,11 @@ fn read_on(fleet: &Fleet, item: Item, host: &crate::hosts::Host) -> Result<Value
         "recovery": item.recovery,
         "close_blocker": item.resource_close_reason,
         "tail": tail,
-    }))
+    });
+    if item.closed_ms.is_none() && items::close_request_pending(fleet.ledger, &item.id)? {
+        value["closing"] = json!(true);
+    }
+    Ok(value)
 }
 
 fn place(

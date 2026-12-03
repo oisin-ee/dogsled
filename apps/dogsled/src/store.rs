@@ -18,7 +18,7 @@ const VERSION: i64 = 10;
 /// same version keeps using an upgraded store and ignores what it does not know. A store
 /// with no revision record is at revision `VERSION`. A higher revision, from a newer
 /// release, is used as it is and never lowered.
-const REVISION: i64 = 16;
+const REVISION: i64 = 17;
 const CLOSE_STAGE_TIMES: &str = "CREATE TABLE IF NOT EXISTS close_stage_times (
     operation TEXT NOT NULL REFERENCES host_operations_entries(row_key) ON DELETE CASCADE,
     stage TEXT NOT NULL,
@@ -53,6 +53,7 @@ pub(crate) fn schema() -> String {
         crate::host_store::PEER_SCHEMA,
         crate::host_store::BRANCH_PROBE_SCHEMA,
         CLOSE_STAGE_TIMES,
+        crate::tables::CLOSE_REQUESTS_SCHEMA,
         crate::node::SAMPLES_SCHEMA,
         REVISION_SCHEMA,
     ]
@@ -140,6 +141,9 @@ fn revise(connection: &mut Connection, from: i64) -> Result<()> {
     }
     if from < 16 {
         tx.execute_batch(CLOSE_STAGE_TIMES)?;
+    }
+    if from < 17 {
+        tx.execute_batch(crate::tables::CLOSE_REQUESTS_SCHEMA)?;
     }
     tx.execute_batch(REVISION_SCHEMA)?;
     tx.execute(

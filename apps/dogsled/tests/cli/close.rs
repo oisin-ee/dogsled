@@ -51,6 +51,7 @@ printf '%s\n' "$*" >> "$RIG/herdr.log"
 case "$*" in
   'machine list --json') cat "$RIG/machines.json" ;;
   'agent list') cat "$RIG/agents.json" ;;
+  'pane read w2:p1'*) printf 'worker output\n' ;;
   'pane list') cat "$RIG/panes.json" ;;
   'worktree list --cwd'*) cat "$RIG/herdr-worktrees" ;;
   'workspace list') cat "$RIG/workspaces.json" ;;
@@ -163,7 +164,11 @@ fn native_close_forwards_its_declared_setup_budget_instead_of_the_generic_call_b
         "ssh",
         r#"#!/bin/sh
 printf '%s\n' "$*" >> "$RIG/ssh.log"
-printf '%s\n' '{"pane":"w2:p1","worktree":null,"pane_closed":true}'
+case "$*" in
+  *'host snapshot'*) cat "$RIG/remote.json" ;;
+  *'host close '*) printf '%s\n' '{"pane":"w2:p1","worktree":null,"pane_closed":true}' ;;
+  *) echo unexpected >&2; exit 2 ;;
+esac
 "#,
     );
     let mut client = super::mcp::Client::start(&rig);
@@ -187,8 +192,7 @@ printf '%s\n' '{"pane":"w2:p1","worktree":null,"pane_closed":true}'
 
 #[test]
 fn mcp_disconnect_finishes_preservation_and_owner_retry_replays_the_result() {
-    use std::io::{BufRead as _, BufReader, Write as _};
-    use std::process::Stdio;
+    use std::io::Write as _;
     for (phase, stage) in [
         ("INTENT", "intent"),
         ("CAPTURED", "captured"),
@@ -201,51 +205,15 @@ fn mcp_disconnect_finishes_preservation_and_owner_retry_replays_the_result() {
         let base = rig.dir.join("disconnect");
         let fifo = Fifo::new(&rig.dir, "disconnect.go");
         let mut release = fifo.hold();
-        let mut command = rig.cmd(&["mcp"]);
-        command
-            .env(format!("DOGSLED_TEST_LAUNCH_PRESERVATION_{phase}"), &base)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut server = Owned::spawn(&mut command);
-        let mut stdin = server.child_mut().stdin.take().unwrap();
-        let stdout = server.child_mut().stdout.take().unwrap();
-        let (lines, responses) = std::sync::mpsc::channel();
-        let reader = std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines() {
-                if lines.send(line.unwrap()).is_err() {
-                    break;
-                }
-            }
-        });
-        writeln!(stdin, "{}", json!({"jsonrpc":"2.0","id":1,"method":"initialize",
-            "params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}})).unwrap();
-        stdin.flush().unwrap();
-        let initialized: Value =
-            serde_json::from_str(&responses.recv_timeout(PROCESS_DEADLINE).unwrap()).unwrap();
-        assert_eq!(initialized["id"], 1);
-        writeln!(
-            stdin,
-            "{}",
-            json!({"jsonrpc":"2.0","method":"notifications/initialized"})
-        )
-        .unwrap();
-        writeln!(
-            stdin,
-            "{}",
-            json!({"jsonrpc":"2.0","id":2,"method":"tools/call",
-            "params":{"name":"close","arguments":{"pane":"w2:p1","host":"local"}}})
-        )
-        .unwrap();
-        stdin.flush().unwrap();
+        let mut client = no_wait_close_client(&rig);
+        assert_eq!(queue_close(&mut client, "w2:p1")["state"], "closing");
+        let mut command = rig.cmd(&["serve", "--once", "--interval", "1"]);
+        command.env(format!("DOGSLED_TEST_LAUNCH_PRESERVATION_{phase}"), &base);
+        let mut service = Rig::background(command);
         let deadline = Instant::now() + PROCESS_DEADLINE;
         while !base.with_extension("ready").exists() {
             assert!(Instant::now() < deadline, "no {phase} barrier");
-            assert!(
-                server.child_mut().try_wait().unwrap().is_none(),
-                "MCP exited before {phase}"
-            );
-            std::thread::yield_now();
+            std::thread::sleep(Duration::from_millis(5));
         }
         let operations = rig.state(&["preservation-operations"]);
         let saved = operations
@@ -257,11 +225,10 @@ fn mcp_disconnect_finishes_preservation_and_owner_retry_replays_the_result() {
             .clone();
         assert_eq!(saved["stage"], stage);
         assert!(tree.exists());
-        // Disconnect while the blocking close is at a committed stage, before releasing it.
-        drop(stdin);
+        // Disconnect the MCP client while the origin service is inside the close.
+        drop(client);
         writeln!(release, "go").unwrap();
-        assert!(server.wait().success());
-        reader.join().unwrap();
+        assert!(service.wait().success(), "{:?}", service.output());
         assert!(!tree.exists());
         let finished = rig.state(&["preservation-operations"]);
         let finished = finished.as_object().unwrap().values().next().unwrap();
@@ -275,6 +242,180 @@ fn mcp_disconnect_finishes_preservation_and_owner_retry_replays_the_result() {
         assert_eq!(replay["recovery"], finished["result"]["recovery"]);
         assert_eq!(rig.log("hook.log").lines().count(), 1);
     }
+}
+
+fn background_close_rig(name: &str) -> (Rig, PathBuf) {
+    let (rig, tree) = close_rig(name);
+    advance_main(&rig);
+    panes(&rig, "idle", &tree);
+    item(&rig, "local");
+    rig.put("agents.json", &json!({"result":{"agents":[
+        {"pane_id":"w1:p1","terminal_id":"term_owner","agent":"pi","agent_status":"working"},
+        {"pane_id":"w2:p1","terminal_id":"term_child","agent":"pi","agent_status":"idle","cwd":tree}
+    ]}}));
+    rig.put_inbox_reader(
+        "term_owner",
+        &json!({"harness":"pi","pane":"w1:p1","registered_ms":1}),
+    );
+    (rig, tree)
+}
+
+fn no_wait_close_client(rig: &Rig) -> super::mcp::Client {
+    super::mcp::Client::start_with(rig, &[("DOGSLED_TEST_CLOSE_NO_WAIT", Path::new("1"))])
+}
+
+fn queue_close(client: &mut super::mcp::Client, target: &str) -> Value {
+    let (result, error) = client.call("close", &json!({"pane":target}));
+    assert!(!error, "{result}");
+    result
+}
+
+fn serve_close_once(rig: &Rig) {
+    let out = rig
+        .cmd(&["serve", "--once", "--interval", "1"])
+        // An environment-based caller would refuse to close its own pane.
+        .env("HERDR_PANE_ID", "w2:p1")
+        .env("HERDR_WORKSPACE_ID", "w2")
+        .output()
+        .unwrap();
+    let journal = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{journal}");
+    assert!(!journal.contains("dogsled service lane "), "{journal}");
+}
+
+fn close_request(rig: &Rig) -> (i64, String, bool) {
+    let db = rig.database();
+    let count: i64 = db
+        .query_row("SELECT count(*) FROM close_requests", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(count, 1);
+    db.query_row(
+        "SELECT requested_ms, state, told FROM close_requests WHERE item = 'i1'",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )
+    .unwrap()
+}
+
+fn close_notice(rig: &Rig, requested_ms: i64, kind: &str) -> Value {
+    let inbox = rig.inbox("term_owner");
+    let notices: Vec<_> = inbox
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|record| matches!(record["kind"].as_str(), Some("closed" | "close-held")))
+        .collect();
+    assert_eq!(notices.len(), 1, "{inbox}");
+    let notice = notices[0];
+    assert_eq!(notice["id"], format!("close-i1-{requested_ms}"));
+    assert_eq!(notice["kind"], kind);
+    notice.clone()
+}
+
+#[test]
+fn close_returns_closing_then_service_closes_and_notifies_owner() {
+    let (rig, tree) = background_close_rig("bg-close-notify");
+    let mut client = no_wait_close_client(&rig);
+    assert_eq!(
+        queue_close(&mut client, "w2:p1"),
+        json!({
+            "state":"closing", "id":"i1", "pane":"w2:p1", "host":"local"
+        })
+    );
+    let (read, error) = client.call("read", &json!({"target":"i1"}));
+    assert!(!error, "{read}");
+    assert_eq!(read["closing"], true);
+    assert_eq!(read["closed"], false);
+    assert!(tree.exists());
+    let (requested_ms, state, told) = close_request(&rig);
+    assert_eq!(state, "pending");
+    assert!(!told);
+    serve_close_once(&rig);
+    assert!(rig.items()[0]["closed_ms"].is_number());
+    assert!(!tree.exists());
+    assert_eq!(close_request(&rig), (requested_ms, "closed".into(), true));
+    close_notice(&rig, requested_ms, "closed");
+}
+
+#[test]
+fn close_reuses_pending_request_and_replays_after_service_close() {
+    let (rig, _) = background_close_rig("bg-close-reuse");
+    let mut client = no_wait_close_client(&rig);
+    assert_eq!(queue_close(&mut client, "worker")["state"], "closing");
+    let request = close_request(&rig);
+    assert_eq!(queue_close(&mut client, "i1")["state"], "closing");
+    assert_eq!(close_request(&rig), request);
+    serve_close_once(&rig);
+    assert_eq!(queue_close(&mut client, "w2:p1")["already_closed"], true);
+    assert_eq!(close_request(&rig), (request.0, "closed".into(), true));
+    assert_eq!(rig.log("hook.log").lines().count(), 1);
+    close_notice(&rig, request.0, "closed");
+}
+
+#[test]
+fn close_hold_names_the_holder_and_service_does_not_retry_it() {
+    let (rig, tree) = background_close_rig("bg-close-held");
+    let mut holder = detached_tool(&rig, &tree, false);
+    let pid = holder.child_mut().id();
+    let mut client = no_wait_close_client(&rig);
+    assert_eq!(queue_close(&mut client, "i1")["state"], "closing");
+    serve_close_once(&rig);
+    let (requested_ms, state, told) = close_request(&rig);
+    assert_eq!(state, "held");
+    assert!(told);
+    let note = close_notice(&rig, requested_ms, "close-held");
+    assert!(
+        note["text"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("process {pid}")),
+        "{note}"
+    );
+    drop(holder);
+    serve_close_once(&rig);
+    assert!(tree.exists());
+    assert!(rig.items()[0]["closed_ms"].is_null());
+    assert_eq!(rig.log("hook.log"), "");
+    assert_eq!(close_request(&rig), (requested_ms, "held".into(), true));
+    assert_eq!(close_notice(&rig, requested_ms, "close-held"), note);
+
+    let (rig, tree) = background_close_rig("bg-close-held-untold");
+    rig.delete_inbox_reader("term_owner");
+    let holder = detached_tool(&rig, &tree, false);
+    let mut client = no_wait_close_client(&rig);
+    assert_eq!(queue_close(&mut client, "i1")["state"], "closing");
+    serve_close_once(&rig);
+    let (first_ms, state, told) = close_request(&rig);
+    assert_eq!(state, "held");
+    assert!(!told);
+    drop(holder);
+    rig.put_inbox_reader(
+        "term_owner",
+        &json!({"harness":"pi","pane":"w1:p1","registered_ms":1}),
+    );
+    assert_eq!(queue_close(&mut client, "i1")["state"], "closing");
+    let (retry_ms, state, told) = close_request(&rig);
+    assert!(retry_ms > first_ms);
+    assert_eq!(state, "pending");
+    assert!(!told);
+    serve_close_once(&rig);
+    assert!(!tree.exists());
+    assert_eq!(close_request(&rig), (retry_ms, "closed".into(), true));
+    close_notice(&rig, retry_ms, "closed");
+}
+
+#[test]
+fn first_service_pass_finishes_a_close_saved_before_startup() {
+    let (rig, tree) = background_close_rig("bg-close-startup");
+    let mut client = no_wait_close_client(&rig);
+    assert_eq!(queue_close(&mut client, "i1")["state"], "closing");
+    drop(client);
+    assert_eq!(close_request(&rig).1, "pending");
+    assert!(tree.exists());
+    serve_close_once(&rig);
+    assert_eq!(close_request(&rig).1, "closed");
+    assert!(rig.items()[0]["closed_ms"].is_number());
+    assert!(!tree.exists());
 }
 
 #[test]

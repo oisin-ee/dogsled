@@ -376,7 +376,9 @@ A claim refuses a wrong host, a live custodian, an unproven orphan, a stale revi
 
 Both commands support `--json`. MCP exposes `claim` and `accept`, named `mcp__dogsled__claim` and `mcp__dogsled__accept` in Pi. Pi stores successful receipts with the custom type `dogsled.custody.v1`. These entries are audit receipts only. They do not call todo or its provider, and they do not change task state.
 
-`close` ends a child now, for an owner who does not want to wait for the sweep. `--host` defaults to the host of the pane's open item, else local.
+`dogsled close` waits for the result. `--host` defaults to the host of the pane's open item, or local if there is no open item.
+
+For an owned child, the `close` tool can return `closing` after 30 seconds. The service sends the result to your inbox. A `closing` child still counts as open for `done`.
 
 If the owner closes the same child again by ID, name, or pane, Dogsled returns the saved pane, retained branch, and recovery.
 The JSON result sets `already_closed`. Dogsled does not contact the execution host or run teardown again.
