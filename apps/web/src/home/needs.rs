@@ -130,6 +130,12 @@ fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route
         .is_some_and(|current| card.items.iter().any(|item| &target(item) == current));
     let summary = format!("{} · {}: {}", card.title, kind_label(kind), item.title);
     let primary = target(&item);
+    let keys: Vec<_> = card
+        .keys
+        .iter()
+        .filter(|key| key.allowed)
+        .cloned()
+        .collect();
     let body = rsx! {
         span { class: "agent-title", "{card.title}" }
         span { class: "inbox-kind",
@@ -157,10 +163,10 @@ fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route
                     }
                 },
             }
-            if kind == NeedKind::Prompt && !card.keys.is_empty() {
+            if kind == NeedKind::Prompt && !keys.is_empty() {
                 // The key write comes with the prompt unit; the keys show what the prompt offers.
                 div { class: "inbox-keys",
-                    for option in card.keys.iter() {
+                    for option in keys {
                         Button { key: "{option.key}", variant: ButtonVariant::Secondary, r#type: "button",
                             disabled: true, title: "{option.label}", aria_label: "{option.label}",
                             "{option.key}"
