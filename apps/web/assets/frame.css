@@ -170,6 +170,9 @@
   width: 96px;
   min-width: 96px;
 }
+.console-provider .console-shell .frame-host > .console-host .host-label {
+  text-align: start;
+}
 .console-provider .console-shell .frame-host > .console-host .host-value {
   text-align: end;
 }
