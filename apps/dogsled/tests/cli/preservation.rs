@@ -633,6 +633,92 @@ fn p3_retry_rejects_changed_close_identity_or_live_work() {
     }
 }
 
+fn recovery_ref(rig: &Rig, id: &str) -> String {
+    git(
+        &rig.dir.join("home/repo"),
+        &["rev-parse", &format!("refs/dogsled/recovery/{id}")],
+    )
+}
+
+fn remove_child_pane(rig: &Rig) {
+    let mut panes = rig.read("panes.json");
+    panes["result"]["panes"].as_array_mut().unwrap().truncate(1);
+    rig.put("panes.json", &panes);
+}
+
+/// A refusal before teardown changed nothing, so it leaves no operation to hold the checkout.
+#[test]
+fn p3_a_refusal_before_teardown_withdraws_its_operation() {
+    let (rig, tree) = p3_rig("p3-withdraw-refusal");
+    fs::write(tree.join("draft"), b"live work\n").unwrap();
+    let mut paused = pause_p3(&rig, "CAPTURED");
+    let operation = operations(&rig).remove(0);
+    assert_eq!(operation["stage"], "captured");
+    let initial = operation["initial_id"].as_str().unwrap().to_owned();
+    let mut panes = rig.read("panes.json");
+    panes["result"]["panes"][1]["terminal_id"] = json!("replacement");
+    rig.put("panes.json", &panes);
+    let output = paused.finish();
+    assert!(!output.status.success());
+    assert_p3_kept(&rig, &tree);
+    assert_eq!(rig.log("hook.log"), "");
+    assert!(operations(&rig).is_empty(), "{:?}", operations(&rig));
+    assert_eq!(recovery_ref(&rig, &initial), operation["initial"]["commit"]);
+    let (code, closed) = rig.json(&["close", "w2:p1"]);
+    assert_eq!(code, 0, "{closed}");
+    assert!(!tree.exists());
+    assert_ne!(closed["recovery"]["operation"], operation["id"]);
+}
+
+/// No preservation step can resume without its pane. The owner close withdraws the operation
+/// and removes the checkout only under the ordinary loss rule; the recovery stays pinned.
+#[test]
+fn p3_an_owner_close_whose_pane_is_gone_is_withdrawn_under_the_loss_rule() {
+    for (phase, content) in [
+        ("CAPTURED", "landed"),
+        ("CAPTURED", "dirty"),
+        ("NORMALIZING", "landed"),
+        ("TEARDOWN_ENTERED", "landed"),
+    ] {
+        let (rig, tree) = p3_rig(&format!("p3-pane-gone-{phase}-{content}"));
+        let repo = rig.dir.join("home/repo");
+        fs::write(tree.join("work"), b"committed\n").unwrap();
+        super::close::git(&tree, &["add", "work"]);
+        super::close::git(&tree, &["commit", "-qm", "work"]);
+        super::close::git(&repo, &["merge", "--ff-only", "feat/x"]);
+        if content == "dirty" {
+            fs::write(tree.join("draft"), b"live work\n").unwrap();
+        }
+        interrupt_p3(&rig, phase);
+        let operation = operations(&rig).remove(0);
+        let initial = operation["initial_id"].as_str().unwrap().to_owned();
+        let hooks = rig.log("hook.log").lines().count();
+        remove_child_pane(&rig);
+        let out = rig.run(&["close", "w2:p1"]);
+        let error = String::from_utf8_lossy(&out.stderr);
+        if phase == "TEARDOWN_ENTERED" {
+            assert!(!out.status.success(), "{phase}");
+            assert!(error.contains("--rerun-teardown"), "{error}");
+            assert_eq!(rig.log("hook.log").lines().count(), hooks);
+            assert_eq!(operations(&rig)[0]["id"], operation["id"]);
+            let (code, closed) = rig.json(&["close", "w2:p1", "--rerun-teardown"]);
+            assert_eq!(code, 0, "{closed}");
+        } else if content == "dirty" {
+            assert!(!out.status.success(), "{phase}");
+            assert!(error.contains("draft"), "{error}");
+            assert_eq!(fs::read(tree.join("draft")).unwrap(), b"live work\n");
+            assert_eq!(operations(&rig)[0]["id"], operation["id"]);
+            assert_eq!(rig.log("hook.log").lines().count(), hooks);
+            continue;
+        } else {
+            assert!(out.status.success(), "{phase}: {error}");
+        }
+        assert!(!tree.exists(), "{phase}");
+        assert!(operations(&rig).is_empty(), "{phase}");
+        assert_eq!(recovery_ref(&rig, &initial), operation["initial"]["commit"]);
+    }
+}
+
 #[test]
 fn p3_requestless_close_adopts_only_its_matching_launch_request() {
     for phase in [

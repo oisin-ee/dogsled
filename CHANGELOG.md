@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.47.1](https://github.com/oisin-ee/dogsled/compare/v0.47.0...v0.47.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **inbox:** answer an empty claim without the done lock ([#592](https://github.com/oisin-ee/dogsled/issues/592)) ([e6df08f](https://github.com/oisin-ee/dogsled/commit/e6df08f4dd3ee3d18efa0d8b5ed5fba50b86ed80))
+* **status:** count a ticket inside an admission pass as queued ([#591](https://github.com/oisin-ee/dogsled/issues/591)) ([f6515f4](https://github.com/oisin-ee/dogsled/commit/f6515f4edada960f81cbfa316f6472e140011ee1))
+
 ## [0.47.0](https://github.com/oisin-ee/dogsled/compare/v0.46.0...v0.47.0) (2026-12-03)
 
 
