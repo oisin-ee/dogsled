@@ -1213,3 +1213,115 @@ fn a_rejected_frame_reconnects_at_once_and_the_next_attempt_finds_the_refusal() 
     assert_eq!(http_requests(&effects), 1, "the refusal is found again");
     assert!(reconnects(&effects).is_empty());
 }
+
+#[test]
+fn a_retired_epoch_never_wins_again_after_many_restarts() {
+    let mut shell = Shell::new();
+    shell.admit(None);
+    shell.opened(1);
+    for index in 0..10 {
+        shell.text(1, at(&format!("e{index}"), 1, 100 + index));
+    }
+    assert_eq!(generated(&shell), Some(109));
+    // E0 again, by the current socket and by the current read: both lose to E9.
+    shell.text(1, at("e0", 2, 1));
+    assert_eq!(generated(&shell), Some(109), "the live board of E0 loses");
+    let mut read = http(shell.event(Event::Recover(Recovery::Retry(Region::Board))));
+    shell.answer(&mut read, board_reply(&board_at(2), "e0", 3));
+    assert_eq!(generated(&shell), Some(109), "the read of E0 loses");
+}
+
+/// One failed start of socket `socket`, before its first publication.
+type Failure = (&'static str, bool, fn(u64) -> LiveResult);
+
+#[test]
+fn every_failed_start_of_a_socket_spends_the_budget_and_ends_with_a_retry() {
+    let failures: [Failure; 5] = [
+        ("dial", false, |socket| LiveResult::Disconnected {
+            socket,
+            code: None,
+        }),
+        ("close code", true, |socket| LiveResult::Disconnected {
+            socket,
+            code: Some(1011),
+        }),
+        ("rejected frame", true, |socket| LiveResult::Text {
+            socket,
+            text: "not a frame".into(),
+        }),
+        ("binary", true, |socket| LiveResult::InvalidReply { socket }),
+        ("not a publication", true, |socket| LiveResult::Text {
+            socket,
+            text: test_shell::text(&ServerFrame::ActivityUnavailable { id: 1 }),
+        }),
+    ];
+    for token in [None, Some(TOKEN)] {
+        for (name, opens, failure) in failures {
+            // With a token, a loss after `Authenticate` is a refusal: its probe charges it.
+            if token.is_some() && name == "close code" {
+                continue;
+            }
+            let mut shell = Shell::new();
+            shell.admit(token);
+            for socket in 1..=u64::from(MAX_UNPROVEN_RECONNECTS) {
+                if opens {
+                    shell.opened(socket);
+                }
+                let effects = shell.deliver(failure(socket));
+                assert_eq!(
+                    reconnects(&effects),
+                    [socket],
+                    "{name}: one unproven reconnect"
+                );
+                assert_eq!(http_requests(&effects), 0, "{name}: no probe");
+            }
+            let last = u64::from(MAX_UNPROVEN_RECONNECTS) + 1;
+            if opens {
+                shell.opened(last);
+            }
+            let effects = shell.deliver(failure(last));
+            assert!(
+                reconnects(&effects).is_empty(),
+                "{name}: the budget is spent"
+            );
+            assert_eq!(closes(&effects), 1, "{name}: the stream ends");
+            let LiveConnection::Ended(RequestError::Unavailable { view, .. }) =
+                shell.core.view().live.connection
+            else {
+                panic!("{name}: the stream ends with an error");
+            };
+            assert_eq!(view.actions[0].recovery, Recovery::Retry(Region::Live));
+        }
+    }
+}
+
+#[test]
+fn a_reselected_pane_shows_no_history_until_its_session_is_confirmed() {
+    let mut shell = Shell::new();
+    let first = selected(&mut shell, "w1");
+    shell.text(1, conversation(first, reset(vec![turn("a", "a".into())])));
+    let turns = |shell: &Shell| {
+        shell
+            .core
+            .view()
+            .conversation
+            .and_then(|view| view.history)
+            .map(|history| history.turns)
+    };
+    assert_eq!(turns(&shell), Some(1));
+    shell.event(Event::Select(Some(key("w2"))));
+    // Another agent may now run at w1: its old history stays private, its cursor is offered.
+    let open = only_frame(&shell.event(Event::Select(Some(key("w1")))), 1);
+    assert_eq!(
+        open["conversation"],
+        json!({"token": "serve-session", "revision": 1})
+    );
+    assert_eq!(
+        shell.core.view().conversation,
+        None,
+        "no unconfirmed history"
+    );
+    let confirm = ConversationUpdate::Confirm { cursor: cursor(1) };
+    shell.text(1, conversation(selection_id(&open), confirm));
+    assert_eq!(turns(&shell), Some(1), "the confirmed history is shown");
+}

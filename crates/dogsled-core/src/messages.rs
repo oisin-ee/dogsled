@@ -196,6 +196,14 @@ pub(crate) fn live_ended(reason: LiveEnd) -> RequestError {
             ),
             message: String::new(),
         },
+        LiveEnd::Unpublished => RequestError::Unavailable {
+            view: error(
+                "Live updates did not start",
+                "The service did not send live updates.",
+                Some(Recovery::Retry(Region::Live)),
+            ),
+            message: String::new(),
+        },
     }
 }
 
@@ -236,6 +244,9 @@ pub(crate) enum LiveEnd {
     Refused,
     /// The probe of `Retry(Live)` got no answer about the credential.
     Unverified,
+    /// The connections of one credential generation failed before their first publication,
+    /// without a refusal to probe, until the budget was spent.
+    Unpublished,
 }
 
 /// A failed Auth SDK call of the `Dogsled` app. The SDK's text stays out of the view.

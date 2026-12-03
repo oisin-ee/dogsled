@@ -14,10 +14,12 @@
 //!   SDK's count of token rotations of that SDK session, from 1. Only the current session
 //!   generation and a sequence higher than the last accepted one count. The subject must stay
 //!   the same. `expires_at` is data, not an order.
-//! - **The core's own sign-out.** `SignOut` asks the SDK to end the session. Its result is
-//!   fenced by the identity epoch: a result for an older identity changes nothing. A
-//!   successful sign-out also ends the outstanding restore, so a restore that answers later
-//!   changes nothing.
+//! - **The core's own sign-out.** `SignOut` asks the SDK to end the session. While it is
+//!   pending, it owns the restore: the current start's `Session` is held, not applied, also
+//!   for a `Start` that arrives during the sign-out. A successful sign-out discards the held
+//!   restore and ends the outstanding one, and the entrance is sign-in. A failed sign-out
+//!   applies the held restore as if it had just arrived. A new `Start`, a 401 or a 403 does
+//!   not end a pending sign-out; only its result does.
 //!
 //! Any other change that the SDK reports (a completed sign-in, another tab that signed in or
 //! out, another user) is not an event of its own: the shell sends `Start` again, which issues
@@ -35,7 +37,8 @@
 //! 2. Report each restore once with `Session { start, credentials }`, where `start` is the
 //!    value read in duty 1 and `credentials` is `None` when the SDK has no session. On
 //!    loopback, report `None`. If the restore does not answer within the shell's bound, send
-//!    `Session { start, credentials: None }` and drop the late answer.
+//!    `Session { start, credentials: None }` at the first chance after that deadline, and
+//!    drop the late answer.
 //! 3. Fill `Credentials` from the SDK session: `token` is its access token, `subject` is its
 //!    `user.id`, and `expires_at` is its `expires_at` in Unix seconds, or the `exp` claim of
 //!    that token, or `None`. Never estimate an expiry from the time of a callback.
@@ -47,21 +50,26 @@
 //!    within the shell's bound. The end of the session that the core's `SignOut` requested
 //!    arrives in that result, not as a `Start`.
 //! 6. Resolve each HTTP request once within the shell's bound, the body included; at the
-//!    bound, resolve it as a transport error. Check the deadlines of a suspended tab again
-//!    when it resumes. Serve the API from the same origin, or with CORS that lets the
+//!    first chance after the deadline, resolve it as a transport error. Check the deadlines
+//!    of a suspended tab again when it resumes. Serve the API from the same origin, or with CORS that lets the
 //!    browser read the status of 401 and 403 answers and exposes the `x-observation-version`,
 //!    `x-observation-epoch` and `x-observation-revision` headers. A reply that the browser
 //!    blocks is a transport error, never an invented status.
 //! 7. Log only effect kinds, numeric IDs and the kind of a failure. Requests, responses,
 //!    frames and Auth errors can carry the bearer.
+//! 8. When the core ends an identity (a new `Start`, a 401, a 403, or the result of its
+//!    `SignOut`), abort every HTTP request that the shell still holds from before that
+//!    event, and resolve each as a transport failure. Do not send a queued one. The shell
+//!    cannot take back bytes that it already sent.
 //!
 //! Core teardown is not an SDK sign-out: after a 401 the SDK keeps its session until the
 //! user signs in or out.
 //!
 //! # Fences
 //!
-//! A start, a restore, a sign-out, a 401 or a 403 moves the identity epoch and forgets the
-//! token and the sign-in email. A refresh keeps the epoch and moves the credential generation.
+//! A start, an applied restore, a successful sign-out, a 401 or a 403 moves the identity epoch
+//! and forgets the token and the sign-in email. A held restore moves nothing until it is
+//! applied. A refresh keeps the epoch and moves the credential generation.
 //! A board read is handled only under the epoch and as the newest read: a refresh or a
 //! `Retry(Board)` replaces a pending read at once, and the older read's answer does nothing.
 //!
@@ -119,9 +127,12 @@ impl Credentials {
     }
 }
 
+/// The Auth operation that answered, with its fence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthAction {
-    SignIn,
+    /// Fenced by the identity epoch that sent the link.
+    SignIn { epoch: u64 },
+    /// Fenced by the pending sign-out: there is at most one.
     SignOut,
 }
 
@@ -140,6 +151,9 @@ pub(crate) struct Session {
     starts: u64,
     /// The start that waits for its restored session.
     restoring: Option<u64>,
+    /// The restored session that answered while the core's sign-out was pending. The
+    /// sign-out's result decides it.
+    held: Option<Option<Credentials>>,
     /// The identity of this origin is known. Until then nothing is read.
     restored: bool,
     credentials: Option<Credentials>,
@@ -193,9 +207,18 @@ impl Session {
         self.rotation = 0;
         self.sign_in_email.clear();
         self.reading = None;
+        self.held = None;
         self.sign_in = Submission::Idle;
         self.sign_in_outcome = SignInOutcome::None;
-        self.sign_out = Submission::Idle;
+        // A pending sign-out outlives the identity: only its result ends it.
+        if !self.signing_out() {
+            self.sign_out = Submission::Idle;
+        }
+    }
+
+    /// The core's own sign-out is pending.
+    fn signing_out(&self) -> bool {
+        matches!(self.sign_out, Submission::Pending)
     }
 }
 
@@ -245,8 +268,18 @@ pub(crate) fn restore(
     if model.session.restoring != Some(start) {
         return Command::done();
     }
-    let command = clear(model);
     model.session.restoring = None;
+    // The pending sign-out may end the SDK session that this restore read: hold it.
+    if model.session.signing_out() {
+        model.session.held = Some(credentials);
+        return render();
+    }
+    install(model, credentials)
+}
+
+/// Apply a restored session: a new identity, or none.
+fn install(model: &mut Model, credentials: Option<Credentials>) -> Command<Effect, Event> {
+    let command = clear(model);
     model.session.restored = true;
     if credentials
         .as_ref()
@@ -367,23 +400,21 @@ pub(crate) fn sign_in(model: &mut Model, email: String) -> Command<Effect, Event
     let epoch = model.session.epoch;
     Command::request_from_shell(AuthOperation::SendMagicLink { email })
         .then_send(move |result| Event::AuthDone {
-            epoch,
-            action: AuthAction::SignIn,
+            action: AuthAction::SignIn { epoch },
             result,
         })
         .and(render())
 }
 
-/// Ask the SDK to end its session. Only the user asks for this.
+/// Ask the SDK to end its session. Only the user asks for this. One sign-out is pending at a
+/// time, across identities, so its pending state fences its result.
 pub(crate) fn sign_out(model: &mut Model) -> Command<Effect, Event> {
-    if matches!(model.session.sign_out, Submission::Pending) {
+    if model.session.signing_out() {
         return Command::done();
     }
     model.session.sign_out = Submission::Pending;
-    let epoch = model.session.epoch;
     Command::request_from_shell(AuthOperation::SignOut)
         .then_send(move |result| Event::AuthDone {
-            epoch,
             action: AuthAction::SignOut,
             result,
         })
@@ -392,36 +423,49 @@ pub(crate) fn sign_out(model: &mut Model) -> Command<Effect, Event> {
 
 pub(crate) fn auth_done(
     model: &mut Model,
-    epoch: u64,
     action: AuthAction,
     result: AuthResult,
 ) -> Command<Effect, Event> {
-    if epoch != model.session.epoch {
+    let current = match action {
+        AuthAction::SignIn { epoch } => epoch == model.session.epoch,
+        AuthAction::SignOut => model.session.signing_out(),
+    };
+    if !current {
         return Command::done();
     }
     match (action, result) {
-        (AuthAction::SignIn, AuthResult::Ok) => {
+        (AuthAction::SignIn { .. }, AuthResult::Ok) => {
             model.session.sign_in = Submission::Idle;
             model.session.sign_in_outcome = SignInOutcome::Sent(messages::LINK_SENT.into());
             render()
         }
         (AuthAction::SignOut, AuthResult::Ok) => {
-            // The SDK has no session now: an outstanding restore cannot bring one back.
+            // The SDK has no session now: neither a held nor an outstanding restore can bring
+            // one back.
+            model.session.sign_out = Submission::Idle;
             let command = clear(model);
             model.session.restoring = None;
             model.session.restored = true;
             model.session.entrance = Entrance::SignIn;
             command.and(render())
         }
-        (action, AuthResult::Err(_)) => {
+        (AuthAction::SignIn { .. }, AuthResult::Err(_)) => {
             // The SDK's text may hold anything; only the kind is logged.
-            log::warn!(target: "core::session", "{action:?} failed");
-            let (state, region) = match action {
-                AuthAction::SignIn => (&mut model.session.sign_in, Region::SignIn),
-                AuthAction::SignOut => (&mut model.session.sign_out, Region::SignOut),
-            };
-            *state = Submission::Failed(messages::auth_failed(region));
+            log::warn!(target: "core::session", "sign-in failed");
+            model.session.sign_in = Submission::Failed(messages::auth_failed(Region::SignIn));
             render()
+        }
+        (AuthAction::SignOut, AuthResult::Err(_)) => {
+            log::warn!(target: "core::session", "sign-out failed");
+            // The SDK keeps its session: a held restore applies as if it had just arrived.
+            model.session.sign_out = Submission::Idle;
+            let command = model
+                .session
+                .held
+                .take()
+                .map_or_else(Command::done, |credentials| install(model, credentials));
+            model.session.sign_out = Submission::Failed(messages::auth_failed(Region::SignOut));
+            command.and(render())
         }
     }
 }

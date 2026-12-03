@@ -2,7 +2,7 @@
 //! projection. A snapshot that omits a projection marks that projection unavailable and keeps
 //! its last value.
 
-use std::collections::VecDeque;
+use std::collections::BTreeSet;
 
 use dogsled_contract::{
     BoardView, PORTAL_VERSION, PortalEvent, PortalSnapshot,
@@ -40,9 +40,6 @@ impl Stamp {
     }
 }
 
-/// How many replaced epochs are kept. A board of one of them never wins again.
-const REPLACED_EPOCHS: usize = 8;
-
 /// A board and the publication that it was cut from.
 struct Board {
     view: BoardView,
@@ -67,8 +64,10 @@ pub(crate) struct Publications {
     /// The last snapshot, without the projections kept below. A slice reads its other fields.
     pub(crate) snapshot: Option<Box<PortalSnapshot>>,
     board: Option<Board>,
-    /// The epochs that a later epoch replaced, oldest first.
-    replaced: VecDeque<String>,
+    /// Every epoch that a later epoch replaced, for the whole identity: a board of one of
+    /// them never wins again. An epoch changes only when the backend restarts, so the set
+    /// stays small. It is cleared with the identity, with the rest of this state.
+    replaced: BTreeSet<String>,
     pub(crate) agents: Option<Vec<AgentView>>,
     pub(crate) catalogue: Option<RepoList>,
     /// The Dogsled release of the serving portal.
@@ -93,16 +92,13 @@ impl Publications {
     ///
     /// Only an accepted board makes the board lane current. Returns whether it was accepted.
     fn keep(&mut self, view: BoardView, epoch: &str, revision: u64) -> bool {
-        if self.replaced.iter().any(|replaced| replaced == epoch) {
+        if self.replaced.contains(epoch) {
             return false;
         }
         match &self.board {
             Some(board) if board.epoch == epoch && revision < board.revision => return false,
             Some(board) if board.epoch != epoch => {
-                if self.replaced.len() == REPLACED_EPOCHS {
-                    self.replaced.pop_front();
-                }
-                self.replaced.push_back(board.epoch.clone());
+                self.replaced.insert(board.epoch.clone());
             }
             _ => {}
         }

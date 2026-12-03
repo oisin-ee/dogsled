@@ -18,8 +18,20 @@
 //!
 //! When the core rejects a frame itself, it retires the socket and asks for `Reconnect` at
 //! once, before any close of that socket can arrive. A refusal that the gateway sent after
-//! that frame is lost this way, but it is found again: the next attempt authenticates with the
-//! same credential, is refused before its first publication, and probes.
+//! that frame is lost this way. The next attempt may find it again; if it does not, the budget
+//! below still ends the stream.
+//!
+//! # The start of a socket
+//!
+//! A socket starts with its first valid publication, a portal or an inbox frame. The core
+//! decides this; the shell sees only text. Before that publication, each of these failures
+//! costs one reconnect of the credential generation's [`MAX_UNPROVEN_RECONNECTS`], with or
+//! without a token: a dial that fails, a loss with or without a close code that no probe
+//! accounts for, a rejected text, a binary frame, and a text that decodes but is not a
+//! publication. That last text also retires the socket. A refusal that probes is charged when
+//! its probe releases the reconnect. Without a token there is no silent refusal: the count
+//! alone decides. When the budget is spent, the stream ends with `Retry(Live)`. A publication
+//! restores the budget. No path reconnects without this bound.
 //!
 //! # Refusal and the probe
 //!
@@ -49,8 +61,10 @@
 //! # The shell's duties
 //!
 //! 1. Keep each `Open { id, url }` request until its `Close`. Before every dial, allocate a
-//!    new socket number, higher than every earlier one of that stream. Deliver
-//!    `Opened { socket }` from the `open` event, before any result of that socket.
+//!    new socket number, higher than every earlier one of that stream. When the socket opens,
+//!    deliver `Opened { socket }` from the `open` event, before any other result of that
+//!    socket. A dial that fails or times out has no `open` event: report it as
+//!    `Disconnected { socket, code: None }`, with no `Opened`.
 //! 2. Deliver each text message as `Text { socket, text }`, and a binary message as
 //!    `InvalidReply { socket }`. The browser cannot set `Authorization` on the upgrade; the
 //!    bearer goes out in the core's `Authenticate` frame. Never write a frame that the core did
@@ -59,22 +73,24 @@
 //!    `Disconnected { socket, code }`. `code` is the event's code when the peer sent one
 //!    (4401, 4403 and others), and `None` for 1005, 1006 and 1015. Never report an end from the
 //!    `error` event: it fires before `close`. Never report the reason text.
-//! 4. Bound the dial, and the time from `open` to the socket's first `Text`. At either bound,
-//!    close the socket and report `Disconnected { socket, code: None }` at once; ignore its
-//!    later `close` event.
+//! 4. Bound the dial, and the time from `open` to the socket's first `Text`. The core, not
+//!    the shell, decides whether that text is a publication (see "The start of a socket").
+//!    At the first chance after either deadline, close the socket and report
+//!    `Disconnected { socket, code: None }`; ignore its later `close` event.
 //! 5. On `Write { id, socket, frames }`, queue the frames on that socket and call `send()` for
 //!    each in order, one write after the other. Then resolve the request with `Sent`. `send()`
 //!    hands bytes to the browser; it proves no delivery. If `send()` throws or the socket is
 //!    not open, stop sending on it and wait a short bound for its `close` event (duty 3); at the
-//!    bound, report `Disconnected { socket, code: None }`.
+//!    first chance after that bound, report `Disconnected { socket, code: None }`.
 //! 6. On `Reconnect { id, socket }`, drop the queue of `socket`, close it if it is still open,
 //!    ignore its later events, and resolve with `Sent`. `close()` does not take back bytes
 //!    that `send()` accepted. Arm one [`RETRY_MS`] timer for the stream, even if `socket` is
 //!    already gone; then dial (duty 1).
 //! 7. On `Close { id }`, cancel the timer, the dial, the queues and the callbacks of the
 //!    stream, close its socket, and resolve with `Closed`. Deliver nothing more on its `Open`.
-//! 8. Check every bound and the timer again when a suspended tab resumes: a deadline that
-//!    passed during the suspension fires at once.
+//! 8. No timer fires at an exact time. Act on each bound and on the timer at the first chance
+//!    after its deadline, and check them again when a suspended tab resumes: a deadline that
+//!    passed during the suspension fires at the first chance after the resume.
 //! 9. If the shell must stop the stream by itself, deliver `Stopped` once on its `Open`
 //!    request. Never deliver `Stopped` for the loss of a socket. Without a WebSocket, deliver
 //!    `Unsupported`.
@@ -301,12 +317,13 @@ impl State {
         self.selection.address.as_ref()
     }
 
-    /// The selected history, unless the agent has since named another session.
+    /// The selected history, once this selection confirmed its session, and unless the agent
+    /// has since named another session.
     pub(crate) fn selected_history(&self) -> Option<&History> {
         let address = self.selection.address.as_ref()?;
         self.conversations
             .history(address)
-            .filter(|history| self.selection.session_matches(&history.session))
+            .filter(|history| self.selection.shows(&history.session))
     }
 
     /// The selected conversation, once it has a history or a failure.
@@ -450,7 +467,7 @@ pub(crate) fn renewed(model: &mut Model) -> Command<Effect, Event> {
     model.live.unproven = 0;
     if matches!(
         model.live.ended,
-        Some(LiveEnd::Refused | LiveEnd::Unverified)
+        Some(LiveEnd::Refused | LiveEnd::Unverified | LiveEnd::Unpublished)
     ) {
         model.live.ended = None;
         return open(model);
@@ -644,6 +661,8 @@ fn disconnected(model: &mut Model, socket: u64, code: Option<u16>) -> Command<Ef
     }
     // Lost after `Authenticate` and before any publication: the gateway may have refused it.
     let silent_refusal = attempt.is_some_and(|attempt| attempt.authenticated && !attempt.published);
+    // A dial that failed, or a socket that never published, proves nothing.
+    let proven = attempt.is_some_and(|attempt| attempt.published);
     // A close code describes the current credential only if the socket opened with it. A
     // refresh on that socket may have raced the close of an older credential.
     let current = attempt.is_some_and(|attempt| attempt.credential == current);
@@ -654,8 +673,20 @@ fn disconnected(model: &mut Model, socket: u64, code: Option<u16>) -> Command<Ef
         Some(CLOSE_FORBIDDEN) if current => app::deny(model),
         Some(CLOSE_FORBIDDEN | CLOSE_UNAUTHENTICATED) => refused(model, socket),
         _ if silent_refusal => refused(model, socket),
-        _ => reconnect(id, socket).and(render()),
+        _ if proven => reconnect(id, socket).and(render()),
+        _ => unproven(model, id, socket),
     }
+}
+
+/// A start of `socket` failed before its first publication, and no probe accounts for it:
+/// charge it to the credential generation's budget, with or without a token. When the budget
+/// is spent, the stream ends with `Retry(Live)`.
+fn unproven(model: &mut Model, stream: u64, socket: u64) -> Command<Effect, Event> {
+    if model.live.unproven >= MAX_UNPROVEN_RECONNECTS {
+        return end(model, LiveEnd::Unpublished);
+    }
+    model.live.unproven = model.live.unproven.saturating_add(1);
+    reconnect(stream, socket).and(render())
 }
 
 /// The gateway may have refused the credential: park the socket and probe the current
@@ -670,13 +701,23 @@ fn refused(model: &mut Model, socket: u64) -> Command<Effect, Event> {
     app::read_board(model).and(render())
 }
 
-/// A frame that this client rejects: retire the connection and connect again.
+/// A frame that this client rejects: retire the connection and connect again. Before the
+/// socket's first publication, the reconnect is charged to the budget.
 fn reject(model: &mut Model, socket: u64) -> Command<Effect, Event> {
-    let Some(id) = model.live.stream.as_ref().map(|stream| stream.id) else {
+    let Some(stream) = &model.live.stream else {
         return Command::done();
     };
+    let id = stream.id;
+    let proven = stream
+        .attempt
+        .as_ref()
+        .is_some_and(|attempt| attempt.published);
     retire(&mut model.live);
-    reconnect(id, socket).and(render())
+    if proven {
+        reconnect(id, socket).and(render())
+    } else {
+        unproven(model, id, socket)
+    }
 }
 
 /// Retire the current connection: its lanes are no longer current, the selection moves to a
@@ -718,6 +759,9 @@ fn receive_text(model: &mut Model, socket: u64, text: &str) -> Command<Effect, E
             attempt.published = true;
             live.publications.inbox(result);
         }
+        // Detail answers a selection, which goes out only after a publication: before one,
+        // this text did not start the socket.
+        _ if !attempt.published => return reject(model, socket),
         detail => live.selection.receive(detail, &mut live.conversations),
     }
     // A publication proves the credential on this socket: the budget is full again.

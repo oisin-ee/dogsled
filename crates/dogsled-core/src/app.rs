@@ -39,8 +39,9 @@ pub enum Event {
     Start {
         api_url: String,
     },
-    /// The restored session of start `start`, once. It resets private state. A `Session` for
-    /// any other start changes nothing. See the module docs of `session`.
+    /// The restored session of start `start`, once. It resets private state, unless the
+    /// core's own sign-out is pending: then its result decides. A `Session` for any other
+    /// start changes nothing. See the module docs of `session`.
     Session {
         start: u64,
         credentials: Option<Credentials>,
@@ -64,8 +65,6 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     AuthDone {
-        #[facet(opaque)]
-        epoch: u64,
         #[facet(opaque)]
         action: session::AuthAction,
         #[facet(opaque)]
@@ -215,11 +214,7 @@ impl App for Dogsled {
             Event::SignOut => session::sign_out(model),
             Event::Select(key) => live::select(model, key.map(AgentAddress::from)),
             Event::Recover(recovery) => session::recover(model, recovery),
-            Event::AuthDone {
-                epoch,
-                action,
-                result,
-            } => session::auth_done(model, epoch, action, result),
+            Event::AuthDone { action, result } => session::auth_done(model, action, result),
             Event::BoardRead { read, result } => session::board_read(model, read, *result),
             Event::LiveDone { stream, result } => live::receive(model, stream, result),
             Event::LiveEnded { stream } => live::ended(model, stream),

@@ -25,6 +25,10 @@ pub(crate) struct Selection {
     pub(crate) agent: Option<Result<Box<AgentEvent>, Gap>>,
     pub(crate) activity: Option<Result<Box<ActivityView>, Gap>>,
     pub(crate) session: Option<DetailSession>,
+    /// This selection's own subscription confirmed the session: an agent frame, or a
+    /// conversation frame that applied. Until then a cached history of the address stays
+    /// private; another agent may run at that pane now. Its cursor is still offered.
+    pub(crate) confirmed: bool,
     /// The server could not read the selected history.
     pub(crate) transcript_unavailable: bool,
     /// Ask for the conversation without a cursor: the retained base cannot be spliced.
@@ -71,7 +75,13 @@ impl Selection {
         self.activity = None;
     }
 
-    /// Whether a retained history may be shown beside the agent's current session.
+    /// Whether a retained history may be shown: this selection confirmed the session, and the
+    /// history belongs to the agent's current session.
+    pub(crate) fn shows(&self, session: &str) -> bool {
+        self.confirmed && self.session_matches(session)
+    }
+
+    /// Whether a retained history belongs to the agent's current session, as far as known.
     pub(crate) fn session_matches(&self, session: &str) -> bool {
         match &self.session {
             Some(DetailSession::Available(current)) => current == session,
@@ -102,6 +112,7 @@ impl Selection {
     pub(crate) fn receive(&mut self, frame: ServerFrame, conversations: &mut Conversations) {
         match frame {
             ServerFrame::Agent { id, event } if id == self.id => {
+                self.confirmed = true;
                 self.session = Some(event.session.clone());
                 self.agent = Some(Ok(event));
             }
@@ -118,6 +129,7 @@ impl Selection {
                 };
                 match conversations.apply(address, *update) {
                     UpdateResult::Current => {
+                        self.confirmed = true;
                         self.transcript_unavailable = false;
                         self.reset_conversation = false;
                     }

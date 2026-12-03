@@ -786,7 +786,7 @@ fn a_newer_rotation_is_used_whatever_its_expiry() {
 #[test]
 fn only_the_current_restore_and_the_cores_own_sign_out_change_the_identity() {
     // A is installed and asks the SDK to sign out. The SDK reports another identity first, so
-    // the shell starts again and restores B.
+    // the shell starts again and restores B. The pending sign-out holds B's restore.
     let mut shell = Shell::new();
     shell.event(Event::Start {
         api_url: ORIGIN.into(),
@@ -798,27 +798,24 @@ fn only_the_current_restore_and_the_cores_own_sign_out_change_the_identity() {
     }));
     shell.answer(&mut read, board_reply(&board(), "serve", 1));
     let mut sign_out_a = auth(shell.event(Event::SignOut));
-    let mut read = test_shell::http(shell.restart(Some("identity-b")));
-    shell.answer(&mut read, board_reply(&board(), "serve", 2));
-    let installed = shell.core.view();
-    assert_eq!(installed.entrance, Entrance::Portal);
-    // A's restore and A's sign-out answer late.
+    let effects = shell.restart(Some("identity-b"));
+    assert_eq!(test_shell::http_requests(&effects), 0, "B is held");
+    let held = shell.core.view();
+    // A's restore answers late: it changes nothing.
     let effects = shell.event(Event::Session {
         start: a,
         credentials: Some(credentials("identity-a", 1_000)),
     });
     assert!(effects.is_empty(), "A's restore emits nothing");
-    let effects = shell
+    assert_eq!(shell.core.view(), held);
+    // The sign-out ended the SDK session that B read: B is discarded.
+    shell
         .core
         .resolve(&mut sign_out_a, AuthResult::Ok)
-        .expect("A's sign-out answers");
-    assert!(effects.is_empty(), "A's sign-out emits nothing");
-    assert_eq!(shell.core.view(), installed, "B stays");
+        .expect("the sign-out answers");
+    assert_eq!(shell.core.view().entrance, Entrance::SignIn);
     let read = test_shell::http(shell.event(Event::Recover(Recovery::Retry(Region::Board))));
-    assert_eq!(
-        header(&read, "Authorization").as_deref(),
-        Some("Bearer identity-b")
-    );
+    assert_eq!(header(&read, "Authorization"), None);
 
     // A sign-out that succeeds while a restore is outstanding ends that restore.
     let mut shell = Shell::new();
@@ -929,4 +926,71 @@ fn an_expiry_is_optional_and_an_unusable_credential_asks_for_sign_in_without_the
         None,
         "the old bearer is gone"
     );
+}
+
+#[test]
+fn a_restore_behind_the_cores_sign_out_waits_for_its_result() {
+    let outcome = |succeeds: bool| {
+        if succeeds {
+            AuthResult::Ok
+        } else {
+            AuthResult::Err("offline".into())
+        }
+    };
+    // Start, sign-out, restore A, then the sign-out answers.
+    for succeeds in [true, false] {
+        let mut shell = Shell::new();
+        shell.event(Event::Start {
+            api_url: ORIGIN.into(),
+        });
+        let start = shell.core.view().restore.expect("the start waits");
+        let mut sign_out = auth(shell.event(Event::SignOut));
+        let effects = shell.event(Event::Session {
+            start,
+            credentials: Some(credentials("identity-a", 1_000)),
+        });
+        assert_eq!(test_shell::http_requests(&effects), 0, "A is held");
+        assert_eq!(shell.core.view().session, None, "A is not installed");
+        let effects = shell
+            .core
+            .resolve(&mut sign_out, outcome(succeeds))
+            .expect("the sign-out answers");
+        held_restore_decided(&mut shell, effects, succeeds, "identity-a");
+    }
+
+    // A new start while the sign-out is pending: B's restore is held by the same rule.
+    for succeeds in [true, false] {
+        let mut shell = Shell::new();
+        shell.admit(Some("identity-a"));
+        let mut sign_out = auth(shell.event(Event::SignOut));
+        let effects = shell.restart(Some("identity-b"));
+        assert_eq!(test_shell::http_requests(&effects), 0, "B is held");
+        assert!(matches!(shell.core.view().sign_out, Submission::Pending));
+        let effects = shell
+            .core
+            .resolve(&mut sign_out, outcome(succeeds))
+            .expect("the sign-out answers");
+        held_restore_decided(&mut shell, effects, succeeds, "identity-b");
+    }
+}
+
+/// A successful sign-out discards the held restore; a failed one installs it.
+fn held_restore_decided(shell: &mut Shell, effects: Vec<Effect>, succeeds: bool, token: &str) {
+    if succeeds {
+        assert_eq!(test_shell::http_requests(&effects), 0, "nothing is read");
+        let view = shell.core.view();
+        assert_eq!(view.entrance, Entrance::SignIn);
+        assert_eq!(view.session, None);
+        let read = test_shell::http(shell.event(Event::Recover(Recovery::Retry(Region::Board))));
+        assert_eq!(
+            header(&read, "Authorization"),
+            None,
+            "{token} is never sent"
+        );
+    } else {
+        let read = test_shell::http(effects);
+        let bearer = format!("Bearer {token}");
+        assert_eq!(header(&read, "Authorization"), Some(bearer));
+        assert!(matches!(shell.core.view().sign_out, Submission::Failed(_)));
+    }
 }
