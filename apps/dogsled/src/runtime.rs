@@ -1018,16 +1018,17 @@ fn cleanup_command(fleet: &Fleet, command: Command, json_output: bool) -> Result
             } else {
                 fleet.remote_setup(&host, &["doctor".into()])?
             };
-            plan.entries
-                .retain(|e| classes.is_empty() || classes.contains(&e.class));
             if let Some(path) = &path {
                 if host.is_local() {
-                    plan.retain_checkout(path, crate::worktree::same)?;
+                    plan.retain_checkout(path, &classes, crate::worktree::same)?;
                 } else {
-                    plan.retain_checkout(path, |a, b| {
+                    plan.retain_checkout(path, &classes, |a, b| {
                         std::path::Path::new(a) == std::path::Path::new(b)
                     })?;
                 }
+            } else {
+                plan.entries
+                    .retain(|e| classes.is_empty() || classes.contains(&e.class));
             }
             crate::print(json_output, &plan, || crate::cleanup::render(&plan))?;
             if !yes {
