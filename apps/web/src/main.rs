@@ -4,6 +4,7 @@ mod config;
 mod http;
 mod shell;
 mod status;
+mod styles;
 
 use std::cell::Cell;
 
@@ -17,6 +18,7 @@ use dogsled_core::{
 
 use shell::Shell;
 use status::{RefreshNotice, RegionError, SubmissionStatus};
+use styles::Styles;
 
 #[derive(Debug, Clone, Routable, PartialEq)]
 #[rustfmt::skip]
@@ -26,7 +28,6 @@ enum Route {
 }
 
 const FAVICON: Asset = asset!("/assets/favicon.ico");
-const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 
 fn main() {
     dioxus::launch(App);
@@ -40,7 +41,7 @@ fn App() -> Element {
     use_context_provider(|| shell);
     rsx! {
         document::Link { rel: "icon", href: FAVICON }
-        document::Link { rel: "stylesheet", href: TAILWIND_CSS }
+        Styles {}
         Router::<Route> {}
     }
 }
