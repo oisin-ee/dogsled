@@ -11,7 +11,7 @@ use dogsled_contract::{
 };
 
 use super::{
-    AgentKey, BoardRegion, BoardSummary, Dogsled, Effect, EffectFfi, Entrance, Event, SessionCause,
+    AgentKey, BoardRegion, BoardSummary, Credentials, Dogsled, Effect, EffectFfi, Entrance, Event,
     ViewModel,
 };
 use crate::{
@@ -122,9 +122,8 @@ fn bridge_stream_id_three_times_then_end() {
     let read = update(
         &bridge,
         &Event::Session {
-            cause: SessionCause::Restored { start },
+            start,
             credentials: None,
-            api_url: ORIGIN.into(),
         },
     );
     let read = find(&read, |effect| matches!(effect, EffectFfi::Http(_)));
@@ -179,12 +178,10 @@ fn bridge_stream_id_three_times_then_end() {
     assert!(frames(&inbox).is_empty(), "the selection goes out once");
     assert_eq!(view(&bridge).live.inbox, Freshness::Current);
 
-    // The core ends the stream: another identity resets private state.
+    // The core ends the stream: a new start resets private state.
     let replaced = update(
         &bridge,
-        &Event::Session {
-            cause: SessionCause::Replaced,
-            credentials: Some(credentials(TOKEN, 1_000)),
+        &Event::Start {
             api_url: ORIGIN.into(),
         },
     );
@@ -224,9 +221,8 @@ fn public_events_keep_their_bincode_tags() {
             api_url: ORIGIN.into(),
         },
         Event::Session {
-            cause: SessionCause::Replaced,
-            credentials: None,
-            api_url: ORIGIN.into(),
+            start: 1,
+            credentials: Some(credentials(TOKEN, 1)),
         },
         Event::CredentialsRefreshed {
             session: 1,
@@ -409,9 +405,8 @@ fn start_reads_nothing_until_its_origin_reports_a_session() {
     assert_eq!(shell.core.view().entrance, Entrance::Restoring);
     let start = shell.core.view().restore.expect("the start waits");
     let read = test_shell::http(shell.event(Event::Session {
-        cause: SessionCause::Restored { start },
+        start,
         credentials: None,
-        api_url: "https://other.test".into(),
     }));
     assert_eq!(read.operation.url, "https://other.test/api/board");
     assert_eq!(
@@ -601,7 +596,7 @@ fn unavailable_keeps_the_shown_board_and_offers_a_retry() {
 fn a_late_result_of_an_old_identity_is_ignored() {
     let mut shell = Shell::new();
     let mut old = shell.session(Some("first-identity"));
-    let mut new = test_shell::http(shell.replace(Some("second-identity")));
+    let mut new = test_shell::http(shell.restart(Some("second-identity")));
     shell.answer(&mut old, board_reply(&board(), "serve", 1));
     assert_eq!(shell.core.view().entrance, Entrance::Checking);
     assert_eq!(shell.opens(), 0, "the old identity's reply opens nothing");
@@ -629,9 +624,8 @@ fn no_reply_frame_or_auth_text_reaches_the_bridge_view() {
     let read = update(
         &bridge,
         &Event::Session {
-            cause: SessionCause::Restored { start },
+            start,
             credentials: Some(credentials(SECRET, 1_000)),
-            api_url: ORIGIN.into(),
         },
     );
     let read = find(&read, |effect| matches!(effect, EffectFfi::Http(_)));
@@ -719,27 +713,25 @@ fn a_restore_of_an_older_start_changes_nothing() {
     let b = shell.core.view().restore.expect("start B waits");
     assert_ne!(a, b);
     let before = shell.core.view();
-    for (cause, api_url) in [
-        (SessionCause::Restored { start: a }, "https://a.test"),
-        (SessionCause::Restored { start: a }, ORIGIN),
-        (SessionCause::Replaced, "https://a.test"),
-    ] {
-        let effects = shell.event(Event::Session {
-            cause,
-            credentials: Some(credentials("identity-a", 1_000)),
-            api_url: api_url.into(),
-        });
-        assert!(effects.is_empty(), "a late restore of A emits nothing");
-        assert_eq!(shell.core.view(), before, "B still waits");
-    }
+    let effects = shell.event(Event::Session {
+        start: a,
+        credentials: Some(credentials("identity-a", 1_000)),
+    });
+    assert!(effects.is_empty(), "a late restore of A emits nothing");
+    assert_eq!(shell.core.view(), before, "B still waits");
     assert_eq!(shell.opens(), 0);
     let read = test_shell::http(shell.event(Event::Session {
-        cause: SessionCause::Restored { start: b },
+        start: b,
         credentials: None,
-        api_url: ORIGIN.into(),
     }));
     assert_eq!(read.operation.url, "https://dogsled.test/api/board");
     assert_eq!(header(&read, "Authorization"), None);
+    // The start is consumed: a second restore of B changes nothing.
+    let effects = shell.event(Event::Session {
+        start: b,
+        credentials: Some(credentials("identity-b", 1_000)),
+    });
+    assert!(effects.is_empty(), "a restore is consumed once");
 }
 
 #[test]
@@ -748,7 +740,7 @@ fn a_refresh_of_a_replaced_session_changes_nothing() {
     shell.admit(Some(TOKEN));
     let old = shell.core.view().session.expect("a session");
     // The same user signs in again: a new session.
-    let mut read = test_shell::http(shell.replace(Some("signed-in-again")));
+    let mut read = test_shell::http(shell.restart(Some("signed-in-again")));
     shell.answer(&mut read, board_reply(&board(), "serve", 1));
     shell.opened(1);
     assert_ne!(shell.core.view().session, Some(old));
@@ -792,66 +784,149 @@ fn a_newer_rotation_is_used_whatever_its_expiry() {
 }
 
 #[test]
-fn an_unusable_credential_requires_sign_in() {
-    let unusable = [
-        super::Credentials {
-            token: "no-expiry".into(),
-            subject: "owner".into(),
-            expires_at: None,
-        },
-        super::Credentials {
-            token: "no-subject".into(),
-            subject: String::new(),
-            expires_at: Some(2_000),
-        },
-        super::Credentials {
-            token: "someone-else".into(),
-            subject: "intruder".into(),
-            expires_at: Some(2_000),
-        },
-    ];
-    for credentials in unusable {
-        let mut shell = Shell::new();
-        shell.admit(Some(TOKEN));
-        let session = shell.core.view().session.expect("a session");
-        let effects = shell.event(Event::CredentialsRefreshed {
-            session,
-            rotation: 1,
-            credentials,
-        });
-        assert_eq!(auth_requests(&effects), ["sign-out"], "the SDK ends it");
-        assert_eq!(closes(&effects), 1);
-        let view = shell.core.view();
-        assert_eq!(view.entrance, Entrance::SignIn);
-        assert_eq!(view.session, None);
-        assert!(matches!(
-            view.board,
-            BoardRegion::Failed(RequestError::SignedOut { .. })
-        ));
-        let read = test_shell::http(shell.event(Event::Recover(Recovery::Retry(Region::Board))));
-        assert_eq!(
-            header(&read, "Authorization"),
-            None,
-            "the old bearer is gone"
-        );
-    }
+fn only_the_current_restore_and_the_cores_own_sign_out_change_the_identity() {
+    // A is installed and asks the SDK to sign out. The SDK reports another identity first, so
+    // the shell starts again and restores B.
+    let mut shell = Shell::new();
+    shell.event(Event::Start {
+        api_url: ORIGIN.into(),
+    });
+    let a = shell.core.view().restore.expect("start A waits");
+    let mut read = test_shell::http(shell.event(Event::Session {
+        start: a,
+        credentials: Some(credentials("identity-a", 1_000)),
+    }));
+    shell.answer(&mut read, board_reply(&board(), "serve", 1));
+    let mut sign_out_a = auth(shell.event(Event::SignOut));
+    let mut read = test_shell::http(shell.restart(Some("identity-b")));
+    shell.answer(&mut read, board_reply(&board(), "serve", 2));
+    let installed = shell.core.view();
+    assert_eq!(installed.entrance, Entrance::Portal);
+    // A's restore and A's sign-out answer late.
+    let effects = shell.event(Event::Session {
+        start: a,
+        credentials: Some(credentials("identity-a", 1_000)),
+    });
+    assert!(effects.is_empty(), "A's restore emits nothing");
+    let effects = shell
+        .core
+        .resolve(&mut sign_out_a, AuthResult::Ok)
+        .expect("A's sign-out answers");
+    assert!(effects.is_empty(), "A's sign-out emits nothing");
+    assert_eq!(shell.core.view(), installed, "B stays");
+    let read = test_shell::http(shell.event(Event::Recover(Recovery::Retry(Region::Board))));
+    assert_eq!(
+        header(&read, "Authorization").as_deref(),
+        Some("Bearer identity-b")
+    );
 
-    // A restored session without an expiry is not read with.
+    // A sign-out that succeeds while a restore is outstanding ends that restore.
+    let mut shell = Shell::new();
+    shell.event(Event::Start {
+        api_url: ORIGIN.into(),
+    });
+    let start = shell.core.view().restore.expect("the start waits");
+    let mut sign_out = auth(shell.event(Event::SignOut));
+    shell
+        .core
+        .resolve(&mut sign_out, AuthResult::Ok)
+        .expect("the sign-out succeeds");
+    let signed_out = shell.core.view();
+    assert_eq!(signed_out.entrance, Entrance::SignIn);
+    let effects = shell.event(Event::Session {
+        start,
+        credentials: Some(credentials("identity-a", 1_000)),
+    });
+    assert!(effects.is_empty(), "the late restore installs nothing");
+    assert_eq!(shell.core.view(), signed_out);
+    assert_eq!(signed_out.restore, None, "no restore waits");
+}
+
+#[test]
+fn an_expiry_is_optional_and_an_unusable_credential_asks_for_sign_in_without_the_sdk() {
+    // A usable session without an SDK expiry is read with, and the SDK is left alone.
     let mut shell = Shell::new();
     shell.event(Event::Start {
         api_url: ORIGIN.into(),
     });
     let start = shell.core.view().restore.expect("a start");
     let effects = shell.event(Event::Session {
-        cause: SessionCause::Restored { start },
-        credentials: Some(super::Credentials {
+        start,
+        credentials: Some(Credentials {
             token: TOKEN.into(),
             subject: "owner".into(),
             expires_at: None,
         }),
-        api_url: ORIGIN.into(),
     });
-    assert_eq!(test_shell::http_requests(&effects), 0);
-    assert_eq!(auth_requests(&effects), ["sign-out"]);
-    assert_eq!(shell.core.view().entrance, Entrance::SignIn);
+    assert!(auth_requests(&effects).is_empty(), "no SDK call");
+    let mut read = test_shell::http(effects);
+    assert_eq!(
+        header(&read, "Authorization").as_deref(),
+        Some("Bearer owner-session-token")
+    );
+    shell.answer(&mut read, board_reply(&board(), "serve", 1));
+    assert_eq!(shell.core.view().entrance, Entrance::Portal);
+    // A refresh without an expiry is used as well.
+    let session = shell.core.view().session.expect("a session");
+    let effects = shell.event(Event::CredentialsRefreshed {
+        session,
+        rotation: 1,
+        credentials: Credentials {
+            token: "renewed".into(),
+            subject: "owner".into(),
+            expires_at: None,
+        },
+    });
+    assert!(auth_requests(&effects).is_empty(), "no SDK call");
+    let read = test_shell::http(shell.event(Event::Recover(Recovery::Retry(Region::Board))));
+    assert_eq!(
+        header(&read, "Authorization").as_deref(),
+        Some("Bearer renewed")
+    );
+
+    // An empty token or subject: sign in, nothing read, no SDK call.
+    let unusable = |token: &str, subject: &str| Credentials {
+        token: token.into(),
+        subject: subject.into(),
+        expires_at: Some(2_000),
+    };
+    for credentials in [unusable("", "owner"), unusable("no-subject", "")] {
+        let mut shell = Shell::new();
+        shell.event(Event::Start {
+            api_url: ORIGIN.into(),
+        });
+        let start = shell.core.view().restore.expect("a start");
+        let effects = shell.event(Event::Session {
+            start,
+            credentials: Some(credentials),
+        });
+        assert_eq!(test_shell::http_requests(&effects), 0, "nothing is read");
+        assert!(auth_requests(&effects).is_empty(), "no SDK call");
+        assert_eq!(shell.core.view().entrance, Entrance::SignIn);
+        assert_eq!(shell.core.view().session, None);
+    }
+
+    // A refresh for another subject: sign in, no bearer, no SDK call.
+    let mut shell = Shell::new();
+    shell.admit(Some(TOKEN));
+    let session = shell.core.view().session.expect("a session");
+    let effects = shell.event(Event::CredentialsRefreshed {
+        session,
+        rotation: 1,
+        credentials: unusable("someone-else", "intruder"),
+    });
+    assert!(auth_requests(&effects).is_empty(), "no SDK call");
+    assert_eq!(closes(&effects), 1);
+    let view = shell.core.view();
+    assert_eq!(view.entrance, Entrance::SignIn);
+    assert!(matches!(
+        view.board,
+        BoardRegion::Failed(RequestError::SignedOut { .. })
+    ));
+    let read = test_shell::http(shell.event(Event::Recover(Recovery::Retry(Region::Board))));
+    assert_eq!(
+        header(&read, "Authorization"),
+        None,
+        "the old bearer is gone"
+    );
 }

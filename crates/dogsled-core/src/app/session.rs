@@ -1,59 +1,69 @@
 //! The session and the entrance. The shell's Auth SDK keeps and refreshes the session; the
 //! core decides what a token, a sign-in and each answer to the board read mean.
 //!
-//! # Generations
+//! # Identity changes
 //!
-//! A subject and an expiry cannot tell two sessions of one user apart. So the core issues
-//! generations, shows them in the view, and the shell echoes them:
+//! The identity changes in exactly three ways, and in no other:
 //!
-//! - **Start generation** (`ViewModel::restore`). Each `Start` issues a new one. The shell
-//!   restores the SDK session of that origin and reports it with
-//!   `Session { cause: Restored { start }, .. }`, where `start` is the value that the view
-//!   showed after that `Start`. A restore for an older start changes nothing and emits
-//!   nothing. `restore` is `None` once a session of the current start was accepted.
-//! - **Session generation** (`ViewModel::session`). Each accepted `Session` with credentials
-//!   establishes a new one; a sign-out, a 401 or a 403 ends it (`session` is then `None`).
-//!   `CredentialsRefreshed` echoes it.
-//! - **Rotation sequence**. The shell counts the SDK's token rotations of one SDK session,
-//!   from 1, and sends the count with each `CredentialsRefreshed`. The core accepts a refresh
-//!   only for the current session generation and a sequence higher than the last one that it
-//!   accepted. `subject` must equal the session's subject. `expires_at` is data, not an order:
-//!   an equal or a lower expiry with a higher sequence is accepted.
+//! - **A restore.** Each `Start` issues a start generation (`ViewModel::restore`). The shell
+//!   restores the SDK session of that origin and reports it once with
+//!   `Session { start, credentials }`. The first `Session` of the current start is accepted
+//!   and consumes the start; any other `Session` changes nothing and emits nothing.
+//! - **A refresh.** Each accepted `Session` with credentials establishes a session generation
+//!   (`ViewModel::session`). `CredentialsRefreshed` echoes it with a rotation sequence: the
+//!   SDK's count of token rotations of that SDK session, from 1. Only the current session
+//!   generation and a sequence higher than the last accepted one count. The subject must stay
+//!   the same. `expires_at` is data, not an order.
+//! - **The core's own sign-out.** `SignOut` asks the SDK to end the session. Its result is
+//!   fenced by the identity epoch: a result for an older identity changes nothing. A
+//!   successful sign-out also ends the outstanding restore, so a restore that answers later
+//!   changes nothing.
+//!
+//! Any other change that the SDK reports (a completed sign-in, another tab that signed in or
+//! out, another user) is not an event of its own: the shell sends `Start` again, which issues
+//! a new start generation. The core never asks the SDK to sign out by itself.
+//!
+//! A credential with an empty token or an empty subject, and a refresh for another subject,
+//! put the entrance at sign-in and leave no bearer. The core asks nothing of the SDK.
 //!
 //! # The shell's duties
 //!
-//! 1. Send `Start { api_url }` once per origin, read `ViewModel::restore`, restore the SDK
-//!    session of that origin only, then send `Session { cause: Restored { start }, .. }`.
-//!    Send `Session { credentials: None, .. }` when there is no session. On loopback, restore
-//!    no bearer.
-//! 2. Send `Session { cause: Replaced, .. }` for an intentional change of the SDK session: a
-//!    completed sign-in (also of the same user), a sign-out, or another identity that the SDK
-//!    reports. Its `api_url` must be the current origin; another origin changes nothing.
-//! 3. Bind each refresh task to the SDK session instance that it rotates. After a `Session`,
-//!    read `ViewModel::session` and use it for the refreshes of that instance only. Never send
-//!    a result of a task that started before the last `Start` or `Session`.
-//! 4. Fill `Credentials` from the SDK session: the bearer, the SDK user ID as `subject`, and
-//!    the token's real expiry in Unix seconds. A credential without a token, a subject or an
-//!    expiry is refused: the core asks for sign-in and requests the SDK's `SignOut`. It never
-//!    keeps a bearer that the SDK has replaced.
-//! 5. Complete every HTTP request in a bounded time. A timeout is a transport error. Keep the
-//!    status of 401 and 403 even with an empty body. Keep the `x-observation-*` headers
-//!    readable (same origin, or CORS that exposes them).
-//! 6. Do not log requests, responses or Auth errors: they carry the bearer.
+//! 1. Send `Start { api_url }` when the shell knows the origin, and again each time that the
+//!    SDK reports an identity change that is not the result of the core's `SignOut`. Read
+//!    `ViewModel::restore` right after that dispatch, before any other callback, and keep it
+//!    with the restore task that it starts.
+//! 2. Report each restore once with `Session { start, credentials }`, where `start` is the
+//!    value read in duty 1 and `credentials` is `None` when the SDK has no session. On
+//!    loopback, report `None`. If the restore does not answer within the shell's bound, send
+//!    `Session { start, credentials: None }` and drop the late answer.
+//! 3. Fill `Credentials` from the SDK session: `token` is its access token, `subject` is its
+//!    `user.id`, and `expires_at` is its `expires_at` in Unix seconds, or the `exp` claim of
+//!    that token, or `None`. Never estimate an expiry from the time of a callback.
+//! 4. Bind each refresh task to the SDK session that it rotates. Read `ViewModel::session`
+//!    right after the `Session` dispatch and send `CredentialsRefreshed { session, rotation,
+//!    credentials }` with that value only, counting `rotation` from 1. Never send the result
+//!    of an older task with a newer generation.
+//! 5. Resolve each `AuthOperation` once, with `AuthResult::Ok` or `AuthResult::Err`, also
+//!    within the shell's bound. The end of the session that the core's `SignOut` requested
+//!    arrives in that result, not as a `Start`.
+//! 6. Resolve each HTTP request once within the shell's bound, the body included; at the
+//!    bound, resolve it as a transport error. Check the deadlines of a suspended tab again
+//!    when it resumes. Serve the API from the same origin, or with CORS that lets the
+//!    browser read the status of 401 and 403 answers and exposes the `x-observation-version`,
+//!    `x-observation-epoch` and `x-observation-revision` headers. A reply that the browser
+//!    blocks is a transport error, never an invented status.
+//! 7. Log only effect kinds, numeric IDs and the kind of a failure. Requests, responses,
+//!    frames and Auth errors can carry the bearer.
 //!
-//! Core teardown is not an SDK sign-out: after a 401 the shell keeps the SDK session until
-//! the user signs in or out.
+//! Core teardown is not an SDK sign-out: after a 401 the SDK keeps its session until the
+//! user signs in or out.
 //!
 //! # Fences
 //!
-//! A new identity, an origin, a sign-out, a 401 or a 403 moves the identity epoch and
-//! forgets the token and the sign-in email. A refresh keeps the epoch and moves the credential
-//! generation. A board read is handled only under the epoch and as the newest read: a refresh
-//! or a `Retry(Board)` replaces a pending read at once, and the older read's answer does
-//! nothing.
-//!
-//! A pending board read ends when the shell completes it (duty 5). The user can also leave
-//! it: `Retry(Board)` sends a new read, and `SignOut` is always offered.
+//! A start, a restore, a sign-out, a 401 or a 403 moves the identity epoch and forgets the
+//! token and the sign-in email. A refresh keeps the epoch and moves the credential generation.
+//! A board read is handled only under the epoch and as the newest read: a refresh or a
+//! `Retry(Board)` replaces a pending read at once, and the older read's answer does nothing.
 //!
 //! Sign-in is accepted only at the `SignIn` entrance. At `Denied` the recovery is sign-out.
 
@@ -83,22 +93,12 @@ pub enum Entrance {
     Checking,
     /// `GET /api/board` answered 200. Without a token this is the loopback entrance.
     Portal,
-    /// The server answered 401: sign in.
+    /// The server answered 401, or the credential was unusable: sign in.
     SignIn,
     /// The server answered 403: this identity has no access. Signing in again does not help.
     Denied,
     /// The first read failed without an answer about access. The board region offers a retry.
     Unavailable,
-}
-
-/// Why the shell reports a session.
-#[derive(Facet, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[repr(C)]
-pub enum SessionCause {
-    /// The SDK restored the session of the start that issued `start` (`ViewModel::restore`).
-    Restored { start: u64 },
-    /// A sign-in, a sign-out or another identity, for the current origin.
-    Replaced,
 }
 
 /// A signed-in session as the shell's Auth SDK reports it.
@@ -108,16 +108,14 @@ pub struct Credentials {
     pub token: String,
     /// The SDK session's user ID. A refresh for another subject is refused.
     pub subject: String,
-    /// The token's expiry in Unix seconds. It is required, but it does not order refreshes.
+    /// The token's expiry in Unix seconds, if the shell knows it. It never orders refreshes.
     pub expires_at: Option<u64>,
 }
 
 impl Credentials {
-    /// The token, the subject and the expiry are all present.
-    fn complete(&self) -> bool {
-        !self.token.is_empty()
-            && !self.subject.is_empty()
-            && self.expires_at.is_some_and(|at| at > 0)
+    /// A token and a subject are present. The expiry is optional.
+    fn usable(&self) -> bool {
+        !self.token.is_empty() && !self.subject.is_empty()
     }
 }
 
@@ -132,10 +130,6 @@ pub enum AuthAction {
 pub struct Read {
     id: u64,
     epoch: u64,
-    /// The credential generation that the read was sent with.
-    credential: u64,
-    /// The count of live boards when the read was issued.
-    live_boards: u64,
 }
 
 /// Private: the token never reaches a view, a URL or a diagnostic.
@@ -146,11 +140,10 @@ pub(crate) struct Session {
     starts: u64,
     /// The start that waits for its restored session.
     restoring: Option<u64>,
-    /// The shell reported the session of this origin. Until then nothing is read.
+    /// The identity of this origin is known. Until then nothing is read.
     restored: bool,
     credentials: Option<Credentials>,
-    /// The identity epoch, and the session generation while there are credentials. A new
-    /// identity, a sign-out or a new origin moves it.
+    /// The identity epoch, and the session generation while there are credentials.
     epoch: u64,
     /// The last accepted rotation sequence of this session.
     rotation: u64,
@@ -226,10 +219,10 @@ pub(crate) fn deny(model: &mut Model) -> Command<Effect, Event> {
     teardown(model, Entrance::Denied, messages::denied())
 }
 
-/// The SDK reported a credential that the core cannot use: ask for sign-in, and ask the SDK
-/// to end that session, so that no restore returns it again.
+/// The SDK reported a credential that the core cannot use: ask for sign-in with no bearer.
+/// The SDK keeps its session; the core asks nothing of it.
 fn require_sign_in(model: &mut Model) -> Command<Effect, Event> {
-    teardown(model, Entrance::SignIn, signed_out()).and(request_sign_out(model))
+    teardown(model, Entrance::SignIn, signed_out())
 }
 
 pub(crate) fn start(model: &mut Model, api_url: String) -> Command<Effect, Event> {
@@ -243,20 +236,13 @@ pub(crate) fn start(model: &mut Model, api_url: String) -> Command<Effect, Event
     command.and(render())
 }
 
-pub(crate) fn replace(
+/// The restored session of a start. Only the current start's first restore counts.
+pub(crate) fn restore(
     model: &mut Model,
-    cause: SessionCause,
+    start: u64,
     credentials: Option<Credentials>,
-    api_url: String,
 ) -> Command<Effect, Event> {
-    let session = &model.session;
-    let current = session.starts > 0
-        && api_url == session.api_url
-        && match cause {
-            SessionCause::Restored { start } => session.restoring == Some(start),
-            SessionCause::Replaced => true,
-        };
-    if !current {
+    if model.session.restoring != Some(start) {
         return Command::done();
     }
     let command = clear(model);
@@ -264,7 +250,7 @@ pub(crate) fn replace(
     model.session.restored = true;
     if credentials
         .as_ref()
-        .is_some_and(|credentials| !credentials.complete())
+        .is_some_and(|credentials| !credentials.usable())
     {
         return command.and(require_sign_in(model));
     }
@@ -287,23 +273,25 @@ pub(crate) fn refresh(
         return Command::done();
     }
     // The SDK replaced the bearer: an unusable replacement cannot keep the old one alive.
-    if !credentials.complete() || credentials.subject != current.subject {
+    if !credentials.usable() || credentials.subject != current.subject {
         return require_sign_in(model);
     }
     session.rotation = rotation;
     session.credentials = Some(credentials);
     session.credential = session.credential.wrapping_add(1);
     // A pending read used the old credential: replace it now. Its answer does nothing.
-    let read = if session.reading.take().is_some() {
+    let replaced = session.reading.take().is_some();
+    let live = live::renewed(model);
+    let read = if replaced {
         read_board(model)
     } else {
         Command::done()
     };
-    live::authenticate(model).and(read)
+    live.and(read).and(render())
 }
 
 /// Read the board with the current credential, unless a read is pending or the origin's
-/// session has not arrived.
+/// identity is not known yet.
 pub(crate) fn read_board(model: &mut Model) -> Command<Effect, Event> {
     let session = &mut model.session;
     if !session.restored || session.reading.is_some() {
@@ -318,8 +306,6 @@ pub(crate) fn read_board(model: &mut Model) -> Command<Effect, Event> {
     let read = Read {
         id: session.reads,
         epoch: session.epoch,
-        credential: session.credential,
-        live_boards: model.live.publications.live_boards(),
     };
     api_request::portal_projection::<GetBoard, _, _>(
         &session.api_url,
@@ -345,11 +331,11 @@ pub(crate) fn board_read(
     match result {
         Ok((board, stamp)) => {
             model.session.entrance = Entrance::Portal;
-            // The newest board is shown: this one, or a newer live one.
-            live::read_board(model, board, stamp, read.live_boards);
+            // The read ends its refresh with the newest board: its own, or a newer one.
+            live::read_board(model, board, stamp);
             show_board(model);
             live::open(model)
-                .and(live::probed(model, Probed::Accepted(read.credential)))
+                .and(live::probed(model, Probed::Accepted))
                 .and(render())
         }
         Err(failure @ RequestFailure::SignedOut { .. }) => {
@@ -362,7 +348,7 @@ pub(crate) fn board_read(
             if model.session.entrance != Entrance::Portal {
                 model.session.entrance = Entrance::Unavailable;
             }
-            live::probed(model, Probed::Indeterminate(read.credential)).and(render())
+            live::probed(model, Probed::Indeterminate).and(render())
         }
     }
 }
@@ -388,21 +374,20 @@ pub(crate) fn sign_in(model: &mut Model, email: String) -> Command<Effect, Event
         .and(render())
 }
 
+/// Ask the SDK to end its session. Only the user asks for this.
 pub(crate) fn sign_out(model: &mut Model) -> Command<Effect, Event> {
-    request_sign_out(model).and(render())
-}
-
-fn request_sign_out(model: &mut Model) -> Command<Effect, Event> {
     if matches!(model.session.sign_out, Submission::Pending) {
         return Command::done();
     }
     model.session.sign_out = Submission::Pending;
     let epoch = model.session.epoch;
-    Command::request_from_shell(AuthOperation::SignOut).then_send(move |result| Event::AuthDone {
-        epoch,
-        action: AuthAction::SignOut,
-        result,
-    })
+    Command::request_from_shell(AuthOperation::SignOut)
+        .then_send(move |result| Event::AuthDone {
+            epoch,
+            action: AuthAction::SignOut,
+            result,
+        })
+        .and(render())
 }
 
 pub(crate) fn auth_done(
@@ -421,8 +406,10 @@ pub(crate) fn auth_done(
             render()
         }
         (AuthAction::SignOut, AuthResult::Ok) => {
-            // The SDK reports the ended session with `Session { credentials: None }`.
+            // The SDK has no session now: an outstanding restore cannot bring one back.
             let command = clear(model);
+            model.session.restoring = None;
+            model.session.restored = true;
             model.session.entrance = Entrance::SignIn;
             command.and(render())
         }
@@ -442,7 +429,7 @@ pub(crate) fn auth_done(
 pub(crate) fn recover(model: &mut Model, recovery: Recovery) -> Command<Effect, Event> {
     match recovery {
         // An explicit retry replaces a pending read, so a read that never answers does not
-        // hold the region.
+        // hold the region or a parked live socket.
         Recovery::Retry(Region::Board) => {
             model.session.reading = None;
             read_board(model).and(render())

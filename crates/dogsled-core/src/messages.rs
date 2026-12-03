@@ -199,6 +199,16 @@ pub(crate) fn live_ended(reason: LiveEnd) -> RequestError {
     }
 }
 
+/// A refusal parked the live stream until a board read checks the session. The read may be
+/// slow: `Retry(Board)` replaces it.
+pub(crate) fn verifying() -> ViewError {
+    error(
+        "Checking your session",
+        "Live updates resume after the check.",
+        Some(Recovery::Retry(Region::Board)),
+    )
+}
+
 /// The server published that it cannot observe a lane or a projection: the portal, the
 /// inbox, the board, the agents, the catalogue or a history. The live stream recovers it by
 /// itself, so it offers no action. The server's text stays out of the view.
@@ -222,8 +232,7 @@ pub(crate) enum LiveEnd {
     Unsupported,
     /// The shell ended the stream without a `Close`.
     Stopped,
-    /// The gateway refused the credential again after it was confirmed, or the reconnects
-    /// that a probe released did not publish.
+    /// The reconnects that the probes of one credential generation released did not publish.
     Refused,
     /// The probe of `Retry(Live)` got no answer about the credential.
     Unverified,

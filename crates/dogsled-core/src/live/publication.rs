@@ -2,6 +2,8 @@
 //! projection. A snapshot that omits a projection marks that projection unavailable and keeps
 //! its last value.
 
+use std::collections::VecDeque;
+
 use dogsled_contract::{
     BoardView, PORTAL_VERSION, PortalEvent, PortalSnapshot,
     agents::{AgentView, RepoList},
@@ -38,6 +40,9 @@ impl Stamp {
     }
 }
 
+/// How many replaced epochs are kept. A board of one of them never wins again.
+const REPLACED_EPOCHS: usize = 8;
+
 /// A board and the publication that it was cut from.
 struct Board {
     view: BoardView,
@@ -62,8 +67,8 @@ pub(crate) struct Publications {
     /// The last snapshot, without the projections kept below. A slice reads its other fields.
     pub(crate) snapshot: Option<Box<PortalSnapshot>>,
     board: Option<Board>,
-    /// How many live boards were accepted; a read compares it across epochs.
-    live_boards: u64,
+    /// The epochs that a later epoch replaced, oldest first.
+    replaced: VecDeque<String>,
     pub(crate) agents: Option<Vec<AgentView>>,
     pub(crate) catalogue: Option<RepoList>,
     /// The Dogsled release of the serving portal.
@@ -80,34 +85,43 @@ impl Publications {
         self.board.as_ref().map(|board| &board.view)
     }
 
-    /// The count of accepted live boards, taken when a read is issued.
-    pub(crate) const fn live_boards(&self) -> u64 {
-        self.live_boards
+    /// Keep a board of a read or a publication if it is the newest, from either source:
+    ///
+    /// - a board of a replaced epoch never wins again;
+    /// - inside the retained epoch, an equal or higher revision wins;
+    /// - an epoch never seen wins, at any revision, and the retained epoch is replaced.
+    ///
+    /// Only an accepted board makes the board lane current. Returns whether it was accepted.
+    fn keep(&mut self, view: BoardView, epoch: &str, revision: u64) -> bool {
+        if self.replaced.iter().any(|replaced| replaced == epoch) {
+            return false;
+        }
+        match &self.board {
+            Some(board) if board.epoch == epoch && revision < board.revision => return false,
+            Some(board) if board.epoch != epoch => {
+                if self.replaced.len() == REPLACED_EPOCHS {
+                    self.replaced.pop_front();
+                }
+                self.replaced.push_back(board.epoch.clone());
+            }
+            _ => {}
+        }
+        self.board = Some(Board {
+            view,
+            epoch: epoch.to_owned(),
+            revision,
+        });
+        self.lanes.board = Freshness::Current;
+        true
     }
 
-    /// The board of a read, ordered with the live boards by its stamp. Inside one epoch the
-    /// higher revision wins. Across epochs the read wins only if no live board arrived after it
-    /// was issued (`live_boards` then).
-    pub(crate) fn read(&mut self, view: BoardView, stamp: ObservationStamp, live_boards: u64) {
-        let newer = self.board.as_ref().is_none_or(|board| {
-            if board.epoch == stamp.epoch {
-                stamp.revision >= board.revision
-            } else {
-                self.live_boards == live_boards
-            }
-        });
-        if newer {
-            self.board = Some(Board {
-                view,
-                epoch: stamp.epoch,
-                revision: stamp.revision,
-            });
-            self.lanes.board = Freshness::Current;
-        }
+    /// The board of a read, ordered with the live boards by its stamp.
+    pub(crate) fn read(&mut self, view: BoardView, stamp: &ObservationStamp) {
+        self.keep(view, &stamp.epoch, stamp.revision);
     }
 
     /// Apply an accepted portal event. A status leaves the inbox alone. Returns whether the
-    /// event carried a board.
+    /// event's board was accepted.
     pub(crate) fn portal(&mut self, event: PortalEvent) -> bool {
         match event {
             PortalEvent::Snapshot(snapshot) => self.snapshot(snapshot),
@@ -124,22 +138,15 @@ impl Publications {
         if !snapshot.dogsled.is_empty() {
             self.version = Some(std::mem::take(&mut snapshot.dogsled));
         }
-        let board = snapshot.board.take();
-        let published = board.is_some();
-        mark(&mut self.lanes.board, published, "Board unavailable");
-        // A board older than the retained one, from a read or another attempt, is dropped; the
-        // other projections of this snapshot still apply. Across epochs the live board wins.
-        let newer = self.board.as_ref().is_none_or(|board| {
-            board.epoch != snapshot.epoch || snapshot.revision >= board.revision
-        });
-        if let Some(view) = board.filter(|_| newer) {
-            self.live_boards = self.live_boards.wrapping_add(1);
-            self.board = Some(Board {
-                view,
-                epoch: snapshot.epoch.clone(),
-                revision: snapshot.revision,
-            });
-        }
+        // A rejected board changes neither the board nor its lane; the other projections of
+        // this snapshot still apply. An omitted board is unavailable.
+        let accepted = match snapshot.board.take() {
+            Some(view) => self.keep(view, &snapshot.epoch, snapshot.revision),
+            None => {
+                mark(&mut self.lanes.board, false, "Board unavailable");
+                false
+            }
+        };
         let agents = snapshot.agents.take();
         mark(
             &mut self.lanes.agents,
@@ -169,7 +176,7 @@ impl Publications {
         self.autonomy = snapshot.autonomy.take();
         self.snapshot = Some(snapshot);
         self.lanes.portal = Freshness::Current;
-        published
+        accepted
     }
 
     /// The portal published that it cannot observe: each projection keeps its last value and

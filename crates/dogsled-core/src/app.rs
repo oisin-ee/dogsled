@@ -22,7 +22,7 @@ use crate::{
 
 mod session;
 
-pub use session::{Credentials, Entrance, SessionCause};
+pub use session::{Credentials, Entrance};
 pub(crate) use session::{deny, read_board};
 
 /// Events from the shell, and the core's own results, which a shell cannot construct.
@@ -33,23 +33,22 @@ pub(crate) use session::{deny, read_board};
 #[derive(Facet, Clone, Serialize, Deserialize)]
 #[repr(C)]
 pub enum Event {
-    /// The shell knows the API origin. It issues a start generation (`ViewModel::restore`),
-    /// and the core waits for that start's `Session`, even one without credentials.
+    /// The shell knows the API origin, or the SDK reported an identity change that the core
+    /// did not request. It issues a start generation (`ViewModel::restore`), and the core
+    /// waits for that start's `Session`, even one without credentials.
     Start {
         api_url: String,
     },
-    /// A restored session of the current start, or an intentional replacement for the current
-    /// origin: a sign-in, a sign-out, or another identity. It resets private state. Any other
-    /// changes nothing. See the module docs of `session`.
+    /// The restored session of start `start`, once. It resets private state. A `Session` for
+    /// any other start changes nothing. See the module docs of `session`.
     Session {
-        cause: SessionCause,
+        start: u64,
         credentials: Option<Credentials>,
-        api_url: String,
     },
     /// A new token of the current session: `session` echoes `ViewModel::session`, and
     /// `rotation` counts the SDK's rotations of that session, from 1. The selection, the
     /// history and the socket stay. An older session or rotation changes nothing; an unusable
-    /// credential asks for sign-in.
+    /// credential or another subject asks for sign-in.
     CredentialsRefreshed {
         session: u64,
         rotation: u64,
@@ -172,7 +171,7 @@ pub enum SignInOutcome {
 pub struct ViewModel {
     pub entrance: Entrance,
     /// The start generation that waits for its restored session: the shell echoes it in
-    /// `Session { cause: Restored { start } }`.
+    /// `Session { start }`.
     pub restore: Option<u64>,
     /// The generation of the signed-in session: the shell echoes it in `CredentialsRefreshed`.
     pub session: Option<u64>,
@@ -206,11 +205,7 @@ impl App for Dogsled {
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
         match event {
             Event::Start { api_url } => session::start(model, api_url),
-            Event::Session {
-                cause,
-                credentials,
-                api_url,
-            } => session::replace(model, cause, credentials, api_url),
+            Event::Session { start, credentials } => session::restore(model, start, credentials),
             Event::CredentialsRefreshed {
                 session,
                 rotation,

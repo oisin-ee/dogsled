@@ -10,7 +10,7 @@ use dogsled_contract::{
 use serde_json::json;
 
 use crate::{
-    app::{Credentials, Dogsled, Effect, Event, SessionCause},
+    app::{Credentials, Dogsled, Effect, Event},
     live::{LiveOperation, LiveResult},
 };
 
@@ -235,6 +235,12 @@ impl Shell {
 
     /// Start, then restore a session; returns the first read.
     pub(crate) fn session(&mut self, token: Option<&str>) -> Request<HttpRequest> {
+        http(self.restart(token))
+    }
+
+    /// Start again, as the shell does for an identity change that the SDK reports, and
+    /// restore the SDK's session for that start. Returns the restore's effects.
+    pub(crate) fn restart(&mut self, token: Option<&str>) -> Vec<Effect> {
         self.event(Event::Start {
             api_url: ORIGIN.into(),
         });
@@ -243,12 +249,10 @@ impl Shell {
             .view()
             .restore
             .expect("the start waits for its session");
-        let effects = self.event(Event::Session {
-            cause: SessionCause::Restored { start },
+        self.event(Event::Session {
+            start,
             credentials: token.map(|token| credentials(token, 1_000)),
-            api_url: ORIGIN.into(),
-        });
-        http(effects)
+        })
     }
 
     /// The SDK's next rotation of the current session, to `token`.
@@ -259,15 +263,6 @@ impl Shell {
             session,
             rotation: self.rotation,
             credentials: credentials(token, 1_000),
-        })
-    }
-
-    /// Replace the session for the current origin, as a sign-in does.
-    pub(crate) fn replace(&mut self, token: Option<&str>) -> Vec<Effect> {
-        self.event(Event::Session {
-            cause: SessionCause::Replaced,
-            credentials: token.map(|token| credentials(token, 1_000)),
-            api_url: ORIGIN.into(),
         })
     }
 
