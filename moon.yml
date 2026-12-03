@@ -4,9 +4,13 @@ tasks:
   # Pi shim, its manifest and the plugin in packages/pi-dogsled stay out; its pi/todo stays in.
   # Dogsled's files keep Oxfmt's default style (.config/oxfmt/dogsled.jsonc); the
   # template projects have their own check, `format-template`.
+  # Moon puts node_modules/.bin on PATH only when it exists. Without `install`, a fresh
+  # worktree runs whatever oxfmt is on the user's PATH, not the version in pnpm-lock.yaml
+  # that CI runs, and the two can disagree.
   format:
     command: oxfmt --config .config/oxfmt/dogsled.jsonc --check packages '!packages/pi-dogsled/*.*' '!packages/pi-dogsled/plugins' '!packages/pi-dogsled/pi/*.ts' crates '!crates/dogsled-*' .config docs/todo-workflows.md plans/todo-workflows.md plans/PLAN-todo-work-units.md plans/PLAN-unified-work-panel.md plans/PLAN-work-sidebar.md tsconfig.base.json pnpm-workspace.yaml
     toolchain: javascript
+    deps: [install]
     inputs:
       - "packages/**/*"
       - "!packages/*/node_modules/**/*"
@@ -32,6 +36,7 @@ tasks:
   fix:
     command: oxfmt --config .config/oxfmt/dogsled.jsonc packages '!packages/pi-dogsled/*.*' '!packages/pi-dogsled/plugins' '!packages/pi-dogsled/pi/*.ts' crates '!crates/dogsled-*' .config docs/todo-workflows.md plans/todo-workflows.md plans/PLAN-todo-work-units.md plans/PLAN-unified-work-panel.md plans/PLAN-work-sidebar.md tsconfig.base.json pnpm-workspace.yaml
     toolchain: javascript
+    deps: [install]
     options:
       cache: false
       runInCI: false
