@@ -122,11 +122,22 @@ struct TestApi {
     #[allow(dead_code, reason = "only tests/gateway.rs listens on a real socket")]
     router: axum::Router,
     auth: MockServer,
+    /// The `iss` of every token: the public Auth address with `/auth/v1`.
+    issuer: String,
     key: EncodingKey,
     kid: String,
 }
 
 impl TestApi {
+    /// An API that knows Auth by the public `public` address, and calls the
+    /// Auth double by its own address in `settings.auth_internal_base`.
+    #[allow(dead_code, reason = "only tests/api.rs splits the Auth addresses")]
+    async fn start_behind(public: &str) -> Self {
+        let token = std::env::temp_dir().join(format!("gw-token-{}", std::process::id()));
+        std::fs::write(&token, "test-portal-token\n").unwrap();
+        Self::launch("127.0.0.1:9", &token, Some(public)).await
+    }
+
     /// An API whose gateway entrance is a closed port.
     async fn start() -> Self {
         let token = std::env::temp_dir().join(format!("gw-token-{}", std::process::id()));
@@ -135,6 +146,11 @@ impl TestApi {
     }
 
     async fn start_with(entrance: &str, token_path: &std::path::Path) -> Self {
+        Self::launch(entrance, token_path, None).await
+    }
+
+    /// Without `public`, the public Auth address is the double's own.
+    async fn launch(entrance: &str, token_path: &std::path::Path, public: Option<&str>) -> Self {
         let stack = stack().await;
         let auth = MockServer::start().await;
         let secret = p256::SecretKey::random(&mut OsRng);
@@ -150,7 +166,11 @@ impl TestApi {
         let mut config = App::load_config(&Environment::Test).await.unwrap();
         config.database.uri = stack.database_url.clone();
         let settings = config.settings.as_mut().unwrap();
-        settings["supabase_url"] = json!(auth.uri());
+        let public = public.map_or_else(|| auth.uri(), str::to_owned);
+        settings["supabase_url"] = json!(public);
+        if public != auth.uri() {
+            settings["auth_internal_base"] = json!(format!("{}/auth/v1", auth.uri()));
+        }
         settings["gateway"]["entrance"] = json!(entrance);
         settings["gateway"]["token_path"] = json!(token_path);
         let boot = App::boot(StartMode::ServerOnly, &Environment::Test, config)
@@ -167,6 +187,7 @@ impl TestApi {
             server,
             router,
             auth,
+            issuer: format!("{public}/auth/v1"),
             key,
             kid,
         }
@@ -224,7 +245,7 @@ impl TestApi {
             .as_secs();
         let exp = now + lifetime;
         let claims = json!({
-            "iss": format!("{}/auth/v1", self.auth.uri()),
+            "iss": self.issuer,
             "aud": "authenticated",
             "sub": id,
             "email": email,

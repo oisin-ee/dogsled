@@ -71,6 +71,24 @@ async fn greeting_and_one_shot_faults_are_typed() {
     }
 }
 
+/// The public address does not resolve: the keys and the live user come
+/// from `auth_internal_base`, and `iss` is still the public issuer.
+#[tokio::test]
+async fn a_token_verifies_through_the_internal_auth_address() {
+    let api = TestApi::start_behind("https://auth.public.invalid").await;
+    let user = api.user().await;
+    let response = api
+        .server
+        .get("/api/greeting")
+        .authorization_bearer(&user.token)
+        .await;
+    response.assert_status_ok();
+    assert_eq!(
+        response.json::<Greeting>().message,
+        ["Hello", ", ", OWNER, "!"].concat()
+    );
+}
+
 #[tokio::test]
 async fn anonymous_greeting_is_rejected() {
     let api = TestApi::start().await;
