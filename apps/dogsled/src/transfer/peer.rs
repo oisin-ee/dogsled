@@ -53,6 +53,8 @@ pub(crate) enum Reason {
     Conflict,
     /// The recipient's terminal is gone, or it has no inbox reader.
     Undeliverable,
+    /// A transfer addressed by request ID does not match the live launch.
+    LaunchUnverified,
     Storage,
 }
 
@@ -64,6 +66,7 @@ impl Reason {
             Self::Undeliverable => {
                 "the recipient is not running there or has no dogsled inbox reader"
             }
+            Self::LaunchUnverified => "the peer could not verify the launch terminal",
             Self::Storage => "the peer could not store the transfer",
         }
     }
@@ -130,7 +133,13 @@ fn pack(ledger: &Ledger, id: &str) -> Result<Vec<u8>> {
 }
 
 /// Send stored transfer `id` to `host`. A peer without the capability gets nothing.
-pub(crate) fn push(fleet: &Fleet<'_>, host: &Host, id: &str) -> Result<Pushed> {
+pub(crate) fn push(
+    fleet: &Fleet<'_>,
+    host: &Host,
+    id: &str,
+    pane: &str,
+    launch: Option<&str>,
+) -> Result<Pushed> {
     let report: crate::node::SnapshotReport = fleet.remote(host, &["snapshot".into()])?;
     if report.transfer != Some(crate::node::TRANSFER_VERSION) {
         return Err(Error::Invalid(format!(
@@ -139,21 +148,37 @@ pub(crate) fn push(fleet: &Fleet<'_>, host: &Host, id: &str) -> Result<Pushed> {
         )));
     }
     let envelope = pack(fleet.ledger, id)?;
-    let args = ["transfer-put".into(), "--input".into(), "-".into()];
+    let mut args = vec!["transfer-put".into(), "--input".into(), "-".into()];
+    if let Some(id) = launch {
+        args.extend(["--launch".into(), id.into()]);
+    }
     for _ in 0..2 {
         let timeout = fleet
             .shell
             .budget()
             .with_limit("ssh", crate::budget::SETUP_LIMIT)?;
-        let reply = fleet
+        let output = fleet
             .shell
             .run_input_bounded("ssh", &fleet.remote_argv(host, &args), &envelope, timeout)
-            .ok()
+            .ok();
+        if launch.is_some()
+            && output
+                .as_ref()
+                .is_some_and(crate::inbox::launch_flag_unsupported)
+        {
+            return Err(crate::inbox::older_launch_peer(pane, &host.label));
+        }
+        let reply = output
             .filter(crate::shell::Output::ok)
             .and_then(|output| serde_json::from_str::<Reply>(&output.stdout).ok());
         match reply {
             Some(Reply::Stored { id: stored, notice }) if stored == id => {
                 return Ok(Pushed::Stored(notice));
+            }
+            Some(Reply::Refused {
+                reason: Reason::LaunchUnverified,
+            }) => {
+                return Err(crate::inbox::launch_refused(pane, &host.label));
             }
             Some(Reply::Refused { reason }) => return Ok(Pushed::Refused(reason.text())),
             Some(Reply::Stored { .. }) | None => {}
@@ -279,7 +304,12 @@ fn store(
 
 /// Store one envelope and announce it. The same envelope again returns the same reply and
 /// stores nothing new. Any other envelope with that id is a conflict.
-pub(crate) fn receive(shell: &dyn Shell, ledger: &Ledger, input: &[u8]) -> Reply {
+pub(crate) fn receive(
+    shell: &dyn Shell,
+    ledger: &Ledger,
+    input: &[u8],
+    launch: Option<&str>,
+) -> Reply {
     let refused = |reason| Reply::Refused { reason };
     let Some(end) = input
         .iter()
@@ -298,6 +328,12 @@ pub(crate) fn receive(shell: &dyn Shell, ledger: &Ledger, input: &[u8]) -> Reply
     let id = header.delivery.id.clone();
     let digest = hash(line);
     let outcome = super::locked(ledger, &id, || {
+        let to = &header.delivery.to;
+        if let Some(id) = launch
+            && crate::inbox::check_launch(ledger, shell, id, &to.pane, &to.terminal).is_err()
+        {
+            return Ok(refused(Reason::LaunchUnverified));
+        }
         let dir = super::directory(ledger, &id)?;
         if dir.exists() {
             let same = fs::read(dir.join(INGRESS))
@@ -406,7 +442,7 @@ mod tests {
     fn refuses(name: &str, input: &[u8], reason: Reason) {
         let (scratch, ledger) = Scratch::new(name);
         assert_eq!(
-            receive(&System::default(), &ledger, input),
+            receive(&System::default(), &ledger, input, None),
             Reply::Refused { reason },
             "{name}"
         );
@@ -482,7 +518,12 @@ mod tests {
         fs::write(dir.join(INGRESS), saved).unwrap();
         let body = b"hello";
         assert_eq!(
-            receive(&System::default(), &ledger, &envelope(&files(body), body)),
+            receive(
+                &System::default(),
+                &ledger,
+                &envelope(&files(body), body),
+                None
+            ),
             Reply::Refused {
                 reason: Reason::Conflict
             }

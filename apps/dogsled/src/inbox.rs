@@ -560,6 +560,7 @@ pub(crate) fn notification_failures(
 pub struct Target {
     pub host: Host,
     pub agent: Agent,
+    pub launch: Option<String>,
 }
 
 /// The one agent named `target` (a pane id or an agent name) on `host`, or on any host.
@@ -606,7 +607,11 @@ pub fn resolve(
                     agent.pane, host.label
                 )));
             }
-            Ok(Target { host, agent })
+            Ok(Target {
+                host,
+                agent,
+                launch: None,
+            })
         }
         _ => Err(Error::Invalid(format!(
             "{target} matches {}; pass a pane and --host",
@@ -648,16 +653,28 @@ pub fn send(
         done_ms: None,
     };
     let stored = if target.host.is_local() {
+        if let Some(id) = &target.launch {
+            check_launch(
+                fleet.ledger,
+                fleet.shell,
+                id,
+                &record.pane,
+                &record.terminal,
+            )?;
+        }
         put_checked(fleet.ledger, fleet.shell, record, None)?
     } else {
-        fleet.remote_setup(
-            &target.host,
-            &[
-                "inbox-put".into(),
-                "--record".into(),
-                serde_json::to_string(&record)?,
-            ],
-        )?
+        let mut args = vec![
+            "inbox-put".into(),
+            "--record".into(),
+            serde_json::to_string(&record)?,
+        ];
+        if let Some(id) = &target.launch {
+            args.extend(["--launch".into(), id.clone()]);
+            put_peer_launch(fleet, &target.host, args, &record.pane)?
+        } else {
+            fleet.remote_setup(&target.host, &args)?
+        }
     };
     let sent = Sent {
         id: stored.id,
@@ -1067,8 +1084,65 @@ pub fn send_to(
     send(fleet, &to, caller(fleet.shell), kind, text, now)
 }
 
-/// The agent that `target` names: an open local item's pane, else the one match in the fleet.
+/// Resolve durable IDs before looking for a live pane or name.
 pub fn target(fleet: &Fleet, target: &str, host: Option<&str>) -> Result<Target> {
+    if let Some(id) = crate::address::request_id(fleet.ledger, target)? {
+        let item = crate::store::read(fleet.ledger, |tx| crate::tables::item(tx, &id))?
+            .filter(|item| item.kind == "agent" && item.closed_ms.is_none())
+            .ok_or_else(|| Error::Invalid(format!("{id} is not an open agent item")))?;
+        let route = crate::hosts::request_host(fleet, &id, &item.host)?;
+        if host.is_some_and(|host| host != route.id && host != route.label) {
+            return Err(Error::Invalid(format!(
+                "{id} belongs to host {}",
+                route.label
+            )));
+        }
+        let agent = if route.is_local() {
+            local_agent(fleet.shell, &item.pane).ok()
+        } else {
+            let actions = crate::hosts::ActionFleet::from_fleet(fleet)?;
+            actions
+                .reports()?
+                .into_iter()
+                .find(|report| report.host.id == item.host)
+                .and_then(|report| report.probe)
+                .and_then(|probe| {
+                    probe
+                        .agent_panes
+                        .into_iter()
+                        .find(|agent| agent.pane == item.pane)
+                })
+        };
+        let agent = agent
+            .filter(|agent| agent.terminal_id.as_ref().is_some_and(|id| !id.is_empty()))
+            .ok_or_else(|| launch_refused(&item.pane, &route.label))?;
+        return Ok(Target {
+            host: route,
+            agent,
+            launch: Some(id),
+        });
+    }
+    if let Some(id) = target.strip_prefix("lead-")
+        && host.is_none_or(|host| fleet.find(host).is_ok_and(Host::is_local))
+        && let Some(lead) = crate::leads::resolve_local(fleet.ledger, target)?
+        && lead.id == id
+    {
+        let pane = lead
+            .pane
+            .as_deref()
+            .ok_or_else(|| Error::Invalid(format!("{target} has no pane yet")))?;
+        let agent = local_agent(fleet.shell, pane)?;
+        if !crate::leads::matches_agent(&lead, &agent) {
+            return Err(Error::Invalid(format!(
+                "{target}'s terminal is not running in {pane}; nothing was sent"
+            )));
+        }
+        return Ok(Target {
+            host: Host::local(),
+            agent,
+            launch: None,
+        });
+    }
     let to = if host.is_none_or(|host| fleet.find(host).is_ok_and(crate::hosts::Host::is_local))
         && crate::items::list(fleet.ledger)?.iter().any(|item| {
             item.host == crate::hosts::LOCAL && item.pane == target && item.closed_ms.is_none()
@@ -1076,6 +1150,7 @@ pub fn target(fleet: &Fleet, target: &str, host: Option<&str>) -> Result<Target>
         Target {
             host: crate::hosts::Host::local(),
             agent: local_agent(fleet.shell, target)?,
+            launch: None,
         }
     } else {
         let actions = crate::hosts::ActionFleet::from_fleet(fleet)?;
@@ -1096,6 +1171,94 @@ impl Sent {
     }
 }
 
+/// The launch receipt and the current pane must both name the recipient terminal.
+pub(crate) fn check_launch(
+    ledger: &Ledger,
+    shell: &dyn crate::shell::Shell,
+    id: &str,
+    pane: &str,
+    terminal: &str,
+) -> Result<()> {
+    check_launch_progress(ledger, id, pane, terminal)?;
+    if local_agent(shell, pane).is_ok_and(|agent| agent.terminal_id.as_deref() == Some(terminal)) {
+        return Ok(());
+    }
+    Err(launch_refused(pane, crate::hosts::LOCAL))
+}
+
+fn check_launch_progress(ledger: &Ledger, id: &str, pane: &str, terminal: &str) -> Result<()> {
+    if crate::launch_store::progress(ledger, id)?.is_some_and(|progress| {
+        progress.confirmed
+            && progress.closed_ms.is_none()
+            && progress.pane.as_deref() == Some(pane)
+            && progress.terminal.as_deref() == Some(terminal)
+            && !terminal.is_empty()
+    }) {
+        return Ok(());
+    }
+    Err(launch_refused(pane, crate::hosts::LOCAL))
+}
+
+pub(crate) fn launch_refused(pane: &str, host: &str) -> Error {
+    Error::Refused {
+        code: crate::error::Refusal::ResultUnavailable,
+        detail: format!(
+            "launch terminal could not be verified; use pane {pane} with --host {host} to address the current agent"
+        ),
+    }
+}
+
+pub(crate) fn older_launch_peer(pane: &str, host: &str) -> Error {
+    Error::Invalid(format!(
+        "{host} runs an older dogsled; use pane {pane} with --host {host} to address the current agent"
+    ))
+}
+
+pub(crate) fn launch_flag_unsupported(output: &crate::shell::Output) -> bool {
+    output.status == i32::from(crate::error::EXIT_ERROR)
+        && output
+            .stderr
+            .lines()
+            .any(|line| line == "error: unexpected argument '--launch' found")
+}
+
+fn put_peer_launch(
+    fleet: &Fleet,
+    host: &Host,
+    mut args: Vec<String>,
+    pane: &str,
+) -> Result<Record> {
+    use crate::error::Refusal;
+    let budget = fleet.shell.budget();
+    let timeout = budget.with_limit("ssh", crate::budget::SETUP_LIMIT)?;
+    if budget.deadline.is_some() {
+        args.extend(["--budget-ms".into(), timeout.as_millis().to_string()]);
+    }
+    let output = fleet
+        .shell
+        .run_bounded("ssh", &fleet.remote_argv(host, &args), timeout)?;
+    if launch_flag_unsupported(&output) {
+        return Err(older_launch_peer(pane, &host.label));
+    }
+    if output.ok() {
+        return serde_json::from_str(&output.stdout).map_err(|_| {
+            Error::Invalid(format!("{} returned an unreadable inbox reply", host.label))
+        });
+    }
+    // Only the peer's fixed refusal code crosses this boundary, never its raw output.
+    let refusal = serde_json::from_str::<serde_json::Value>(&output.stdout)
+        .ok()
+        .and_then(|value| value["code"].as_str().and_then(Refusal::from_code));
+    if refusal == Some(Refusal::ResultUnavailable) {
+        return Err(launch_refused(pane, &host.label));
+    }
+    Err(Error::Ssh {
+        target: host.label.clone(),
+        failure: crate::hosts::Failure::RemoteCommandFailed,
+        refusal,
+    })
+}
+
 /// The inbox commands a peer runs on this host over SSH.
 pub fn host(
     ledger: &Ledger,
@@ -1103,12 +1266,13 @@ pub fn host(
     cmd: crate::cli::HostCommand,
 ) -> Result<()> {
     let value = match cmd {
-        crate::cli::HostCommand::InboxPut { record } => serde_json::to_value(put_checked(
-            ledger,
-            shell,
-            serde_json::from_str(&record)?,
-            None,
-        )?)?,
+        crate::cli::HostCommand::InboxPut { record, launch } => {
+            let record: Record = serde_json::from_str(&record)?;
+            if let Some(id) = launch {
+                check_launch(ledger, shell, &id, &record.pane, &record.terminal)?;
+            }
+            serde_json::to_value(put_checked(ledger, shell, record, None)?)?
+        }
         crate::cli::HostCommand::InboxState { terminal, ids } => {
             serde_json::to_value(states(ledger, &terminal, &ids)?)?
         }
@@ -1445,6 +1609,36 @@ mod tests {
     impl Drop for Rig {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.ledger.dir);
+        }
+    }
+
+    #[test]
+    fn launch_proof_rejects_unconfirmed_closed_and_mismatched_terminals() {
+        let rig = Rig::new(&["term_child"]);
+        let id = "r-child";
+        for (confirmed, closed_ms, terminal) in [
+            (false, None, "term_child"),
+            (true, Some(2), "term_child"),
+            (true, None, "term_replacement"),
+            (true, None, "term_child"),
+        ] {
+            let progress = serde_json::json!({
+                "request": {"id": id,"action":{"type":"agent","kind":"pi","name":"worker","message":"Review"},
+                    "host":"local","cwd":"/tmp","owner":"w9:p1"},
+                "pane":"w1:p0","terminal":terminal,"attempted":true,"confirmed":confirmed,
+                "closed_ms":closed_ms,"result":null,"error":null
+            });
+            crate::launch_store::put_progress_value(&rig.ledger, id, &progress).unwrap();
+            let result = check_launch_progress(&rig.ledger, id, "w1:p0", "term_child");
+            if confirmed && closed_ms.is_none() && terminal == "term_child" {
+                result.unwrap();
+                continue;
+            }
+            let error = result.unwrap_err();
+            assert!(
+                error.to_string().contains("pane w1:p0 with --host local"),
+                "{error}"
+            );
         }
     }
 

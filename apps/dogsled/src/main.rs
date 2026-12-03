@@ -1,6 +1,7 @@
 //! Host status, local service, and capacity reservations for Herdr agents.
 
 mod activity;
+mod address;
 mod admissions;
 mod autonomy;
 mod backoff;
@@ -460,12 +461,12 @@ fn lead_command(
 }
 
 /// The peer side of a transfer: the envelope arrives on stdin, and the reply is one JSON value.
-fn host_transfer_put(node: &Node<'_>) -> Result<()> {
+fn host_transfer_put(node: &Node<'_>, launch: Option<&str>) -> Result<()> {
     let mut input = Vec::new();
     std::io::Read::read_to_end(&mut std::io::stdin().lock(), &mut input)?;
     print(
         true,
-        &transfer::peer::receive(node.shell, node.ledger, &input),
+        &transfer::peer::receive(node.shell, node.ledger, &input, launch),
         String::new,
     )
 }
@@ -1750,7 +1751,7 @@ fn route_host(
 
 fn host(cmd: HostCommand, node: &Node<'_>) -> Result<ExitCode> {
     match cmd {
-        HostCommand::TransferPut { .. } => host_transfer_put(node)?,
+        HostCommand::TransferPut { launch, .. } => host_transfer_put(node, launch.as_deref())?,
         HostCommand::Lead { .. }
         | HostCommand::DropRecorded { .. }
         | HostCommand::AgentDetail { .. }
