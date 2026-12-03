@@ -578,6 +578,7 @@ fn settle_stopped(
 /// The origin service is the only runner of a saved owner close request.
 fn close_requested(fleet: &Fleet) -> Result<()> {
     use crate::items::{self, CloseOutcome};
+    items::forget_close_requests_without_items(fleet.ledger)?;
     for request in items::close_requests(fleet.ledger, true)? {
         let item = items::list(fleet.ledger)?
             .into_iter()

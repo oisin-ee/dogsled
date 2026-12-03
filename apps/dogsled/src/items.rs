@@ -708,6 +708,26 @@ pub(crate) fn tell_close_request(ledger: &Ledger, request: &CloseRequest) -> Res
     })
 }
 
+/// A request whose child item is no longer recorded has nothing to close and nobody to tell.
+/// Read first: a write on each service pass would wake the observation loop each time.
+pub(crate) fn forget_close_requests_without_items(ledger: &Ledger) -> Result<()> {
+    const STALE: &str = "FROM close_requests WHERE item NOT IN (SELECT id FROM items)";
+    let stale: bool = crate::store::read(ledger, |tx| {
+        Ok(
+            tx.query_row(&format!("SELECT EXISTS (SELECT 1 {STALE})"), [], |row| {
+                row.get(0)
+            })?,
+        )
+    })?;
+    if !stale {
+        return Ok(());
+    }
+    crate::store::write(ledger, |tx| {
+        tx.execute(&format!("DELETE {STALE}"), [])?;
+        Ok(())
+    })
+}
+
 pub(crate) fn saved_or_missing_close(
     ledger: &Ledger,
     item: &str,
