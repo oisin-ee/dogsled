@@ -100,6 +100,13 @@ async fn stack() -> &'static Stack {
         .await
 }
 
+/// A portal token file for an API whose gateway entrance is a closed port.
+fn portal_token() -> PathBuf {
+    let token = std::env::temp_dir().join(format!("gw-token-{}", std::process::id()));
+    std::fs::write(&token, "test-portal-token\n").unwrap();
+    token
+}
+
 /// The owner in `config/test.yaml`.
 const OWNER: &str = "owner@example.test";
 
@@ -133,16 +140,12 @@ impl TestApi {
     /// Auth double by its own address in `settings.auth_internal_base`.
     #[allow(dead_code, reason = "only tests/api.rs splits the Auth addresses")]
     async fn start_behind(public: &str) -> Self {
-        let token = std::env::temp_dir().join(format!("gw-token-{}", std::process::id()));
-        std::fs::write(&token, "test-portal-token\n").unwrap();
-        Self::launch("127.0.0.1:9", &token, Some(public)).await
+        Self::launch("127.0.0.1:9", &portal_token(), Some(public)).await
     }
 
     /// An API whose gateway entrance is a closed port.
     async fn start() -> Self {
-        let token = std::env::temp_dir().join(format!("gw-token-{}", std::process::id()));
-        std::fs::write(&token, "test-portal-token\n").unwrap();
-        Self::start_with("127.0.0.1:9", &token).await
+        Self::start_with("127.0.0.1:9", &portal_token()).await
     }
 
     async fn start_with(entrance: &str, token_path: &std::path::Path) -> Self {
