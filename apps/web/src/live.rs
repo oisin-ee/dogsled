@@ -425,9 +425,13 @@ impl Live {
         taken.map(Socket::retire).is_some()
     }
 
-    /// Delivers a result on the stream's `Open` request, then runs the effects that
-    /// follow, after the borrow ends.
+    /// Delivers a result on the stream's `Open` request, right after the clock (Home
+    /// duty 1), then runs the effects that follow, after the borrow ends.
     fn deliver(&self, shell: &Shell, stream: u64, result: LiveResult) {
+        if !self.streams.borrow().contains_key(&stream) {
+            return;
+        }
+        shell.clock();
         let effects = {
             let mut streams = self.streams.borrow_mut();
             let Some(current) = streams.get_mut(&stream) else {

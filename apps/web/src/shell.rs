@@ -3,6 +3,10 @@
 //! signal when that region changed. The core owns admission, identity, the board, the
 //! live stream and every error; the shell only executes.
 //!
+//! Home's duties (`dogsled_core::app::home`): a clock before each live delivery and
+//! once a second, the stored receipts on admission and on each change, a visible read
+//! edge, and each accepted reply stored. `Observe` and "Check now" come from the frame.
+//!
 //! Browser callbacks never touch the core: they post a [`Job`] to the shell's mailbox,
 //! and one task of the page drains it. No `RefCell` or signal borrow is held while the
 //! pump runs again.
@@ -23,15 +27,20 @@ use web_sys::wasm_bindgen::{JsCast, closure::Closure};
 
 use dogsled_core::{
     AuthOperation, AuthResult,
-    app::{BoardRegion, Dogsled, Effect, Entrance, Event, SignInOutcome, ViewModel},
+    app::{
+        BoardRegion, Dogsled, Effect, Entrance, Event, SignInOutcome, ViewModel,
+        home::{Event as HomeEvent, ReceiptKey},
+    },
     region::Submission,
 };
+use dogsled_web::HomeRegions;
 
 use crate::{
     auth::{self, Auth, Redirect, Refreshed},
     config::Config,
     http,
     live::{self, Live},
+    receipts::{self, Edge},
 };
 
 /// The bound of a restore (session duty 2).
@@ -40,6 +49,8 @@ const RESTORE_MS: u64 = 15_000;
 const AUTH_MS: u64 = 30_000;
 /// The wait after a renewal that Auth did not answer.
 const RENEW_RETRY_MS: u64 = 10_000;
+/// The clock's period: the shortest age or countdown that Home shows is a second.
+const CLOCK_MS: u64 = 1_000;
 
 /// The regions of the view, each in its own signal. A signal changes only when its
 /// region changed, so a publication does not render the entrance gate again.
@@ -50,6 +61,7 @@ pub struct Regions {
     pub sign_in_outcome: Signal<SignInOutcome>,
     pub sign_out: Signal<Submission>,
     pub board: Signal<BoardRegion>,
+    pub home: HomeRegions,
 }
 
 impl Regions {
@@ -60,6 +72,7 @@ impl Regions {
             sign_in_outcome: Signal::new(SignInOutcome::default()),
             sign_out: Signal::new(Submission::default()),
             board: Signal::new(BoardRegion::default()),
+            home: HomeRegions::new(),
         }
     }
 
@@ -69,6 +82,7 @@ impl Regions {
         set(&mut self.sign_in_outcome, view.sign_in_outcome);
         set(&mut self.sign_out, view.sign_out);
         set(&mut self.board, view.board);
+        self.home.update(view.home, view.live);
     }
 }
 
@@ -110,6 +124,12 @@ pub enum Job {
     Live(live::Job),
     /// Another tab of this origin changed the stored session.
     Storage,
+    /// The stored read receipts changed, or the identity was admitted.
+    Receipts,
+    /// A read edge of the shown conversation is visible.
+    ReadEdge(Edge),
+    /// The clock's period passed.
+    Tick,
 }
 
 #[derive(Clone)]
@@ -135,8 +155,16 @@ struct Inner {
     renewals: Fence,
     /// The session generation that the renewal task serves, and its rotation count.
     renewal: Cell<Option<(u64, u64)>>,
+    /// Home's identity, as the last render showed it.
+    home: Cell<Option<u64>>,
+    /// The generation of the last `StoredReceipts`.
+    receipts: Cell<u64>,
+    /// The last accepted reply that the shell stored.
+    accepted: RefCell<Option<ReceiptKey>>,
     /// Keeps the `storage` listener alive with the page.
     _storage: Option<Closure<dyn FnMut(web_sys::StorageEvent)>>,
+    /// Keeps the receipt listeners alive with the page.
+    _receipts: Option<receipts::Listeners>,
 }
 
 impl Shell {
@@ -153,6 +181,7 @@ impl Shell {
             http: reqwest::Client::new(),
             live: Live::new(jobs.clone()),
             _storage: listen_storage(jobs.clone()),
+            _receipts: receipts::listen(&jobs),
             jobs,
             api_url: config.api_url,
             redirect: RefCell::new(redirect),
@@ -161,6 +190,9 @@ impl Shell {
             requests: Fence::default(),
             renewals: Fence::default(),
             renewal: Cell::new(None),
+            home: Cell::new(None),
+            receipts: Cell::new(0),
+            accepted: RefCell::new(None),
         }));
         let pump = shell.clone();
         spawn_forever(async move {
@@ -170,7 +202,17 @@ impl Shell {
                 match job {
                     Job::Live(job) => pump.0.live.handle(&pump, job),
                     Job::Storage => pump.storage_changed(),
+                    Job::Receipts => pump.send_receipts(),
+                    Job::ReadEdge(edge) => pump.read_edge(edge),
+                    Job::Tick => pump.clock(),
                 }
+            }
+        });
+        let jobs = shell.0.jobs.clone();
+        spawn_forever(async move {
+            loop {
+                until(deadline(CLOCK_MS)).await;
+                jobs.push(Job::Tick);
             }
         });
         shell
@@ -237,7 +279,26 @@ impl Shell {
             session: view.session,
         };
         let before = self.0.identity.replace(after);
+        let home = view.home.as_ref().map(|home| home.identity);
+        let accepted = view
+            .home
+            .as_ref()
+            .and_then(|home| home.accepted_reply.clone());
         self.0.regions.update(view);
+        // Admission: send the stored receipts of the new identity, from the pump.
+        if home.is_some() && self.0.home.replace(home) != home {
+            self.0.jobs.push(Job::Receipts);
+        } else if home.is_none() {
+            self.0.home.set(None);
+        }
+        if accepted.is_some() && *self.0.accepted.borrow() != accepted {
+            if let Some(key) = &accepted
+                && !receipts::store(&key.storage_key())
+            {
+                tracing::debug!("receipts: the adapter has not loaded");
+            }
+            *self.0.accepted.borrow_mut() = accepted;
+        }
         if identity_ended(before, after) {
             self.0.requests.advance();
         }
@@ -314,6 +375,52 @@ impl Shell {
             rotation,
             credentials,
         });
+    }
+
+    /// Sends the shell's clock (Home duty 1).
+    pub fn clock(&self) {
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "the Unix time in milliseconds is positive and fits"
+        )]
+        let now_ms = js_sys::Date::now() as u64;
+        self.dispatch(Event::Home(HomeEvent::Clock { now_ms }));
+    }
+
+    /// Sends every stored receipt key with a higher generation (Home duty 3).
+    fn send_receipts(&self) {
+        let Some(identity) = self.0.home.get() else {
+            return;
+        };
+        let Some(keys) = receipts::keys() else {
+            // The script announces itself when it loads.
+            return;
+        };
+        let entries = keys
+            .iter()
+            .filter_map(|key| ReceiptKey::from_storage_key(key))
+            .collect();
+        let generation = self.0.receipts.get() + 1;
+        self.0.receipts.set(generation);
+        self.dispatch(Event::Home(HomeEvent::StoredReceipts {
+            identity,
+            generation,
+            entries,
+        }));
+    }
+
+    /// Reports a visible read edge (Home duty 4).
+    fn read_edge(&self, edge: Edge) {
+        let Some(identity) = self.0.home.get() else {
+            return;
+        };
+        self.dispatch(Event::Home(HomeEvent::VisibleReply {
+            identity,
+            target: edge.target,
+            session: edge.session,
+            id: edge.id,
+        }));
     }
 
     /// Another tab changed the stored session. The same user's newer tokens are a

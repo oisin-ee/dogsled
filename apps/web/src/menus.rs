@@ -11,6 +11,7 @@ use crate::components::popover::{PopoverContent, PopoverRoot, PopoverTrigger};
 use crate::components::separator::Separator;
 use crate::components::sheet::{Sheet, SheetContentClose, SheetHeader, SheetTitle};
 use crate::components::switch::Switch;
+use crate::home::{FleetSwitch, hosts::SheetHosts, use_screen};
 use crate::routes::Route;
 
 /// An overlay of the phone frame.
@@ -151,13 +152,26 @@ fn measure_footer() {
     );
 }
 
-/// The phone bar's Hosts button and menu, in the order of the wireframe.
+/// The phone bar's need count, Hosts button and menu, in the order of the wireframe.
+/// The count shows only when the core calls it complete.
 #[component]
 pub fn BarControls() -> Element {
     let overlays = use_overlays();
+    let screen = use_screen();
     let hosts_open = overlays.is_open(Overlay::Hosts);
+    let need = screen
+        .regions
+        .bar
+        .read()
+        .as_ref()
+        .and_then(|bar| bar.need_count);
     rsx! {
         div { class: "frame-bar-controls",
+            if let Some(count) = need {
+                span { class: "frame-need-count", aria_label: "{count} need you", title: "{count} need you",
+                    b { "{count}" }
+                }
+            }
             Button { class: "frame-hosts-button", variant: ButtonVariant::Ghost, r#type: "button",
                 aria_haspopup: "dialog", aria_expanded: hosts_open,
                 onclick: move |_| {
@@ -171,10 +185,11 @@ pub fn BarControls() -> Element {
     }
 }
 
-/// The bar menu: Metrics and the fleet switch. Both wait for the units that wire them.
+/// The bar menu: Metrics and the fleet switch, read-only until the fleet unit.
 #[component]
-fn BarMenu() -> Element {
+pub fn BarMenu() -> Element {
     let overlays = use_overlays();
+    let navigator = use_navigator();
     let open = overlays.is_open(Overlay::BarMenu);
     rsx! {
         PopoverRoot { class: "frame-bar-menu", open: Some(open),
@@ -184,32 +199,45 @@ fn BarMenu() -> Element {
                 Menu { size: 18, "aria-hidden": "true" }
             }
             PopoverContent { class: "frame-menu", align: ContentAlign::End, aria_label: "Menu",
-                Button { class: "frame-menu-item", variant: ButtonVariant::Ghost, r#type: "button", disabled: true,
+                Button { class: "frame-menu-item", variant: ButtonVariant::Ghost, r#type: "button",
+                    // Replace the menu's history entry, so Back returns to the screen.
+                    onclick: move |_| {
+                        overlays.dismiss();
+                        navigator.replace(Route::Metrics {});
+                    },
                     "Metrics"
                 }
                 Separator { decorative: true }
-                div { class: "autonomy-switch",
-                    Switch { id: "fleet-autonomy-menu", checked: Some(false), disabled: true }
-                    label { r#for: "fleet-autonomy-menu", "Autonomous" }
-                }
+                FleetSwitch { id: "fleet-autonomy-menu" }
             }
         }
     }
 }
 
-/// The Hosts sheet. Its meters arrive with the host readings.
+/// The Hosts sheet: one meter per host, and the selected host's details.
 #[component]
 pub fn HostsSheet() -> Element {
     let overlays = use_overlays();
+    let mut open_host = use_screen().open_host;
+    let open = overlays.is_open(Overlay::Hosts);
+    // Closing the sheet, by any way, closes the details that it showed.
+    let was_open = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
+    use_effect(use_reactive!(|open| {
+        if was_open.replace(open) && !open && open_host.peek().is_some() {
+            open_host.set(None);
+        }
+    }));
     rsx! {
         Sheet { class: "frame-sheet frame-hosts", "data-side": "bottom",
-            open: overlays.is_open(Overlay::Hosts),
+            open,
             on_open_change: move |open| overlays.set(Overlay::Hosts, open),
             SheetHeader {
                 SheetTitle { "Hosts" }
                 SheetContentClose { aria_label: "Close hosts", title: "Close hosts" }
             }
-            div { class: "frame-sheet-body", aria_label: "Host load" }
+            div { class: "frame-sheet-body", aria_label: "Host load",
+                SheetHosts {}
+            }
         }
     }
 }
