@@ -1,0 +1,13 @@
+# Shared Moon task policy for every Momokaya application project.
+# Copier manages this file. A generated project extends it from
+# `.moon/tasks/all.yml`.
+#
+# The file sits in the native Moon configuration tree, outside `.moon/tasks/`,
+# so Moon fingerprints it. A change of this file invalidates every task that
+# inherits it, even with a warm cache.
+$schema: https://moonrepo.dev/schemas/tasks.json
+# A change in the shared policy invalidates every task that inherits it, so a
+# managed preset update reruns the checks of the whole workspace.
+implicitInputs:
+  - "/.moon/momokaya-*.yml"
+  - "/.config/momokaya/**/*"

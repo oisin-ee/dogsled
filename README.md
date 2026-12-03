@@ -1017,3 +1017,30 @@ If the binary is at a different path, change the executable path in the template
 The pre-commit hook runs `moon run :#precommit --affected --status staged`: Rust format, Clippy, TypeScript typecheck, and Pi extension tests. The Rust tests run in CI and in `moon run :check`, not at commit.
 CLI behavior tests use private state and fake Herdr/SSH executables. Time-sensitive unit tests inject timestamps.
 See [the design](docs/design.md) for watchdog delivery guarantees and cleanup scope.
+
+## Template projects
+
+Dogsled is a Copier project of [momokaya-template](https://github.com/oisin-ee/momokaya-template) (`.copier-answers.yml` records the version and the answers). The template adds these sample projects. They do not change the `dogsled` binary or the Pi packages.
+
+| Project | Path | Contents |
+| --- | --- | --- |
+| `core` | `crates/dogsled-core` | Crux core: application state and the authenticated API request |
+| `contract` | `crates/dogsled-contract` | API types that the core and the API share |
+| `api` | `apps/api` | Loco API, with its migrations in `apps/api/migration` |
+| `web` | `apps/web` | Dioxus 0.8 web shell |
+| `ios` | `apps/ios` | SwiftUI shell (macOS only) |
+| `android` | `apps/android` | Android Compose shell |
+| `brand` | `brand` | Brand tokens for every shell |
+
+The template's root tasks belong to the root project `workspace`. `dogsled:<task>` names the same project. Configure GitHub Packages authentication in `~/.npmrc` with `read:packages` access before `pnpm install`: the project `.npmrc` maps `@oisin-ee` to GitHub Packages, and the template's tools come from there. The Pi packages still publish to npmjs (`publishConfig.registry`).
+
+The old portal in `web/` is its own Cargo workspace with Dioxus 0.7.10 until `apps/web` replaces it. `web/.prototools` pins its `dx`.
+
+Start the development stack (Docker must run). Portless prints the web address, and Mailpit receives the sign-in email:
+
+```sh
+proto run moon -- run workspace:bootstrap
+proto run moon -- run dev
+```
+
+Press Ctrl-C to stop the stack and keep its data. `proto run moon -- run dev-reset` deletes this checkout's development and test data. Native development, the brand guide, and the template's checks are in [AGENTS.md](AGENTS.md), [brand/README.md](brand/README.md), [apps/ios/README.md](apps/ios/README.md), and [apps/android/README.md](apps/android/README.md).

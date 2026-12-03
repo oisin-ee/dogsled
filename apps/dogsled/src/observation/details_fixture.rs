@@ -330,8 +330,8 @@ fn input(socket: &Client, ledger: &Ledger) -> Publication {
         &agents,
         7,
     );
-    let snapshot = portal_types::PortalSnapshot {
-        version: portal_types::PORTAL_VERSION,
+    let snapshot = dogsled_contract::PortalSnapshot {
+        version: dogsled_contract::PORTAL_VERSION,
         dogsled: String::new(),
         epoch: String::new(),
         revision: 0,

@@ -142,7 +142,7 @@ jobs:
             cargo binstall --no-confirm --locked dioxus-cli@0.7.10
           fi
       - name: "Bundle the web portal UI"
-        run: "dx bundle --web --release --package web"
+        run: "cd web && dx bundle --web --release"
       - name: Install dist
         run: ${{ matrix.install_dist.run }}
       # Get the dist-manifest
@@ -286,6 +286,7 @@ jobs:
     permissions:
       "contents": "read"
       "id-token": "write"
+      "packages": "read"
 
   custom-advance-release-branch:
     needs:

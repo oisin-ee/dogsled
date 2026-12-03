@@ -1,0 +1,29 @@
+{
+  "font": {
+    "$type": "fontFamily",
+    "portal-ui": {
+      "$description": "The Dogsled console interface and prose face. The web shell ships the font files.",
+      "$value": ["IBM Plex Sans", "system-ui", "sans-serif"]
+    },
+    "portal-mono": {
+      "$description": "The Dogsled console face for machine text: code, paths, hosts and times.",
+      "$value": ["JetBrains Mono", "ui-monospace", "monospace"]
+    },
+    "display": {
+      "$description": "Selected iOS headings and numbers. system-ui uses the semantic system font; a custom PostScript name requires project-owned bundled font files.",
+      "$value": "system-ui"
+    },
+    "body": {
+      "$description": "The system interface font of each platform. The web uses this stack. iOS and Android use their system font, so the native builds do not write it.",
+      "$value": [
+        "system-ui",
+        "-apple-system",
+        "Segoe UI",
+        "Roboto",
+        "Helvetica Neue",
+        "Arial",
+        "sans-serif"
+      ]
+    }
+  }
+}

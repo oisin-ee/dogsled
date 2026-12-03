@@ -303,7 +303,7 @@ fn catalogue_only_error_changes_publish_without_changing_ipc_version() {
         assert_eq!(frame.revision, previous + 1);
         assert_eq!(
             frame.views["portal"]["data"]["version"],
-            portal_types::PORTAL_VERSION
+            dogsled_contract::PORTAL_VERSION
         );
         assert_eq!(
             frame.views["portal"]["data"]["repos"],
@@ -608,7 +608,7 @@ fn all_views_share_one_capture_and_published_revision() {
     assert_owner_scoped_job_history(&input.views);
     let mut producer = Publisher::new().unwrap();
     let published = producer.replace(input).unwrap();
-    let portal: portal_types::PortalSnapshot =
+    let portal: dogsled_contract::PortalSnapshot =
         serde_json::from_value(published.views["portal"]["data"].clone()).unwrap();
     assert_eq!(portal.epoch, published.epoch);
     assert_eq!(portal.revision, published.revision);

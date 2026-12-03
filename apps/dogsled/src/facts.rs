@@ -31,7 +31,7 @@ pub struct Session {
     /// The `end_turn` kind that pinned the final reply. A turn that ended without `end_turn`
     /// has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ended: Option<portal_types::agents::EndTurnKind>,
+    pub ended: Option<dogsled_contract::agents::EndTurnKind>,
 }
 
 impl Session {

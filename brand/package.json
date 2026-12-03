@@ -1,0 +1,13 @@
+{
+  "name": "dogsled-brand",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "25.5.0",
+    "colorjs.io": "0.5.2",
+    "style-dictionary": "5.5.5",
+    "ts-pattern": "5.9.0",
+    "typescript": "6.0.2",
+    "vitest": "5.0.5"
+  }
+}

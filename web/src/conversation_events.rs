@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 use dioxus_icons::lucide::{
     Activity, ArrowUpRight, CircleX, ClipboardList, CornerDownRight, Inbox, TriangleAlert,
 };
-use portal_types::agents::{Source, ToolStatus, ToolSummary};
+use dogsled_contract::agents::{Source, ToolStatus, ToolSummary};
 use serde_json::Value;
 
 /// Accept the Dogsled MCP server (including Claude's plugin namespace), not a generic

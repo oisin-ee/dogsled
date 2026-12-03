@@ -1,0 +1,6 @@
+{
+  // Dogsled's own files keep Oxfmt's default style. The root `oxfmt.config.ts`
+  // (the momokaya template's Ultracite style) formats the template projects.
+  // The `format` and `fix` tasks of the root moon.yml pass this file.
+  "$schema": "../../node_modules/oxfmt/configuration_schema.json",
+}

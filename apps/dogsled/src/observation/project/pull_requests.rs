@@ -2,7 +2,7 @@
 
 use super::super::{Availability, Gap, PeerSource};
 use crate::hosts::{HostReport, LOCAL};
-use portal_types::lead_work::PullRequestIndex;
+use dogsled_contract::lead_work::PullRequestIndex;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 

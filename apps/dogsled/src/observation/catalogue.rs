@@ -2,7 +2,7 @@
 
 use crate::error::{Error, Result};
 use crate::shell::Shell;
-use portal_types::agents::{RepoChoice, RepoList};
+use dogsled_contract::agents::{RepoChoice, RepoList};
 use serde::Deserialize;
 
 const HOUR_MS: u64 = 60 * 60 * 1000;

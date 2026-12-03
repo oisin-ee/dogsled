@@ -16,7 +16,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use portal_types::reviews::{
+use dogsled_contract::reviews::{
     Annotation, AnnotationsBody, ApproveBody, Attachment, ChangeKind, Decision, DecisionEvent,
     DiffView, GeneralBody, LineChange, Review, ReviewList, ReviewSummary, Revision, SubmitBody,
     Submitted,
@@ -479,8 +479,8 @@ fn plan_decision(
     agent: crate::probe::Agent,
     path: &str,
     now: u64,
-) -> Result<(portal_types::autonomy::DecisionView, String)> {
-    use portal_types::autonomy::{DecideBody, DecisionSource, TITLE_BYTES};
+) -> Result<(dogsled_contract::autonomy::DecisionView, String)> {
+    use dogsled_contract::autonomy::{DecideBody, DecisionSource, TITLE_BYTES};
     let title = format!("Approved its own plan: {}", path.replace(['\r', '\n'], " "));
     let body = DecideBody {
         title: title[..title.floor_char_boundary(TITLE_BYTES)].to_owned(),
@@ -495,7 +495,7 @@ fn plan_decision(
 fn approve_pending(
     tx: &rusqlite::Transaction<'_>,
     id: &str,
-    (mut decision, session): (portal_types::autonomy::DecisionView, String),
+    (mut decision, session): (dogsled_contract::autonomy::DecisionView, String),
 ) -> Result<Option<Review>> {
     let Some(mut record) = records::get(tx, id)? else {
         return Ok(None);
@@ -1314,7 +1314,7 @@ mod tests {
 
     #[test]
     fn autonomy_approves_the_submitted_review_and_records_one_decision() -> Result<()> {
-        use portal_types::autonomy::DecisionSource;
+        use dogsled_contract::autonomy::DecisionSource;
         let web = Ledger::temporary();
         let _publication = crate::autonomy::test_publication(&web, "w1:p1");
         let shell = crate::shell::Fake::new();

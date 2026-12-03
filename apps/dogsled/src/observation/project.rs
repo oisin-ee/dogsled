@@ -8,9 +8,9 @@ use crate::commands::Status;
 use crate::config::Thresholds;
 use crate::error::{Error, Result};
 use crate::hosts::{Fleet, HostReport};
-use portal_types::agents::AgentView;
-use portal_types::questions::Pending;
-use portal_types::reviews::Review;
+use dogsled_contract::agents::AgentView;
+use dogsled_contract::questions::Pending;
+use dogsled_contract::reviews::Review;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -50,8 +50,8 @@ pub(crate) struct LocalInputs {
     pull_requests: pull_requests::HostPullRequests,
     lead_teams: lead_teams::HostLeadTeams,
     repository_decisions: Option<repository_decisions::HostDecisions>,
-    repos: Option<portal_types::agents::RepoList>,
-    models: Option<portal_types::models::ModelCatalogue>,
+    repos: Option<dogsled_contract::agents::RepoList>,
+    models: Option<dogsled_contract::models::ModelCatalogue>,
     gaps: Vec<Gap>,
 }
 
@@ -76,7 +76,10 @@ fn domain<T: serde::de::DeserializeOwned>(local: &Domains, name: &str) -> Result
     Ok(serde_json::from_value(value.clone())?)
 }
 
-fn capture_repos(local: &Domains, gaps: &mut Vec<Gap>) -> Option<portal_types::agents::RepoList> {
+fn capture_repos(
+    local: &Domains,
+    gaps: &mut Vec<Gap>,
+) -> Option<dogsled_contract::agents::RepoList> {
     local.get("repos").and_then(|value| {
         capture(
             "repos",
@@ -89,7 +92,7 @@ fn capture_repos(local: &Domains, gaps: &mut Vec<Gap>) -> Option<portal_types::a
 fn capture_models(
     local: &Domains,
     gaps: &mut Vec<Gap>,
-) -> Option<portal_types::models::ModelCatalogue> {
+) -> Option<dogsled_contract::models::ModelCatalogue> {
     local.get("models").and_then(|value| {
         capture(
             "models",
@@ -631,7 +634,7 @@ fn portal_views(
 }
 
 fn project_ownership(
-    portal: &mut portal_types::PortalSnapshot,
+    portal: &mut dogsled_contract::PortalSnapshot,
     reports: &[HostReport],
     ownership: &BTreeMap<String, super::peers::Ownership>,
     status: Option<&Status>,
@@ -657,7 +660,7 @@ fn project_ownership(
 
 fn repos_view(
     views: &mut Views,
-    repos: Option<&portal_types::agents::RepoList>,
+    repos: Option<&dogsled_contract::agents::RepoList>,
     gaps: &[Gap],
 ) -> Result<()> {
     let repo_gaps: Vec<_> = gaps
@@ -670,7 +673,7 @@ fn repos_view(
 
 fn models_view(
     views: &mut Views,
-    models: Option<&portal_types::models::ModelCatalogue>,
+    models: Option<&dogsled_contract::models::ModelCatalogue>,
     gaps: &[Gap],
 ) -> Result<()> {
     let model_gaps: Vec<_> = gaps
@@ -744,11 +747,11 @@ fn sidebar_views(
     Ok(())
 }
 
-fn reply_stamp(agent: &crate::probe::Agent) -> Option<portal_types::agents::ReplyStamp> {
+fn reply_stamp(agent: &crate::probe::Agent) -> Option<dogsled_contract::agents::ReplyStamp> {
     if !matches!(agent.state.as_str(), "idle" | "done") {
         return None;
     }
-    Some(portal_types::agents::ReplyStamp {
+    Some(dogsled_contract::agents::ReplyStamp {
         id: agent.session.reply_id.clone()?,
         session: serde_json::to_string(&super::details::Session::of(agent)?).ok()?,
     })
@@ -930,7 +933,7 @@ fn portal_board(
     status: &Status,
     todos: &[TodoSections],
     generated_ms: u64,
-) -> portal_types::BoardView {
+) -> dogsled_contract::BoardView {
     let mut view = crate::web::board::view(board, &status.items, todos, generated_ms);
     // Board hosts come from this same status in report order. Labels are display names,
     // and ownership evidence is not needed to identify a report or retain its sample time.
@@ -944,16 +947,16 @@ fn portal_board(
 fn portal(
     local: &LocalInputs,
     agents: Option<Vec<AgentView>>,
-    autonomy: Option<portal_types::autonomy::AutonomyView>,
+    autonomy: Option<dogsled_contract::autonomy::AutonomyView>,
     board: Option<(&Board, &Status)>,
     gaps: &[Gap],
     published_ms: u64,
-) -> portal_types::PortalSnapshot {
+) -> dogsled_contract::PortalSnapshot {
     let portal_board = board
         .zip(local.todos.as_ref())
         .map(|((board, status), todos)| portal_board(board, status, todos, local.now));
-    portal_types::PortalSnapshot {
-        version: portal_types::PORTAL_VERSION,
+    dogsled_contract::PortalSnapshot {
+        version: dogsled_contract::PORTAL_VERSION,
         dogsled: String::new(),
         epoch: String::new(),
         revision: 0,
@@ -1013,15 +1016,15 @@ mod model_tests {
 
     #[test]
     fn model_capture_and_view_preserve_retained_choices_and_refresh_error() {
-        let catalogue = portal_types::models::ModelCatalogue {
-            models: vec![portal_types::models::ModelChoice {
-                model: portal_types::models::ModelRef {
+        let catalogue = dogsled_contract::models::ModelCatalogue {
+            models: vec![dogsled_contract::models::ModelChoice {
+                model: dogsled_contract::models::ModelRef {
                     provider: "openai".into(),
                     id: "gpt-5".into(),
                 },
                 scoped: false,
                 name: Some("GPT-5".into()),
-                thinking: vec![portal_types::models::ThinkingLevel::High],
+                thinking: vec![dogsled_contract::models::ThinkingLevel::High],
             }],
             error: Some("refresh failed".into()),
         };
@@ -1031,7 +1034,7 @@ mod model_tests {
         assert_eq!(captured, catalogue);
         let mut views = Views::default();
         models_view(&mut views, Some(&captured), &gaps).unwrap();
-        let view: View<portal_types::models::ModelCatalogue> =
+        let view: View<dogsled_contract::models::ModelCatalogue> =
             serde_json::from_value(views["models"].clone()).unwrap();
         assert_eq!(view.data, Some(catalogue));
         assert_eq!(view.gaps, []);

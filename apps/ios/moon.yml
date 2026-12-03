@@ -1,0 +1,283 @@
+$schema: https://moonrepo.dev/schemas/project.json
+language: swift
+tags: [ios]
+toolchains:
+  default: system
+dependsOn: [brand, core]
+taskOptions:
+  os: macos
+  runInCI: false
+tasks:
+  lint:
+    command: swiftlint lint --strict
+    deps: [workspace:duplicates]
+    inputs: ["Sources/**/*.swift", "Tests/**/*.swift", .swiftlint.yml]
+    tags: [precommit]
+  # One producer owns the project. Generation needs protocol/brand sources,
+  # not a browser Wasm pack or a default Apple pack.
+  project-files:
+    extends: ios-project-base
+    deps: [core:generate-swift, brand:tokens]
+    outputs: [Dogsled.xcodeproj]
+    options:
+      internal: false
+  # Xcode GUI preparation needs the full device + simulator package.
+  project:
+    deps: [project-files, core:pack-apple]
+    preset: utility
+  build:
+    extends: ios-build-base
+    args:
+      - -project
+      - Dogsled.xcodeproj
+      - -scheme
+      - Dogsled
+      - -configuration
+      - Debug
+      - -destination
+      - generic/platform=iOS Simulator
+      - -derivedDataPath
+      - $workspaceRoot/target/ios/DerivedData/standard
+      - SYMROOT=$workspaceRoot/target/ios/Products/standard
+    env:
+      MOMOKAYA_APPLE_VARIANT: simulator
+      DOGSLED_STACK_API_URL: null
+      DOGSLED_STACK_AUTH_URL: null
+    deps: [project-files, core:pack-apple-simulator, workspace:env]
+    inputs:
+      - "Packages/DogsledCore/Generated/bridge-simulator/**/*"
+      - "$DOGSLED_STACK_API_URL"
+      - "$DOGSLED_STACK_AUTH_URL"
+    outputs:
+      - /target/ios/Products/standard/Debug-iphonesimulator/Dogsled.app
+    options:
+      internal: false
+      mutex: ios-build
+      envFile: [/.env.dev, /.dev-environment/.env]
+      envOverride:
+        [
+          MOMOKAYA_APPLE_VARIANT,
+          DOGSLED_STACK_API_URL,
+          DOGSLED_STACK_AUTH_URL,
+          SUPABASE_PUBLISHABLE_KEY,
+        ]
+  build-hot:
+    extends: ios-hot-base
+    args:
+      - -project
+      - Dogsled.xcodeproj
+      - -scheme
+      - DogsledHot
+      - -configuration
+      - Debug
+      - -destination
+      - generic/platform=iOS Simulator
+      - -derivedDataPath
+      - $workspaceRoot/target/ios/DerivedData/hot
+      - SYMROOT=$workspaceRoot/target/ios/Products/hot
+    env:
+      MOMOKAYA_APPLE_VARIANT: simulator
+      DOGSLED_STACK_API_URL: null
+      DOGSLED_STACK_AUTH_URL: null
+    deps: [project-files, core:pack-apple-simulator, workspace:env]
+    inputs:
+      - "Packages/DogsledCore/Generated/bridge-simulator/**/*"
+      - "$DOGSLED_STACK_API_URL"
+      - "$DOGSLED_STACK_AUTH_URL"
+    outputs:
+      - /target/ios/Products/hot/Debug-iphonesimulator/DogsledHot.app
+    options:
+      internal: false
+      mutex: ios-build
+      envFile: [/.env.dev, /.dev-environment/.env]
+      envOverride:
+        [
+          MOMOKAYA_APPLE_VARIANT,
+          DOGSLED_STACK_API_URL,
+          DOGSLED_STACK_AUTH_URL,
+          SUPABASE_PUBLISHABLE_KEY,
+        ]
+  # Hostless binding tests use the same owned simulator lifecycle as E2E.
+  test:
+    command:
+      [
+        pnpm,
+        exec,
+        dev-stack,
+        ios-simulator,
+        com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro,
+        --xcodebuild-destination,
+        --,
+        moon,
+        run,
+        ios:test-xcode,
+        --,
+      ]
+    deps: [project-files, core:pack-apple-simulator, workspace:install]
+    options:
+      cache: false
+      os: macos
+      shell: false
+  test-xcode:
+    extends: ios-build-base
+    command: xcodebuild test
+    args:
+      - -skipMacroValidation
+      - -quiet
+      - -project
+      - Dogsled.xcodeproj
+      - -scheme
+      - DogsledTests
+      - -configuration
+      - Debug
+      - -derivedDataPath
+      - $workspaceRoot/target/ios/DerivedData/unit
+      - SYMROOT=$workspaceRoot/target/ios/Products/unit
+    env:
+      MOMOKAYA_APPLE_VARIANT: simulator
+    deps: [project-files, core:pack-apple-simulator]
+    inputs:
+      - "Tests/**/*.swift"
+      - "Packages/DogsledCore/Generated/bridge-simulator/**/*"
+    options:
+      mergeArgs: replace
+      internal: false
+      cache: false
+      os: macos
+      shell: false
+      mutex: ios-test-unit
+  # Maestro consumes the standard target, but its endpoints and output owner
+  # are distinct from interactive development and hostless unit tests.
+  build-e2e:
+    extends: build
+    args:
+      - build
+      - -skipMacroValidation
+      - -quiet
+      - -project
+      - Dogsled.xcodeproj
+      - -scheme
+      - Dogsled
+      - -configuration
+      - Debug
+      - -destination
+      - generic/platform=iOS Simulator
+      - -derivedDataPath
+      - $workspaceRoot/target/ios/DerivedData/e2e
+      - SYMROOT=$workspaceRoot/target/ios/Products/e2e
+    deps: [project-files, core:pack-apple-simulator, workspace:dev-env-e2e]
+    outputs:
+      - /target/ios/Products/e2e/Debug-iphonesimulator/Dogsled.app
+    options:
+      mergeArgs: replace
+      mergeDeps: replace
+      mergeOutputs: replace
+      envFile: [/.env.dev, /.dev-environment/.env.e2e]
+  build-release:
+    extends: ios-build-base
+    args:
+      - -project
+      - Dogsled.xcodeproj
+      - -scheme
+      - Dogsled
+      - -configuration
+      - Release
+      - -destination
+      - generic/platform=iOS
+      - -derivedDataPath
+      - $workspaceRoot/target/ios/DerivedData/release
+      - SYMROOT=$workspaceRoot/target/ios/Products/release
+    env:
+      MOMOKAYA_APPLE_VARIANT: release
+    deps: [project-files, core:pack-apple-release]
+    inputs:
+      - "Packages/DogsledCore/Generated/bridge-release/**/*"
+      - "$DEPLOY_API_URL"
+      - "$DEPLOY_AUTH_URL"
+      - "$CODE_SIGN_IDENTITY"
+      - "$DEVELOPMENT_TEAM"
+      - "$PROVISIONING_PROFILE_SPECIFIER"
+    outputs:
+      - /target/ios/Products/release/Release-iphoneos/Dogsled.app
+    options:
+      internal: false
+      mutex: ios-build
+  # Unsigned compile/package proof has its own artifact owner. Never change
+  # the application's real release signing policy to satisfy a local check.
+  build-release-check:
+    extends: build-release
+    args:
+      - build
+      - -skipMacroValidation
+      - -quiet
+      - -project
+      - Dogsled.xcodeproj
+      - -scheme
+      - Dogsled
+      - -configuration
+      - Release
+      - -destination
+      - generic/platform=iOS
+      - -derivedDataPath
+      - $workspaceRoot/target/ios/DerivedData/release-check
+      - SYMROOT=$workspaceRoot/target/ios/Products/release-check
+      - CODE_SIGNING_ALLOWED=NO
+      - CODE_SIGNING_REQUIRED=NO
+      - CODE_SIGN_IDENTITY=
+    outputs:
+      - /target/ios/Products/release-check/Release-iphoneos/Dogsled.app
+    options:
+      mergeArgs: replace
+      mergeOutputs: replace
+  # This pure inspector never builds, installs, launches, or reads credentials.
+  # Passing it does not prove authorized signing or store acceptance.
+  release-check:
+    command: swift
+    args:
+      - $workspaceRoot/.config/momokaya/ios/check-release.swift
+      - --app
+      - $workspaceRoot/target/ios/Products/release-check/Release-iphoneos/Dogsled.app
+      - --bundle-id
+      - ee.dogsled.ios
+      - --framework
+      - $workspaceRoot/apps/ios/Packages/DogsledCore/Generated/bridge-release/DogsledCore.xcframework
+      - --device-arch
+      - arm64
+      - --simulator-arch
+      - arm64
+      - --expected-entitlements
+      - $workspaceRoot/apps/ios/Config/Release.entitlements
+      - --signing-mode
+      - unsigned
+      - --forbid-artifact
+      - InjectionLite
+      - --forbid-artifact
+      - HotReloading
+      - --forbid-artifact
+      - injectionIII
+      - --forbid-artifact
+      - embedded.mobileprovision
+    deps: [build-release-check]
+    inputs:
+      - /.config/momokaya/ios/check-release.swift
+      - Config/Release.entitlements
+    options:
+      cache: false
+      shell: false
+  dev:
+    extends: ios-launch-base
+    args:
+      - com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
+      - --app
+      - $workspaceRoot/target/ios/Products/hot/Debug-iphonesimulator/DogsledHot.app
+      - --bundle-id
+      - ee.dogsled.ios
+      - --build-logs-dir
+      - $workspaceRoot/target/ios/DerivedData/hot/Logs/Build
+      - --injection-directory
+      - $workspaceRoot/apps/ios
+      - --injection-directory
+      - $workspaceRoot/target/ios/DerivedData/hot
+    deps: [build-hot]
+    options:
+      internal: false

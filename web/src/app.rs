@@ -7,13 +7,13 @@ use std::time::Duration;
 use dioxus::prelude::*;
 use dioxus_primitives::scroll_area::ScrollDirection;
 use dioxus_sdk_time::{sleep, use_interval};
-use portal_types::agents::{
+use dogsled_contract::agents::{
     ActivityView, AgentAddress, AgentEvent, AgentView as Agent, Conversation, DetailSession,
 };
-use portal_types::autonomy::AutonomyView;
-use portal_types::inbox::{InboxKind as ServerInboxKind, InboxView};
-use portal_types::live::{ClientFrame, ServerFrame};
-use portal_types::{BoardView, PortalEvent};
+use dogsled_contract::autonomy::AutonomyView;
+use dogsled_contract::inbox::{InboxKind as ServerInboxKind, InboxView};
+use dogsled_contract::live::{ClientFrame, ServerFrame};
+use dogsled_contract::{BoardView, PortalEvent};
 
 use crate::agent_view::{AgentView, Composers};
 use crate::api;
@@ -291,10 +291,10 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// The end-state glyph of the card: a question is the agent's ask.
-    fn glyph(self) -> Option<portal_types::agents::EndTurnKind> {
+    fn glyph(self) -> Option<dogsled_contract::agents::EndTurnKind> {
         match self {
-            Self::Question => Some(portal_types::agents::EndTurnKind::Ask),
-            Self::Blocked => Some(portal_types::agents::EndTurnKind::Blocked),
+            Self::Question => Some(dogsled_contract::agents::EndTurnKind::Ask),
+            Self::Blocked => Some(dogsled_contract::agents::EndTurnKind::Blocked),
             Self::Prompt | Self::Review | Self::UnseenWorker => None,
         }
     }
@@ -473,7 +473,7 @@ impl DeepLink {
 /// The catalogue and its observation health share one equality-filtered projection.
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct CatalogueState {
-    pub list: Option<portal_types::agents::RepoList>,
+    pub list: Option<dogsled_contract::agents::RepoList>,
     pub observation_error: Option<String>,
 }
 
@@ -493,7 +493,7 @@ pub(crate) struct PortalState {
     pub(crate) catalogue: CatalogueState,
     paused: bool,
     autonomy: Option<AutonomyView>,
-    lead_starts: Vec<portal_types::agents::LeadStartView>,
+    lead_starts: Vec<dogsled_contract::agents::LeadStartView>,
     lead_work: crate::lead_work::LeadWork,
     /// The Dogsled release of the service that serves this portal.
     dogsled: Option<String>,
@@ -585,7 +585,7 @@ impl PortalState {
                         // outage) carries no catalogue facts: keep the retained choices.
                         let list = match self.catalogue.list.take() {
                             Some(retained) if list.error.is_some() && list.repos.is_empty() => {
-                                portal_types::agents::RepoList {
+                                dogsled_contract::agents::RepoList {
                                     repos: retained.repos,
                                     error: list.error,
                                 }
@@ -683,7 +683,7 @@ pub fn App() -> Element {
                 .filter(|_| {
                     link.host.is_some() || (link.review.is_none() && link.question.is_none())
                 })
-                .map(|pane| portal_types::agents::AgentAddress {
+                .map(|pane| dogsled_contract::agents::AgentAddress {
                     host: link.host.clone().unwrap_or_else(|| "local".into()),
                     pane,
                 }),
@@ -818,7 +818,7 @@ pub fn App() -> Element {
         }
         match resolve_link(&requested, &inbox()) {
             Ok(Some(current)) => {
-                selected.set(Some(portal_types::agents::AgentAddress {
+                selected.set(Some(dogsled_contract::agents::AgentAddress {
                     host: current.host.clone(),
                     pane: current.pane.clone(),
                 }));
@@ -1113,7 +1113,7 @@ pub(crate) fn NeedsYou(
     agents: Vec<Agent>,
     reachable: bool,
 ) -> Element {
-    let mut selected = use_context::<Signal<Option<portal_types::agents::AgentAddress>>>();
+    let mut selected = use_context::<Signal<Option<dogsled_contract::agents::AgentAddress>>>();
     let mut selection = use_context::<Signal<Option<InboxSelection>>>();
     let mut panel = use_context::<Signal<LeadPanel>>();
     let mut busy = use_signal(|| false);
@@ -1141,7 +1141,7 @@ pub(crate) fn NeedsYou(
                             let item = agent.items[0].clone();
                             let kind = item.selection.kind;
                             let more = agent.items.len() - 1;
-                            let address = portal_types::agents::AgentAddress { host: item.selection.host.clone(), pane: item.selection.pane.clone() };
+                            let address = dogsled_contract::agents::AgentAddress { host: item.selection.host.clone(), pane: item.selection.pane.clone() };
                             let is_selected = selected().as_ref() == Some(&address) || selected() == agent.row.address();
                             let open = selection().as_ref().is_some_and(|picked| agent.items.iter().any(|item| &item.selection == picked));
                             let age = age(item.age_ms.saturating_add(elapsed_ms));
@@ -1250,7 +1250,7 @@ mod shell_tests {
     fn ownership_gaps_follow_peer_identity_not_display_text() -> Result<(), serde_json::Error> {
         let event = |reachable| {
             serde_json::from_value(json!({
-                "version":portal_types::PORTAL_VERSION,"epoch":"serve","revision":1,"published_ms":1,
+                "version":dogsled_contract::PORTAL_VERSION,"epoch":"serve","revision":1,"published_ms":1,
                 "board":{"generated_ms":1,"repos":[],"hosts":[{"host_id":"host-id","label":"workstation",
                     "service":"up","reachable":reachable,"busy":4.0,"cores":8,"eligible":false}]},
                 "agents":[],"inbox":null,"repos":null,"gaps":[{"domain":"ownership:host-id","availability":"stale","detail":"No current owner"}]
@@ -1273,7 +1273,7 @@ mod shell_tests {
         let mut state = PortalState::default();
         let event = |repos, gaps| {
             serde_json::from_value(json!({
-                "version":portal_types::PORTAL_VERSION,"epoch":"serve","revision":1,
+                "version":dogsled_contract::PORTAL_VERSION,"epoch":"serve","revision":1,
                 "published_ms":1,"board":null,"agents":null,"inbox":null,"repos":repos,"gaps":gaps
             }))
             .unwrap()
@@ -1340,8 +1340,8 @@ mod shell_tests {
         let agents: Vec<Agent> = serde_json::from_value(json!([{
             "host": "local", "pane": "pane", "state": "working"
         }]))?;
-        let snapshot = portal_types::PortalSnapshot {
-            version: portal_types::PORTAL_VERSION,
+        let snapshot = dogsled_contract::PortalSnapshot {
+            version: dogsled_contract::PORTAL_VERSION,
             dogsled: "0.42.0".into(),
             epoch: "serve".into(),
             revision: 1,
@@ -1390,7 +1390,7 @@ mod shell_tests {
 
     #[test]
     fn reopening_resumes_only_the_matching_address_and_requests_reset_on_bad_base() {
-        use portal_types::live::{ConversationCursor, ConversationUpdate};
+        use dogsled_contract::live::{ConversationCursor, ConversationUpdate};
 
         let address = AgentAddress::local("pane");
         let other = AgentAddress {
@@ -1471,7 +1471,7 @@ mod shell_tests {
 
     #[test]
     fn a_changed_session_hides_the_old_history_and_leaving_discards_it() -> Result<(), String> {
-        use portal_types::live::{ConversationCursor, ConversationUpdate};
+        use dogsled_contract::live::{ConversationCursor, ConversationUpdate};
 
         let address = AgentAddress::local("pane");
         let mut selection = LiveSelection::default();
@@ -1520,11 +1520,11 @@ mod shell_tests {
 
     #[test]
     fn portal_publications_and_status_keep_stream_order() -> Result<(), String> {
-        use portal_types::{PortalAvailability, PortalSnapshot, PortalStatus};
+        use dogsled_contract::{PortalAvailability, PortalSnapshot, PortalStatus};
 
         let gapped = |revision, gaps| {
             PortalEvent::Snapshot(Box::new(PortalSnapshot {
-                version: portal_types::PORTAL_VERSION,
+                version: dogsled_contract::PORTAL_VERSION,
                 dogsled: "0.42.0".to_owned(),
                 epoch: "serve".to_owned(),
                 revision,
@@ -1536,7 +1536,7 @@ mod shell_tests {
                 }),
                 agents: Some(vec![]),
                 inbox: Some(InboxView::default()),
-                repos: Some(portal_types::agents::RepoList::default()),
+                repos: Some(dogsled_contract::agents::RepoList::default()),
                 pull_requests: None,
                 lead_teams: None,
                 repository_decisions: None,
@@ -1609,9 +1609,9 @@ mod shell_tests {
         assert_eq!(state.inbox.received_ms, 2);
         assert_eq!(state.inbox.count(), None);
         // A domain gap is not a transport pause: the stream still delivered this snapshot.
-        let gap = portal_types::ObservationGap {
+        let gap = dogsled_contract::ObservationGap {
             domain: "holds/job-validity/lead".into(),
-            availability: portal_types::ObservationAvailability::Failed,
+            availability: dogsled_contract::ObservationAvailability::Failed,
             detail: "resource job-validity/lead has no recorded owner pane".into(),
         };
         apply(
@@ -1681,7 +1681,7 @@ mod shell_tests {
             Ok(InboxView {
                 count: 0,
                 items: Vec::new(),
-                gaps: vec![portal_types::inbox::HostGap {
+                gaps: vec![dogsled_contract::inbox::HostGap {
                     host: "netcup".into(),
                     error: "unreachable".into(),
                 }],
@@ -1698,7 +1698,7 @@ mod shell_tests {
                 .is_some_and(|error| error.contains("netcup: unreachable"))
         );
         let mut view = state.snapshot.clone().unwrap_or_default();
-        view.gaps.push(portal_types::inbox::HostGap {
+        view.gaps.push(dogsled_contract::inbox::HostGap {
             host: "local".into(),
             error: "upgrade this host".into(),
         });

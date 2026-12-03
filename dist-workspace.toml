@@ -3,6 +3,9 @@ members = ["cargo:."]
 
 # Config for 'dist'
 [dist]
+# Release only the packages that opt in: apps/dogsled sets `dist = true`. The
+# momokaya template's sample binaries (api, dogsled-core) are not released.
+dist = false
 # The preferred dist version to use in CI (Cargo.toml SemVer syntax)
 cargo-dist-version = "0.32.0"
 # CI backends to support
@@ -29,7 +32,7 @@ github-build-setup = "../build-setup.yml"
 # so a host that sees the release finds every plugin channel already on it.
 publish-jobs = ["./publish-npm", "./advance-release-branch"]
 # Checkout needs contents; npm trusted publishing needs the OIDC token.
-github-custom-job-permissions = { "publish-npm" = { contents = "read", id-token = "write" }, "advance-release-branch" = { contents = "write" } }
+github-custom-job-permissions = { "publish-npm" = { contents = "read", id-token = "write", packages = "read" }, "advance-release-branch" = { contents = "write" } }
 # Service templates for a host that runs `dogsled serve` and `dogsled web` at login.
 include = ["plugin/services/dogsled.service", "plugin/services/dev.dogsled.plist", "plugin/services/dev.dogsled.web.plist"]
 

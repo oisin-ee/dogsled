@@ -1,5 +1,5 @@
 use super::*;
-use portal_types::agents::{ActiveTool, LivePhase, LiveState};
+use dogsled_contract::agents::{ActiveTool, LivePhase, LiveState};
 use serde_json::json;
 
 #[derive(Debug)]

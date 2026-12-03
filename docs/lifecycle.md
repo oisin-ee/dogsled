@@ -118,7 +118,7 @@ A lead can end with `ask`. Dogsled posts the form and records no signal for the 
 When the owner answers or rejects the form, Dogsled puts one inbox record of kind `answer` for the agent.
 It does this in the same transaction as the answer.
 The record text is the text that the `interview` tool returns.
-If the agent starts a new turn of the same session before the answer, Dogsled removes the form.
+The form stays open until the owner answers or rejects it, someone withdraws it, or a later `end_turn ask` from the same pane replaces it.
 
 ### End states on the portal
 

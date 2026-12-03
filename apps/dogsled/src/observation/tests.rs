@@ -121,7 +121,7 @@ mod publication {
         initial.views.insert(
             "portal".into(),
             serde_json::json!({"data": {
-                "version": portal_types::PORTAL_VERSION, "epoch": "", "revision": 0, "published_ms": 0,
+                "version": dogsled_contract::PORTAL_VERSION, "epoch": "", "revision": 0, "published_ms": 0,
                 "board": null, "agents": null, "inbox": null, "repos": null, "gaps": []
             }, "gaps": []}),
         );
@@ -230,8 +230,8 @@ mod publication {
         }
     }
 
-    fn activity(received_at_ms: u64, valid_for_ms: u64) -> portal_types::agents::ActivityView {
-        use portal_types::agents::{
+    fn activity(received_at_ms: u64, valid_for_ms: u64) -> dogsled_contract::agents::ActivityView {
+        use dogsled_contract::agents::{
             ActivityDetail, ActivityProducer, ActivityView, LivePhase, LiveState,
         };
         ActivityView {
@@ -259,7 +259,7 @@ mod publication {
     }
 
     fn revision(frame: &live_activity::ActivityFrame) -> u64 {
-        serde_json::from_slice::<portal_types::agents::ActivityView>(&frame.views["w1:p1"])
+        serde_json::from_slice::<dogsled_contract::agents::ActivityView>(&frame.views["w1:p1"])
             .unwrap()
             .revision
     }
@@ -342,8 +342,8 @@ mod publication {
             .unwrap();
         let mut receiver = publisher.sender.subscribe();
         let mut expired = activity(1000, 0);
-        expired.detail = portal_types::agents::ActivityDetail::Unavailable {
-            reason: portal_types::agents::UnavailableReason::Expired,
+        expired.detail = dogsled_contract::agents::ActivityDetail::Unavailable {
+            reason: dogsled_contract::agents::UnavailableReason::Expired,
         };
         let expired = publisher
             .replace(

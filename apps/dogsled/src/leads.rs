@@ -3,7 +3,7 @@
 use crate::checkout::Repository;
 use crate::jobs::Validity;
 use crate::probe::Agent;
-use portal_types::models::{ModelRef, ThinkingLevel};
+use dogsled_contract::models::{ModelRef, ThinkingLevel};
 use serde::{Deserialize, Serialize};
 
 mod checkout;

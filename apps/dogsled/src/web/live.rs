@@ -7,9 +7,11 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use portal_types::agents::{ActivityView, AgentAddress, Conversation, DetailSession};
-use portal_types::live::{ClientFrame, ConversationCursor, ConversationUpdate, ServerFrame, diff};
-use portal_types::{PortalAvailability, PortalEvent, PortalStatus};
+use dogsled_contract::agents::{ActivityView, AgentAddress, Conversation, DetailSession};
+use dogsled_contract::live::{
+    ClientFrame, ConversationCursor, ConversationUpdate, ServerFrame, diff,
+};
+use dogsled_contract::{PortalAvailability, PortalEvent, PortalStatus};
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
@@ -834,7 +836,7 @@ pub(super) mod tests {
         .expect("live frame deadline")
     }
 
-    pub(in crate::web) async fn agent(socket: &mut Socket) -> portal_types::agents::AgentEvent {
+    pub(in crate::web) async fn agent(socket: &mut Socket) -> dogsled_contract::agents::AgentEvent {
         next(socket, |frame| match frame {
             ServerFrame::Agent { event, .. } => Some(*event),
             _ => None,
@@ -968,5 +970,34 @@ pub(super) mod tests {
             read(&mut socket).await,
             Some(ServerFrame::Portal { .. } | ServerFrame::Inbox { .. })
         ));
+    }
+
+    #[tokio::test]
+    async fn live_socket_closes_on_an_authenticate_frame() {
+        use futures_util::SinkExt as _;
+
+        let (_, portal) = watch::channel(PortalState::default());
+        let state = AppState::new(
+            portal,
+            0,
+            None,
+            super::super::guard::Token::new(String::new()),
+            crate::ledger::Ledger::temporary(),
+        );
+        let server = Server::start(&state).await;
+        let mut socket = server.connect().await;
+        let text = serde_json::to_string(&ClientFrame::Authenticate {
+            token: "t".to_owned(),
+        })
+        .unwrap();
+        socket
+            .send(tungstenite::Message::Text(text.into()))
+            .await
+            .unwrap();
+        tokio::time::timeout(crate::test_support::WAIT_DEADLINE, async {
+            while read(&mut socket).await.is_some() {}
+        })
+        .await
+        .expect("the server closes the socket");
     }
 }

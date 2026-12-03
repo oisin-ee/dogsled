@@ -699,7 +699,7 @@ printf '[{"full_name":"owner/repo","description":"Published choice","pushed_at":
     assert_eq!(good["version"], 2);
     assert_eq!(
         good["views"]["portal"]["data"]["version"],
-        portal_types::PORTAL_VERSION
+        dogsled_contract::PORTAL_VERSION
     );
     assert_eq!(rig.log("catalogue-calls"), "call\ncall\ncall\n");
     let supplied = Supplied::start(&rig, good.clone());

@@ -1,13 +1,21 @@
 {
-  "name": "dogsled-workspace",
+  "name": "dogsled",
   "private": true,
+  "type": "module",
   "packageManager": "pnpm@12.9.1",
   "devDependencies": {
+    "@boltffi/runtime": "0.31.0",
+    "@oisin-ee/dev-stack": "1.4.2",
+    "@oisin-ee/oxlint-config": "3.8.0",
+    "@types/node": "26.6.4",
+    "jscpd": "5.3.2",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
-    "vitest": "catalog:",
-    "@types/node": "26.6.4",
-    "typescript": "7.0.2"
+    "portless": "0.15.6",
+    "ts-pattern": "5.9.0",
+    "typescript": "7.0.2",
+    "ultracite": "7.11.1",
+    "vitest": "catalog:"
   }
 }

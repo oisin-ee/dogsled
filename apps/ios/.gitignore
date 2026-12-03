@@ -1,0 +1,5 @@
+*.xcodeproj/
+.build/
+DerivedData/
+Generated/
+Packages/*/Generated/

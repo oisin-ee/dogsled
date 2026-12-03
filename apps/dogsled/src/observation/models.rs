@@ -2,7 +2,7 @@
 
 use crate::error::{Error, Result};
 use crate::shell::Shell;
-use portal_types::models::{ModelCatalogue, ModelChoice};
+use dogsled_contract::models::{ModelCatalogue, ModelChoice};
 use serde_json::Value;
 
 const HOUR_MS: u64 = 60 * 60 * 1000;

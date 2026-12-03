@@ -1,0 +1,22 @@
+/* Tailwind without its base layer (Preflight): the console stylesheets in
+   `assets/` expect the browser defaults, as in the old portal, and a reset
+   would change their controls. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+/* Style Dictionary writes these files (`moon run brand:tokens`). */
+@import "../../brand/generated/web/theme.css";
+@import "../../brand/generated/web/theme-dark.css";
+
+/* The brand roles as Tailwind colors, for example `text-error`. */
+@theme inline {
+  --color-text: var(--text);
+  --color-text-muted: var(--text-muted);
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-error: var(--error);
+  --color-focus: var(--focus);
+}

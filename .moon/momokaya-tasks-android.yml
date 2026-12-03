@@ -1,0 +1,37 @@
+# Copier manages Android build policy. Applications declare literal producers.
+$schema: https://moonrepo.dev/schemas/tasks.json
+inheritedBy:
+  tag: android
+tasks:
+  android-gradle-base:
+    command: ./gradlew --no-daemon
+    inputs:
+      - "**/*"
+      - "!**/build/**/*"
+      - "!**/.gradle/**/*"
+      - "!generated/**/*"
+      - "/.prototools"
+      - "/.protolock"
+      - "$JAVA_HOME"
+      - "$ANDROID_HOME"
+      - "$ANDROID_SDK_ROOT"
+      - "$ANDROID_NDK_HOME"
+      - "$ANDROID_API_URL"
+      - "$ANDROID_SUPABASE_URL"
+      - "$SUPABASE_PUBLISHABLE_KEY"
+      - "/.config/android/**/*"
+    options:
+      cache: local
+      envFile: /.config/android/$os.env
+      mutex: android-gradle-build
+      internal: true
+      shell: false
+  android-device-base:
+    toolchains: [system, javascript]
+    options:
+      envFile: /.config/android/$os.env
+      mutex: android-gradle-build
+      cache: false
+      runInCI: false
+      internal: true
+      shell: false

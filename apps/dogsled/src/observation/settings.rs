@@ -1,8 +1,8 @@
 //! Serve-owned, session-qualified live Pi settings. HTTP and peers only forward commands.
 
 use super::{Published, details::Session};
-use portal_types::agents::ProducerEvidence;
-use portal_types::models::{AgentSettings, ModelRef, SettingsChange};
+use dogsled_contract::agents::ProducerEvidence;
+use dogsled_contract::models::{AgentSettings, ModelRef, SettingsChange};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};

@@ -217,7 +217,7 @@ fn done_command(ledger: &Ledger, shell: &System, json: bool) -> Result<()> {
 }
 
 /// The `--questions` form: JSON text, or the path of a JSON file.
-fn questions_arg(value: &str) -> Result<portal_types::questions::QuestionSet> {
+fn questions_arg(value: &str) -> Result<dogsled_contract::questions::QuestionSet> {
     let text = if value.trim_start().starts_with('{') {
         value.to_owned()
     } else {
@@ -279,7 +279,7 @@ fn autonomy_command(
             question,
             alternatives,
         } => {
-            use portal_types::autonomy::{DecideBody, DecisionSource};
+            use dogsled_contract::autonomy::{DecideBody, DecisionSource};
             let body = DecideBody {
                 title,
                 decision,
@@ -312,7 +312,7 @@ fn autonomy_command(
     }
 }
 
-fn decision_block(view: &portal_types::autonomy::DecisionView) -> String {
+fn decision_block(view: &dogsled_contract::autonomy::DecisionView) -> String {
     let mut lines = vec![
         format!("{} ({}, {})", view.title, view.pane, view.id),
         format!("Decision: {}", view.decision),
@@ -486,7 +486,7 @@ fn host_lead(node: &Node<'_>, config_path: &std::path::Path) -> Result<()> {
 fn repo_command(client: &observation::ipc::Client, json: bool) -> Result<()> {
     let published = client.current(&observation::ipc::Select::views(["repos"]))?;
     observation::read::report(&published, None);
-    let list: portal_types::agents::RepoList = observation::read::view(&published, "repos")?;
+    let list: dogsled_contract::agents::RepoList = observation::read::view(&published, "repos")?;
     print(json, &list, || repos::render(&list))
 }
 

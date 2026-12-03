@@ -11,11 +11,13 @@ use dioxus_icons::lucide::{ArrowUp, Paperclip, Square, X};
 use dioxus_primitives::dioxus_attributes::attributes;
 use dioxus_primitives::scroll_area::ScrollDirection;
 use dioxus_sdk_time::use_interval;
+use dogsled_contract::agents::{
+    self as wire, BlockedPrompt, EndTurnKind, Role, Turn, current_turn,
+};
+use dogsled_contract::questions::{Pending, PendingList};
+use dogsled_contract::reviews::{ReviewList, ReviewSummary};
+use dogsled_contract::{TodoStatusView, TodoView};
 use js_sys::wasm_bindgen::JsCast;
-use portal_types::agents::{self as wire, BlockedPrompt, EndTurnKind, Role, Turn, current_turn};
-use portal_types::questions::{Pending, PendingList};
-use portal_types::reviews::{ReviewList, ReviewSummary};
-use portal_types::{TodoStatusView, TodoView};
 
 use crate::activity::{Gap, Live, use_live_activity};
 use crate::api;
@@ -515,7 +517,7 @@ fn AgentSession(
             .map(|snapshot| wire::DetailSession::Available(snapshot.session.clone()))
     });
     let mut screen = use_signal(|| None::<wire::Screen>);
-    let mut files = use_signal(|| None::<portal_types::files::FilesState>);
+    let mut files = use_signal(|| None::<dogsled_contract::files::FilesState>);
     let mut screen_error = use_signal(|| None::<String>);
     let mut pending_retry = use_signal(|| 0_u64);
     let mut stream_error = use_signal(|| None::<String>);
@@ -525,7 +527,7 @@ fn AgentSession(
     let mut screen_trigger = use_signal(|| 0_u64);
     let mut files_trigger = use_signal(|| 0_u64);
     let mut settings_trigger = use_signal(|| 0_u64);
-    let mut settings = use_signal(|| None::<portal_types::models::AgentSettings>);
+    let mut settings = use_signal(|| None::<dogsled_contract::models::AgentSettings>);
     let mut settings_error = use_signal(|| None::<String>);
     let mut settings_load_error = use_signal(|| None::<String>);
     let mut settings_busy = use_signal(|| false);
@@ -564,7 +566,7 @@ fn AgentSession(
         }
     });
     let settings_target = address.clone();
-    let change_settings = move |change: portal_types::models::SettingsChange| {
+    let change_settings = move |change: dogsled_contract::models::SettingsChange| {
         if delayed() || settings_busy() {
             return;
         }
@@ -680,7 +682,7 @@ fn AgentSession(
             {
                 return;
             }
-            use portal_types::files::FilesState;
+            use dogsled_contract::files::FilesState;
             let state = match result {
                 Ok(state) => state,
                 Err(error) => match files.peek().as_ref() {
@@ -937,7 +939,7 @@ fn AgentSession(
     let workers = team
         .into_iter()
         .flat_map(|team| &team.members)
-        .filter(|member| member.kind == portal_types::lead_work::TeamMemberKind::Agent)
+        .filter(|member| member.kind == dogsled_contract::lead_work::TeamMemberKind::Agent)
         .map(|member| (member.item_id.clone(), member.name.clone()))
         .collect::<Vec<_>>();
     let autonomy_cause = current.as_ref().and_then(|agent| agent.autonomous);
@@ -1541,7 +1543,7 @@ impl<T> PendingRead<T> {
 
 fn complete_list<T>(
     host: &str,
-    gaps: &[portal_types::inbox::HostGap],
+    gaps: &[dogsled_contract::inbox::HostGap],
     rows: Vec<T>,
 ) -> Result<Vec<T>, String> {
     match gaps.iter().find(|gap| gap.host == host) {
@@ -1922,7 +1924,7 @@ fn MessageRecord(
     receipt: Option<String>,
     /// How an `end_turn` message ends the turn. A plain reply has no glyph.
     #[props(default)]
-    kind: Option<portal_types::agents::EndTurnKind>,
+    kind: Option<dogsled_contract::agents::EndTurnKind>,
 ) -> Element {
     let (author, source, owner) = source_label(&turn, &assistant);
     let event = crate::conversation_events::delivery(&turn.source)

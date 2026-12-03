@@ -4,7 +4,7 @@
 use crate::board;
 
 pub(crate) mod ownership;
-use portal_types::{
+use dogsled_contract::{
     BoardView, GroupView, HostView, RepoGroup, RowView, TodoChildView, TodoItemView,
     TodoSectionView, TodoStatusView, TodoView,
 };
