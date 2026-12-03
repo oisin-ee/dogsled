@@ -1373,9 +1373,12 @@ fn agent_places_starts_with_its_task_and_tracks_any_kind() {
     ]);
     drop(observer);
     assert_eq!(code, 0, "{result}");
+    // The request ID addresses the child in every later command.
+    let id = result["id"].as_str().unwrap();
+    assert!(id.starts_with("r-"), "{result}");
     assert_eq!(
         result,
-        json!({"host":"local","pane":"w2:p1","name":"worker","launch_confirmed_ms":confirmed})
+        json!({"id":id,"host":"local","pane":"w2:p1","name":"worker","launch_confirmed_ms":confirmed})
     );
     let log = rig.log("herdr.log");
     // The task is read from its file, named on a line that also holds the child contract as

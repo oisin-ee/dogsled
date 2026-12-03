@@ -53,7 +53,7 @@ A different path does not consume it. Each application instance owns its fault s
 With the development stack active, arm one fault:
 
 ```sh
-proto run moon -- run api:fault -- /api/greeting ServiceUnavailable
+proto run moon -- run api:fault -- /api/board ServiceUnavailable
 ```
 
 ## Core regions and shells

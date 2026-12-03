@@ -276,7 +276,7 @@ pub fn wait_job(fleet: &Fleet, id: &str) -> Result<i32> {
 }
 
 /// Start `request` now, or queue it; never waits. A queued result is
-/// `{"queued":true,"ticket":…}`, with `retrying` when the first launch failed and the service
+/// `{"queued":true,"id":…, "ticket":…}`, with `retrying` when the first launch failed and the service
 /// retries it with backoff.
 pub fn start(fleet: &Fleet, request: Request, waiting: bool) -> Result<Value> {
     start_using(fleet, request, waiting, work::submit_current)
@@ -284,8 +284,9 @@ pub fn start(fleet: &Fleet, request: Request, waiting: bool) -> Result<Value> {
 
 /// Hand startup to the admission service instead of spending a tool call's budget.
 pub(crate) fn start_queued(fleet: &Fleet, request: Request) -> Result<Value> {
+    let id = request.id.clone();
     let ticket = work::enqueue(fleet.ledger, request, false, now_ms())?;
-    Ok(json!({"queued":true,"ticket":ticket}))
+    Ok(json!({"queued":true,"id":id,"ticket":ticket}))
 }
 
 /// Only for a caller that already owns the request's admission lock.
@@ -307,7 +308,7 @@ fn start_using(
 ) -> Result<Value> {
     let placement = matches!(request.action, Action::Place);
     let request_id = request.id.clone();
-    let result = match submit(fleet, &request, now_ms()) {
+    let mut result = match submit(fleet, &request, now_ms()) {
         Ok(Some(result)) => Ok(result),
         Ok(None) => {
             let ticket = work::enqueue(fleet.ledger, request, waiting, now_ms())?;
@@ -319,13 +320,14 @@ fn start_using(
         }
         Err(error) => Err(error.correlate(Some(&request_id))),
     }?;
-    if placement && result["queued"] == true {
-        let mut result = result;
-        result["request_id"] = json!(request_id);
-        Ok(result)
+    if placement {
+        if result["queued"] == true {
+            result["request_id"] = json!(request_id);
+        }
     } else {
-        Ok(result)
+        result["id"] = json!(request_id);
     }
+    Ok(result)
 }
 
 fn submit(fleet: &Fleet, args: &WorkArgs, action: Action, json_output: bool) -> Result<ExitCode> {
@@ -424,9 +426,11 @@ pub(crate) fn close_target(
     host: Option<&str>,
     caller: &crate::close::Caller,
 ) -> Result<CloseTarget> {
+    let request = crate::address::request_id(fleet.ledger, target)?;
     let pane = target;
     // A local lead's name closes its pane only while the stored terminal still runs there.
-    if host.is_none_or(|host| host == crate::hosts::LOCAL)
+    if request.is_none()
+        && host.is_none_or(|host| host == crate::hosts::LOCAL)
         && let Some(lead) = crate::leads::resolve_local(fleet.ledger, pane)?
         && lead.name == pane
     {
@@ -442,7 +446,20 @@ pub(crate) fn close_target(
             }
         })
         .transpose()?;
-    let named = named_child(&records, target, host_id.as_deref(), caller.pane.as_deref());
+    let named = if let Some(id) = &request {
+        let item = named_child(&records, id, None, caller.pane.as_deref())
+            .filter(|item| item.id == *id)
+            .ok_or_else(|| Error::Invalid(format!("no child item for {target}")))?;
+        if host_id.as_ref().is_some_and(|host| *host != item.host) {
+            return Err(Error::Invalid(format!(
+                "{id} belongs to host {}",
+                item.host
+            )));
+        }
+        Some(item)
+    } else {
+        named_child(&records, target, host_id.as_deref(), caller.pane.as_deref())
+    };
     let saved = match named {
         Some(item) => item.closed_ms.is_some().then_some(item),
         None => caller.pane.as_deref().and_then(|owner| {
@@ -462,10 +479,14 @@ pub(crate) fn close_target(
         (Some(host), _) => crate::hosts::command_host(fleet, host)?,
         (None, None) => close_host(fleet, pane)?,
     };
-    let item = records
-        .iter()
-        .rev()
-        .find(|item| item.host == host.id && item.pane == pane);
+    let item = if request.is_some() {
+        named
+    } else {
+        records
+            .iter()
+            .rev()
+            .find(|item| item.host == host.id && item.pane == pane)
+    };
     let owned_child = item.is_some_and(|item| {
         item.kind == "agent"
             && item.closed_ms.is_none()
@@ -623,6 +644,9 @@ pub fn stop(fleet: &Fleet, id: &str) -> Result<()> {
 /// The newest output of a child or job of the caller, by name, pane, or id, with its captured
 /// final reply. Without such an item, any agent on the fleet by name or pane.
 pub fn read(fleet: &Fleet, target: &str, host: Option<&str>) -> Result<Value> {
+    if let Some(id) = crate::address::request_id(fleet.ledger, target)? {
+        return read_request(fleet, &id, host);
+    }
     if host.is_some_and(|host| fleet.find(host).is_err()) {
         return read_selected(&ActionFleet::from_fleet(fleet)?, target, host);
     }
@@ -632,6 +656,90 @@ pub fn read(fleet: &Fleet, target: &str, host: Option<&str>) -> Result<Value> {
         return read_on(fleet, item, &host);
     }
     read_selected(&ActionFleet::from_fleet(fleet)?, target, host)
+}
+
+fn read_request(fleet: &Fleet, id: &str, host: Option<&str>) -> Result<Value> {
+    let owner = std::env::var("HERDR_PANE_ID").ok();
+    let item = crate::store::read(fleet.ledger, |tx| crate::tables::item(tx, id))?;
+    if item.as_ref().is_some_and(|item| {
+        owner
+            .as_ref()
+            .is_some_and(|owner| *owner != item.owner_pane)
+    }) {
+        return Err(result_unavailable());
+    }
+    // A local job has no item: its own record, or its retained copy after release, names it.
+    let item = if item.is_some() {
+        item
+    } else {
+        let job = match jobs::get(fleet.ledger, id) {
+            Ok(job) => Some(job),
+            Err(_) => crate::launch::retained_job(fleet.ledger, id)?,
+        };
+        if job
+            .as_ref()
+            .is_some_and(|job| owner.as_ref().is_some_and(|owner| *owner != job.owner))
+        {
+            return Err(result_unavailable());
+        }
+        job.map(|job| Item {
+            id: job.id,
+            kind: "job".into(),
+            host: job.host,
+            pane: job.pane,
+            owner_pane: job.owner,
+            ..Item::default()
+        })
+    };
+    if let Some(item) = item {
+        let route = crate::hosts::request_host(fleet, id, &item.host)?;
+        if host.is_some_and(|host| host != route.id && host != route.label) {
+            return Err(Error::Invalid(format!(
+                "{id} belongs to host {}",
+                route.label
+            )));
+        }
+        return read_on(fleet, item, &route);
+    }
+    let ticket = work::ticket_for_request(fleet.ledger, id)?.ok_or_else(result_unavailable)?;
+    if owner.is_some_and(|owner| owner != ticket.request.owner) {
+        return Err(result_unavailable());
+    }
+    let state = match ticket.state.as_str() {
+        "pending" => "queued",
+        "admitting" => "starting",
+        "failed" | "cancelled" => {
+            return Err(Error::Invalid(ticket.error.unwrap_or(ticket.state)));
+        }
+        _ => return Err(result_unavailable()),
+    };
+    let selected = crate::admissions::get(fleet.ledger, id)?.and_then(|attempt| attempt.host);
+    if let Some(host) = host {
+        let requested = crate::hosts::command_host(fleet, host)?;
+        if selected
+            .as_ref()
+            .is_some_and(|route| route.id != requested.id)
+            || (selected.is_none()
+                && ticket
+                    .request
+                    .host
+                    .as_ref()
+                    .is_some_and(|pinned| *pinned != requested.id && *pinned != requested.label))
+        {
+            return Err(Error::Invalid(format!(
+                "{id} is not queued for host {host}"
+            )));
+        }
+    }
+    let host = selected.map(|host| host.label).or(ticket.request.host);
+    Ok(json!({"id":id,"ticket":ticket.id,"state":state,"host":host}))
+}
+
+fn result_unavailable() -> Error {
+    Error::Refused {
+        code: Refusal::ResultUnavailable,
+        detail: jobs::RESULT_UNAVAILABLE.into(),
+    }
 }
 
 fn recorded_item(
@@ -645,28 +753,12 @@ fn recorded_item(
         .rev()
         .filter(|i| owner.as_ref().is_none_or(|o| *o == i.owner_pane))
         .filter(|i| pinned.is_none_or(|h| h.id == i.host))
-        .find(|i| i.id == target || i.pane == target || i.name.as_deref() == Some(target));
-    if let Some(item) = item {
-        return Ok(Some(item));
+        .find(|i| i.pane == target || i.name.as_deref() == Some(target));
+    if item.is_none() && target.starts_with("r-") {
+        // Execution IDs are immutable. Never reinterpret one as a replacement agent.
+        return Err(result_unavailable());
     }
-    if let Some(job) = crate::launch::retained_job(fleet.ledger, target)? {
-        return Ok(Some(Item {
-            id: job.id,
-            kind: "job".into(),
-            host: job.host,
-            pane: job.pane,
-            owner_pane: job.owner,
-            ..Item::default()
-        }));
-    }
-    // Execution IDs are immutable. Never reinterpret one as a replacement agent.
-    if target.starts_with("r-") {
-        return Err(Error::Refused {
-            code: Refusal::ResultUnavailable,
-            detail: jobs::RESULT_UNAVAILABLE.into(),
-        });
-    }
-    Ok(None)
+    Ok(item)
 }
 
 fn read_selected(fleet: &ActionFleet, target: &str, host: Option<&str>) -> Result<Value> {
@@ -989,6 +1081,9 @@ fn cleanup_command(fleet: &Fleet, command: Command, json_output: bool) -> Result
 
 pub fn read_text(read: &Value) -> String {
     let text = |key: &str| read[key].as_str().unwrap_or_default().to_owned();
+    if let Some(state) = read["state"].as_str() {
+        return format!("{} {state} (ticket {})\n", text("id"), text("ticket"));
+    }
     let mut out = format!(
         "{} {} on {}{}\n",
         read["name"].as_str().unwrap_or(&text("pane")),
