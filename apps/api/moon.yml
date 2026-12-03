@@ -40,7 +40,7 @@ tasks:
     options:
       cache: false
       runFromWorkspaceRoot: true
-  # moon run api:fault -- /api/greeting ServiceUnavailable
+  # moon run api:fault -- /api/board ServiceUnavailable
   # moon run dev owns the environment file and the running API.
   fault:
     command:
