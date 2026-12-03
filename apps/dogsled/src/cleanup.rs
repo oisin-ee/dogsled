@@ -40,14 +40,16 @@ pub(crate) enum Drift {
 }
 
 impl Tree {
+    pub(crate) fn same_worktree(&self, now: &Tree) -> bool {
+        crate::worktree::same(&self.repo, &now.repo)
+            && crate::worktree::same(&self.path, &now.path)
+            && self.identity == now.identity
+    }
+
     /// Compare `now`, a fresh listing, with this planned tree. Every recheck uses this, so a new
     /// commit is a skip and an identity change is a failure on each path.
     pub(crate) fn drift(&self, now: &Tree) -> Drift {
-        if !crate::worktree::same(&self.repo, &now.repo)
-            || !crate::worktree::same(&self.path, &now.path)
-            || self.branch != now.branch
-            || self.identity != now.identity
-        {
+        if !self.same_worktree(now) || self.branch != now.branch {
             Drift::Identity
         } else if self.head != now.head {
             Drift::HeadMoved

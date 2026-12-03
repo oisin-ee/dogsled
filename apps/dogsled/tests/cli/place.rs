@@ -341,7 +341,7 @@ fn queued_placement_accepts_symlinked_repository_root() {
     rig.put_tickets(&json!([{
             "id":"alias-ticket","request":{"id":"alias-request","validity":request_authority(&rig,"alias-request"),"action":{"type":"place"},
                 "host":"local","branch":"alias-branch","base":"main","cwd":aliased_repo,
-                "repository":{"path":aliased_repo,"origin":"file:///srv/git/repo.git","relative":"repo space","working_root":aliased_repo},
+                "repository":{"path":aliased_repo,"origin":rig.dir.join("place-origin.git"),"relative":"repo space","working_root":aliased_repo},
                 "workspace":null,"workspace_name":null,"owner":"w1:p1","owner_host":"local"},
             "created_ms":1,"state":"pending","waiting":false,"waiting_until_ms":null,
             "notified":false,"result":null,"error":null,"retry":{"attempts":0,"next_ms":1}
@@ -1250,7 +1250,7 @@ fn result_is_durable_before_host_release() {
     let request = json!({"id":"durable-placement","validity":request_authority(&rig,"durable-placement"),"action":{"type":"place"},"host":"local",
         "branch":"durable","base":"main","cwd":repo,"owner":"w1:p1","owner_host":"local",
         "repository":{"path":repo,"working_root":repo,"relative":"repo space",
-            "origin":"file:///srv/git/repo.git"}});
+            "origin":rig.dir.join("place-origin.git")}});
     rig.put_tickets(&json!([{"id":"durable-ticket","request":request,
         "created_ms":rig.origin_ms,"state":"pending","waiting":false,"notified":false,
         "retry":{"attempts":0,"next_ms":rig.origin_ms}}]));
@@ -1299,7 +1299,7 @@ fn placement_crash_boundaries_replay_one_result() {
         let request = json!({"id":"queued-placement", "validity":request_authority(&rig,"queued-placement"), "action":{"type":"place"}, "host":"local",
         "branch":"recover-placement", "base":"main", "cwd":repo, "owner":"w1:p1","owner_host":"local",
         "repository":{"path":repo,"working_root":repo,"relative":"repo space",
-            "origin":"file:///srv/git/repo.git"}});
+            "origin":rig.dir.join("place-origin.git")}});
         rig.put_tickets(&json!([{"id":"placement-ticket", "request":request,
         "created_ms":rig.origin_ms, "state":"pending", "waiting":false, "notified":false,
         "retry":{"attempts":0,"next_ms":rig.origin_ms}}]));
@@ -1721,19 +1721,14 @@ pub(super) fn place_rig_with(name: &str, config: &str) -> (Rig, PathBuf) {
     let repo = rig.dir.join("home/repo space");
     fs::create_dir_all(&repo).unwrap();
     git(&repo, &["init", "-q", "-b", "main"]);
-    git(
-        &repo,
-        &[
-            "remote",
-            "add",
-            "origin",
-            // No remote identity: the peer path stays the caller's path relative to home.
-            "file:///srv/git/repo.git",
-        ],
-    );
     fs::write(repo.join("dogsled.toml"), config).unwrap();
     git(&repo, &["add", "dogsled.toml"]);
     git(&repo, &["commit", "-q", "-m", "init"]);
+    // A local bare origin keeps the peer path relative to the caller's home.
+    let origin = rig.dir.join("place-origin.git");
+    let origin = origin.to_str().unwrap();
+    git(&repo, &["clone", "-q", "--bare", ".", origin]);
+    git(&repo, &["remote", "add", "origin", origin]);
     let at = now();
     fs::write(rig.dir.join("clock"), at.to_string()).unwrap();
     rig.snapshot("state", at, 0.0, 8);
@@ -1911,6 +1906,12 @@ fn place_skips_setup_when_the_base_revision_has_no_repository_config() {
     assert_eq!(rig.log("setup.log"), "");
 }
 
+/// The upstream ref, or one empty line for a branch without an upstream.
+fn upstream(repo: &Path, branch: &str) -> String {
+    let reference = format!("refs/heads/{branch}");
+    git(repo, &["for-each-ref", "--format=%(upstream)", &reference])
+}
+
 #[test]
 fn place_bases_new_branches_reuses_existing_ones_and_refuses_foreign_work() {
     let (rig, repo) = place_rig("place-branches");
@@ -1920,14 +1921,38 @@ fn place_bases_new_branches_reuses_existing_ones_and_refuses_foreign_work() {
     // Branch checks reuse explicit capacity; no live lane may republish old reservations.
     let _observer = super::observation::seeded(&rig);
     let first = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["fetch", "-q", "origin"]);
     git(&repo, &["commit", "-q", "--allow-empty", "-m", "second"]);
     assert_eq!(place(&rig, &repo, "from-base", Some("HEAD~1")).0, 0);
     assert_eq!(git(&repo, &["rev-parse", "from-base"]), first);
-    assert_eq!(place(&rig, &repo, "from-main", None).0, 0);
-    assert_eq!(
-        git(&repo, &["rev-parse", "from-main"]),
-        git(&repo, &["rev-parse", "main"])
+
+    // Publish by path so the cached origin/main stays at the first commit.
+    let origin = rig.dir.join("place-origin.git");
+    git(&origin, &["branch", "feat/continued", "main"]);
+    git(&repo, &["push", "-q", origin.to_str().unwrap(), "main"]);
+    let remote_main = git(&origin, &["rev-parse", "main"]);
+    git(
+        &repo,
+        &["commit", "-q", "--allow-empty", "-m", "local only"],
     );
+    let (code, placed) = place(&rig, &repo, "feat/continued", None);
+    assert_eq!(code, 0, "{placed}");
+    let tree = Path::new(placed["path"].as_str().unwrap());
+    assert_eq!(git(tree, &["rev-parse", "HEAD"]), first);
+    assert_eq!(
+        git(tree, &["branch", "--show-current"]).trim(),
+        "feat/continued"
+    );
+    assert_eq!(
+        upstream(tree, "feat/continued"),
+        "refs/remotes/origin/feat/continued\n"
+    );
+
+    let (code, placed) = place(&rig, &repo, "from-main", None);
+    assert_eq!(code, 0, "{placed}");
+    let tree = Path::new(placed["path"].as_str().unwrap());
+    assert_eq!(git(tree, &["rev-parse", "HEAD"]), remote_main);
+    assert_eq!(upstream(tree, "from-main"), "\n");
     // An existing branch takes no base.
     let (code, error) = place(&rig, &repo, "from-base", Some("main"));
     assert_eq!(code, 2);
