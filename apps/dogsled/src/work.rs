@@ -1913,10 +1913,14 @@ fn launch_job(
     claim.state = jobs::PENDING.into();
     jobs::publish_claim(ledger, &claim)?;
     let executable = std::env::current_exe()?.display().to_string();
+    let files = crate::launch_files::directory(ledger, &launch.id)?
+        .map_or_else(String::new, |dir| {
+            format!("DOGSLED_FILES={} ", quote(&dir.display().to_string()))
+        });
     // The wrapper carries the protocol it speaks and the request's own creation time, so
     // the wrapper checks the same age the launch checked.
     let command = format!(
-        "DOGSLED_STATE={} {} exec --job-validity {} {} -- {}",
+        "{files}DOGSLED_STATE={} {} exec --job-validity {} {} -- {}",
         quote(&ledger.dir.display().to_string()),
         quote(&executable),
         crate::jobs::VALIDITY_PROTOCOL_VERSION,
@@ -3060,6 +3064,7 @@ fn finish(
             }),
         )
     } else {
+        crate::launch_files::push(fleet, host, &request.id)?;
         let mut args = vec![
             "launch".into(),
             "--preparation-protocol".into(),
