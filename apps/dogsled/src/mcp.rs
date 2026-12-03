@@ -129,7 +129,7 @@ pub struct PreparedSpawn {
 pub struct LegacySpawn {
     /// The child's first prompt.
     pub task: String,
-    /// A short name for the child.
+    /// The child's name.
     pub name: String,
     /// A Pi profile from `dogsled profiles`.
     pub profile: Option<String>,
@@ -564,7 +564,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Queue a child and get its ID and ticket. Use retry: true to start a new attempt of an open unit."
+        description = "Queue a child; returns its ID and ticket. retry: true reruns an open unit."
     )]
     async fn spawn(&self, Parameters(args): Parameters<SpawnArgs>) -> Result<String, String> {
         self.call(move |fleet| {
