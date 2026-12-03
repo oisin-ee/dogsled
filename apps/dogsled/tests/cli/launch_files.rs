@@ -59,9 +59,27 @@ fn peer_rig(name: &str, older: bool) -> Rig {
     rig
 }
 
+/// `Rig::json` appends `--json` after `--`, where `run` takes it as part of the command.
+fn run_json(rig: &Rig, args: &[&str]) -> (i32, Value) {
+    let out = rig.cmd(args).output().unwrap();
+    let value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+        panic!(
+            "{e}: {} {}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    });
+    (out.status.code().unwrap(), value)
+}
+
 fn run(rig: &Rig, host: &str) -> (i32, Value) {
     let _observer = observation::seeded(rig);
-    rig.json(&["run", "--host", host, "--file", "note.txt", "--", "true"])
+    run_json(
+        rig,
+        &[
+            "run", "--json", "--host", host, "--file", "note.txt", "--", "true",
+        ],
+    )
 }
 
 #[test]
@@ -122,15 +140,19 @@ fn oversized_input_refuses_entire_call_before_creating_a_ticket_or_files() {
         .unwrap()
         .set_len(11 * 1024 * 1024)
         .unwrap();
-    let (code, refused) = rig.json(&[
-        "run",
-        "--file",
-        "note.txt",
-        "--file",
-        "oversized.bin",
-        "--",
-        "true",
-    ]);
+    let (code, refused) = run_json(
+        &rig,
+        &[
+            "run",
+            "--json",
+            "--file",
+            "note.txt",
+            "--file",
+            "oversized.bin",
+            "--",
+            "true",
+        ],
+    );
     assert_eq!(code, 2, "{refused}");
     assert!(
         refused["error"]

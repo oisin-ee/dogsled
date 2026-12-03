@@ -132,7 +132,7 @@ pub struct LegacySpawn {
     pub profile: Option<String>,
     /// `pi` (default), `claude`, or `codex`.
     pub kind: Option<String>,
-    /// Local paths to carry to the child before its first prompt.
+    /// Files to copy for the child.
     #[serde(default)]
     pub files: Vec<std::path::PathBuf>,
     #[serde(flatten)]
@@ -563,9 +563,7 @@ impl Server {
         .map_err(|error| error.tool_message())
     }
 
-    #[tool(
-        description = "Queue a Pi, Claude, or Codex child. Plain spawn can carry local files; the task lists their directory. Returns its id and ticket; the outcome and reply go to your inbox."
-    )]
+    #[tool(description = "Queue a child and get its ID and ticket; the reply goes to your inbox.")]
     async fn spawn(&self, Parameters(args): Parameters<SpawnArgs>) -> Result<String, String> {
         self.call(move |fleet| {
             let args = match args {
