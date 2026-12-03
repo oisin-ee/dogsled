@@ -10,7 +10,7 @@ use dogsled_contract::{
 };
 
 use super::Freshness;
-use crate::{api_request::ObservationStamp, messages};
+use crate::{api_request::ObservationStamp, messages, region::RequestError};
 
 /// The order of one physical attempt's portal publications, as `decode_live` checks it.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -127,7 +127,12 @@ impl Publications {
         let board = snapshot.board.take();
         let published = board.is_some();
         mark(&mut self.lanes.board, published, "Board unavailable");
-        if let Some(view) = board {
+        // A board older than the retained one, from a read or another attempt, is dropped; the
+        // other projections of this snapshot still apply. Across epochs the live board wins.
+        let newer = self.board.as_ref().is_none_or(|board| {
+            board.epoch != snapshot.epoch || snapshot.revision >= board.revision
+        });
+        if let Some(view) = board.filter(|_| newer) {
             self.live_boards = self.live_boards.wrapping_add(1);
             self.board = Some(Board {
                 view,
@@ -191,9 +196,9 @@ impl Publications {
         }
     }
 
-    /// The connection is lost. A lane that had data keeps it and is stale; a lane still
-    /// waiting for its first publication is unavailable. The fleet switch is unknown.
-    pub(crate) fn lost(&mut self) {
+    /// The connection is lost. Every lane carries `reason`: a lane with current or stale data
+    /// keeps it and is stale, any other lane is unavailable. The fleet switch is unknown.
+    pub(crate) fn lost(&mut self, reason: &RequestError) {
         let Lanes {
             portal,
             inbox,
@@ -202,11 +207,12 @@ impl Publications {
             catalogue,
         } = &mut self.lanes;
         for lane in [portal, inbox, board, agents, catalogue] {
-            match lane {
-                Freshness::Waiting => *lane = Freshness::Unavailable(messages::connection_lost()),
-                Freshness::Current => *lane = Freshness::Stale,
-                Freshness::Stale | Freshness::Unavailable(_) => {}
-            }
+            *lane = match lane {
+                Freshness::Current | Freshness::Stale(_) => Freshness::Stale(reason.clone()),
+                Freshness::Waiting | Freshness::Unavailable(_) => {
+                    Freshness::Unavailable(reason.clone())
+                }
+            };
         }
         self.autonomy = None;
     }

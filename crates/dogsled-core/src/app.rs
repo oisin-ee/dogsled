@@ -22,7 +22,7 @@ use crate::{
 
 mod session;
 
-pub use session::{Credentials, Entrance};
+pub use session::{Credentials, Entrance, SessionCause};
 pub(crate) use session::{deny, read_board};
 
 /// Events from the shell, and the core's own results, which a shell cannot construct.
@@ -33,18 +33,28 @@ pub(crate) use session::{deny, read_board};
 #[derive(Facet, Clone, Serialize, Deserialize)]
 #[repr(C)]
 pub enum Event {
-    /// The shell knows the API origin. The core waits for `Session`, even `Session { token: None }`.
+    /// The shell knows the API origin. It issues a start generation (`ViewModel::restore`),
+    /// and the core waits for that start's `Session`, even one without credentials.
     Start {
         api_url: String,
     },
-    /// A restored session, a sign-in, a sign-out, or another identity. It resets private state.
+    /// A restored session of the current start, or an intentional replacement for the current
+    /// origin: a sign-in, a sign-out, or another identity. It resets private state. Any other
+    /// changes nothing. See the module docs of `session`.
     Session {
+        cause: SessionCause,
         credentials: Option<Credentials>,
         api_url: String,
     },
-    /// A new token for the same identity: the same `subject` and a later `expires_at`. The
-    /// selection, the history and the socket stay. Any other refresh changes nothing.
-    CredentialsRefreshed(Credentials),
+    /// A new token of the current session: `session` echoes `ViewModel::session`, and
+    /// `rotation` counts the SDK's rotations of that session, from 1. The selection, the
+    /// history and the socket stay. An older session or rotation changes nothing; an unusable
+    /// credential asks for sign-in.
+    CredentialsRefreshed {
+        session: u64,
+        rotation: u64,
+        credentials: Credentials,
+    },
     SignIn(String),
     SignOut,
     /// Follow one agent's detail and conversation, or none.
@@ -161,6 +171,11 @@ pub enum SignInOutcome {
 #[derive(Facet, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ViewModel {
     pub entrance: Entrance,
+    /// The start generation that waits for its restored session: the shell echoes it in
+    /// `Session { cause: Restored { start } }`.
+    pub restore: Option<u64>,
+    /// The generation of the signed-in session: the shell echoes it in `CredentialsRefreshed`.
+    pub session: Option<u64>,
     pub sign_in: Submission,
     pub sign_in_outcome: SignInOutcome,
     pub sign_out: Submission,
@@ -192,10 +207,15 @@ impl App for Dogsled {
         match event {
             Event::Start { api_url } => session::start(model, api_url),
             Event::Session {
+                cause,
                 credentials,
                 api_url,
-            } => session::replace(model, credentials, api_url),
-            Event::CredentialsRefreshed(credentials) => session::refresh(model, credentials),
+            } => session::replace(model, cause, credentials, api_url),
+            Event::CredentialsRefreshed {
+                session,
+                rotation,
+                credentials,
+            } => session::refresh(model, session, rotation, credentials),
             Event::SignIn(email) => session::sign_in(model, email),
             Event::SignOut => session::sign_out(model),
             Event::Select(key) => live::select(model, key.map(AgentAddress::from)),
@@ -216,6 +236,8 @@ impl App for Dogsled {
     fn view(&self, model: &Model) -> ViewModel {
         ViewModel {
             entrance: model.session.entrance,
+            restore: model.session.restore(),
+            session: model.session.generation(),
             sign_in: model.session.sign_in.clone(),
             sign_in_outcome: model.session.sign_in_outcome.clone(),
             sign_out: model.session.sign_out.clone(),

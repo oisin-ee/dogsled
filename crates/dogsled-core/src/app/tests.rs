@@ -11,7 +11,8 @@ use dogsled_contract::{
 };
 
 use super::{
-    AgentKey, BoardRegion, BoardSummary, Dogsled, Effect, EffectFfi, Entrance, Event, ViewModel,
+    AgentKey, BoardRegion, BoardSummary, Dogsled, Effect, EffectFfi, Entrance, Event, SessionCause,
+    ViewModel,
 };
 use crate::{
     AuthOperation, AuthResult,
@@ -117,9 +118,11 @@ fn bridge_stream_id_three_times_then_end() {
             api_url: ORIGIN.into(),
         },
     );
+    let start = view(&bridge).restore.expect("a start");
     let read = update(
         &bridge,
         &Event::Session {
+            cause: SessionCause::Restored { start },
             credentials: None,
             api_url: ORIGIN.into(),
         },
@@ -180,6 +183,7 @@ fn bridge_stream_id_three_times_then_end() {
     let replaced = update(
         &bridge,
         &Event::Session {
+            cause: SessionCause::Replaced,
             credentials: Some(credentials(TOKEN, 1_000)),
             api_url: ORIGIN.into(),
         },
@@ -220,10 +224,15 @@ fn public_events_keep_their_bincode_tags() {
             api_url: ORIGIN.into(),
         },
         Event::Session {
+            cause: SessionCause::Replaced,
             credentials: None,
             api_url: ORIGIN.into(),
         },
-        Event::CredentialsRefreshed(credentials(TOKEN, 1)),
+        Event::CredentialsRefreshed {
+            session: 1,
+            rotation: 1,
+            credentials: credentials(TOKEN, 1),
+        },
         Event::SignIn("owner@example.com".into()),
         Event::SignOut,
         Event::Select(None),
@@ -323,18 +332,17 @@ fn unauthorized_requires_sign_in_and_closes_live() {
 
 #[test]
 fn a_rejected_or_ended_session_forgets_its_token_and_email() {
-    // 401 and 403: a direct sign-in works and no later read carries the rejected bearer.
+    // 401 and 403: no later read carries the rejected bearer.
     for status in [401, 403] {
         let mut shell = Shell::new();
         shell.admit(Some(TOKEN));
         let mut read =
             test_shell::http(shell.event(Event::Recover(Recovery::Retry(Region::Board))));
         shell.answer(&mut read, reply(status, b""));
-        let submitted = shell.event(Event::SignIn("owner@example.com".into()));
         assert_eq!(
-            auth_requests(&submitted),
-            ["owner@example.com"],
-            "{status}: a direct sign-in sends a link"
+            shell.core.view().session,
+            None,
+            "{status}: the session ended"
         );
         let read = test_shell::http(shell.event(Event::Recover(Recovery::Retry(Region::Board))));
         assert_eq!(header(&read, "Authorization"), None, "{status}: no bearer");
@@ -361,16 +369,35 @@ fn a_rejected_or_ended_session_forgets_its_token_and_email() {
 }
 
 #[test]
+fn a_magic_link_is_sent_only_from_the_sign_in_entrance() {
+    for (status, sent) in [(401, true), (403, false)] {
+        let mut shell = Shell::new();
+        shell.admit(Some(TOKEN));
+        let mut read =
+            test_shell::http(shell.event(Event::Recover(Recovery::Retry(Region::Board))));
+        shell.answer(&mut read, reply(status, b""));
+        let submitted = shell.event(Event::SignIn("owner@example.com".into()));
+        let expected: &[&str] = if sent { &["owner@example.com"] } else { &[] };
+        assert_eq!(auth_requests(&submitted), expected, "after {status}");
+    }
+}
+
+#[test]
 fn start_reads_nothing_until_its_origin_reports_a_session() {
     let mut shell = Shell::new();
     shell.admit(Some(TOKEN));
+    let session = shell.core.view().session.expect("a session");
     let effects = shell.event(Event::Start {
         api_url: "https://other.test".into(),
     });
     assert_eq!(closes(&effects), 1, "the old origin's stream ends");
     for event in [
         Event::Recover(Recovery::Retry(Region::Board)),
-        Event::CredentialsRefreshed(credentials("renewed", 2_000)),
+        Event::CredentialsRefreshed {
+            session,
+            rotation: 1,
+            credentials: credentials("renewed", 2_000),
+        },
     ] {
         let effects = shell.event(event);
         assert_eq!(
@@ -380,7 +407,9 @@ fn start_reads_nothing_until_its_origin_reports_a_session() {
         );
     }
     assert_eq!(shell.core.view().entrance, Entrance::Restoring);
+    let start = shell.core.view().restore.expect("the start waits");
     let read = test_shell::http(shell.event(Event::Session {
+        cause: SessionCause::Restored { start },
         credentials: None,
         api_url: "https://other.test".into(),
     }));
@@ -393,41 +422,37 @@ fn start_reads_nothing_until_its_origin_reports_a_session() {
 }
 
 #[test]
-fn a_refresh_of_another_identity_or_an_older_token_changes_nothing() {
+fn a_refresh_of_an_older_session_or_rotation_changes_nothing() {
     let mut shell = Shell::new();
     shell.admit(Some(TOKEN));
     shell.opened(1);
     shell.text(1, test_shell::portal("serve", 1));
+    let session = shell.core.view().session.expect("a session");
+    shell.refresh("second");
     let before = shell.core.view();
-    let foreign = super::Credentials {
-        token: "someone-else".into(),
-        subject: "intruder".into(),
-        expires_at: 9_000,
-    };
-    for refresh in [
-        foreign,
-        credentials("older", 999),
-        credentials("same", 1_000),
+    for (session, rotation) in [
+        (session + 1, 9),
+        (session - 1, 9),
+        (session, 1),
+        (session, 0),
     ] {
-        let effects = shell.event(Event::CredentialsRefreshed(refresh));
+        let effects = shell.event(Event::CredentialsRefreshed {
+            session,
+            rotation,
+            credentials: credentials("stale", 9_000),
+        });
         assert!(effects.is_empty(), "a stale refresh emits nothing");
         assert_eq!(shell.core.view(), before);
     }
     let read = test_shell::http(shell.event(Event::Recover(Recovery::Retry(Region::Board))));
     assert_eq!(
         header(&read, "Authorization").as_deref(),
-        Some("Bearer owner-session-token")
-    );
-    let effects = shell.event(Event::CredentialsRefreshed(credentials("renewed", 2_000)));
-    assert_eq!(
-        test_shell::writes(&effects)[0].1[0]["token"],
-        "renewed",
-        "a newer token of the same subject authenticates"
+        Some("Bearer second")
     );
 }
 
 #[test]
-fn a_board_result_of_an_older_credential_is_read_again() {
+fn a_refresh_replaces_a_pending_read_at_once() {
     for old in [
         board_reply(&board(), "serve", 1),
         reply(401, b""),
@@ -437,13 +462,13 @@ fn a_board_result_of_an_older_credential_is_read_again() {
     ] {
         let mut shell = Shell::new();
         let mut read = shell.session(Some("expiring"));
-        shell.event(Event::CredentialsRefreshed(credentials("renewed", 2_000)));
-        let effects = shell.answer(&mut read, old);
-        let again = test_shell::http(effects);
+        let again = test_shell::http(shell.refresh("renewed"));
         assert_eq!(
             header(&again, "Authorization").as_deref(),
             Some("Bearer renewed")
         );
+        let effects = shell.answer(&mut read, old);
+        assert!(effects.is_empty(), "the replaced read does nothing");
         let view = shell.core.view();
         assert_eq!(
             view.entrance,
@@ -576,10 +601,7 @@ fn unavailable_keeps_the_shown_board_and_offers_a_retry() {
 fn a_late_result_of_an_old_identity_is_ignored() {
     let mut shell = Shell::new();
     let mut old = shell.session(Some("first-identity"));
-    let mut new = test_shell::http(shell.event(Event::Session {
-        credentials: Some(credentials("second-identity", 1_000)),
-        api_url: ORIGIN.into(),
-    }));
+    let mut new = test_shell::http(shell.replace(Some("second-identity")));
     shell.answer(&mut old, board_reply(&board(), "serve", 1));
     assert_eq!(shell.core.view().entrance, Entrance::Checking);
     assert_eq!(shell.opens(), 0, "the old identity's reply opens nothing");
@@ -603,9 +625,11 @@ fn no_reply_frame_or_auth_text_reaches_the_bridge_view() {
             api_url: ORIGIN.into(),
         },
     );
+    let start = view(&bridge).restore.expect("a start");
     let read = update(
         &bridge,
         &Event::Session {
+            cause: SessionCause::Restored { start },
             credentials: Some(credentials(SECRET, 1_000)),
             api_url: ORIGIN.into(),
         },
@@ -680,4 +704,154 @@ fn no_reply_frame_or_auth_text_reaches_the_bridge_view() {
     resolve(&bridge, sign_out, &AuthResult::Err(SECRET.into())).expect("the SDK fails");
     assert!(matches!(view(&bridge).sign_out, Submission::Failed(_)));
     assert!(!leaks(&bridge), "the SDK's text stays out of the view");
+}
+
+#[test]
+fn a_restore_of_an_older_start_changes_nothing() {
+    let mut shell = Shell::new();
+    shell.event(Event::Start {
+        api_url: "https://a.test".into(),
+    });
+    let a = shell.core.view().restore.expect("start A waits");
+    shell.event(Event::Start {
+        api_url: ORIGIN.into(),
+    });
+    let b = shell.core.view().restore.expect("start B waits");
+    assert_ne!(a, b);
+    let before = shell.core.view();
+    for (cause, api_url) in [
+        (SessionCause::Restored { start: a }, "https://a.test"),
+        (SessionCause::Restored { start: a }, ORIGIN),
+        (SessionCause::Replaced, "https://a.test"),
+    ] {
+        let effects = shell.event(Event::Session {
+            cause,
+            credentials: Some(credentials("identity-a", 1_000)),
+            api_url: api_url.into(),
+        });
+        assert!(effects.is_empty(), "a late restore of A emits nothing");
+        assert_eq!(shell.core.view(), before, "B still waits");
+    }
+    assert_eq!(shell.opens(), 0);
+    let read = test_shell::http(shell.event(Event::Session {
+        cause: SessionCause::Restored { start: b },
+        credentials: None,
+        api_url: ORIGIN.into(),
+    }));
+    assert_eq!(read.operation.url, "https://dogsled.test/api/board");
+    assert_eq!(header(&read, "Authorization"), None);
+}
+
+#[test]
+fn a_refresh_of_a_replaced_session_changes_nothing() {
+    let mut shell = Shell::new();
+    shell.admit(Some(TOKEN));
+    let old = shell.core.view().session.expect("a session");
+    // The same user signs in again: a new session.
+    let mut read = test_shell::http(shell.replace(Some("signed-in-again")));
+    shell.answer(&mut read, board_reply(&board(), "serve", 1));
+    shell.opened(1);
+    assert_ne!(shell.core.view().session, Some(old));
+    let effects = shell.event(Event::CredentialsRefreshed {
+        session: old,
+        rotation: 1,
+        credentials: credentials("old-renewed", 5_000),
+    });
+    assert!(test_shell::writes(&effects).is_empty(), "no Authenticate");
+    assert!(
+        effects.is_empty(),
+        "the old session's refresh emits nothing"
+    );
+    let read = test_shell::http(shell.event(Event::Recover(Recovery::Retry(Region::Board))));
+    assert_eq!(
+        header(&read, "Authorization").as_deref(),
+        Some("Bearer signed-in-again")
+    );
+}
+
+#[test]
+fn a_newer_rotation_is_used_whatever_its_expiry() {
+    let mut shell = Shell::new();
+    shell.admit(Some(TOKEN));
+    shell.opened(1);
+    shell.text(1, test_shell::portal("serve", 1));
+    let session = shell.core.view().session.expect("a session");
+    for (rotation, token, expires_at) in [(1, "same-expiry", 1_000), (2, "lower-expiry", 500)] {
+        let effects = shell.event(Event::CredentialsRefreshed {
+            session,
+            rotation,
+            credentials: credentials(token, expires_at),
+        });
+        let written = test_shell::writes(&effects);
+        assert_eq!(written.len(), 1, "{token}: the socket authenticates again");
+        assert_eq!(written[0].1[0]["token"], token);
+        let read = test_shell::http(shell.event(Event::Recover(Recovery::Retry(Region::Board))));
+        let bearer = format!("Bearer {token}");
+        assert_eq!(header(&read, "Authorization"), Some(bearer));
+    }
+}
+
+#[test]
+fn an_unusable_credential_requires_sign_in() {
+    let unusable = [
+        super::Credentials {
+            token: "no-expiry".into(),
+            subject: "owner".into(),
+            expires_at: None,
+        },
+        super::Credentials {
+            token: "no-subject".into(),
+            subject: String::new(),
+            expires_at: Some(2_000),
+        },
+        super::Credentials {
+            token: "someone-else".into(),
+            subject: "intruder".into(),
+            expires_at: Some(2_000),
+        },
+    ];
+    for credentials in unusable {
+        let mut shell = Shell::new();
+        shell.admit(Some(TOKEN));
+        let session = shell.core.view().session.expect("a session");
+        let effects = shell.event(Event::CredentialsRefreshed {
+            session,
+            rotation: 1,
+            credentials,
+        });
+        assert_eq!(auth_requests(&effects), ["sign-out"], "the SDK ends it");
+        assert_eq!(closes(&effects), 1);
+        let view = shell.core.view();
+        assert_eq!(view.entrance, Entrance::SignIn);
+        assert_eq!(view.session, None);
+        assert!(matches!(
+            view.board,
+            BoardRegion::Failed(RequestError::SignedOut { .. })
+        ));
+        let read = test_shell::http(shell.event(Event::Recover(Recovery::Retry(Region::Board))));
+        assert_eq!(
+            header(&read, "Authorization"),
+            None,
+            "the old bearer is gone"
+        );
+    }
+
+    // A restored session without an expiry is not read with.
+    let mut shell = Shell::new();
+    shell.event(Event::Start {
+        api_url: ORIGIN.into(),
+    });
+    let start = shell.core.view().restore.expect("a start");
+    let effects = shell.event(Event::Session {
+        cause: SessionCause::Restored { start },
+        credentials: Some(super::Credentials {
+            token: TOKEN.into(),
+            subject: "owner".into(),
+            expires_at: None,
+        }),
+        api_url: ORIGIN.into(),
+    });
+    assert_eq!(test_shell::http_requests(&effects), 0);
+    assert_eq!(auth_requests(&effects), ["sign-out"]);
+    assert_eq!(shell.core.view().entrance, Entrance::SignIn);
 }

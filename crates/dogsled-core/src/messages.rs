@@ -188,6 +188,14 @@ pub(crate) fn live_ended(reason: LiveEnd) -> RequestError {
             ),
             message: String::new(),
         },
+        LiveEnd::Unverified => RequestError::Unavailable {
+            view: error(
+                "Live updates did not start",
+                "The service could not confirm this session.",
+                Some(Recovery::Retry(Region::Live)),
+            ),
+            message: String::new(),
+        },
     }
 }
 
@@ -201,10 +209,10 @@ pub(crate) fn not_observed(title: &str) -> RequestError {
     }
 }
 
-/// The connection was lost before this lane published anything.
+/// The live connection was lost: why a lane is stale or has no data.
 pub(crate) fn connection_lost() -> RequestError {
     RequestError::Offline {
-        view: error("Connection lost", "Reconnecting to live updates.", None),
+        view: error("Connection lost", "Live updates were interrupted.", None),
     }
 }
 
@@ -214,8 +222,11 @@ pub(crate) enum LiveEnd {
     Unsupported,
     /// The shell ended the stream without a `Close`.
     Stopped,
-    /// The gateway refused the credential again after it was confirmed.
+    /// The gateway refused the credential again after it was confirmed, or the reconnects
+    /// that a probe released did not publish.
     Refused,
+    /// The probe of `Retry(Live)` got no answer about the credential.
+    Unverified,
 }
 
 /// A failed Auth SDK call of the `Dogsled` app. The SDK's text stays out of the view.

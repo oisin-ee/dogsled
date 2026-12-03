@@ -10,7 +10,7 @@ use dogsled_contract::{
 use serde_json::json;
 
 use crate::{
-    app::{Credentials, Dogsled, Effect, Event},
+    app::{Credentials, Dogsled, Effect, Event, SessionCause},
     live::{LiveOperation, LiveResult},
 };
 
@@ -151,7 +151,7 @@ pub(crate) fn credentials(token: &str, expires_at: u64) -> Credentials {
     Credentials {
         token: token.into(),
         subject: "owner".into(),
-        expires_at,
+        expires_at: Some(expires_at),
     }
 }
 
@@ -175,6 +175,8 @@ pub(crate) struct Shell {
     pub(crate) streams: Vec<Request<LiveOperation>>,
     /// Every live operation that the core emitted, in order.
     pub(crate) live: Vec<LiveOperation>,
+    /// The SDK's last rotation sequence.
+    rotation: u64,
 }
 
 impl Shell {
@@ -183,6 +185,7 @@ impl Shell {
             core: Core::new(),
             streams: Vec::new(),
             live: Vec::new(),
+            rotation: 0,
         }
     }
 
@@ -235,11 +238,37 @@ impl Shell {
         self.event(Event::Start {
             api_url: ORIGIN.into(),
         });
+        let start = self
+            .core
+            .view()
+            .restore
+            .expect("the start waits for its session");
         let effects = self.event(Event::Session {
+            cause: SessionCause::Restored { start },
             credentials: token.map(|token| credentials(token, 1_000)),
             api_url: ORIGIN.into(),
         });
         http(effects)
+    }
+
+    /// The SDK's next rotation of the current session, to `token`.
+    pub(crate) fn refresh(&mut self, token: &str) -> Vec<Effect> {
+        let session = self.core.view().session.expect("a signed-in session");
+        self.rotation += 1;
+        self.event(Event::CredentialsRefreshed {
+            session,
+            rotation: self.rotation,
+            credentials: credentials(token, 1_000),
+        })
+    }
+
+    /// Replace the session for the current origin, as a sign-in does.
+    pub(crate) fn replace(&mut self, token: Option<&str>) -> Vec<Effect> {
+        self.event(Event::Session {
+            cause: SessionCause::Replaced,
+            credentials: token.map(|token| credentials(token, 1_000)),
+            api_url: ORIGIN.into(),
+        })
     }
 
     pub(crate) fn answer(
@@ -277,6 +306,7 @@ impl Shell {
     }
 }
 
+#[track_caller]
 pub(crate) fn http(effects: Vec<Effect>) -> Request<HttpRequest> {
     effects
         .into_iter()
