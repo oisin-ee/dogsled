@@ -1265,6 +1265,9 @@ pub(crate) fn expire_request(ledger: &Ledger, id: &str, now: u64) -> Result<bool
                         if now.saturating_sub(release.accepted_ms) > crate::jobs::RECORD_KEEP_MS
                             && work::references_released(ledger, id)?
                         {
+                            if !remove_files(ledger, id)? {
+                                return Ok(false);
+                            }
                             crate::launch_store::remove(
                                 ledger,
                                 crate::launch_store::Record::Release,
@@ -1277,7 +1280,10 @@ pub(crate) fn expire_request(ledger: &Ledger, id: &str, now: u64) -> Result<bool
                 } else if let Some(progress) = &progress {
                     seeded_retention_completion(ledger, id, progress, now)?.ok()
                 } else {
-                    return Ok(crate::launch_store::receipt(ledger, id)?.is_none());
+                    if crate::launch_store::receipt(ledger, id)?.is_some() {
+                        return Ok(false);
+                    }
+                    return remove_files(ledger, id);
                 };
                 if finished.is_none_or(|finished| {
                     now.saturating_sub(finished) <= crate::jobs::RECORD_KEEP_MS
@@ -1352,6 +1358,9 @@ fn remove_family(ledger: &Ledger, id: &str) -> Result<bool> {
             Err(error) => return Err(error.into()),
         }
     }
+    if !remove_files(ledger, id)? {
+        return Ok(false);
+    }
     for transcript in transcripts {
         crate::jobs::remove(&transcript)?;
     }
@@ -1362,6 +1371,30 @@ fn remove_family(ledger: &Ledger, id: &str) -> Result<bool> {
         crate::jobs::remove(&launches.dir.join(format!("{id}.{extension}")))?;
     }
     crate::launch_store::remove_family(ledger, id)?;
+    Ok(true)
+}
+
+/// Refuse the whole directory before removing anything if it contains unexpected entries.
+fn remove_files(ledger: &Ledger, id: &str) -> Result<bool> {
+    let files = crate::launch_files::path(ledger, id);
+    match std::fs::symlink_metadata(&files) {
+        Ok(metadata) if metadata.is_dir() => (),
+        Ok(_) => return Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(true),
+        Err(error) => return Err(error.into()),
+    }
+    let mut entries = Vec::new();
+    for entry in std::fs::read_dir(&files)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() {
+            return Ok(false);
+        }
+        entries.push(entry.path());
+    }
+    for entry in entries {
+        crate::jobs::remove(&entry)?;
+    }
+    std::fs::remove_dir(&files)?;
     Ok(true)
 }
 
@@ -2599,7 +2632,8 @@ fn start_or_reconcile(
     // process snapshot here rejects startup before that supported boundary can run.
     let profile = launch_profile(profile.as_deref())?;
     let receipts = ledger.child("launches");
-    let files = work::Files::write(&receipts.dir, &request.id, message)?;
+    let task = crate::launch_files::task(ledger, &request.id, message)?;
+    let files = work::Files::write(&receipts.dir, &request.id, &task)?;
     let seed_flags = seed_flags(ledger, request, profile.as_ref())?;
     let mut args = vec![
         "agent".into(),

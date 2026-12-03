@@ -34,6 +34,7 @@ mod items;
 mod job_store;
 mod jobs;
 mod launch;
+mod launch_files;
 mod launch_store;
 mod lead_history;
 mod lead_receipts;
@@ -460,15 +461,23 @@ fn lead_command(
     })
 }
 
-/// The peer side of a transfer: the envelope arrives on stdin, and the reply is one JSON value.
-fn host_transfer_put(node: &Node<'_>, launch: Option<&str>) -> Result<()> {
+/// Both kinds of file delivery take an envelope on stdin and return one JSON reply.
+fn host_file_put(node: &Node<'_>, command: HostCommand) -> Result<()> {
     let mut input = Vec::new();
     std::io::Read::read_to_end(&mut std::io::stdin().lock(), &mut input)?;
-    print(
-        true,
-        &transfer::peer::receive(node.shell, node.ledger, &input, launch),
-        String::new,
-    )
+    match command {
+        HostCommand::TransferPut { launch, .. } => print(
+            true,
+            &transfer::peer::receive(node.shell, node.ledger, &input, launch.as_deref()),
+            String::new,
+        ),
+        HostCommand::LaunchFilesPut { request, .. } => print(
+            true,
+            &launch_files::receive(node.ledger, &request, &input)?,
+            String::new,
+        ),
+        _ => Err(Error::Invalid("not a file delivery command".into())),
+    }
 }
 
 fn host_lead(node: &Node<'_>, config_path: &std::path::Path) -> Result<()> {
@@ -1744,6 +1753,9 @@ fn route_host(
             &drop::drop_recorded(fleet, &item, &branch)?,
             String::new,
         )?,
+        cmd @ (HostCommand::LaunchFilesPut { .. } | HostCommand::TransferPut { .. }) => {
+            host_file_put(&node, cmd)?;
+        }
         cmd => return host(cmd, &node),
     }
     Ok(ExitCode::SUCCESS)
@@ -1751,14 +1763,13 @@ fn route_host(
 
 fn host(cmd: HostCommand, node: &Node<'_>) -> Result<ExitCode> {
     match cmd {
-        HostCommand::TransferPut { launch, .. } => host_transfer_put(node, launch.as_deref())?,
         HostCommand::Lead { .. }
         | HostCommand::DropRecorded { .. }
         | HostCommand::AgentDetail { .. }
+        | HostCommand::TransferPut { .. }
+        | HostCommand::LaunchFilesPut { .. }
         | HostCommand::Channel => {
-            return Err(Error::Invalid(
-                "this host command is dispatched before host routing".into(),
-            ));
+            return Err(Error::Invalid("host routing is required".into()));
         }
         HostCommand::InboxPut { .. } | HostCommand::InboxState { .. } => {
             inbox::host(node.ledger, node.shell, cmd)?;

@@ -53,6 +53,13 @@ dogsled inbox list
 
 ## Pass files and changes
 
+To carry files at launch, use `files` with MCP `run` or plain `spawn`.
+With `dogsled run` or `dogsled agent`, repeat `--file PATH` for each file.
+Dogsled stores the files before startup. Each file can be up to 10 MiB.
+Jobs get `DOGSLED_FILES`; the agent task file has an `Input files:` line.
+
+To send files or changes to a running agent on any host, use a transfer.
+
 ```sh
 dogsled transfer send REQUEST_ID --files notes.md report.png
 dogsled transfer send NAME_OR_PANE --changes [--since REV] [--include-worktree]

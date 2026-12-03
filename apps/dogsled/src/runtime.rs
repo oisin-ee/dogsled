@@ -9,6 +9,7 @@ use crate::ledger::{new_id, now_ms};
 use crate::work::{self, Action, Request};
 use serde_json::{Value, json};
 use std::io::Write as _;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -146,6 +147,18 @@ fn caller() -> Result<String> {
 
 pub fn request(fleet: &Fleet, args: &WorkArgs, action: Action) -> Result<Request> {
     request_with_id(fleet, args, action, new_id())
+}
+
+pub(crate) fn request_with_files(
+    fleet: &Fleet,
+    args: &WorkArgs,
+    action: Action,
+    files: &[PathBuf],
+) -> Result<Request> {
+    let inputs = crate::launch_files::Inputs::read(files)?;
+    let request = request(fleet, args, action)?;
+    inputs.store(fleet.ledger, &request.id)?;
+    Ok(request)
 }
 
 pub(crate) fn request_with_id(
@@ -330,8 +343,14 @@ fn start_using(
     Ok(result)
 }
 
-fn submit(fleet: &Fleet, args: &WorkArgs, action: Action, json_output: bool) -> Result<ExitCode> {
-    let request = request(fleet, args, action)?;
+fn submit(
+    fleet: &Fleet,
+    args: &WorkArgs,
+    action: Action,
+    files: &[PathBuf],
+    json_output: bool,
+) -> Result<ExitCode> {
+    let request = request_with_files(fleet, args, action, files)?;
     let job = matches!(request.action, Action::Job { .. });
     let mut result = start(fleet, request, args.wait)?;
     if result["queued"] == true {
@@ -929,6 +948,7 @@ pub fn dispatch(fleet: &Fleet, command: Command, json_output: bool) -> Result<Ex
         ),
         Command::Run {
             placement,
+            files,
             timeout,
             idle_timeout,
             cmd,
@@ -941,6 +961,7 @@ pub fn dispatch(fleet: &Fleet, command: Command, json_output: bool) -> Result<Ex
                 idle_timeout_ms: idle_timeout,
                 validity: None,
             },
+            &files,
             json_output,
         ),
         Command::Agent {
@@ -950,6 +971,7 @@ pub fn dispatch(fleet: &Fleet, command: Command, json_output: bool) -> Result<Ex
             message_file,
             profile,
             placement,
+            files,
         } => {
             let message = crate::inbox::message_text(message, message_file)?;
             let action = agent_action(
@@ -960,7 +982,7 @@ pub fn dispatch(fleet: &Fleet, command: Command, json_output: bool) -> Result<Ex
                 profile,
                 placement.host.as_deref(),
             )?;
-            submit(fleet, &placement, action, true)
+            submit(fleet, &placement, action, &files, true)
         }
         Command::Read { target, host } => {
             let read = read(fleet, &target, host.as_deref())?;

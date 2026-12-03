@@ -7,7 +7,7 @@ use std::path::{Component, Path};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use super::delivery::{self, Delivery, Kind, MAX_ATTACHMENT_BYTES};
+use super::delivery::{self, Attachment as Part, Delivery, Kind, MAX_ATTACHMENT_BYTES};
 use crate::backoff::Backoff;
 use crate::error::{Error, Result};
 use crate::hosts::{Fleet, Host};
@@ -18,14 +18,6 @@ const MANIFEST: &str = "manifest.json";
 const PAYLOAD: &str = "payload.bundle";
 const INGRESS: &str = "ingress.json";
 const MAX_HEADER_BYTES: usize = 1024 * 1024;
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Part {
-    name: String,
-    bytes: u64,
-    sha256: String,
-}
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -88,7 +80,7 @@ pub(crate) enum Pushed {
     Uncertain,
 }
 
-fn hash(bytes: &[u8]) -> String {
+pub(crate) fn hash(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     Sha256::digest(bytes)
         .iter()
@@ -98,7 +90,27 @@ fn hash(bytes: &[u8]) -> String {
         })
 }
 
-fn pack(ledger: &Ledger, id: &str) -> Result<Vec<u8>> {
+pub(crate) fn pack(header: &[u8], body: &[u8]) -> Vec<u8> {
+    let mut envelope = Vec::with_capacity(header.len() + 1 + body.len());
+    envelope.extend_from_slice(header);
+    envelope.push(b'\n');
+    envelope.extend_from_slice(body);
+    envelope
+}
+
+pub(crate) fn header_fits(header: &[u8]) -> bool {
+    header.len() < MAX_HEADER_BYTES
+}
+
+pub(crate) fn split_envelope(input: &[u8]) -> Option<(&[u8], &[u8])> {
+    let end = input
+        .iter()
+        .take(MAX_HEADER_BYTES)
+        .position(|byte| *byte == b'\n')?;
+    Some((&input[..end], &input[end + 1..]))
+}
+
+fn pack_transfer(ledger: &Ledger, id: &str) -> Result<Vec<u8>> {
     let (dir, delivery) = delivery::load(ledger, id)?;
     let mut names: Vec<String> = [MANIFEST, PAYLOAD]
         .into_iter()
@@ -122,14 +134,12 @@ fn pack(ledger: &Ledger, id: &str) -> Result<Vec<u8>> {
         });
         body.extend(bytes);
     }
-    let mut envelope = serde_json::to_vec(&Header {
+    let header = serde_json::to_vec(&Header {
         version: 1,
         delivery,
         parts,
     })?;
-    envelope.push(b'\n');
-    envelope.extend(body);
-    Ok(envelope)
+    Ok(pack(&header, &body))
 }
 
 /// Send stored transfer `id` to `host`. A peer without the capability gets nothing.
@@ -147,7 +157,7 @@ pub(crate) fn push(
             host.label
         )));
     }
-    let envelope = pack(fleet.ledger, id)?;
+    let envelope = pack_transfer(fleet.ledger, id)?;
     let mut args = vec!["transfer-put".into(), "--input".into(), "-".into()];
     if let Some(id) = launch {
         args.extend(["--launch".into(), id.into()]);
@@ -198,22 +208,31 @@ fn attachment(name: &str) -> Option<&str> {
     .then_some(file)
 }
 
+/// Check lengths, names, and digests before either kind of envelope can write files.
+pub(crate) fn checked_parts<'a>(parts: &[Part], mut body: &'a [u8]) -> Option<Vec<&'a [u8]>> {
+    let mut names = std::collections::BTreeSet::new();
+    let mut found = Vec::new();
+    for part in parts {
+        let length = usize::try_from(part.bytes).ok()?;
+        let (bytes, tail) = body.split_at_checked(length)?;
+        if !names.insert(&part.name) || hash(bytes) != part.sha256 {
+            return None;
+        }
+        found.push(bytes);
+        body = tail;
+    }
+    body.is_empty().then_some(found)
+}
+
 /// Check the whole envelope before any write, and return each part with its bytes.
 fn checked<'a>(header: &Header, body: &'a [u8]) -> Option<Vec<(&'a [u8], String)>> {
     let delivery = &header.delivery;
     if header.version != 1 || delivery.version != 1 || super::validate_id(&delivery.id).is_err() {
         return None;
     }
-    let mut rest = body;
     let mut found = Vec::new();
     let mut attached = Vec::new();
-    for part in &header.parts {
-        let length = usize::try_from(part.bytes).ok()?;
-        let (bytes, tail) = rest.split_at_checked(length)?;
-        rest = tail;
-        if hash(bytes) != part.sha256 || found.iter().any(|(_, name)| *name == part.name) {
-            return None;
-        }
+    for (part, bytes) in header.parts.iter().zip(checked_parts(&header.parts, body)?) {
         match (delivery.kind, part.name.as_str(), attachment(&part.name)) {
             (Kind::Changes, MANIFEST | PAYLOAD, _) => {}
             (Kind::Files, _, Some(file)) if part.bytes <= MAX_ATTACHMENT_BYTES => {
@@ -229,8 +248,7 @@ fn checked<'a>(header: &Header, body: &'a [u8]) -> Option<Vec<(&'a [u8], String)
         .map(|file| (file.name.as_str(), file.bytes, file.sha256.as_str()))
         .collect();
     let has_manifest = found.iter().any(|(_, name)| name == MANIFEST);
-    (rest.is_empty() && attached == recorded && has_manifest == (delivery.kind == Kind::Changes))
-        .then_some(found)
+    (attached == recorded && has_manifest == (delivery.kind == Kind::Changes)).then_some(found)
 }
 
 /// The bundle part must be exactly what the manifest records, or absent with it.
@@ -311,14 +329,9 @@ pub(crate) fn receive(
     launch: Option<&str>,
 ) -> Reply {
     let refused = |reason| Reply::Refused { reason };
-    let Some(end) = input
-        .iter()
-        .take(MAX_HEADER_BYTES)
-        .position(|byte| *byte == b'\n')
-    else {
+    let Some((line, body)) = split_envelope(input) else {
         return refused(Reason::Invalid);
     };
-    let (line, body) = (&input[..end], &input[end + 1..]);
     let Ok(header) = serde_json::from_slice::<Header>(line) else {
         return refused(Reason::Invalid);
     };
