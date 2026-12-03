@@ -161,6 +161,8 @@ fn claim(rig: &Rig, pane: &str, state: &str) -> Value {
 #[test]
 fn send_by_id_refuses_a_replacement_terminal() {
     let rig = Rig::short("address-send");
+    // Admission needs a CPU sample of the local host.
+    rig.snapshot("state", now(), 0.0, 8);
     let mut client = Client::start(&rig);
     let child = spawn(&mut client);
     serve_once(&rig);
@@ -215,6 +217,8 @@ fn send_by_lead_id_reaches_the_lead() {
 #[test]
 fn peer_transfer_by_id_refuses_a_replacement_without_storing_files() {
     let rig = Rig::short("address-peer");
+    // Admission needs a CPU sample of the local host.
+    rig.snapshot("state", now(), 0.0, 8);
     let mut client = Client::start(&rig);
     let child = spawn(&mut client);
     serve_once(&rig);

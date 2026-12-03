@@ -25,9 +25,9 @@ A queued `spawn` or `run` returns `{queued, ticket}` with no request ID (`runtim
 3. **`read`.** Resolve the target with the new function first. For a request with a ticket and no item yet, return `{"id", "ticket", "state", "host"}`. The state is `queued` for a `pending` ticket and `starting` for `admitting`. A failed or cancelled ticket returns its saved error or `cancelled`. A request with an item reads as today.
 4. **`send` and `transfer_send` by ID.**
    - The child must be an open agent item on this host.
-   - The launch terminal is in the admission record of the request: `admissions::get_as::<work::Attempt>(ledger, id)`, field `launch.terminal` (`work.rs`, struct `Launch`, line 109).
-   - Find the live agent on the item's pane and host. Refuse unless its terminal ID equals the launch terminal.
-   - If the admission record has no terminal, refuse and name the pane and host as the next form.
+   - The proof is the launch progress on the host that runs the child: `launch_store::progress(ledger, id)` (struct `Progress` in `apps/dogsled/src/launch.rs`). Deliver only when the launch is confirmed and not closed, and its pane and terminal equal the live agent's. Otherwise refuse and name the pane and host as the next form.
+   - Correction of 3 December: this brief first named `Attempt.launch.terminal` in the origin's admission record. A launch without a branch leaves that field empty, so it cannot be the proof.
+   - A local child is checked in the local ledger. For a child on a peer, `host inbox-put` and `host transfer-put` take `--launch <request id>`, and the peer runs the same check before it stores anything. An older peer rejects the unknown flag, so nothing is delivered.
    - Change `inbox::target` (used by `send_to` and by `transfer::delivery::send`, `apps/dogsled/src/transfer/delivery.rs` line 308).
    - A target that is not an ID keeps its current rules. `send` also accepts `lead-<id>`, as `close` does (`leads::resolve_local`, `apps/dogsled/src/leads.rs` line 404).
 5. **`close`.** In `runtime::close_target` (`runtime.rs`, line 421), turn a ticket into its request ID before `named_child`. The rest of the close path does not change.

@@ -558,7 +558,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Queue a Pi, Claude, or Codex child. Returns its request ID as id and a ticket when queued. The outcome and reply go to your inbox."
+        description = "Queue a Pi, Claude, or Codex child. Returns its id and ticket; the outcome and reply go to your inbox."
     )]
     async fn spawn(&self, Parameters(args): Parameters<SpawnArgs>) -> Result<String, String> {
         self.call(move |fleet| {

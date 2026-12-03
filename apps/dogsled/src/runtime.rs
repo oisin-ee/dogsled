@@ -668,10 +668,21 @@ fn read_request(fleet: &Fleet, id: &str, host: Option<&str>) -> Result<Value> {
     }) {
         return Err(result_unavailable());
     }
+    // A local job has no item: its own record, or its retained copy after release, names it.
     let item = if item.is_some() {
         item
     } else {
-        crate::launch::retained_job(fleet.ledger, id)?.map(|job| Item {
+        let job = match jobs::get(fleet.ledger, id) {
+            Ok(job) => Some(job),
+            Err(_) => crate::launch::retained_job(fleet.ledger, id)?,
+        };
+        if job
+            .as_ref()
+            .is_some_and(|job| owner.as_ref().is_some_and(|owner| *owner != job.owner))
+        {
+            return Err(result_unavailable());
+        }
+        job.map(|job| Item {
             id: job.id,
             kind: "job".into(),
             host: job.host,
