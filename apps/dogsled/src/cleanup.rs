@@ -1191,11 +1191,16 @@ pub fn survey(node: &Node<'_>, scope: Scope, now: u64) -> Result<Plan> {
         }
     }
     idle(node, now, &seen, &closing, &mut plan)?;
-    if scope == Scope::Sweep {
-        return Ok(plan);
+    // An unreadable disk probe cannot authorize automatic cache removal.
+    if scope == Scope::Prune
+        || crate::probe::disk_free_percent(node.shell, node.home)
+            .is_ok_and(|free| free < node.thresholds.disk_free_min_percent)
+    {
+        targets(node, scope, &repos, &trees, &removed, &seen, &mut plan)?;
     }
-    targets(node, &repos, &trees, &removed, &seen, &mut plan)?;
-    prune_only(node, &seen, now, &mut plan)?;
+    if scope == Scope::Prune {
+        prune_only(node, &seen, now, &mut plan)?;
+    }
     Ok(plan)
 }
 
@@ -1236,9 +1241,11 @@ fn cache_dir(path: &Path) -> bool {
 
 /// Build output: a directory tagged with `CACHEDIR.TAG` directly under a main checkout or a
 /// linked worktree, such as Rust's `target/`. Removal loses only what a build makes again, so it
-/// is removable when no pane, workspace, or process uses the checkout. Only `prune` removes it.
+/// is removable when no pane, workspace, or process uses the checkout. Prune can remove it
+/// from either checkout; the sweep considers only linked worktrees below the disk gate.
 fn targets(
     node: &Node<'_>,
+    scope: Scope,
     repos: &BTreeSet<String>,
     trees: &[Tree],
     removed: &BTreeSet<String>,
@@ -1246,8 +1253,10 @@ fn targets(
     plan: &mut Plan,
 ) -> Result<()> {
     let mut checkouts = Vec::new();
-    for repo in repos {
-        checkouts.extend(listed(node.shell, repo)?.into_iter().take(1));
+    if scope == Scope::Prune {
+        for repo in repos {
+            checkouts.extend(listed(node.shell, repo)?.into_iter().take(1));
+        }
     }
     // A worktree that this plan removes takes its build output with it.
     checkouts.extend(trees.iter().filter(|t| !removed.contains(&t.path)).cloned());
@@ -1262,28 +1271,42 @@ fn targets(
         };
         let mut found: Vec<_> = children
             .flatten()
-            .map(|child| child.path())
-            .filter(|path| cache_dir(path))
+            .filter_map(|child| {
+                let path = child.path();
+                let tagged = cache_dir(&path);
+                (tagged
+                    || (scope == Scope::Prune
+                        && child.file_name() == "target"
+                        && child.file_type().is_ok_and(|kind| kind.is_dir())))
+                .then_some((path, tagged))
+            })
             .collect();
-        if found.is_empty() {
-            continue;
-        }
         found.sort();
-        let users = checkout_users(node, &checkout, &linked, seen)?;
-        for path in found {
+        let users = if found.iter().any(|(_, tagged)| *tagged) {
+            checkout_users(node, &checkout, &linked, seen)?
+        } else {
+            Vec::new()
+        };
+        for (path, tagged) in found {
+            let detail = if !tagged {
+                format!(
+                    "untagged build output in {}: no CACHEDIR.TAG, so dogsled never removes it; Cargo writes the tag only when it creates target/ itself",
+                    checkout.path
+                )
+            } else if users.is_empty() {
+                format!("build output in {}; nothing uses it", checkout.path)
+            } else {
+                format!(
+                    "build output in {}; refused: {}",
+                    checkout.path,
+                    users.join("; ")
+                )
+            };
             let mut e = entry(
                 "targets",
                 path.display().to_string(),
-                if users.is_empty() {
-                    format!("build output in {}; nothing uses it", checkout.path)
-                } else {
-                    format!(
-                        "build output in {}; refused: {}",
-                        checkout.path,
-                        users.join("; ")
-                    )
-                },
-                users.is_empty(),
+                detail,
+                tagged && users.is_empty(),
             );
             e.tree = Some(checkout.clone());
             plan.entries.push(e);
@@ -1337,7 +1360,28 @@ fn checkout_users(
     Ok(users)
 }
 
-fn remove_target(path: &str) -> Result<String> {
+fn remove_target(node: &Node<'_>, candidate: &Entry, scope: Scope) -> Result<Outcome> {
+    let path = &candidate.id;
+    if scope == Scope::Sweep {
+        // Unlike prune, the sweep applies its own survey without taking a second one.
+        let checkout = candidate
+            .tree
+            .as_ref()
+            .ok_or_else(|| Error::Invalid("a build output entry has no checkout".into()))?;
+        let cwds = process_cwds(node.shell);
+        let seen = Seen::load(node, cwds, BTreeMap::new())?;
+        let linked: Vec<_> = repository_trees(node.shell, &checkout.repo)?
+            .iter()
+            .map(|tree| crate::worktree::resolved(Path::new(&tree.path)))
+            .collect();
+        let users = checkout_users(node, checkout, &linked, &seen)?;
+        if !users.is_empty() {
+            return Ok(Outcome::Skipped(format!(
+                "refuse {path}: {}",
+                users.join("; ")
+            )));
+        }
+    }
     // A symlink or a directory that lost its tag is not the build output the plan saw.
     if !cache_dir(Path::new(path)) {
         return Err(Error::Invalid(format!(
@@ -1345,7 +1389,7 @@ fn remove_target(path: &str) -> Result<String> {
         )));
     }
     std::fs::remove_dir_all(path)?;
-    Ok(format!("removed build output {path}"))
+    Ok(Outcome::Done(format!("removed build output {path}")))
 }
 
 /// `f` over `items` on a few threads, in order. Each item spawns Git processes, which run
@@ -1927,6 +1971,27 @@ fn caller_hold(usage: &Usage, tree: &Tree, caller: &crate::close::Caller) -> Opt
     })
 }
 
+fn queued_holds(ledger: &Ledger, tree: &Tree) -> Result<Vec<Hold>> {
+    let root = crate::worktree::resolved(Path::new(&tree.path));
+    let mut holds = Vec::new();
+    for ticket in crate::work::queue(ledger)? {
+        let cwd = &ticket.request.cwd;
+        if matches!(ticket.state.as_str(), "pending" | "admitting")
+            && (crate::worktree::same(cwd, &tree.path)
+                || crate::worktree::resolved(Path::new(cwd)).starts_with(&root))
+        {
+            holds.push(Hold::new(
+                format!(
+                    "queued request {} from {} will run in this checkout; cancel it with dogsled cancel {}",
+                    ticket.id, ticket.request.owner, ticket.id
+                ),
+                Holder::new(HolderKind::Launch),
+            ));
+        }
+    }
+    Ok(holds)
+}
+
 fn held(
     node: &Node<'_>,
     tree: &Tree,
@@ -2018,6 +2083,7 @@ fn held(
             Holder::new(HolderKind::Launch),
         ));
     }
+    held.extend(queued_holds(node.ledger, tree)?);
     if let Some(lock) = crate::worktree::lock_reason(node.shell, Path::new(&tree.repo), &tree.path)?
         && lock != crate::worktree::AGENT_LOCK
     {
@@ -2549,12 +2615,13 @@ impl Applied {
 }
 
 /// The classes the sweep applies. Everything else waits for `prune`.
-pub const SWEPT: [&str; 5] = [
+pub const SWEPT: [&str; 6] = [
     "worktrees",
     "branches",
     "workspaces",
     "panes",
     "repositories",
+    "targets",
 ];
 
 /// The `serve` sweep: survey in `Sweep` scope and apply each removable entry with the same
@@ -2708,7 +2775,7 @@ fn apply_scoped(
         "panes" => close_pane(node, &candidate.id, now),
         "repositories" => drop_repository(node, &candidate.id).map(Outcome::Done),
         "jobs" => remove_job(node, &candidate.id, now).map(Outcome::Done),
-        "targets" => remove_target(&candidate.id).map(Outcome::Done),
+        "targets" => remove_target(node, candidate, scope),
         _ => Err(Error::Invalid("unknown cleanup class".into())),
     }
 }

@@ -161,6 +161,10 @@ If preservation cannot prove that content is saved, the checkout remains.
 The orphan rule protects `working`, `waiting`, `asking`, `blocked`, `finishing`, `unknown`, and `lost` agents.
 Ordinary recorded `done` handoffs use their own closure rules.
 
+When free disk space is below the admission gate, the sweep removes tagged build output from unused linked worktrees.
+Before removal, it checks that the checkout is still unused and the tag is still present.
+It does not remove build output from the main checkout. Doctor reports untagged `target/` directories without offering removal.
+
 Source: [`src/watchdog.rs`](../src/watchdog.rs), [`src/sweep.rs`](../src/sweep.rs), and [`src/close.rs`](../src/close.rs).
 
 ## Close and inspect recovery

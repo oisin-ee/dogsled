@@ -1415,7 +1415,9 @@ fn checkouts(
             "",
         );
         hold.owner_pane = Some(request.owner.clone());
-        if let Some(pane) = request.pane.as_deref() {
+        if let Some(pane) = request.pane.as_deref()
+            && crate::preservation::pending_for(ledger, &tree)?.is_empty()
+        {
             hold.command_argv = vec![
                 "dogsled".into(),
                 "close".into(),
