@@ -1,14 +1,9 @@
 /*! tailwindcss v4.1.5 | MIT License | https://tailwindcss.com */
+@layer properties;
 @layer theme, base, components, utilities;
 @layer theme {
   :root, :host {
-    --font-sans: ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
-    'Noto Color Emoji';
-    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
-    monospace;
     --container-md: 28rem;
-    --default-font-family: var(--font-sans);
-    --default-mono-font-family: var(--font-mono);
   }
 }
 @layer utilities {
@@ -54,6 +49,9 @@
   .me-\(--spacing-small\) {
     margin-inline-end: var(--spacing-small);
   }
+  .flex {
+    display: flex;
+  }
   .grid {
     display: grid;
   }
@@ -63,8 +61,15 @@
   .max-w-md {
     max-width: var(--container-md);
   }
+  .resize {
+    resize: both;
+  }
   .gap-\(--spacing-small\) {
     gap: var(--spacing-small);
+  }
+  .border {
+    border-style: var(--tw-border-style);
+    border-width: 1px;
   }
   .p-\(--spacing-large\) {
     padding: var(--spacing-large);
@@ -74,6 +79,10 @@
   }
   .italic {
     font-style: italic;
+  }
+  .outline {
+    outline-style: var(--tw-outline-style);
+    outline-width: 1px;
   }
   .\[brand\:tokens\] {
     brand: tokens;
@@ -156,5 +165,23 @@
     --on-primary: #0f1517;
     --focus: #6aaee8;
     --error: #f2b8b5;
+  }
+}
+@property --tw-border-style {
+  syntax: "*";
+  inherits: false;
+  initial-value: solid;
+}
+@property --tw-outline-style {
+  syntax: "*";
+  inherits: false;
+  initial-value: solid;
+}
+@layer properties {
+  @supports ((-webkit-hyphens: none) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {
+    *, ::before, ::after, ::backdrop {
+      --tw-border-style: solid;
+      --tw-outline-style: solid;
+    }
   }
 }

@@ -16,16 +16,12 @@ use dogsled_core::{
     region::{Recovery, RequestError, Submission},
 };
 
+use dogsled_web::component_styles::ComponentStyles;
+use dogsled_web::frame::FrameStyles;
+use dogsled_web::routes::Route;
 use shell::Shell;
 use status::{RefreshNotice, RegionError, SubmissionStatus};
 use styles::Styles;
-
-#[derive(Debug, Clone, Routable, PartialEq)]
-#[rustfmt::skip]
-enum Route {
-    #[route("/")]
-    Home {},
-}
 
 const FAVICON: Asset = asset!("/assets/favicon.ico");
 
@@ -42,13 +38,15 @@ fn App() -> Element {
     rsx! {
         document::Link { rel: "icon", href: FAVICON }
         Styles {}
+        ComponentStyles {}
+        FrameStyles {}
         Router::<Route> {}
     }
 }
 
-/// Home page
+/// The sample sign-in screen. F2-C replaces it with the entrance gate.
 #[component]
-fn Home() -> Element {
+fn SignIn() -> Element {
     let shell = use_context::<Shell>();
     let view = shell.view();
     let mut email = use_signal(String::new);
@@ -146,6 +144,13 @@ fn Home() -> Element {
 }
 
 /// A view whose request failed because the session ended.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "only the sample sign-in screen reads it until F2-C"
+    )
+)]
 fn signed_out(view: &ViewModel) -> bool {
     let ended = |error: &RequestError| matches!(error, RequestError::SignedOut { .. });
     let region = |state: &GreetingRegion| match state {
