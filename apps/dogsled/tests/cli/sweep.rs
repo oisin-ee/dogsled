@@ -8,7 +8,13 @@ const TAG: &str = "Signature: 8a477f597d28d172789f06886806bc55\n# This file is a
 
 /// One `serve --once` pass. It must succeed; its stderr is the journal.
 fn serve(rig: &Rig) -> String {
-    rig.config("free_core_fraction_min = 0\nmemory_reserve_bytes = 0\ndisk_free_min_percent = 0\n");
+    serve_with_disk_gate(rig, 0)
+}
+
+fn serve_with_disk_gate(rig: &Rig, disk_gate: u8) -> String {
+    rig.config(&format!(
+        "free_core_fraction_min = 0\nmemory_reserve_bytes = 0\ndisk_free_min_percent = {disk_gate}\n"
+    ));
     if rig.state(&["host"]).is_null() {
         rig.snapshot("state", NOW, 0.0, 1);
     }
@@ -20,6 +26,11 @@ fn serve(rig: &Rig) -> String {
 
 /// Doctor cleanup is requested by Stop, not by the publication interval.
 fn requested_sweep(rig: &Rig) -> String {
+    request_sweep(rig);
+    serve(rig)
+}
+
+fn request_sweep(rig: &Rig) {
     let out = rig
         .cmd(&["hook", "gate"])
         .env("HERDR_ENV", "1")
@@ -30,7 +41,6 @@ fn requested_sweep(rig: &Rig) -> String {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    serve(rig)
 }
 
 /// A process that works in `dir` until it is dropped.
@@ -1600,7 +1610,89 @@ esac
 }
 
 #[test]
-fn build_output_is_report_only_for_serve_and_removed_by_prune_when_unused() {
+fn sweep_reclaims_only_linked_build_output_below_the_disk_gate() {
+    let (rig, tree) = close_rig("sweep-disk-gate");
+    let repo = rig.dir.join("home/repo").canonicalize().unwrap();
+    rig.put_state(&["state", "repositories", "--put"], &json!([repo]));
+    rig.put("panes.json", &json!({"result":{"panes":[]}}));
+    rig.put(
+        "herdr-worktrees",
+        &json!({"result":{"worktrees":[
+            {"path":repo,"open_workspace_id":null,"is_linked_worktree":false},
+            {"path":tree,"open_workspace_id":null,"is_linked_worktree":true}
+        ]}}),
+    );
+    let main = repo.join("target");
+    let linked = tree.join("target");
+    for path in [&main, &linked] {
+        fs::create_dir(path).unwrap();
+        fs::write(path.join("CACHEDIR.TAG"), TAG).unwrap();
+    }
+
+    rig.script("df", "#!/bin/sh\nprintf 'FS 1000 800 200 80%% /\n'\n");
+    request_sweep(&rig);
+    let journal = serve_with_disk_gate(&rig, 15);
+    assert!(main.is_dir() && linked.is_dir(), "{journal}");
+
+    rig.script("df", "#!/bin/sh\nprintf 'FS 1000 900 100 90%% /\n'\n");
+    request_sweep(&rig);
+    let journal = serve_with_disk_gate(&rig, 15);
+    assert!(
+        main.is_dir() && tree.is_dir() && !linked.exists(),
+        "{journal}"
+    );
+    assert!(
+        journal.contains(&format!("removed build output {}", linked.display())),
+        "{journal}"
+    );
+}
+
+#[test]
+fn pending_job_in_a_subdirectory_keeps_a_clean_merged_checkout() {
+    let (rig, tree) = close_rig("sweep-queued-job");
+    let repo = rig.dir.join("home/repo").canonicalize().unwrap();
+    rig.put_state(&["state", "repositories", "--put"], &json!([repo]));
+    rig.put("panes.json", &json!({"result":{"panes":[]}}));
+    rig.put(
+        "herdr-worktrees",
+        &json!({"result":{"worktrees":[
+            {"path":repo,"open_workspace_id":null,"is_linked_worktree":false},
+            {"path":tree,"open_workspace_id":null,"is_linked_worktree":true}
+        ]}}),
+    );
+    let cwd = tree.join("subdir");
+    fs::create_dir(&cwd).unwrap();
+    let path = tree.to_str().unwrap();
+    let worktree = || {
+        let (code, plan) = rig.json(&["doctor"]);
+        assert_eq!(code, 0, "{plan}");
+        plan["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["class"] == "worktrees" && e["id"] == path)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(worktree()["removable"], true);
+
+    rig.put_tickets(&json!([{
+        "id":"queued-job", "created_ms":rig.origin_ms, "state":"pending",
+        "waiting":false, "notified":false,
+        "request":{"id":"job-request", "action":{"type":"job", "cmd":["pwd"]},
+            "host":"local", "cwd":cwd, "owner":"w1:p1", "owner_host":"local"}
+    }]));
+    let entry = worktree();
+    assert_eq!(entry["removable"], false, "{entry}");
+    let hold = "queued request queued-job from w1:p1 will run in this checkout; cancel it with dogsled cancel queued-job";
+    assert!(entry["detail"].as_str().unwrap().contains(hold), "{entry}");
+    let out = rig.run(&["prune", "--yes", "--path", path, "worktrees"]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(tree.is_dir(), "{out:?}");
+}
+
+#[test]
+fn prune_removes_unused_build_output_and_keeps_in_use_build_output() {
     let (rig, tree) = close_rig("sweep-targets");
     let repo = rig.dir.join("home/repo").canonicalize().unwrap();
     rig.put_state(&["state", "repositories", "--put"], &json!([repo]));
