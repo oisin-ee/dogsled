@@ -53,6 +53,59 @@ processes:
     shutdown:
       signal: 2
       timeout_seconds: 60
+  # The stack's own Dogsled publication (scripts/dev-dogsled.sh): a private
+  # Herdr, then `dogsled serve`, then `dogsled web` with its gateway entrance.
+  # Its ledger, policy, HOME and Herdr live in DOGSLED_DEV_SERVE; nothing of
+  # the operator's Dogsled or Herdr is read or written. The binary embeds
+  # both portal bundles, so it builds after them.
+  dogsled-build:
+    command: moon run dev-dogsled
+    shutdown:
+      signal: 2
+      timeout_seconds: 60
+  # These processes have no readiness probe. process-compose 1.122 can panic
+  # at shutdown ("close of closed channel" when it stops a probe twice) while
+  # exit_on_end processes end with the project, and the panic cuts the
+  # shutdown short. Log lines and one-shot processes carry the waits instead.
+  herdr:
+    command: bash scripts/dev-dogsled.sh herdr
+    depends_on:
+      dogsled-build:
+        condition: process_completed_successfully
+    ready_log_line: "dev-dogsled: private herdr ready"
+    availability:
+      exit_on_end: true
+    # The launcher reaps the stack's processes and removes its private files
+    # after Herdr stops. Ordered shutdown stops this process last.
+    shutdown:
+      signal: 15
+      timeout_seconds: 30
+  dogsled-serve:
+    command: bash scripts/dev-dogsled.sh serve
+    depends_on:
+      herdr:
+        condition: process_log_ready
+    availability:
+      exit_on_end: true
+  dogsled-observed:
+    command: bash scripts/dev-dogsled.sh observed
+    depends_on:
+      dogsled-serve:
+        condition: process_started
+  dogsled-web:
+    command: bash scripts/dev-dogsled.sh web
+    depends_on:
+      dogsled-observed:
+        condition: process_completed_successfully
+    ready_log_line: dogsled web gateway on http://127.0.0.1:${DOGSLED_GATEWAY_PORT}
+    availability:
+      exit_on_end: true
+  # The token file, the gateway entrance and a published board.
+  dogsled-ready:
+    command: bash scripts/dev-dogsled.sh ready
+    depends_on:
+      dogsled-web:
+        condition: process_log_ready
   migrate:
     command: ../../target/debug/api-cli db migrate && ../../target/debug/api-cli db seed
     working_dir: apps/api
@@ -60,6 +113,9 @@ processes:
       compose:
         condition: process_log_ready
       build:
+        condition: process_completed_successfully
+      # The API reads the portal token at start.
+      dogsled-ready:
         condition: process_completed_successfully
       auth-db-watch:
         condition: process_started
