@@ -134,6 +134,38 @@ crate::endpoint!(
     NoError
 );
 
+/// The path of a host attachment: the fleet host label and the attachment's file name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentPath {
+    pub host: String,
+    pub name: String,
+}
+
+/// A host attachment's reply. It is not JSON: the body is the raw image bytes, and the
+/// `Content-Type` header names their type (`image/jpeg` for `jpg`, `image/webp` for `webp`,
+/// otherwise `image/png`). A reader builds it from the reply, never by decoding the body. It
+/// carries no `Debug`: image bytes are never logged.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attachment {
+    pub content_type: String,
+    pub bytes: Vec<u8>,
+}
+
+crate::endpoint!(
+    /// One attachment that the owning host serves, for display only: a question form's image
+    /// media. 200 carries the raw bytes ([`Attachment`]). 404 is an invalid or missing name
+    /// or file, 500 another storage failure, and 502 a forwarding failure or an invalid binary
+    /// relay, each with `{"error": ...}`.
+    GetHostAttachment,
+    Get,
+    "/api/hosts/{host}/attachments/{name}",
+    AttachmentPath,
+    (),
+    (),
+    Attachment,
+    NoError
+);
+
 crate::endpoint!(
     /// Answer a question: one `{id, value}` per answer field, in form order. The server
     /// checks no revision and no required field. 409 is an answered question and 410 a

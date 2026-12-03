@@ -138,12 +138,29 @@ pub(super) struct Shown {
     pub(super) text: String,
 }
 
-/// An outstanding prompt reply: its request, credential and text, to restore on failure.
+/// One prompt instance: an agent at its address, in one detail session. Another agent at the
+/// same pane is another instance; its draft, keys and replies are its own.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Instance {
+    pub(super) target: AgentKey,
+    pub(super) session: String,
+}
+
+/// An outstanding prompt reply: its request, credential, instance and text, to restore on
+/// failure into that instance's draft only.
 pub(super) struct ReplyWrite {
     pub(super) request: u64,
     pub(super) credential: u64,
-    pub(super) target: AgentKey,
+    pub(super) instance: Instance,
     pub(super) text: String,
+}
+
+/// The newest panel key of one prompt instance.
+pub(super) struct KeyWrite {
+    pub(super) request: u64,
+    pub(super) credential: u64,
+    pub(super) instance: Instance,
+    pub(super) state: crate::region::Submission,
 }
 
 /// The selected agent's prompt state, and the reply drafts.
@@ -157,12 +174,17 @@ pub(super) struct Prompt {
     blocked: bool,
     /// Moves on each event that changes the screen of a blocked agent.
     pub(super) trigger: u64,
+    /// The trigger when the agent was followed: no event has asked for its screen while they
+    /// are equal (`web/src/agent_view.rs:629–631`).
+    pub(super) followed_at: u64,
     pub(super) issued: Option<Issued>,
     pub(super) screen: Option<Shown>,
-    /// Reply drafts by agent.
-    pub(super) replies: BTreeMap<AgentKey, String>,
+    /// Reply drafts by prompt instance.
+    pub(super) replies: BTreeMap<Instance, String>,
     pub(super) reply: Option<ReplyWrite>,
-    pub(super) reply_failure: Option<(AgentKey, crate::region::RequestError)>,
+    pub(super) reply_failure: Option<(Instance, crate::region::RequestError)>,
+    /// The panel key in flight or failed.
+    pub(super) key: Option<KeyWrite>,
 }
 
 impl Prompt {
@@ -170,12 +192,13 @@ impl Prompt {
     pub(super) fn cleared(&self) -> Self {
         Self {
             trigger: self.trigger,
+            followed_at: self.trigger,
             ..Self::default()
         }
     }
 
-    /// Follow another agent, or none: its screen and its revisions start again. A blocked
-    /// agent's screen is read at once.
+    /// Follow another agent, or none: its screen and its revisions start again. Its screen is
+    /// read once an event asks for it, and not while the event marks the screen pending.
     pub(super) fn follow(&mut self, target: Option<&AgentKey>, blocked: bool) {
         if self.target.as_ref() == target {
             return;
@@ -185,9 +208,12 @@ impl Prompt {
         self.blocked = blocked;
         self.screen = None;
         self.issued = None;
-        if blocked {
-            self.trigger = self.trigger.wrapping_add(1);
-        }
+        self.followed_at = self.trigger;
+    }
+
+    /// An event of the followed agent asked for its screen.
+    pub(super) const fn due(&self) -> bool {
+        self.trigger != self.followed_at
     }
 
     /// A new event of the followed agent. Older peers send no revisions: each of their events

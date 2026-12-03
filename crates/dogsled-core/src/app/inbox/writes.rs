@@ -32,7 +32,7 @@ pub(super) struct FormWrite {
     pub(super) reject: bool,
 }
 
-/// The newest key of one target.
+/// The newest Home inline key of one target.
 pub(super) struct KeyWrite {
     request: u64,
     credential: u64,
@@ -307,25 +307,74 @@ pub(super) fn resolved(
     render()
 }
 
-/// One key to `target`'s terminal, from a Home card or the shown prompt, without navigating.
+/// The current prompt instance of `target`: its detail session, while the selection holds an
+/// available one. It survives a loss, so the draft stays readable.
+pub(super) fn instance(model: &Model, target: &AgentKey) -> Option<prompt::Instance> {
+    resolve::selected_session(model, target).map(|session| prompt::Instance {
+        target: target.clone(),
+        session: session.to_owned(),
+    })
+}
+
+/// The shown prompt's instance, if `target` is the shown prompt and `generation` is current.
+fn shown_prompt(model: &Model, target: &AgentKey, generation: u64) -> Option<prompt::Instance> {
+    (generation == model.inbox.generation
+        && resolve::resolve(model) == Resolved::Prompt(target.clone()))
+    .then(|| instance(model, target))
+    .flatten()
+}
+
+/// One key of the shown prompt's panel: only a key that the panel offers for the prompt that
+/// the intent's generation showed, while its detail session is current.
 pub(super) fn send_key(
     model: &mut Model,
     target: AgentKey,
     key: String,
     generation: u64,
 ) -> Command<Effect, AppEvent> {
+    let Some(instance) = shown_prompt(model, &target, generation) else {
+        return Command::done();
+    };
+    let busy = model
+        .inbox
+        .prompt
+        .key
+        .as_ref()
+        .is_some_and(|write| write.state == Submission::Pending);
+    if busy
+        || !resolve::prompt_writable(model, &target)
+        || !prompt::panel_offers(resolve::terminal(model, &target).prompt.as_ref(), &key)
+    {
+        return Command::done();
+    }
+    let credential = model.session.credential();
+    let inbox = &mut model.inbox;
+    let request = inbox.next_request();
+    inbox.prompt.key = Some(prompt::KeyWrite {
+        request,
+        credential,
+        instance,
+        state: Submission::Pending,
+    });
+    key_request(model, request, credential, target, key, false)
+}
+
+/// One option key of a Home card's first item, without navigating or selecting.
+pub(super) fn inline_key(
+    model: &mut Model,
+    item: &super::ItemKey,
+    key: String,
+) -> Command<Effect, AppEvent> {
+    let target = AgentKey {
+        host: item.host.clone(),
+        pane: item.pane.clone(),
+    };
     let busy = model
         .inbox
         .keys
         .get(&target)
         .is_some_and(|write| write.state == Submission::Pending);
-    let panel = resolve::resolve(model) == Resolved::Prompt(target.clone())
-        && resolve::prompt_writable(model, &target)
-        && prompt::panel_offers(resolve::terminal(model, &target).prompt.as_ref(), &key);
-    if generation != model.inbox.generation
-        || busy
-        || !(panel || resolve::inline_key(model, &target, &key))
-    {
+    if busy || !resolve::inline_key(model, item, &key) {
         return Command::done();
     }
     let credential = model.session.credential();
@@ -339,9 +388,20 @@ pub(super) fn send_key(
             state: Submission::Pending,
         },
     );
+    key_request(model, request, credential, target, key, true)
+}
+
+fn key_request(
+    model: &Model,
+    request: u64,
+    credential: u64,
+    target: AgentKey,
+    key: String,
+    inline: bool,
+) -> Command<Effect, AppEvent> {
     let fence = Fence {
         request,
-        identity: inbox.identity,
+        identity: model.inbox.identity,
         credential,
     };
     let path = AgentPath {
@@ -357,6 +417,7 @@ pub(super) fn send_key(
             AppEvent::Inbox(Event::KeySent {
                 fence,
                 target,
+                inline,
                 result: Box::new(result),
             })
         },
@@ -369,75 +430,99 @@ pub(super) fn key_sent(
     model: &mut Model,
     fence: Fence,
     target: &AgentKey,
+    inline: bool,
     result: Result<(), RequestFailure<NoError>>,
 ) -> Command<Effect, AppEvent> {
     let current = model.session.credential();
     let inbox = &mut model.inbox;
     let identity = inbox.identity;
-    let Some(write) = inbox
-        .keys
-        .get_mut(target)
-        .filter(|write| fence.identity == identity && write.request == fence.request)
-    else {
+    let state = if inline {
+        inbox
+            .keys
+            .get_mut(target)
+            .filter(|write| fence.identity == identity && write.request == fence.request)
+            .map(|write| (write.credential, &mut write.state))
+    } else {
+        inbox
+            .prompt
+            .key
+            .as_mut()
+            .filter(|write| {
+                fence.identity == identity
+                    && write.request == fence.request
+                    && write.instance.target == *target
+            })
+            .map(|write| (write.credential, &mut write.state))
+    };
+    let Some((sent_with, state)) = state else {
         return Command::done();
     };
     match result {
         Ok(()) => {
-            inbox.keys.remove(target);
+            if inline {
+                inbox.keys.remove(target);
+            } else {
+                inbox.prompt.key = None;
+            }
         }
         Err(failure) => {
             if let Some(refused) = refusal(&failure)
-                && write.credential == current
+                && sent_with == current
             {
                 return session::refused(model, refused);
             }
-            write.state = Submission::Failed(write_failed(&failure, "Could not send the key"));
+            *state = Submission::Failed(write_failed(&failure, "Could not send the key"));
         }
     }
     render()
 }
 
+/// The shown prompt's reply draft. An edit of a prompt that is no longer shown, or of a view
+/// before the prompt's instance changed, changes nothing.
 pub(super) fn edit_reply(
     model: &mut Model,
-    target: AgentKey,
+    target: &AgentKey,
     text: String,
+    generation: u64,
 ) -> Command<Effect, AppEvent> {
-    model.inbox.prompt.replies.insert(target, text);
+    let Some(instance) = shown_prompt(model, target, generation) else {
+        return Command::done();
+    };
+    model.inbox.prompt.replies.insert(instance, text);
     render()
 }
 
 /// Send the reply draft to the shown prompt, with `reply: true`. The draft clears; a failure
-/// restores it unless the owner typed again.
+/// restores it into the same instance's draft, unless the owner typed again.
 pub(super) fn send_reply(
     model: &mut Model,
     target: AgentKey,
     generation: u64,
 ) -> Command<Effect, AppEvent> {
-    let shown = resolve::resolve(model) == Resolved::Prompt(target.clone());
+    let Some(instance) = shown_prompt(model, &target, generation) else {
+        return Command::done();
+    };
     let inbox = &model.inbox;
     let text = inbox
         .prompt
         .replies
-        .get(&target)
+        .get(&instance)
         .filter(|text| !text.trim().is_empty())
         .cloned();
-    let Some(text) = text.filter(|_| {
-        shown
-            && generation == inbox.generation
-            && inbox.prompt.reply.is_none()
-            && resolve::prompt_writable(model, &target)
-    }) else {
+    let Some(text) =
+        text.filter(|_| inbox.prompt.reply.is_none() && resolve::prompt_writable(model, &target))
+    else {
         return Command::done();
     };
     let credential = model.session.credential();
     let inbox = &mut model.inbox;
     let request = inbox.next_request();
-    inbox.prompt.replies.remove(&target);
+    inbox.prompt.replies.remove(&instance);
     inbox.prompt.reply_failure = None;
     inbox.prompt.reply = Some(prompt::ReplyWrite {
         request,
         credential,
-        target: target.clone(),
+        instance,
         text: text.clone(),
     });
     let fence = Fence {
@@ -465,6 +550,8 @@ pub(super) fn send_reply(
     .and(render())
 }
 
+/// The reply of the prompt reply in flight. A failure restores the text and shows its error on
+/// the instance that it was sent to, never on another agent at that pane.
 pub(super) fn reply_sent(
     model: &mut Model,
     fence: Fence,
@@ -475,7 +562,9 @@ pub(super) fn reply_sent(
     let inbox = &mut model.inbox;
     let identity = inbox.identity;
     let Some(reply) = inbox.prompt.reply.take_if(|reply| {
-        fence.identity == identity && reply.request == fence.request && reply.target == *target
+        fence.identity == identity
+            && reply.request == fence.request
+            && reply.instance.target == *target
     }) else {
         return Command::done();
     };
@@ -485,12 +574,16 @@ pub(super) fn reply_sent(
         {
             return session::refused(model, refused);
         }
-        let draft = inbox.prompt.replies.entry(target.clone()).or_default();
+        let draft = inbox
+            .prompt
+            .replies
+            .entry(reply.instance.clone())
+            .or_default();
         if draft.is_empty() {
             *draft = reply.text;
         }
         inbox.prompt.reply_failure = Some((
-            target.clone(),
+            reply.instance,
             write_failed(&failure, "Could not send the reply"),
         ));
     }

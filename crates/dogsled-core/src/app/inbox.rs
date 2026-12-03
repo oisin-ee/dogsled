@@ -12,9 +12,13 @@
 //!
 //! # Writes
 //!
-//! Each write intent carries its target and [`InboxView::generation`], as read from the view
-//! that produced it. Another generation, a busy latch, or a target that is not current, admitted
-//! and confirmed sends nothing. A write is never replayed: a superseded credential's refusal
+//! Each detail write intent carries its target and [`InboxView::generation`], as read from the
+//! view that produced it. The generation moves with the detail, its writability, its current
+//! detail session and the shown prompt, so an intent of a replaced agent at the same pane is
+//! stale. Another generation, a busy latch, or a target that is not current, admitted and
+//! confirmed by its current detail session sends nothing. An unavailable detail session
+//! authorizes no write. A Home inline key is not a detail write: it names its card's first
+//! item, which must still be that card's first item, at the same revision, with that option. A write is never replayed: a superseded credential's refusal
 //! settles it, and only a refusal of the current credential ends the identity. A 409 or 410
 //! closes the question without saying that this client saved it. A transport failure, a 5xx or
 //! an unreadable success is unconfirmed: the draft stays, and the owner checks before sending
@@ -26,8 +30,9 @@
 //!    lead's conversation shown instead of the pending item that the view named.
 //! 2. Select the pane of the shown question or prompt with the app's `Select`, only when it
 //!    changes. Answers stay disabled until that agent's event arrives.
-//! 3. Put [`InboxView::generation`], as read when the owner acted, in each write intent.
-//! 4. A Home inline key sends `SendKey` for its item's host and pane. It does not navigate or
+//! 3. Put [`InboxView::generation`], as read when the owner acted, in each detail write
+//!    intent and reply edit.
+//! 4. A Home inline key sends `InlineKey` with its card's first item. It does not navigate or
 //!    select.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -64,9 +69,7 @@ type Closed = dogsled_contract::endpoints::QuestionClosed;
 #[repr(C)]
 pub enum Event {
     /// What the shell shows in the detail.
-    Observe {
-        demand: Demand,
-    },
+    Observe { demand: Demand },
     /// Choose a single field's option, or toggle a multi field's option.
     Choose {
         question: QuestionKey,
@@ -100,24 +103,23 @@ pub enum Event {
         generation: u64,
     },
     /// "Try again" on a failed question list: the read only.
-    Retry {
-        generation: u64,
-    },
-    /// One key to the target's terminal, from the prompt panel or a Home card.
+    Retry { generation: u64 },
+    /// One key of the shown prompt's panel to its terminal.
     SendKey {
         target: AgentKey,
         key: String,
         generation: u64,
     },
+    /// One option key of a Home card's first item, a terminal prompt.
+    InlineKey { item: ItemKey, key: String },
+    /// The reply draft of the shown prompt.
     EditReply {
         target: AgentKey,
         text: String,
-    },
-    /// Send the reply draft as the answer of the target's terminal prompt.
-    SendReply {
-        target: AgentKey,
         generation: u64,
     },
+    /// Send the reply draft as the answer of the target's terminal prompt.
+    SendReply { target: AgentKey, generation: u64 },
     #[serde(skip)]
     #[facet(skip)]
     ListRead {
@@ -145,6 +147,8 @@ pub enum Event {
         fence: Fence,
         #[facet(opaque)]
         target: AgentKey,
+        #[facet(opaque)]
+        inline: bool,
         #[facet(opaque)]
         result: Box<Result<(), RequestFailure<NoError>>>,
     },
@@ -192,6 +196,15 @@ pub enum Resolution {
 pub struct QuestionKey {
     pub host: String,
     pub id: String,
+}
+
+/// An inbox item as a Home card shows it: its host, pane, ID and revision.
+#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemKey {
+    pub host: String,
+    pub pane: String,
+    pub id: String,
+    pub revision: u64,
 }
 
 /// What the detail shows.
@@ -433,6 +446,7 @@ pub struct PromptView {
     pub keys: Vec<PanelKey>,
     pub reply: String,
     pub reply_write: Submission,
+    /// The panel key of this prompt that is in flight or failed.
     pub key_write: Submission,
     pub writable: bool,
 }
@@ -469,6 +483,7 @@ pub(crate) struct Inbox {
     resolved: BTreeSet<QuestionKey>,
     write: Option<writes::FormWrite>,
     failure: Option<(QuestionKey, RequestError)>,
+    /// Home's inline keys, by target.
     keys: BTreeMap<AgentKey, writes::KeyWrite>,
     prompt: prompt::Prompt,
 }
@@ -576,7 +591,12 @@ pub(crate) fn update(event: Event, model: &mut Model) -> Command<Effect, AppEven
             key,
             generation,
         } => writes::send_key(model, target, key, generation),
-        Event::EditReply { target, text } => writes::edit_reply(model, target, text),
+        Event::InlineKey { item, key } => writes::inline_key(model, &item, key),
+        Event::EditReply {
+            target,
+            text,
+            generation,
+        } => writes::edit_reply(model, &target, text, generation),
         Event::SendReply { target, generation } => writes::send_reply(model, target, generation),
         Event::ListRead {
             fence,
@@ -591,8 +611,9 @@ pub(crate) fn update(event: Event, model: &mut Model) -> Command<Effect, AppEven
         Event::KeySent {
             fence,
             target,
+            inline,
             result,
-        } => writes::key_sent(model, fence, &target, *result),
+        } => writes::key_sent(model, fence, &target, inline, *result),
         Event::ScreenRead {
             fence,
             target,

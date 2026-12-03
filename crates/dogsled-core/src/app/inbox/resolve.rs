@@ -6,7 +6,7 @@ use dogsled_contract::{
     questions::Pending,
 };
 
-use super::{AgentKey, Demand, Entrance, Model, PendingRef, prompt};
+use super::{AgentKey, Demand, Entrance, ItemKey, Model, PendingRef, prompt};
 use crate::live::Freshness;
 
 /// The detail that the demand resolves to now.
@@ -75,12 +75,36 @@ pub(super) fn selected_event<'a>(model: &'a Model, target: &AgentKey) -> Option<
     }
 }
 
+/// The detail session that the selection holds for `target`, available or not. Unknown is
+/// `None`.
+pub(super) fn selected_detail<'a>(
+    model: &'a Model,
+    target: &AgentKey,
+) -> Option<&'a DetailSession> {
+    model
+        .live
+        .selection
+        .session
+        .as_ref()
+        .filter(|_| selected(model, target))
+}
+
 /// The detail session of `target`, if it is selected and its session is known.
 pub(super) fn selected_session<'a>(model: &'a Model, target: &AgentKey) -> Option<&'a str> {
-    match &model.live.selection.session {
-        Some(DetailSession::Available(session)) if selected(model, target) => Some(session),
+    match selected_detail(model, target) {
+        Some(DetailSession::Available(session)) => Some(session),
         _ => None,
     }
+}
+
+/// The current detail session of `target`, which alone authorizes a write: `target` is
+/// selected, its newest event names an available session, and the selection holds that same
+/// session (`web/src/agent_view.rs:747–761`). An unavailable session authorizes nothing.
+pub(super) fn detail_session<'a>(model: &'a Model, target: &AgentKey) -> Option<&'a str> {
+    let DetailSession::Available(session) = &selected_event(model, target)?.session else {
+        return None;
+    };
+    (selected_session(model, target) == Some(session.as_str())).then_some(session.as_str())
 }
 
 pub(super) fn terminal(model: &Model, target: &AgentKey) -> prompt::Terminal {
@@ -198,14 +222,15 @@ pub(super) fn find<'a>(model: &'a Model, wanted: &Wanted) -> Option<&'a Pending>
     })
 }
 
-/// The confirmed list holds no wanted question.
+/// The confirmed list holds no wanted question. Loading, a delay or a failure is not
+/// absence.
 fn confirmed_none(model: &Model, wanted: &Wanted) -> bool {
-    model
-        .inbox
-        .list
-        .as_ref()
-        .is_some_and(|list| list.key.host == wanted.host && list.confirmed)
-        && find(model, wanted).is_none()
+    model.inbox.list.as_ref().is_some_and(|list| {
+        list.key.host == wanted.host
+            && list.confirmed
+            && list.request.is_none()
+            && list.error.is_none()
+    }) && find(model, wanted).is_none()
 }
 
 /// A lead's own pending work, in main's order: a review, its first question, its terminal
@@ -238,14 +263,17 @@ pub(super) fn resolve(model: &Model) -> Resolved {
         Demand::Lead(target) => automatic(model, target),
         Demand::Question { host, id, pane } => {
             let pane = pane.clone().or_else(|| known_pane(model, host, id));
-            if !settled(model, host, id) {
-                return Resolved::Question(Wanted {
-                    host: host.clone(),
-                    pane,
-                    id: Some(id.clone()),
-                });
+            let wanted = Wanted {
+                host: host.clone(),
+                pane: pane.clone(),
+                id: Some(id.clone()),
+            };
+            // Settled here, or closed elsewhere as a confirmed list says: the pane's review,
+            // its next question or its prompt takes its place (`web/src/agent_view.rs:1572–1604`).
+            let settled = settled(model, host, id);
+            if !settled && (pane.is_none() || !confirmed_none(model, &wanted)) {
+                return Resolved::Question(wanted);
             }
-            // Settled here: the next request of its pane, or the conversation, takes its place.
             pane.map_or(Resolved::None, |pane| {
                 automatic(
                     model,
@@ -291,14 +319,22 @@ pub(super) fn reference(model: &Model, resolved: &Resolved) -> Option<PendingRef
 }
 
 /// An answer or a rejection may go: admitted, current lanes, a reachable host without an
-/// inbox gap, the agent in the inventory and selected with an event, and a confirmed list.
+/// inbox gap, the agent in the inventory with a current detail session, and a list that
+/// this session confirmed in this read window.
 pub(super) fn form_writable(model: &Model, pending: &Pending) -> bool {
     let target = AgentKey {
         host: pending.host.clone(),
         pane: pending.pane.clone(),
     };
-    let confirmed = model.inbox.list.as_ref().is_some_and(|list| {
+    let Some(session) = detail_session(model, &target) else {
+        return false;
+    };
+    let inbox = &model.inbox;
+    let confirmed = inbox.list.as_ref().is_some_and(|list| {
         list.key.host == pending.host
+            && list.key.pane.as_deref() == Some(pending.pane.as_str())
+            && list.key.window == inbox.window
+            && list.key.session == Some(DetailSession::Available(session.to_owned()))
             && list.confirmed
             && list.request.is_none()
             && list.error.is_none()
@@ -308,30 +344,54 @@ pub(super) fn form_writable(model: &Model, pending: &Pending) -> bool {
         && reachable(model, &pending.host)
         && !host_gap(model, &pending.host)
         && inventory(model, &target).is_some()
-        && selected_event(model, &target).is_some()
         && confirmed
 }
 
-/// A key or a reply may go to the shown prompt.
+/// A panel key or a reply may go to the shown prompt: the agent is blocked, in the inventory,
+/// and its detail session is current.
 pub(super) fn prompt_writable(model: &Model, target: &AgentKey) -> bool {
     admitted(model)
         && reachable(model, &target.host)
         && inventory(model, target).is_some()
-        && selected_event(model, target).is_some()
+        && detail_session(model, target).is_some()
         && terminal(model, target).blocked
 }
 
-/// A Home card's inline key: the item is still a prompt of `target`, its agent still
-/// publishes exactly this option, and the key is allowed.
-pub(super) fn inline_key(model: &Model, target: &AgentKey, key: &str) -> bool {
-    admitted(model)
-        && inbox_current(model)
-        && reachable(model, &target.host)
-        && prompt::allowed_key(key)
-        && items(model)
+/// A Home card's inline key: `item` is still the first item of a shown card, a prompt that
+/// the inbox publishes at this revision, and its agent still publishes exactly this allowed
+/// option (`web/src/app.rs:1141–1153,1187–1205`). Another prompt at that pane is not it.
+pub(super) fn inline_key(model: &Model, item: &ItemKey, key: &str) -> bool {
+    let target = AgentKey {
+        host: item.host.clone(),
+        pane: item.pane.clone(),
+    };
+    let same = |host: &str, pane: &str, id: &str, revision: u64| {
+        host == item.host && pane == item.pane && id == item.id && revision == item.revision
+    };
+    let primary = model.home.needs().iter().any(|card| {
+        card.items.first().is_some_and(|first| {
+            first.kind == crate::app::home::NeedKind::Prompt
+                && same(&first.host, &first.pane, &first.id, first.revision)
+        }) && card
+            .keys
             .iter()
-            .any(|item| item.kind == InboxKind::Prompt && at(item, target))
-        && inventory(model, target)
+            .any(|offered| offered.allowed && offered.key == key)
+    });
+    primary
+        && admitted(model)
+        && inbox_current(model)
+        && reachable(model, &item.host)
+        && prompt::allowed_key(key)
+        && items(model).iter().any(|published| {
+            published.kind == InboxKind::Prompt
+                && same(
+                    &published.host,
+                    &published.pane,
+                    &published.id,
+                    published.revision,
+                )
+        })
+        && inventory(model, &target)
             .and_then(|agent| agent.blocked.as_ref())
             .is_some_and(|prompt| prompt.options.iter().any(|option| option.key == key))
 }

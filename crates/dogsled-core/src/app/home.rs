@@ -487,6 +487,14 @@ impl Home {
         self.projection.clone()
     }
 
+    /// The shown cards: empty while the list is not observed.
+    pub(crate) fn needs(&self) -> &[NeedCard] {
+        self.projection
+            .list
+            .as_ref()
+            .map_or(&[], |list| list.needs.as_slice())
+    }
+
     /// The clock now, at an accepted inbox: its items' ages count from here.
     pub(crate) const fn inbox_received(&mut self) {
         self.inbox_received_ms = self.now_ms;
