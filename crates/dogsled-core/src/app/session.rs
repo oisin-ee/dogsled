@@ -80,7 +80,7 @@ use dogsled_contract::{BoardView, GetBoard, NoError};
 use facet::Facet;
 use serde::{Deserialize, Serialize};
 
-use super::{BoardRegion, Effect, Event, Model, SignInOutcome, home, render, show_board};
+use super::{BoardRegion, Effect, Event, Model, SignInOutcome, home, inbox, render, show_board};
 use crate::{
     AuthOperation, AuthResult,
     api_request::{self, ObservationStamp},
@@ -222,13 +222,14 @@ impl Session {
     }
 }
 
-/// Clear every private projection of the current identity, Home's included, and stop the
-/// live stream.
+/// Clear every private projection of the current identity, Home's and the inbox's included,
+/// and stop the live stream. The inbox forgets its forms, drafts and outstanding work.
 fn clear(model: &mut Model) -> Command<Effect, Event> {
     model.session.forget();
     model.board = BoardRegion::default();
     let command = live::reset(model);
     home::clear(&mut model.home);
+    inbox::clear(&mut model.inbox);
     home::project(model);
     command
 }

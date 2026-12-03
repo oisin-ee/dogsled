@@ -107,6 +107,73 @@ where
     )
 }
 
+/// A declared failure that `dogsled web` reports by its status alone, with no envelope.
+pub(crate) trait StatusDeclared: dogsled_contract::EndpointError + Sized {
+    fn from_status(status: u16) -> Option<Self>;
+}
+
+impl StatusDeclared for NoError {
+    fn from_status(_: u16) -> Option<Self> {
+        None
+    }
+}
+
+impl StatusDeclared for endpoints::QuestionClosed {
+    fn from_status(status: u16) -> Option<Self> {
+        Self::from_status(status)
+    }
+}
+
+/// Send an owner write, or an unstamped owner read, to `dogsled web`. Its body is never
+/// read on failure, and the status classifies it before any collapse: 401 is signed out,
+/// 403 denied, a status that the endpoint declares (409 or 410 of an answer or a
+/// rejection) is that case, 404 not found, any other 4xx a refusal (`BadInput`: nothing was
+/// applied), and any other status unavailable. A write that ends unavailable, in transport,
+/// or with an unexpected or unreadable success did not prove whether it applied. The path
+/// parameters are percent-encoded.
+pub(crate) fn portal_write<E, Ef, Ev>(
+    origin: &str,
+    token: Option<&str>,
+    path: &E::Path,
+    body: &E::Body,
+    receive: impl FnOnce(ResultFor<E>) -> Ev + Send + 'static,
+) -> Command<Ef, Ev>
+where
+    E: Endpoint<Query = ()> + 'static,
+    E::Path: Serialize,
+    E::Body: Serialize,
+    E::Response: DeserializeOwned + Send + 'static,
+    E::Error: StatusDeclared + std::fmt::Debug + Send + 'static,
+    Ef: Send + From<crux_core::Request<HttpRequest>> + Unpin + 'static,
+    Ev: Send + Unpin + 'static,
+{
+    send::<E, (), Ef, Ev>(
+        origin,
+        token,
+        path,
+        &(),
+        body,
+        write_failure::<E::Error>,
+        |_| Ok(()),
+        move |result| receive(result.map(|(response, ())| response)),
+    )
+}
+
+fn write_failure<D: StatusDeclared>(error: crux_http::HttpError) -> RequestFailure<D> {
+    let empty = String::new;
+    match error.code() {
+        None => RequestFailure::from(error),
+        Some(401) => RequestFailure::SignedOut { message: empty() },
+        Some(403) => RequestFailure::Denied { message: empty() },
+        Some(code) => match D::from_status(code) {
+            Some(declared) => RequestFailure::Declared(declared),
+            None if code == 404 => RequestFailure::NotFound,
+            None if (400..500).contains(&code) => RequestFailure::BadInput { message: empty() },
+            None => RequestFailure::Unavailable { message: empty() },
+        },
+    }
+}
+
 fn portal_failure(error: crux_http::HttpError) -> RequestFailure<NoError> {
     match error.code() {
         None => RequestFailure::from(error),

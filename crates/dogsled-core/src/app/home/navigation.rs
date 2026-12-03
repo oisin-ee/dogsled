@@ -18,38 +18,10 @@ use super::{
     NeedKind, NeedsBadge, Notice, NoticeKind, Pip, Progress, PromptKey, ReceiptKey, Reply,
     RepoSection, Unread, age_label,
 };
-use crate::{app::AgentKey, live::Freshness};
-
-/// The keys that `dogsled web` sends to a terminal prompt (`apps/dogsled/src/web/agents.rs`).
-const ALLOWED_KEYS: &[&str] = &[
-    "enter",
-    "esc",
-    "tab",
-    "space",
-    "backspace",
-    "delete",
-    "ctrl+c",
-    "up",
-    "down",
-    "left",
-    "right",
-    "home",
-    "end",
-    "pageup",
-    "pagedown",
-    "y",
-    "n",
-    "1",
-    "2",
-    "3",
-    "4",
-    "5",
-    "6",
-    "7",
-    "8",
-    "9",
-    "0",
-];
+use crate::{
+    app::{AgentKey, inbox::allowed_key},
+    live::Freshness,
+};
 
 type Address<'a> = (&'a str, &'a str);
 
@@ -575,8 +547,7 @@ impl<'a> Context<'a> {
                     .map(|option| PromptKey {
                         key: option.key.clone(),
                         label: option.label.clone(),
-                        allowed: reachable
-                            && ALLOWED_KEYS.contains(&option.key.to_ascii_lowercase().as_str()),
+                        allowed: reachable && allowed_key(&option.key),
                     })
                     .collect()
             })
