@@ -1057,4 +1057,10 @@ proto run moon -- run workspace:bootstrap
 proto run moon -- run dev
 ```
 
-Press Ctrl-C to stop the stack and keep its data. `proto run moon -- run dev-reset` deletes this checkout's development and test data. Native development, the brand guide, and the template's checks are in [AGENTS.md](AGENTS.md), [brand/README.md](brand/README.md), [apps/ios/README.md](apps/ios/README.md), and [apps/android/README.md](apps/android/README.md).
+Press Ctrl-C to stop the stack and keep its data. `proto run moon -- run dev-reset` deletes this checkout's development and test data.
+
+### Dev stack
+
+`moon run dev` also runs a disposable Dogsled publication: a private Herdr, the checkout's `target/debug/dogsled serve`, and `dogsled web` with its gateway entrance. `scripts/dev-dogsled.sh` gives them an empty HOME, a private Herdr socket, and the ledger and policy in `target/dev-serve/<stack>/`, with no variable of the caller's Herdr or SSH agent. They never read the operator's Dogsled state or reach the operator's Herdr. The stack removes these files when it stops.
+
+The front door is `http://127.0.0.1:$DOGSLED_AUTH_PORT` (`RELEASE_APP_URL` in `.dev-environment/.env`): Auth at `/auth/v1`, and the API at every other path. The API forwards the owner's `/api` requests and `/` to that `dogsled web`, so the front door serves the release-built shell. Sign in as `owner@example.test` and open the sign-in link of its mail in Mailpit (`MAILPIT_URL`). Every other account gets 403. The Portless address of `dx serve` is the hot-reload screen. Native development, the brand guide, and the template's checks are in [AGENTS.md](AGENTS.md), [brand/README.md](brand/README.md), [apps/ios/README.md](apps/ios/README.md), and [apps/android/README.md](apps/android/README.md).

@@ -287,19 +287,28 @@ tasks:
       - dev-keys
     preset: utility
   # The web app reads the brand tokens. The native dev tasks also build them
-  # through their own dependencies.
+  # through their own dependencies. scripts/dev-dogsled.sh runs `dev-stack up`
+  # without the caller's Herdr identity and SSH agent.
   dev:
-    command: pnpm exec dev-stack up
+    command: bash scripts/dev-dogsled.sh up
     deps: [brand:tokens]
     preset: server
   dev-android:
-    command: pnpm exec dev-stack up android
+    command: bash scripts/dev-dogsled.sh up android
     deps: [brand:tokens]
     preset: server
   dev-ios:
-    command: pnpm exec dev-stack up ios
+    command: bash scripts/dev-dogsled.sh up ios
     deps: [brand:tokens]
     preset: server
+  # The checkout's dogsled binary for the stack's own publication
+  # (process-compose.yaml), built after both bundles that it embeds.
+  dev-dogsled:
+    command: cargo build --locked -p dogsled
+    deps: [portal-bundles]
+    options:
+      cache: false
+      runInCI: false
   dev-reset:
     command: pnpm exec dev-stack reset
     deps: [install]
