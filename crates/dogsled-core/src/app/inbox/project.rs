@@ -28,6 +28,7 @@ pub(super) fn view(model: &Model) -> InboxView {
                 state: write.state.clone(),
             })
             .collect(),
+        attachments: super::media::view(model),
     };
     match resolve::resolve(model) {
         Resolved::None => {}

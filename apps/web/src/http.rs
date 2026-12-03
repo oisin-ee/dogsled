@@ -1,5 +1,5 @@
 //! The shell side of the core's HTTP effect. The core gets the status, the three
-//! observation headers and the body bytes; it decides what they mean.
+//! observation headers, the content type and the body bytes; it decides what they mean.
 use std::future::Future;
 
 use crux_http::{
@@ -13,11 +13,13 @@ use crate::shell::{Either, deadline, race, until};
 /// The bound of one request, the body included (session duty 6).
 const REQUEST_MS: u64 = 30_000;
 
-/// The headers that stamp a projection read (`dogsled_contract::endpoints`).
-const OBSERVATION: [&str; 3] = [
+/// The headers that the core reads: the three that stamp a projection read
+/// (`dogsled_contract::endpoints`), and the type of an attachment's bytes.
+const HEADERS: [&str; 4] = [
     "x-observation-version",
     "x-observation-epoch",
     "x-observation-revision",
+    "content-type",
 ];
 
 /// Sends the request once. A completed exchange is `Ok` whatever its status. A blocked
@@ -56,7 +58,7 @@ async fn exchange(
     }
     let response = builder.send().await.map_err(transport)?;
     let status = response.status().as_u16();
-    let headers = OBSERVATION
+    let headers = HEADERS
         .iter()
         .filter_map(|name| {
             let value = response.headers().get(*name)?;

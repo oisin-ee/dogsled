@@ -427,6 +427,18 @@ fn content(content: &Value) -> ContentView {
 /// The attachment prefix of a producer's image: the owning host serves it.
 const ATTACHMENT_PREFIX: &str = "/api/attachments/";
 
+/// The names of the host attachments that a form's image media show, in field order.
+pub(super) fn attachments(pending: &Pending) -> impl Iterator<Item = &str> {
+    pending
+        .questions
+        .questions
+        .iter()
+        .filter_map(|question| match question.media.as_ref()? {
+            Media::Image { src, .. } => src.strip_prefix(ATTACHMENT_PREFIX),
+            _ => None,
+        })
+}
+
 fn media_view(host: &str, media: &Media) -> MediaView {
     match media {
         Media::Image {

@@ -34,6 +34,9 @@
 //!    intent and reply edit.
 //! 4. A Home inline key sends `InlineKey` with its card's first item. It does not navigate or
 //!    select.
+//! 5. An image of the shown form that its host serves sends `ShowAttachment` once. The shell
+//!    makes an object URL from the bytes of [`InboxView::attachments`] and revokes it when the
+//!    attachment leaves the view. No bearer goes into a URL or the markup.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -53,12 +56,14 @@ use crate::{
 };
 
 mod form;
+mod media;
 mod project;
 mod prompt;
 mod reads;
 mod resolve;
 mod writes;
 
+pub use media::{AttachmentState, AttachmentView, Bytes};
 pub(crate) use prompt::allowed_key;
 pub(crate) use reads::sync;
 
@@ -120,6 +125,18 @@ pub enum Event {
     },
     /// Send the reply draft as the answer of the target's terminal prompt.
     SendReply { target: AgentKey, generation: u64 },
+    /// Read one host attachment that an image of the shown form names, for display.
+    ShowAttachment { attachment: AttachmentKey },
+    #[serde(skip)]
+    #[facet(skip)]
+    AttachmentRead {
+        #[facet(opaque)]
+        fence: Fence,
+        #[facet(opaque)]
+        key: AttachmentKey,
+        #[facet(opaque)]
+        fetched: Box<media::Fetched>,
+    },
     #[serde(skip)]
     #[facet(skip)]
     ListRead {
@@ -198,6 +215,13 @@ pub struct QuestionKey {
     pub id: String,
 }
 
+/// A host attachment of one question's form, by its file name.
+#[derive(Facet, Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct AttachmentKey {
+    pub question: QuestionKey,
+    pub name: String,
+}
+
 /// An inbox item as a Home card shows it: its host, pane, ID and revision.
 #[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemKey {
@@ -263,6 +287,8 @@ pub struct InboxView {
     pub prompt: Option<PromptView>,
     /// The inline keys that are in flight or failed, by target.
     pub keys: Vec<KeyFeedback>,
+    /// The host attachments of the shown form that the shell asked for.
+    pub attachments: Vec<AttachmentView>,
 }
 
 #[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -486,6 +512,7 @@ pub(crate) struct Inbox {
     /// Home's inline keys, by target.
     keys: BTreeMap<AgentKey, writes::KeyWrite>,
     prompt: prompt::Prompt,
+    media: media::Media,
 }
 
 impl Inbox {
@@ -598,6 +625,12 @@ pub(crate) fn update(event: Event, model: &mut Model) -> Command<Effect, AppEven
             generation,
         } => writes::edit_reply(model, &target, text, generation),
         Event::SendReply { target, generation } => writes::send_reply(model, target, generation),
+        Event::ShowAttachment { attachment } => media::show(model, attachment),
+        Event::AttachmentRead {
+            fence,
+            key,
+            fetched,
+        } => media::read_done(model, fence, &key, *fetched),
         Event::ListRead {
             fence,
             window,

@@ -3,9 +3,16 @@
 //! item's typed destination. Each later item is its own link.
 use dioxus::prelude::*;
 
-use dogsled_core::app::home::{Ending, NeedCard, NeedItem, NeedKind, NeedsBadge, Notice};
+use dogsled_core::{
+    app::{
+        AgentKey, Event,
+        home::{Ending, NeedCard, NeedItem, NeedKind, NeedsBadge, Notice},
+        inbox::{Event as InboxEvent, ItemKey},
+    },
+    region::Submission,
+};
 
-use super::{Alert, AutoBadge, EndGlyph, UnreadDot};
+use super::{Alert, AutoBadge, EndGlyph, UnreadDot, use_screen};
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::sidebar::{
@@ -130,6 +137,29 @@ fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route
         .is_some_and(|current| card.items.iter().any(|item| &target(item) == current));
     let summary = format!("{} · {}: {}", card.title, kind_label(kind), item.title);
     let primary = target(&item);
+    let screen = use_screen();
+    // The core's feedback on this item's inline key: in flight, or failed with its words.
+    let agent = AgentKey {
+        host: item.host.clone(),
+        pane: item.pane.clone(),
+    };
+    let key_state = screen
+        .inbox
+        .keys
+        .read()
+        .iter()
+        .find(|feedback| feedback.target == agent)
+        .map(|feedback| feedback.state.clone());
+    let busy = key_state == Some(Submission::Pending);
+    let key_error = key_state
+        .as_ref()
+        .and_then(crate::inbox::form::failure_text);
+    let item_key = ItemKey {
+        host: item.host.clone(),
+        pane: item.pane.clone(),
+        id: item.id.clone(),
+        revision: item.revision,
+    };
     let keys: Vec<_> = card
         .keys
         .iter()
@@ -164,15 +194,24 @@ fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route
                 },
             }
             if kind == NeedKind::Prompt && !keys.is_empty() {
-                // The key write comes with the prompt unit; the keys show what the prompt offers.
+                // A key goes to the card's first item, through the core; it does not open it.
                 div { class: "inbox-keys",
                     for option in keys {
                         Button { key: "{option.key}", variant: ButtonVariant::Secondary, r#type: "button",
-                            disabled: true, title: "{option.label}", aria_label: "{option.label}",
+                            disabled: busy, title: "{option.label}", aria_label: "{option.label}",
+                            onclick: {
+                                let item = item_key.clone();
+                                let key = option.key.clone();
+                                move |_| {
+                                    if busy { return; }
+                                    screen.send(Event::Inbox(InboxEvent::InlineKey { item: item.clone(), key: key.clone() }));
+                                }
+                            },
                             "{option.key}"
                         }
                     }
                 }
+                if let Some(message) = key_error { Alert { "{message}" } }
             }
             for extra in card.items.iter().skip(1) {
                 {
