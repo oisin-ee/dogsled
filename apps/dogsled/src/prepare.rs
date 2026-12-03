@@ -1493,28 +1493,24 @@ fn local_guarded(
             ),
         );
     }
-    // Preflight, after the existing-branch refusal and before any new hold, worktree, or
-    // branch. A base this clone has not fetched is fetched once, so a branch pushed after
-    // the clone resolves. Nothing else moves: no other ref, and no local branch.
+    // After the existing-branch refusal, fetch an origin branch before resolving the base
+    // for each preparation. The explicit destination also works in a single-branch clone.
+    // Report fetch execution errors and deadlines directly. A non-zero exit refuses the
+    // base even if an older ref exists. Other bases resolve locally without a fetch.
     if !has_branch && let Some(base) = base {
-        let mut resolved = resolve_base(shell, checkout, base)?;
-        if !resolved && let Some(remote) = remote_branch(base) {
-            // One bounded fetch of that one remote branch, into its own remote-tracking ref
-            // whatever the clone's configured refspec. The destination is named, so a
-            // single-branch clone resolves the base too.
-            // A fetch that cannot run, or that exceeds its budget, is a failure of the
-            // fetch itself and is reported as itself. A fetch that runs and exits non-zero
-            // leaves the base unresolved, and the refusal below names it.
+        let fetched = if let Some(remote) = remote_branch(base) {
             let refspec = format!("+refs/heads/{remote}:refs/remotes/origin/{remote}");
             check_effect(ledger, request_id)?;
             git(
                 checkout,
                 &["fetch", "--no-tags", "--", "origin", refspec.as_str()],
             )
-            .run(shell)?;
-            resolved = resolve_base(shell, checkout, base)?;
-        }
-        if !resolved {
+            .run(shell)?
+            .ok()
+        } else {
+            true
+        };
+        if !fetched || !resolve_base(shell, checkout, base)? {
             return Err(
                 Error::Invalid("requested base unavailable on this host".into()).with_diagnostic(
                     Diagnostic::new(
@@ -2062,14 +2058,6 @@ mod tests {
         fake.on(&git("worktree list --porcelain"), "");
         fake.on_output(
             &git("show-ref --verify --quiet refs/heads/worker"),
-            crate::shell::Output {
-                status: 1,
-                stdout: String::new(),
-                stderr: String::new(),
-            },
-        );
-        fake.on_output(
-            &git("rev-parse --verify --end-of-options origin/feature^{commit}"),
             crate::shell::Output {
                 status: 1,
                 stdout: String::new(),

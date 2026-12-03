@@ -847,6 +847,8 @@ With `--branch`, `place`, `agent`, and `run` use the branch's worktree on the se
 
 1. Dogsled refuses an invalid branch name, `--base` for a branch that exists, a branch checked out in the main checkout, and a worktree that has another lock. It needs a reachable Herdr server.
 2. A branch that has a worktree reuses it without `setup`. Otherwise `git worktree add` makes `<dir>/<branch>` with each `/` as `-`. A new branch starts from `--base`, else the remote default branch's local name (else `main`).
+   For each preparation with an `origin/<branch>` base, Dogsled fetches that branch before it resolves the base.
+   If the fetch fails, Dogsled refuses preparation instead of using a cached ref.
 3. The worktree is locked with the reason `agent:worktree`. The lock marks it as agent-owned, and `git worktree remove` refuses it until close or prune unlocks it.
 4. `setup` runs in a new worktree. If a command fails, dogsled removes the new worktree and the branch it made, and placement fails. The reservation stays.
 5. `herdr worktree open --no-focus` opens the worktree as a Herdr workspace linked to the repository. When the main checkout had no open workspace, Herdr opens one as the anchor, and dogsled records its id in the Git common directory as `agent-worktree-anchor`. A workspace that already showed the worktree may belong to a running child, so that is an error.
@@ -862,7 +864,6 @@ The object contains the operation, a stable cause code, validated context, and a
 Known causes include an unavailable base, an existing branch with `--base`, an occupied workspace, a checkout identity mismatch, and clone or setup failure.
 Admission records, failed tickets, unit responses, and owner notifications retain the safe cause.
 Unknown or malformed peer diagnostics state why Dogsled withheld the detail. Host-health summaries remain categorical.
-A missing-base check never fetches commits or changes branches or worktrees.
 After a fresh clone, dogsled checks mise configuration. If mise reports missing trust, dogsled trusts only that new checkout's configuration.
 For peers, a checkout under the local home maps to the same relative path under the peer's home.
 The peer reads its own host policy.
