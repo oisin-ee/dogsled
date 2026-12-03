@@ -137,8 +137,17 @@ impl Http {
         (Self { reader }, status, headers)
     }
 
-    fn json(mut self, headers: &BTreeMap<String, String>) -> Value {
-        let bytes = if headers
+    fn json(self, headers: &BTreeMap<String, String>) -> Value {
+        let bytes = self.body(headers);
+        if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        }
+    }
+
+    fn body(mut self, headers: &BTreeMap<String, String>) -> Vec<u8> {
+        if headers
             .get("transfer-encoding")
             .is_some_and(|value| value == "chunked")
         {
@@ -156,11 +165,6 @@ impl Http {
             let mut bytes = vec![0; length];
             self.reader.read_exact(&mut bytes).unwrap();
             bytes
-        };
-        if bytes.is_empty() {
-            Value::Null
-        } else {
-            serde_json::from_slice(&bytes).unwrap()
         }
     }
 
@@ -1008,6 +1012,38 @@ fn gateway_requires_the_portal_token_for_http_and_upgrades() {
     };
     assert_eq!(upgrade(None), 401);
     assert_eq!(upgrade(Some(&token)), 101);
+
+    // Each entrance serves its own bundle, byte for byte as the build wrote it:
+    // the page, and the hashed script the page loads.
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let loopback = workspace.join("web/public");
+    let shell = workspace.join("target/dx/dogsled-web/release/web/public");
+    let index = |bundle: &Path| fs::read(bundle.join("index.html")).unwrap();
+    assert_ne!(index(&loopback), index(&shell));
+    for (port, token, bundle) in [
+        (portal.port, None, &loopback),
+        (gateway, Some(token.as_str()), &shell),
+    ] {
+        let script = page_script(&index(bundle));
+        assert!(script.contains("-dxh"), "{script} carries a content hash");
+        let file = bundle.join(script.trim_start_matches('/').trim_start_matches("./"));
+        for (path, file) in [("/", bundle.join("index.html")), (script.as_str(), file)] {
+            let (http, status, headers) = Http::request_with_token(port, "GET", path, token);
+            assert_eq!(status, 200, "{path} on port {port}");
+            assert_eq!(http.body(&headers), fs::read(&file).unwrap(), "{path}");
+        }
+    }
+}
+
+/// The path of the script a bundle's page loads, such as
+/// `/./assets/web-dxhc0b87d56cd4e880.js`.
+fn page_script(page: &[u8]) -> String {
+    let page = String::from_utf8_lossy(page);
+    let marker = "src=\"";
+    let start = page.find("<script").unwrap();
+    let from = start + page[start..].find(marker).unwrap() + marker.len();
+    let to = from + page[from..].find('"').unwrap();
+    page[from..to].to_owned()
 }
 
 #[test]

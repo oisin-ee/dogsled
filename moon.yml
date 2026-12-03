@@ -108,10 +108,10 @@ tasks:
     command: cargo test -p dogsled
     description: Run the Rust unit and integration tests.
     # Heavy: CI and `check` run it before merge and release, not the commit hook.
-    # The asset tests read the embedded web bundle, so the bundle must exist
+    # The asset tests read the embedded web bundles, so both bundles must exist
     # before the tests run.
     deps:
-      - web-build
+      - portal-bundles
     inputs:
       - "apps/dogsled/src/**/*"
       - "apps/dogsled/tests/**/*"
@@ -121,12 +121,13 @@ tasks:
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - "web/public/**/*"
+      - "target/dx/dogsled-web/release/web/public/**/*"
   # The two halves of `test`. A CI runner too slow for the whole suite runs one each.
   test-shard-1:
     command: sh scripts/test-shard.sh 1
     description: Run the first half of the Rust tests.
     deps:
-      - web-build
+      - portal-bundles
     inputs:
       - "scripts/test-shard.sh"
       - "apps/dogsled/src/**/*"
@@ -137,11 +138,12 @@ tasks:
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - "web/public/**/*"
+      - "target/dx/dogsled-web/release/web/public/**/*"
   test-shard-2:
     command: sh scripts/test-shard.sh 2
     description: Run the second half of the Rust tests.
     deps:
-      - web-build
+      - portal-bundles
     inputs:
       - "scripts/test-shard.sh"
       - "apps/dogsled/src/**/*"
@@ -152,6 +154,7 @@ tasks:
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - "web/public/**/*"
+      - "target/dx/dogsled-web/release/web/public/**/*"
   # The old portal is its own Cargo workspace in web/ (Dioxus 0.7.10) until
   # apps/web replaces it, so its tasks name its manifest or run in its folder.
   web-lint:
@@ -176,6 +179,16 @@ tasks:
       - "rust-toolchain.toml"
     outputs:
       - "web/public"
+  # The dogsled binary embeds two bundles: the old portal of web/public for the
+  # loopback entrance, and the apps/web shell for the gateway entrance
+  # (apps/dogsled/src/web/assets.rs). Every task that compiles the binary
+  # depends on this one. The release bundle leaves WEB_API_URL, WEB_AUTH_URL
+  # and WEB_SUPABASE_PUBLISHABLE_KEY unset, so the shell uses its page's origin.
+  portal-bundles:
+    description: Build both portal bundles that the dogsled binary embeds.
+    deps:
+      - web-build
+      - web:build
   typecheck:
     command: pnpm --dir packages/pi-dogsled run --silent typecheck
     description: Typecheck the Pi extension.
