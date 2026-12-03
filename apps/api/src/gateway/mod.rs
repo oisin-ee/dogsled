@@ -17,6 +17,8 @@
 //!   until a place is free.
 //! - Anonymous replies show which method-and-path shapes exist (401 or 405
 //!   against 404). They never show whether a host, a review or an owner exists.
+//! - `Open` frames that arrive while an upstream write is blocked collapse to
+//!   the newest one, so an intermediate selection can be skipped.
 
 pub mod http;
 mod live;
@@ -154,12 +156,20 @@ pub struct Entrance(SocketAddr);
 impl Entrance {
     /// An IPv4 `a.b.c.d:port`, or a bracketed IPv6 address with a port. The
     /// port is not zero. A host name, a scheme, a path or any other text is
-    /// refused.
-    pub fn parse(text: &str) -> Option<Self> {
-        text.parse::<SocketAddr>()
+    /// refused, and so is an IPv6 zone (`%scope`): a URL cannot carry it, so
+    /// the HTTP client could not dial it. The error says what is wrong.
+    pub fn parse(text: &str) -> Result<Self, &'static str> {
+        let address = text
+            .parse::<SocketAddr>()
             .ok()
             .filter(|address| address.port() != 0)
-            .map(Self)
+            .ok_or("must be an IP address and a port")?;
+        if let SocketAddr::V6(address) = address
+            && address.scope_id() != 0
+        {
+            return Err("must not name an IPv6 zone (scope id)");
+        }
+        Ok(Self(address))
     }
 
     /// The origin of the HTTP entrance, without a trailing slash.
@@ -207,9 +217,9 @@ impl Gateway {
             return Err(missing("owners"));
         }
         let entrance = text("entrance")?;
-        let entrance = Entrance::parse(entrance).ok_or_else(|| {
+        let entrance = Entrance::parse(entrance).map_err(|reason| {
             loco_rs::Error::Message(format!(
-                "settings.gateway.entrance must be an IP address and a port, not {entrance:?}"
+                "settings.gateway.entrance {reason}, not {entrance:?}"
             ))
         })?;
         let token_path = Path::new(text("token_path")?);
@@ -370,23 +380,44 @@ pub async fn fallback(
 mod tests {
     use super::*;
 
-    #[test]
-    fn an_entrance_with_slashes_stops_the_start() {
-        let token = std::env::temp_dir().join(format!("gw-entrance-{}", std::process::id()));
+    /// Start a gateway to `entrance`, with a portal token file named `file`.
+    fn start(entrance: &str, file: &str) -> loco_rs::Result<Gateway> {
+        // The app installs it at boot (`app.rs`); a started gateway needs it.
+        drop(rustls::crypto::ring::default_provider().install_default());
+        let token = std::env::temp_dir().join(format!("{file}-{}", std::process::id()));
         std::fs::write(&token, "test-portal-token\n").unwrap();
         let loaded = Gateway::load(Some(&serde_json::json!({
             "gateway": {
                 "owners": ["owner@example.test"],
-                "entrance": "//localhost:7465",
+                "entrance": entrance,
                 "token_path": token,
             }
         })));
         std::fs::remove_file(&token).unwrap();
-        let Err(error) = loaded else {
+        loaded
+    }
+
+    #[test]
+    fn an_entrance_with_slashes_stops_the_start() {
+        let Err(error) = start("//localhost:7465", "gw-entrance") else {
             panic!("the gateway started with entrance //localhost:7465");
         };
         assert!(
             error.to_string().contains("settings.gateway.entrance"),
+            "{error}"
+        );
+    }
+
+    /// A URL cannot carry an IPv6 zone, so the HTTP client could not dial it.
+    #[test]
+    fn a_scoped_entrance_stops_the_start() {
+        let Err(error) = start("[fe80::1%2]:7465", "gw-scoped") else {
+            panic!("the gateway started with entrance [fe80::1%2]:7465");
+        };
+        assert!(
+            error
+                .to_string()
+                .contains("settings.gateway.entrance must not name an IPv6 zone"),
             "{error}"
         );
     }
@@ -411,10 +442,26 @@ mod tests {
                 "http://[::1]:1",
                 "ws://[::1]:1/api/live",
             ),
+            // Zone zero is no zone.
+            (
+                "[fe80::1%0]:7465",
+                "http://[fe80::1]:7465",
+                "ws://[fe80::1]:7465/api/live",
+            ),
         ] {
-            let entrance = Entrance::parse(valid).unwrap_or_else(|| panic!("{valid}"));
+            let entrance =
+                Entrance::parse(valid).unwrap_or_else(|error| panic!("{valid}: {error}"));
             assert_eq!(entrance.http(), http, "{valid}");
             assert_eq!(entrance.live(), live, "{valid}");
+            // Both transports can dial it.
+            assert!(reqwest::Url::parse(&entrance.http()).is_ok(), "{valid}");
+            assert!(
+                tokio_tungstenite::tungstenite::client::IntoClientRequest::into_client_request(
+                    entrance.live()
+                )
+                .is_ok(),
+                "{valid}"
+            );
         }
         for invalid in [
             // Host names, whose HTTP and WebSocket resolution could differ.
@@ -439,8 +486,11 @@ mod tests {
             "[::1:7465",
             "::1:7465",
             "[::1]:0",
+            // An IPv6 zone.
+            "[fe80::1%2]:7465",
+            "[::1%1]:7465",
         ] {
-            assert!(Entrance::parse(invalid).is_none(), "{invalid}");
+            assert!(Entrance::parse(invalid).is_err(), "{invalid}");
         }
     }
 }

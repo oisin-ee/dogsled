@@ -10,17 +10,27 @@
 //! when the verified identity is not an owner. When Auth cannot answer, and
 //! at every other end, the close frame has no code.
 //!
+//! Each of these auth verdicts stops every application write at once, on one
+//! path ([`End::Refused`]): the upstream is reset, and a browser socket with a
+//! frame not yet flushed is dropped without a close frame, so nothing queued
+//! to it reaches the browser after the verdict.
+//!
 //! The token's expiry is a fence. A timer only wakes the relay. Before the
-//! relay polls a sink, sends a frame or commits a renewal, it compares the
-//! monotonic clock with the deadline, and at or past it drops both sockets.
+//! relay polls a sink or sends a frame, it compares the monotonic clock with
+//! the deadline, and at or past it drops both sockets. A renewal commits only
+//! when the clock reading taken at the end of its verification is before the
+//! deadline, and its new deadline comes from that same reading.
+//!
+//! Both sockets have a bounded write buffer. A browser that does not read
+//! fills it, the next write fails, and the relay drops both sockets.
 //!
 //! The relay serves both directions in turn, so a steady stream one way does
 //! not stop the other. It reads the browser at all times, also during the
 //! owner check, the upstream connect and a blocked write: a browser that goes
 //! away releases the upstream at once.
 //!
-//! At the expiry, and when the browser goes away, the upstream is reset, not
-//! closed: the reset also discards what waits in its socket's send buffer, so
+//! At an auth verdict, and when the browser goes away, the upstream is reset,
+//! not closed: the reset also discards what waits in its socket's send buffer, so
 //! no queued frame reaches `dogsled web` after the end.
 
 use super::Gateway;
@@ -52,7 +62,7 @@ use tokio::{
 };
 use tokio_tungstenite::{
     MaybeTlsStream, WebSocketStream,
-    tungstenite::{self, client::IntoClientRequest},
+    tungstenite::{self, client::IntoClientRequest, protocol::WebSocketConfig},
 };
 
 /// The longest wait for the first frame, and for its verification.
@@ -65,6 +75,21 @@ pub(super) const PENDING_ADMISSIONS: usize = 32;
 const CLIENT_FRAME_LIMIT: usize = 16 * 1024;
 /// The largest client frame that `dogsled web` accepts, so the largest sent.
 const UPSTREAM_FRAME_LIMIT: usize = 1024;
+/// The largest publication read from `dogsled web`, so the largest frame
+/// written to the browser. It is tungstenite's default, named here.
+const PUBLICATION_LIMIT: usize = 64 << 20;
+/// Room in a write buffer beside one application frame: its header, and the
+/// control frames (pongs and a close) that the socket writes itself.
+const CONTROL_ROOM: usize = 4 * 1024;
+/// The bytes that the browser socket collects before it writes them.
+const BROWSER_WRITE_BUFFER: usize = 128 * 1024;
+/// The most bytes that wait to go to the browser: one publication, as the
+/// relay starts the next one only after a flush, and the control frames. A
+/// write past it fails, and the relay ends.
+const BROWSER_WRITE_LIMIT: usize = PUBLICATION_LIMIT + CONTROL_ROOM;
+/// The most bytes that wait to go upstream: one `Open` frame and the control
+/// frames. The upstream socket writes each frame at once.
+const UPSTREAM_WRITE_LIMIT: usize = UPSTREAM_FRAME_LIMIT + CONTROL_ROOM;
 /// The longest wait for a close frame to leave.
 const CLOSING: Duration = Duration::from_secs(1);
 /// The most rounds of the relay in one poll, before it yields to other tasks.
@@ -83,9 +108,12 @@ pub(super) async fn upgrade(
     let admission = Arc::clone(&gateway.admissions)
         .try_acquire_owned()
         .map_err(|_| CommonError::unavailable())?;
+    let config = browser_config();
     let ws = ws
         .max_message_size(CLIENT_FRAME_LIMIT)
-        .max_frame_size(CLIENT_FRAME_LIMIT);
+        .max_frame_size(CLIENT_FRAME_LIMIT)
+        .write_buffer_size(config.write_buffer_size)
+        .max_write_buffer_size(config.max_write_buffer_size);
     Ok(Upgrade::new(ws, move |socket| {
         serve(socket, ctx, gateway, admission)
     }))
@@ -113,19 +141,49 @@ enum End {
     /// did not answer: a close frame without a code to the browser, and a
     /// close to the upstream.
     Closed,
-    /// The token or the identity was refused: a close frame with this code to
-    /// the browser, and a close to the upstream.
-    Refused(u16),
-    /// The token expired. Both sockets are dropped without a close
+    /// An auth verdict: the token expired or was refused (`code` is
+    /// `CLOSE_UNAUTHENTICATED`), or the identity is not an owner
+    /// (`CLOSE_FORBIDDEN`). Both sockets are dropped without a close
     /// handshake and the upstream is reset, so nothing queued upstream or to
-    /// the browser is flushed.
-    /// When no frame to the browser was cut off, its buffer is empty, and a
-    /// close frame with `CLOSE_UNAUTHENTICATED` goes first.
-    Expired { cut: bool },
+    /// the browser is flushed. When no frame to the browser was cut off
+    /// (`cut`), its buffer is empty, and a close frame with `code` goes first.
+    Refused { code: u16, cut: bool },
 }
 
-/// The verdict of a renewal: the new lifetime, or the end of the session.
-type Renewal = BoxFuture<'static, Result<Duration, End>>;
+impl End {
+    /// The token is missing, invalid or expired, before any frame to the
+    /// browser.
+    const fn unauthenticated() -> Self {
+        Self::Refused {
+            code: CLOSE_UNAUTHENTICATED,
+            cut: false,
+        }
+    }
+}
+
+/// A verified token's life on the monotonic clock: `verified` is the one
+/// reading taken when its verification finished, and `expires` is that
+/// reading plus the token's remaining life.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Lease {
+    verified: Instant,
+    expires: Instant,
+}
+
+impl Lease {
+    /// The lease of `owner`'s token, read now; refused once it has expired.
+    fn of(owner: &Verified, clock: &impl Clock) -> Result<Self, End> {
+        let remaining = owner.remaining().ok_or_else(End::unauthenticated)?;
+        let verified = clock.now();
+        let expires = verified
+            .checked_add(remaining)
+            .ok_or_else(End::unauthenticated)?;
+        Ok(Self { verified, expires })
+    }
+}
+
+/// The verdict of a renewal: the new lease, or the end of the session.
+type Renewal = BoxFuture<'static, Result<Lease, End>>;
 
 async fn serve(
     client: WebSocket,
@@ -136,12 +194,9 @@ async fn serve(
     let mut browser = Browser::new(client);
     let admitted = admit(&mut browser, &ctx).await;
     drop(admission);
-    let (owner, remaining) = match admitted {
+    let (owner, Lease { expires, .. }) = match admitted {
         Ok(admitted) => admitted,
         Err(end) => return finish(browser, None, end).await,
-    };
-    let Some(expires) = Monotonic.now().checked_add(remaining) else {
-        return finish(browser, None, End::Refused(CLOSE_UNAUTHENTICATED)).await;
     };
     let mut upstream = match browser.during(&Monotonic, expires, connect(&gateway)).await {
         Ok(Ok(upstream)) => upstream,
@@ -161,19 +216,19 @@ async fn serve(
 }
 
 /// The first frame: one `Authenticate` text frame of an owner, within
-/// [`ADMISSION`]. The result is the owner and the token's remaining life.
+/// [`ADMISSION`]. The result is the owner and the lease of its token.
 async fn admit(
     browser: &mut Browser<WebSocket>,
     ctx: &AppContext,
-) -> Result<(Verified, Duration), End> {
+) -> Result<(Verified, Lease), End> {
     let until = Monotonic.now() + ADMISSION;
     let Ok(Some(Ok(Message::Text(text)))) =
         tokio::time::timeout_at(until, browser.socket.next()).await
     else {
-        return Err(End::Refused(CLOSE_UNAUTHENTICATED));
+        return Err(End::unauthenticated());
     };
     let Ok(ClientFrame::Authenticate { token }) = serde_json::from_str(&text) else {
-        return Err(End::Refused(CLOSE_UNAUTHENTICATED));
+        return Err(End::unauthenticated());
     };
     let owner = match browser
         .during(&Monotonic, until, Owner::admit(ctx, &token, None))
@@ -181,23 +236,20 @@ async fn admit(
     {
         Ok(Ok(Owner(owner))) => owner,
         Ok(Err(error)) => return Err(refused(&error)),
-        // Auth did not answer within the admission: it refused nothing.
-        Err(End::Expired { .. }) => return Err(End::Closed),
+        // `during` refuses only at its deadline: Auth did not answer within
+        // the admission, so it refused nothing.
+        Err(End::Refused { .. }) => return Err(End::Closed),
         Err(end) => return Err(end),
     };
-    let remaining = owner
-        .remaining()
-        .ok_or(End::Refused(CLOSE_UNAUTHENTICATED))?;
-    Ok((owner, remaining))
+    let lease = Lease::of(&owner, &Monotonic)?;
+    Ok((owner, lease))
 }
 
 /// A renewal: a token of the same subject and an owner. The result is its
-/// remaining life; the relay commits it only before the current deadline.
-async fn renewal(ctx: &AppContext, token: &str, subject: &str) -> Result<Duration, End> {
+/// lease; the relay commits it only when it was read before the deadline.
+async fn renewal(ctx: &AppContext, token: &str, subject: &str) -> Result<Lease, End> {
     match Owner::admit(ctx, token, Some(subject)).await {
-        Ok(Owner(renewed)) => renewed
-            .remaining()
-            .ok_or(End::Refused(CLOSE_UNAUTHENTICATED)),
+        Ok(Owner(renewed)) => Lease::of(&renewed, &Monotonic),
         Err(error) => Err(refused(&error)),
     }
 }
@@ -206,11 +258,29 @@ async fn renewal(ctx: &AppContext, token: &str, subject: &str) -> Result<Duratio
 /// unauthenticated, a verified non-owner is forbidden. An unreachable Auth
 /// refused nothing.
 const fn refused(error: &CommonError) -> End {
-    match error.0 {
-        dogsled_contract::CommonError::Unauthorized(_) => End::Refused(CLOSE_UNAUTHENTICATED),
-        dogsled_contract::CommonError::Forbidden(_) => End::Refused(CLOSE_FORBIDDEN),
-        _ => End::Closed,
-    }
+    let code = match error.0 {
+        dogsled_contract::CommonError::Unauthorized(_) => CLOSE_UNAUTHENTICATED,
+        dogsled_contract::CommonError::Forbidden(_) => CLOSE_FORBIDDEN,
+        _ => return End::Closed,
+    };
+    End::Refused { code, cut: false }
+}
+
+/// The browser socket's write buffer: [`BROWSER_WRITE_BUFFER`] collected
+/// before a write, and at most [`BROWSER_WRITE_LIMIT`].
+fn browser_config() -> WebSocketConfig {
+    WebSocketConfig::default()
+        .write_buffer_size(BROWSER_WRITE_BUFFER)
+        .max_write_buffer_size(BROWSER_WRITE_LIMIT)
+}
+
+/// The upstream socket's limits: reads up to [`PUBLICATION_LIMIT`], and a
+/// write buffer of [`UPSTREAM_WRITE_LIMIT`].
+fn upstream_config() -> WebSocketConfig {
+    WebSocketConfig::default()
+        .max_message_size(Some(PUBLICATION_LIMIT))
+        .write_buffer_size(0)
+        .max_write_buffer_size(UPSTREAM_WRITE_LIMIT)
 }
 
 async fn connect(gateway: &Gateway) -> Result<Upstream, tungstenite::Error> {
@@ -218,7 +288,9 @@ async fn connect(gateway: &Gateway) -> Result<Upstream, tungstenite::Error> {
     request
         .headers_mut()
         .insert(AUTHORIZATION, gateway.bearer.clone());
-    let (upstream, _) = tokio_tungstenite::connect_async(request).await?;
+    let (upstream, _) =
+        tokio_tungstenite::connect_async_with_config(request, Some(upstream_config()), false)
+            .await?;
     Ok(upstream)
 }
 
@@ -229,7 +301,9 @@ struct Browser<C> {
     /// serialized it. A newer `Open` replaces it: each one replaces the
     /// browser's subscription, so only the newest one matters.
     open: Option<String>,
-    /// The token of the newest `Authenticate` frame not yet verified.
+    /// The token of the newest `Authenticate` frame that waits for its
+    /// verification. One token is verified at a time: a newer token replaces
+    /// only the waiting one, never the one in verification.
     token: Option<String>,
 }
 
@@ -289,7 +363,7 @@ where
 
     /// `operation`, while the browser is read: a browser that goes away or
     /// breaks the protocol ends the wait at once, and `deadline` ends it with
-    /// [`End::Expired`].
+    /// [`End::unauthenticated`].
     async fn during<F: Future>(
         &mut self,
         clock: &impl Clock,
@@ -301,13 +375,13 @@ where
         poll_fn(|cx| {
             let expired = || clock.now() >= deadline;
             if expired() {
-                return Poll::Ready(Err(End::Expired { cut: false }));
+                return Poll::Ready(Err(End::unauthenticated()));
             }
             // The timer only wakes this task.
             let _ = timer.as_mut().poll(cx);
             if let Poll::Ready(output) = operation.as_mut().poll(cx) {
                 if expired() {
-                    return Poll::Ready(Err(End::Expired { cut: false }));
+                    return Poll::Ready(Err(End::unauthenticated()));
                 }
                 return Poll::Ready(Ok(output));
             }
@@ -390,11 +464,18 @@ where
     /// At or past the deadline the session is over.
     fn fence(&self) -> Result<(), End> {
         if self.clock.now() >= self.expires {
-            return Err(End::Expired {
-                cut: self.sending_down,
-            });
+            return Err(self.refuse(CLOSE_UNAUTHENTICATED));
         }
         Ok(())
+    }
+
+    /// The end of an auth verdict with `code`: a frame to the browser that is
+    /// not yet flushed is cut off.
+    const fn refuse(&self, code: u16) -> End {
+        End::Refused {
+            code,
+            cut: self.sending_down,
+        }
     }
 
     /// One turn of each step. `Ok(true)` when a step made progress.
@@ -412,13 +493,17 @@ where
             && let Poll::Ready(verdict) = renewal.as_mut().poll(cx)
         {
             self.renewal = None;
-            // A verification that ends at or past the deadline extends nothing.
-            self.fence()?;
-            self.expires = self
-                .clock
-                .now()
-                .checked_add(verdict?)
-                .ok_or(End::Refused(CLOSE_UNAUTHENTICATED))?;
+            let lease = match verdict {
+                Ok(lease) => lease,
+                Err(End::Refused { code, .. }) => return Err(self.refuse(code)),
+                Err(end) => return Err(end),
+            };
+            // A verification that ended at or past the deadline extends
+            // nothing. Its own clock reading decides, not a later one.
+            if lease.verified >= self.expires {
+                return Err(self.refuse(CLOSE_UNAUTHENTICATED));
+            }
+            self.expires = lease.expires;
             let expires = self.expires;
             self.timer.as_mut().reset(expires);
             progress = true;
@@ -429,8 +514,11 @@ where
             Poll::Ready(Err(end)) => return Err(end),
             Poll::Pending => {}
         }
-        if let Some(token) = self.browser.token.take() {
-            // A newer token replaces a renewal in flight.
+        // The relay acts on the verdicts in the order of the tokens: the
+        // waiting token is verified only after the verdict on the one before.
+        if self.renewal.is_none()
+            && let Some(token) = self.browser.token.take()
+        {
             self.renewal = Some((self.renew)(token));
             progress = true;
         }
@@ -523,25 +611,29 @@ where
 }
 
 /// Close the two sockets as `end` says.
-async fn finish(mut browser: Browser<WebSocket>, upstream: Option<Upstream>, end: End) {
-    let code = match end {
+async fn finish<C: Sink<Message> + Unpin>(
+    mut browser: Browser<C>,
+    upstream: Option<Upstream>,
+    end: End,
+) {
+    match end {
         End::Left => {
             reset(upstream);
-            return close_client(&mut browser.socket, None).await;
+            close_client(&mut browser.socket, None).await;
         }
-        End::Expired { cut } => {
+        // Every auth verdict: no application write after it.
+        End::Refused { code, cut } => {
             reset(upstream);
             if !cut {
-                close_client(&mut browser.socket, Some(CLOSE_UNAUTHENTICATED)).await;
+                close_client(&mut browser.socket, Some(code)).await;
             }
-            return;
         }
-        End::Closed => None,
-        End::Refused(code) => Some(code),
-    };
-    close_client(&mut browser.socket, code).await;
-    if let Some(mut upstream) = upstream {
-        let _ = tokio::time::timeout(CLOSING, upstream.close(None)).await;
+        End::Closed => {
+            close_client(&mut browser.socket, None).await;
+            if let Some(mut upstream) = upstream {
+                let _ = tokio::time::timeout(CLOSING, upstream.close(None)).await;
+            }
+        }
     }
 }
 
@@ -557,7 +649,7 @@ fn reset(upstream: Option<Upstream>) {
     }
 }
 
-async fn close_client(client: &mut WebSocket, code: Option<u16>) {
+async fn close_client<C: Sink<Message> + Unpin>(client: &mut C, code: Option<u16>) {
     let frame = code.map(|code| CloseFrame {
         code,
         reason: "".into(),
@@ -672,33 +764,258 @@ mod tests {
         let mut upstream = Ready::new([tungstenite::Message::text("publication")]);
         assert_eq!(
             relay(&mut browser, &mut upstream, &clock, no_renewal, expires),
-            Some(End::Expired { cut: false })
+            Some(End::unauthenticated())
         );
         assert!(upstream.sent.is_empty());
         assert_eq!(upstream.sink_polls, 0);
         assert_eq!(browser.socket.sink_polls, 0);
     }
 
+    fn authenticate(token: &str) -> Message {
+        Message::Text(format!(r#"{{"type":"authenticate","token":"{token}"}}"#).into())
+    }
+
+    /// A lease read once from `clock`, for `life`.
+    fn lease(clock: &Still, life: Duration) -> Lease {
+        let verified = clock.now();
+        Lease {
+            verified,
+            expires: verified + life,
+        }
+    }
+
+    /// What reached a browser transport, and what waits in its sink.
+    #[derive(Default)]
+    struct Wire {
+        /// The browser reads: a flush delivers what waits.
+        reading: bool,
+        queued: Vec<Message>,
+        delivered: Vec<Message>,
+        waker: Option<std::task::Waker>,
+    }
+
+    impl Wire {
+        fn read(wire: &Mutex<Self>) {
+            let mut wire = wire.lock().unwrap();
+            wire.reading = true;
+            if let Some(waker) = wire.waker.take() {
+                waker.wake();
+            }
+        }
+    }
+
+    /// A browser transport whose sink keeps every frame until the browser
+    /// reads.
+    struct Gated {
+        incoming: VecDeque<Message>,
+        wire: Arc<Mutex<Wire>>,
+    }
+
+    impl Stream for Gated {
+        type Item = Result<Message, ()>;
+
+        fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+            self.get_mut()
+                .incoming
+                .pop_front()
+                .map_or(Poll::Pending, |message| Poll::Ready(Some(Ok(message))))
+        }
+    }
+
+    impl Sink<Message> for Gated {
+        type Error = ();
+
+        fn poll_ready(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), ()>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn start_send(self: Pin<&mut Self>, message: Message) -> Result<(), ()> {
+            self.wire.lock().unwrap().queued.push(message);
+            Ok(())
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), ()>> {
+            let mut wire = self.wire.lock().unwrap();
+            if !wire.reading {
+                wire.waker = Some(cx.waker().clone());
+                return Poll::Pending;
+            }
+            let queued = std::mem::take(&mut wire.queued);
+            wire.delivered.extend(queued);
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_close(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), ()>> {
+            self.poll_flush(cx)
+        }
+    }
+
     #[tokio::test]
-    async fn a_renewal_verified_at_the_deadline_extends_nothing() {
+    async fn an_auth_verdict_writes_nothing_more_to_the_browser() {
         let expires = Instant::now() + Duration::from_secs(3600);
-        let clock = Still(Arc::new(Mutex::new(expires - Duration::from_secs(1))));
-        let renewal = Message::Text(r#"{"type":"authenticate","token":"t"}"#.into());
-        let mut browser = Browser::new(Ready::new([renewal]));
+        let clock = Still(Arc::new(Mutex::new(expires - Duration::from_secs(60))));
+        let forbidden =
+            |_: String| -> Renewal { async { Err(refused(&CommonError::forbidden())) }.boxed() };
+        // A publication waits in the sink of a browser that does not read
+        // when the renewal is refused.
+        let wire = Arc::new(Mutex::new(Wire::default()));
+        let mut browser = Browser::new(Gated {
+            incoming: [authenticate("t")].into(),
+            wire: Arc::clone(&wire),
+        });
+        let mut upstream = Ready::new([tungstenite::Message::text("publication")]);
+        let end = Relay::new(&mut browser, &mut upstream, &clock, forbidden, expires)
+            .run()
+            .now_or_never()
+            .expect("the verdict ends the relay");
+        assert_eq!(wire.lock().unwrap().queued.len(), 1);
+        // The browser reads again while the gateway closes the sockets.
+        let reads = async {
+            tokio::task::yield_now().await;
+            Wire::read(&wire);
+        };
+        tokio::join!(finish(browser, None, end), reads);
+        {
+            let dirty = wire.lock().unwrap();
+            assert!(dirty.delivered.is_empty(), "{:?}", dirty.delivered);
+            assert!(
+                !dirty
+                    .queued
+                    .iter()
+                    .any(|message| matches!(message, Message::Close(_))),
+                "{:?}",
+                dirty.queued
+            );
+        }
+        // A clean sink gets the code.
+        let wire = Arc::new(Mutex::new(Wire {
+            reading: true,
+            ..Wire::default()
+        }));
+        let mut browser = Browser::new(Gated {
+            incoming: [authenticate("t")].into(),
+            wire: Arc::clone(&wire),
+        });
         let mut upstream = Ready::new([]);
-        // The verification ends exactly at the deadline, with a valid token.
-        let verified = clock.clone();
-        let renew = move |_: String| -> Renewal {
-            let clock = verified.clone();
+        let end = Relay::new(&mut browser, &mut upstream, &clock, forbidden, expires)
+            .run()
+            .now_or_never()
+            .expect("the verdict ends the relay");
+        finish(browser, None, end).await;
+        assert_eq!(
+            wire.lock().unwrap().delivered,
+            [Message::Close(Some(CloseFrame {
+                code: CLOSE_FORBIDDEN,
+                reason: "".into(),
+            }))]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_renewal_commits_the_deadline_of_its_own_clock_reading() {
+        let expires = Instant::now() + Duration::from_secs(3600);
+        let life = Duration::from_secs(3600);
+        let tick = expires - Duration::from_nanos(1);
+        // A verification that ends at the deadline extends nothing. One that
+        // ends a tick before it sets the deadline it read, also when the
+        // relay sees the verdict only at the old deadline.
+        for (finished, extended) in [(expires, None), (tick, Some(tick + life))] {
+            let clock = Still(Arc::new(Mutex::new(expires - Duration::from_secs(1))));
+            let mut browser = Browser::new(Ready::new([authenticate("t")]));
+            let mut upstream = Ready::new([]);
+            let verifier = clock.clone();
+            let renew = move |_: String| -> Renewal {
+                let clock = verifier.clone();
+                async move {
+                    *clock.0.lock().unwrap() = finished;
+                    let lease = lease(&clock, life);
+                    *clock.0.lock().unwrap() = expires;
+                    Ok(lease)
+                }
+                .boxed()
+            };
+            let mut relay = Relay::new(&mut browser, &mut upstream, &clock, renew, expires);
+            let end = poll_fn(|cx| relay.poll_end(cx)).now_or_never();
+            match extended {
+                None => assert_eq!(end, Some(End::unauthenticated())),
+                Some(deadline) => {
+                    assert_eq!(end, None);
+                    assert_eq!(relay.expires, deadline);
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_renewal_ends_the_relay_before_a_newer_token() {
+        let expires = Instant::now() + Duration::from_secs(3600);
+        let clock = Still(Arc::new(Mutex::new(expires - Duration::from_secs(60))));
+        let mut browser =
+            Browser::new(Ready::new([authenticate("refused"), authenticate("valid")]));
+        let mut upstream = Ready::new([]);
+        let verified = Arc::new(Mutex::new(Vec::new()));
+        let (tokens, verifier) = (Arc::clone(&verified), clock.clone());
+        let renew = move |token: String| -> Renewal {
+            tokens.lock().unwrap().push(token.clone());
+            let clock = verifier.clone();
             async move {
-                *clock.0.lock().unwrap() = expires;
-                Ok(Duration::from_secs(3600))
+                // The verification takes a turn: the next token arrives.
+                let mut first = true;
+                poll_fn(|cx| {
+                    if std::mem::take(&mut first) {
+                        cx.waker().wake_by_ref();
+                        return Poll::Pending;
+                    }
+                    Poll::Ready(())
+                })
+                .await;
+                if token == "refused" {
+                    return Err(refused(&CommonError::unauthorized()));
+                }
+                Ok(lease(&clock, Duration::from_secs(3600)))
             }
             .boxed()
         };
         assert_eq!(
             relay(&mut browser, &mut upstream, &clock, renew, expires),
-            Some(End::Expired { cut: false })
+            Some(End::unauthenticated())
         );
+        assert_eq!(*verified.lock().unwrap(), ["refused"]);
+    }
+
+    /// A peer that does not read fills a socket's write buffer up to its
+    /// limit, and the next write fails. The browser's limit holds one
+    /// publication of the largest size.
+    #[tokio::test]
+    async fn the_write_buffers_are_bounded() {
+        use tokio_tungstenite::tungstenite::{Error, protocol::Role};
+        for (config, role, limit, frame) in [
+            (
+                browser_config(),
+                Role::Server,
+                BROWSER_WRITE_LIMIT,
+                PUBLICATION_LIMIT,
+            ),
+            (
+                upstream_config(),
+                Role::Client,
+                UPSTREAM_WRITE_LIMIT,
+                UPSTREAM_FRAME_LIMIT,
+            ),
+        ] {
+            let (near, _far) = tokio::io::duplex(64);
+            let mut socket = WebSocketStream::from_raw_socket(near, role, Some(config)).await;
+            let text = tungstenite::Utf8Bytes::from("x".repeat(frame));
+            let mut sent = 0;
+            let error = loop {
+                match socket.start_send_unpin(tungstenite::Message::Text(text.clone())) {
+                    Ok(()) => sent += 1,
+                    Err(error) => break error,
+                }
+                assert!(sent <= limit / frame, "{sent} frames of {frame} bytes");
+            };
+            assert!(matches!(error, Error::WriteBufferFull(_)), "{error}");
+            assert!(sent >= 1, "no frame of {frame} bytes fits");
+        }
     }
 }
