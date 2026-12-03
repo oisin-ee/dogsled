@@ -31,6 +31,11 @@ settings:
   mail_from: App <no-reply@app.test>
   # The token-only entrance of the dev stack's `dogsled web`. An empty value
   # stops the start with an error that names the setting.
+  # `entrance` is an IP socket address: `a.b.c.d:port`, or `[ipv6]:port`. A
+  # host name is refused, and so is port 0.
+  # Write each owner address as the Auth service stores it, in lower case.
+  # The gateway trims it and lowers ASCII letters only; it compares non-ASCII
+  # bytes as they are.
   gateway:
     owners: ['<%= get_env(name="DOGSLED_GATEWAY_OWNER", default="") %>']
     entrance: '127.0.0.1:<%= get_env(name="DOGSLED_GATEWAY_PORT", default="") %>'

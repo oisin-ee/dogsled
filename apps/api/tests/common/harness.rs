@@ -198,6 +198,24 @@ impl TestApi {
         lifetime: u64,
         live: serde_json::Value,
     ) -> (String, u64) {
+        self.token_answered(
+            id,
+            email,
+            lifetime,
+            ResponseTemplate::new(200).set_body_json(live),
+        )
+        .await
+    }
+
+    /// An ES256 token as [`TestApi::token`] makes it, and its expiry. Auth
+    /// answers the token's `/user` request with `reply`.
+    async fn token_answered(
+        &self,
+        id: &str,
+        email: &str,
+        lifetime: u64,
+        reply: ResponseTemplate,
+    ) -> (String, u64) {
         let mut header_fields = Header::new(Algorithm::ES256);
         header_fields.kid = Some(self.kid.clone());
         let now = SystemTime::now()
@@ -216,7 +234,7 @@ impl TestApi {
         Mock::given(method("GET"))
             .and(path("/auth/v1/user"))
             .and(header("authorization", format!("Bearer {token}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(live))
+            .respond_with(reply)
             .mount(&self.auth)
             .await;
         (token, exp)

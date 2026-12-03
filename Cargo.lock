@@ -148,6 +148,7 @@ dependencies = [
  "axum",
  "axum-test",
  "base64 0.22.1",
+ "chrono",
  "dogsled-contract",
  "futures-util",
  "hmac 0.12.1",

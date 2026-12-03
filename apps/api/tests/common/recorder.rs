@@ -1,7 +1,9 @@
 // A TCP relay between the gateway and `dogsled web`. The gateway's entrance
 // points at the recorder, which copies bytes both ways and keeps what the
 // gateway sent upstream, so a test can prove where a frame went. Only the
-// tests that need that proof use it. tests/gateway.rs includes this file.
+// tests that need that proof use it. A stalled connection stops reading the
+// gateway, as an upstream that does not read, and still sees the gateway
+// close its side. tests/gateway.rs includes this file.
 
 /// One relay. Each connection of the gateway is one [`Relayed`].
 struct Recorder {
@@ -17,6 +19,8 @@ struct Relayed {
     to_gateway: tokio::sync::Mutex<tokio::net::tcp::OwnedWriteHalf>,
     /// True when the gateway closed its side.
     ended: tokio::sync::watch::Sender<bool>,
+    /// True when the recorder reads nothing more from the gateway.
+    stalled: tokio::sync::watch::Sender<bool>,
 }
 
 impl Recorder {
@@ -76,11 +80,32 @@ impl Relayed {
             sent: std::sync::Mutex::default(),
             to_gateway: tokio::sync::Mutex::new(to_gateway),
             ended: tokio::sync::watch::channel(false).0,
+            stalled: tokio::sync::watch::channel(false).0,
         });
         let up = std::sync::Arc::clone(&relayed);
         tokio::spawn(async move {
             let mut buffer = vec![0; 64 * 1024];
-            while let Ok(read @ 1..) = from_gateway.read(&mut buffer).await {
+            let mut stall = up.stalled.subscribe();
+            loop {
+                if *stall.borrow() {
+                    // Read nothing; the readiness still shows the gateway's close.
+                    match from_gateway.ready(tokio::io::Interest::READABLE).await {
+                        Ok(ready) if !ready.is_read_closed() && !ready.is_error() => {
+                            tokio::time::sleep(Duration::from_millis(20)).await;
+                            continue;
+                        }
+                        _ => break,
+                    }
+                }
+                // The stall cancels a read that waits, before it takes a byte.
+                let read = tokio::select! {
+                    biased;
+                    _ = stall.wait_for(|stalled| *stalled) => continue,
+                    read = from_gateway.read(&mut buffer) => read,
+                };
+                let Ok(read @ 1..) = read else {
+                    break;
+                };
                 up.sent.lock().unwrap().extend_from_slice(&buffer[..read]);
                 if to_dogsled.write_all(&buffer[..read]).await.is_err() {
                     break;
@@ -144,6 +169,12 @@ impl Relayed {
             frames = &frames[end..];
         }
         text
+    }
+
+    /// Read nothing more from the gateway, so its writes upstream block once
+    /// the socket buffers are full.
+    fn stall(&self) {
+        self.stalled.send_replace(true);
     }
 
     /// Send `bytes` to the gateway as if `dogsled web` sent them.

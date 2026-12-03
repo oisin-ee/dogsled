@@ -1,6 +1,9 @@
 // The gateway against a real `dogsled web` (common/dogsled.rs). The tests
 // that must prove where a frame or a request went put a recorder
 // (common/recorder.rs) between the gateway and `dogsled web`.
+// These tests run `dogsled web` without `dogsled serve`, and Auth is the
+// template's double; the dev stack unit proves the owner's path with real
+// Auth and a running `serve`.
 
 use axum::response::IntoResponse;
 use dogsled_contract::agents::AgentAddress;
@@ -139,7 +142,19 @@ async fn gateway_refuses_a_token_whose_email_is_not_the_current_owner_email() {
     let (unconfirmed, _) = api
         .token(&owner.id, OWNER, 598, json!({ "id": owner.id, "email": OWNER }))
         .await;
-    for token in [&moved, &unconfirmed] {
+    let mut refused_tokens = vec![moved.clone(), unconfirmed];
+    // A confirmation that is not an RFC 3339 timestamp confirms nothing.
+    for (lifetime, confirmation) in (590..).zip([
+        json!(true),
+        json!(""),
+        json!("yesterday"),
+        json!({}),
+        json!(1_767_225_600),
+    ]) {
+        let live = json!({ "id": owner.id, "email": OWNER, "email_confirmed_at": confirmation });
+        refused_tokens.push(api.token(&owner.id, OWNER, lifetime, live).await.0);
+    }
+    for token in &refused_tokens {
         let refused = client()
             .get(format!("{address}/api/board"))
             .bearer_auth(token)
@@ -460,6 +475,21 @@ async fn gateway_serves_the_bundle_without_a_session() {
     assert_eq!(through.0, 200);
     assert!(!through.2.is_empty());
     assert_eq!(through, direct);
+    // A zero length in another decimal spelling is still no body.
+    let mut stream =
+        tokio::net::TcpStream::connect(address.trim_start_matches("http://"))
+            .await
+            .unwrap();
+    stream
+        .write_all(b"GET / HTTP/1.1\r\nHost: gateway\r\nContent-Length: 000\r\nConnection: close\r\n\r\n")
+        .await
+        .unwrap();
+    let mut head = [0; 12];
+    tokio::time::timeout(Duration::from_secs(10), stream.read_exact(&mut head))
+        .await
+        .expect("the gateway did not answer")
+        .unwrap();
+    assert_eq!(&head, b"HTTP/1.1 200", "{}", String::from_utf8_lossy(&head));
     // The entrance itself refuses the page without the portal token.
     let bare = client()
         .get(format!("http://{}/", dogsled.entrance()))
@@ -568,8 +598,15 @@ async fn gateway_live_relays_only_open_frames_upstream() {
     assert!(recorder.connections().is_empty());
     admitted(&mut live, &owner.token).await;
     let relayed = recorder.next(0).await;
-    // An `Open` frame goes upstream: `dogsled web` closes on its invalid
-    // address, and the gateway closes the browser socket with it.
+    // An `Open` frame goes upstream as the gateway serializes it: a nested
+    // field outside the schema stays behind. `dogsled web` closes on the
+    // invalid address, and the gateway closes the browser socket with it.
+    let marker = format!("marker-{}", Uuid::new_v4());
+    let sent = json!({
+        "type": "open",
+        "id": 1,
+        "address": {"host": "", "pane": "%1", marker.clone(): 1},
+    });
     let open = serde_json::to_string(&ClientFrame::Open {
         id: 1,
         address: Some(AgentAddress {
@@ -579,9 +616,14 @@ async fn gateway_live_relays_only_open_frames_upstream() {
         conversation: None,
     })
     .unwrap();
-    live.send(Message::text(open.clone())).await.unwrap();
+    live.send(Message::text(sent.to_string())).await.unwrap();
     assert!(closes_within(&mut live, Duration::from_secs(5)).await);
     assert!(relayed.ends_within(Duration::from_secs(5)).await);
+    assert!(
+        !relayed.upstream().contains(&marker),
+        "{}",
+        relayed.upstream()
+    );
     assert!(relayed.upstream().contains(&open), "{}", relayed.upstream());
     assert!(!relayed.upstream().contains(&owner.token));
     // An `Open` frame over the entrance's limit does not go upstream.
@@ -660,6 +702,128 @@ async fn gateway_live_renewal_keeps_the_socket_past_the_old_expiry() {
     let other = api.sign_in(OWNER, 60).await;
     live.send(authenticate(&other.token)).await.unwrap();
     assert_eq!(closed_with(&mut live).await, Some(CLOSE_UNAUTHENTICATED));
+}
+
+#[tokio::test]
+async fn gateway_decides_expiry_and_subject_before_the_owner() {
+    let (_dogsled, api, address) = gateway().await;
+    // Auth answers 429: it refused no credential, so the gateway is
+    // unavailable, and the socket closes without an auth code.
+    let busy_id = Uuid::new_v4().to_string();
+    let (busy, _) = api
+        .token_answered(&busy_id, OWNER, 600, ResponseTemplate::new(429))
+        .await;
+    let answer = client()
+        .get(format!("{address}/api/board"))
+        .bearer_auth(&busy)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answer.status(), 503);
+    let mut live = socket(&address).await;
+    live.send(authenticate(&busy)).await.unwrap();
+    assert_eq!(closed_with(&mut live).await, None);
+    // A non-owner's token that expires while Auth answers is unauthenticated,
+    // not forbidden.
+    let late_id = Uuid::new_v4().to_string();
+    let outsider = "outsider@example.test";
+    let (late, _) = api
+        .token_answered(
+            &late_id,
+            outsider,
+            2,
+            ResponseTemplate::new(200)
+                .set_body_json(confirmed(&late_id, outsider))
+                .set_delay(Duration::from_secs(3)),
+        )
+        .await;
+    let answer = client()
+        .get(format!("{address}/api/board"))
+        .bearer_auth(&late)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answer.status(), 401);
+    // A renewal of another subject is unauthenticated, owner or not.
+    let owner = api.user().await;
+    for other in [
+        api.sign_in(OWNER, 600).await,
+        api.sign_in(outsider, 600).await,
+    ] {
+        let mut live = socket(&address).await;
+        admitted(&mut live, &owner.token).await;
+        live.send(authenticate(&other.token)).await.unwrap();
+        assert_eq!(
+            closed_with(&mut live).await,
+            Some(CLOSE_UNAUTHENTICATED),
+            "{}",
+            other.email
+        );
+    }
+}
+
+#[tokio::test]
+async fn gateway_live_releases_the_upstream_when_the_browser_leaves() {
+    // A blocked connect: the entrance accepts and never answers the upgrade.
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target = silent.local_addr().unwrap().to_string();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((stream, _)) = silent.accept().await {
+            held.push(stream);
+        }
+    });
+    let recorder = Recorder::start(target).await;
+    let token = std::env::temp_dir().join(format!("gw-leave-{}", std::process::id()));
+    std::fs::write(&token, "test-portal-token\n").unwrap();
+    let api = TestApi::start_with(&recorder.entrance(), &token).await;
+    let address = format!("http://{}", api.listen().await);
+    let owner = api.user().await;
+    let mut live = socket(&address).await;
+    live.send(authenticate(&owner.token)).await.unwrap();
+    let connecting = recorder.next(0).await;
+    drop(live);
+    assert!(
+        connecting.ends_within(Duration::from_secs(3)).await,
+        "a blocked connect held the upstream after the browser left"
+    );
+    // A blocked write: the recorder stops reading the gateway, and the
+    // browser sends far more `Open` frames than the socket buffers hold.
+    let dogsled = Dogsled::start();
+    let recorder = Recorder::start(dogsled.entrance()).await;
+    let api = TestApi::start_with(&recorder.entrance(), &dogsled.token_path()).await;
+    let address = format!("http://{}", api.listen().await);
+    let owner = api.user().await;
+    let mut live = socket(&address).await;
+    admitted(&mut live, &owner.token).await;
+    let relayed = recorder.next(0).await;
+    relayed.stall();
+    let pane = format!("%{}", "9".repeat(900));
+    let sending = async {
+        for id in 0..32_768 {
+            let open = ClientFrame::Open {
+                id,
+                address: Some(AgentAddress {
+                    host: "local".into(),
+                    pane: pane.clone(),
+                }),
+                conversation: None,
+            };
+            live.send(Message::text(serde_json::to_string(&open).unwrap()))
+                .await
+                .unwrap();
+        }
+    };
+    // A gateway that stops reading the browser during its blocked write
+    // blocks this browser too: then the browser leaves at the timeout.
+    drop(tokio::time::timeout(Duration::from_secs(20), sending).await);
+    drop(live);
+    // The gateway first reads the frames that the browser sent before it
+    // left; the token lives ten minutes.
+    assert!(
+        relayed.ends_within(Duration::from_secs(10)).await,
+        "a blocked write held the upstream after the browser left"
+    );
 }
 
 #[tokio::test]

@@ -5,6 +5,18 @@
 //! first kind, so the gateway forwards only the explicit method-and-path rows
 //! of [`OWNER_ROUTES`]. Every other `/api/` request gets the gateway's own 404
 //! or 405 and is never sent upstream.
+//!
+//! Owners are compared by email: trimmed, and in ASCII lower case. Write an
+//! owner address in `settings.gateway.owners` as the Auth service stores it,
+//! in lower case. Bytes outside ASCII are compared byte for byte after the
+//! trim, so a non-ASCII address matches only in the exact form that Auth keeps.
+//!
+//! Known limits, accepted for a service that only the owner's tailnet reaches:
+//! - Silent sockets can hold all 32 places of `PENDING_ADMISSIONS` (`live.rs`)
+//!   for the ten seconds of one admission at a time. An owner's upgrade then gets 503
+//!   until a place is free.
+//! - Anonymous replies show which method-and-path shapes exist (401 or 405
+//!   against 404). They never show whether a host, a review or an owner exists.
 
 pub mod http;
 mod live;
@@ -23,7 +35,7 @@ use axum::{
     routing::{MethodFilter, MethodRouter, get},
 };
 use loco_rs::{app::AppContext, controller::Routes};
-use std::{net::Ipv6Addr, path::Path, sync::Arc, time::Duration};
+use std::{net::SocketAddr, path::Path, sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
 
 /// A method of the route table. HEAD is not one: a GET row refuses it.
@@ -133,49 +145,31 @@ pub struct Gateway {
     admissions: Arc<Semaphore>,
 }
 
-/// The token-only entrance of `dogsled web`: one host and one port, parsed
-/// once. Both the HTTP and the WebSocket URL come from this value.
+/// The token-only entrance of `dogsled web`: one IP socket address, parsed
+/// once. Both the HTTP and the WebSocket URL come from this value, so the two
+/// transports always reach the same address.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Entrance {
-    host: String,
-    port: u16,
-}
+pub struct Entrance(SocketAddr);
 
 impl Entrance {
-    /// `host:port` and nothing else. The host is a DNS name, an IPv4 address
-    /// or a bracketed IPv6 address; the port is decimal and not zero. A
-    /// scheme, a path, a slash, user information or an empty host is refused.
+    /// An IPv4 `a.b.c.d:port`, or a bracketed IPv6 address with a port. The
+    /// port is not zero. A host name, a scheme, a path or any other text is
+    /// refused.
     pub fn parse(text: &str) -> Option<Self> {
-        let (host, port) = text.rsplit_once(':')?;
-        if port.is_empty() || !port.bytes().all(|byte| byte.is_ascii_digit()) {
-            return None;
-        }
-        let port = port.parse::<u16>().ok().filter(|port| *port != 0)?;
-        let valid = match host.strip_prefix('[') {
-            Some(bracketed) => bracketed
-                .strip_suffix(']')
-                .is_some_and(|address| address.parse::<Ipv6Addr>().is_ok()),
-            None => {
-                !host.is_empty()
-                    && host
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))
-            }
-        };
-        valid.then(|| Self {
-            host: host.to_owned(),
-            port,
-        })
+        text.parse::<SocketAddr>()
+            .ok()
+            .filter(|address| address.port() != 0)
+            .map(Self)
     }
 
     /// The origin of the HTTP entrance, without a trailing slash.
     pub(crate) fn http(&self) -> String {
-        format!("http://{}:{}", self.host, self.port)
+        format!("http://{}", self.0)
     }
 
     /// The URL of the entrance's live socket.
     pub(crate) fn live(&self) -> String {
-        format!("ws://{}:{}/api/live", self.host, self.port)
+        format!("ws://{}/api/live", self.0)
     }
 }
 
@@ -215,7 +209,7 @@ impl Gateway {
         let entrance = text("entrance")?;
         let entrance = Entrance::parse(entrance).ok_or_else(|| {
             loco_rs::Error::Message(format!(
-                "settings.gateway.entrance must be host:port, not {entrance:?}"
+                "settings.gateway.entrance must be an IP address and a port, not {entrance:?}"
             ))
         })?;
         let token_path = Path::new(text("token_path")?);
@@ -261,7 +255,8 @@ impl Gateway {
         })
     }
 
-    /// Match against the configured owners, both trimmed and in ASCII lower case.
+    /// Match against the configured owners, both trimmed and in ASCII lower
+    /// case. Other bytes are compared as they are (see the module docs).
     pub fn is_owner(&self, email: &str) -> bool {
         self.owners.contains(&email_key(email))
     }
@@ -325,14 +320,23 @@ fn encoded_separator(path: &str) -> bool {
     path.contains("%2f") || path.contains("%5c")
 }
 
-/// The request announces or carries a body: a `Content-Length` other than
-/// zero, a `Transfer-Encoding`, or a body that is not known to be empty.
+/// The request is not bodyless by its framing. It is bodyless when it has no
+/// `Transfer-Encoding`, every `Content-Length` is a decimal number whose value
+/// is zero (`0`, `00` and so on), and the server knows its body to be empty:
+/// with no length, that is a request that ended at its headers.
 fn has_body(headers: &HeaderMap, body: &axum::body::Body) -> bool {
+    let zero = |length: &HeaderValue| {
+        let digits = length.as_bytes();
+        !digits.is_empty()
+            && digits.iter().all(u8::is_ascii_digit)
+            && length
+                .to_str()
+                .ok()
+                .and_then(|digits| digits.parse::<u128>().ok())
+                .is_some_and(|length| length == 0)
+    };
     headers.contains_key(TRANSFER_ENCODING)
-        || headers
-            .get_all(CONTENT_LENGTH)
-            .iter()
-            .any(|length| length.as_bytes() != b"0")
+        || !headers.get_all(CONTENT_LENGTH).iter().all(zero)
         || body.size_hint().exact() != Some(0)
 }
 
@@ -385,29 +389,56 @@ mod tests {
             error.to_string().contains("settings.gateway.entrance"),
             "{error}"
         );
-        for valid in [
-            "127.0.0.1:7465",
-            "localhost:7465",
-            "[::1]:7465",
-            "dogsled-web:1",
+    }
+
+    /// Only an IP socket address is an entrance, and the HTTP and WebSocket
+    /// URLs both name exactly that address.
+    #[test]
+    fn an_entrance_is_one_ip_socket_address() {
+        for (valid, http, live) in [
+            (
+                "127.0.0.1:7465",
+                "http://127.0.0.1:7465",
+                "ws://127.0.0.1:7465/api/live",
+            ),
+            (
+                "[::1]:7465",
+                "http://[::1]:7465",
+                "ws://[::1]:7465/api/live",
+            ),
+            (
+                "[0:0:0:0:0:0:0:1]:1",
+                "http://[::1]:1",
+                "ws://[::1]:1/api/live",
+            ),
         ] {
-            assert!(Entrance::parse(valid).is_some(), "{valid}");
+            let entrance = Entrance::parse(valid).unwrap_or_else(|| panic!("{valid}"));
+            assert_eq!(entrance.http(), http, "{valid}");
+            assert_eq!(entrance.live(), live, "{valid}");
         }
         for invalid in [
-            "//localhost:7465",
-            "http://localhost:7465",
-            "localhost:7465/",
-            "localhost/x:7465",
-            "user@localhost:7465",
+            // Host names, whose HTTP and WebSocket resolution could differ.
+            "localhost:7465",
+            "dogsled-web:1",
+            "example.test.:7465",
+            "127.1:7465",
+            "0x7f.0.0.1:7465",
+            "2130706433:7465",
+            "127.000.000.001:7465",
+            // Not one address and one port.
+            "//127.0.0.1:7465",
+            "http://127.0.0.1:7465",
+            "127.0.0.1:7465/",
+            "user@127.0.0.1:7465",
             ":7465",
-            "localhost",
-            "localhost:",
-            "localhost:0",
-            "localhost:+7465",
-            "localhost:70000",
-            "local\\host:7465",
+            "127.0.0.1",
+            "127.0.0.1:",
+            "127.0.0.1:0",
+            "127.0.0.1:+7465",
+            "127.0.0.1:70000",
             "[::1:7465",
             "::1:7465",
+            "[::1]:0",
         ] {
             assert!(Entrance::parse(invalid).is_none(), "{invalid}");
         }

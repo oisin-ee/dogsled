@@ -18,7 +18,8 @@ settings:
   send_email_hook_secret: v1,whsec_dGVzdC1ob29rLXNlY3JldC10ZXN0LWhvb2stc2VjcmV0
   mail_from: App <no-reply@app.test>
   # The harness points `entrance` and `token_path` at its own `dogsled web`, or
-  # at a closed port and a token file of its own.
+  # at a closed port and a token file of its own. `entrance` is an IP socket
+  # address, never a host name. An owner address is written as Auth stores it.
   gateway:
     owners: [owner@example.test]
     entrance: 127.0.0.1:9

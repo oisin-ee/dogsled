@@ -6,7 +6,10 @@ use axum::{
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header, jwk::JwkSet};
 use loco_rs::app::AppContext;
 use serde::Deserialize;
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 #[derive(Clone)]
 pub struct Supabase {
@@ -32,7 +35,8 @@ impl Supabase {
 
     /// Check one session token: ES256, a known key, the issuer, the audience
     /// and the expiry with zero leeway, then the live user of the token.
-    /// A token that fails is unauthorized; an unreachable Auth is unavailable.
+    /// A token that fails is unauthorized. An Auth that cannot answer now is
+    /// unavailable: no reply, a 5xx, a 408 or a 429 refuses no credential.
     /// The result keeps the live user's confirmed email for the owner check.
     pub async fn verify(&self, token: &str) -> Result<Verified, CommonError> {
         let header = decode_header(token).map_err(|_| CommonError::unauthorized())?;
@@ -71,7 +75,13 @@ impl Supabase {
             .send()
             .await
             .map_err(|_| CommonError::unavailable())?;
-        if response.status().is_client_error() {
+        let status = response.status();
+        if status == reqwest::StatusCode::TOO_MANY_REQUESTS
+            || status == reqwest::StatusCode::REQUEST_TIMEOUT
+        {
+            return Err(CommonError::unavailable());
+        }
+        if status.is_client_error() {
             return Err(CommonError::unauthorized());
         }
         let user = response
@@ -83,9 +93,16 @@ impl Supabase {
         if user.id != claims.sub {
             return Err(CommonError::unauthorized());
         }
+        // GoTrue writes the confirmation as an RFC 3339 timestamp. Any other
+        // value, `true` or an empty string included, confirms nothing.
+        let confirmed = user
+            .email_confirmed_at
+            .as_ref()
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|at| chrono::DateTime::parse_from_rfc3339(at).is_ok());
         let current_email = user
             .email
-            .filter(|email| !email.trim().is_empty() && user.email_confirmed_at.is_some());
+            .filter(|email| !email.trim().is_empty() && confirmed);
         Ok(Verified {
             sub: claims.sub,
             email: claims.email,
@@ -116,10 +133,20 @@ pub struct Verified {
     current_email: Option<String>,
 }
 
+impl Verified {
+    /// The time until `exp`, or `None` when the token has expired.
+    pub fn remaining(&self) -> Option<Duration> {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+        Duration::from_secs(self.exp)
+            .checked_sub(now)
+            .filter(|remaining| !remaining.is_zero())
+    }
+}
+
 /// The fields of GoTrue's `/user` reply that the gateway reads: `id`, `email`
 /// and `email_confirmed_at` of `models.User` in supabase/auth v2.197.0
 /// (`internal/models/user.go`, lines 26, 30 and 34). `email_confirmed_at` is
-/// absent until the email is confirmed.
+/// absent until the email is confirmed, then an RFC 3339 timestamp.
 #[derive(Deserialize)]
 struct LiveUser {
     id: String,
@@ -130,6 +157,8 @@ struct LiveUser {
 }
 
 /// The form in which two emails are compared: trimmed and ASCII lower case.
+/// Bytes outside ASCII are compared as they are, so an owner address must be
+/// written as the Auth service stores it.
 pub(crate) fn email_key(email: &str) -> String {
     email.trim().to_ascii_lowercase()
 }
@@ -139,9 +168,16 @@ pub(crate) fn email_key(email: &str) -> String {
 pub struct Owner(pub Verified);
 
 impl Owner {
-    /// Verify a token, then require an owner's email. A token whose email is
-    /// no longer the user's confirmed email is forbidden, as a non-owner is.
-    pub async fn admit(ctx: &AppContext, token: &str) -> Result<Self, CommonError> {
+    /// Decide in this order. An invalid token, a token that expired by the
+    /// end of its verification, and a token of another subject than
+    /// `subject` (a renewal) are unauthorized. Then a token whose email is not
+    /// the user's confirmed email, or not an owner's, is forbidden. An Auth
+    /// that cannot answer now is unavailable.
+    pub async fn admit(
+        ctx: &AppContext,
+        token: &str,
+        subject: Option<&str>,
+    ) -> Result<Self, CommonError> {
         let auth = ctx
             .shared_store
             .get::<Arc<Supabase>>()
@@ -151,6 +187,12 @@ impl Owner {
             .get::<Arc<crate::gateway::Gateway>>()
             .ok_or_else(CommonError::unavailable)?;
         let verified = auth.verify(token).await?;
+        if verified.remaining().is_none() {
+            return Err(CommonError::unauthorized());
+        }
+        if subject.is_some_and(|subject| subject != verified.sub) {
+            return Err(CommonError::unauthorized());
+        }
         let current = verified
             .current_email
             .as_deref()
@@ -168,7 +210,7 @@ impl FromRequestParts<AppContext> for Owner {
         parts: &mut Parts,
         ctx: &AppContext,
     ) -> Result<Self, Self::Rejection> {
-        Self::admit(ctx, bearer(parts)?).await
+        Self::admit(ctx, bearer(parts)?, None).await
     }
 }
 

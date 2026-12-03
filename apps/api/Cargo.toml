@@ -49,6 +49,8 @@ rustls = { version = "0.23", default-features = false, features = [
   "std",
 ] }
 jsonwebtoken = { version = "=10.4.0", features = ["rust_crypto"] }
+# The RFC 3339 check of `email_confirmed_at` in src/auth.rs.
+chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 moka = { version = "0.12", features = ["future"] }
 base64 = "0.22"
 hmac = "0.12"
