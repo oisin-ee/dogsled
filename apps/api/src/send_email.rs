@@ -60,7 +60,9 @@ fn signing_key(ctx: &AppContext) -> std::result::Result<Vec<u8>, HookError> {
 
 /// Check the format of `settings.send_email_hook_secret`, for the start.
 pub fn check_secret(ctx: &AppContext) -> Result<()> {
-    signing_key(ctx).map(drop).map_err(Error::wrap)
+    signing_key(ctx)
+        .map(drop)
+        .map_err(|error| Error::Message(error.to_string()))
 }
 
 fn header<'a>(
