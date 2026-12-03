@@ -1,6 +1,63 @@
 use super::*;
 
 #[test]
+fn service_fd_supervision_fails_when_a_server_exits_or_cannot_bind() {
+    let ledger = crate::ledger::Ledger::temporary();
+    std::fs::create_dir_all(&ledger.dir).unwrap();
+    let path = super::super::socket_path(&ledger.dir, "finite.sock").unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let error = runtime.block_on(async {
+        let listener = tokio::net::UnixListener::bind(&path).unwrap();
+        let _client = std::os::unix::net::UnixStream::connect(path).unwrap();
+        transports(
+            CancellationToken::new(),
+            async move {
+                listener.accept().await?;
+                Ok(())
+            },
+            std::future::pending(),
+        )
+        .await
+        .unwrap_err()
+    });
+    assert_eq!(error.exit_code(), std::process::ExitCode::from(2));
+    assert!(
+        error
+            .to_string()
+            .contains("observation server stopped without a stop request")
+    );
+
+    let policy = crate::config::Policy::default();
+    let shell = crate::shell::System::default();
+    let node = crate::node::Node::new(&shell, &ledger, &policy, "/tmp");
+    for (name, other, error) in [
+        (
+            "observation.sock",
+            "producer.sock",
+            "bind observation socket",
+        ),
+        ("producer.sock", "observation.sock", "bind producer socket"),
+    ] {
+        let path = super::super::socket_path(&ledger.dir, name).unwrap();
+        std::fs::write(&path, "keep this file").unwrap();
+        let failure =
+            crate::service::serve(&node, &policy, Duration::from_secs(60), true).unwrap_err();
+        assert_eq!(failure.exit_code(), std::process::ExitCode::from(2));
+        assert!(failure.to_string().contains(error), "{failure}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "keep this file");
+        assert!(
+            !super::super::socket_path(&ledger.dir, other)
+                .unwrap()
+                .exists()
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[test]
 fn foreign_agent_cannot_satisfy_local_detail_or_activity_selection() {
     let mut publication = super::super::Published {
         version: VERSION,
