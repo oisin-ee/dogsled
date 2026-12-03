@@ -3,7 +3,12 @@
 Status: approved, revision 4, 2026-12-02. The owner approved it in portal review `68561c4e`, with release-chain choice
 A. The SMTP sender (choice 2) is answered: Resend, as Rondo uses. W1 is merged (#547, `d9a6bfc4`) after two source
 reviews; the owner can change any frame. B1 is merged (#539, `af7c6a79`). T1 is released as momokaya-template v1.10.0
-(`324916cb`). D1 is merged (#548, `ea5423e8`). D2 is in work.
+(`324916cb`). D1 is merged (#548, `ea5423e8`).
+
+Status, 2026-12-03. On `main`: D2 (#550, `f1b9f6d4`), C1 (#552, `2db55c81`), F2-A (#559, `bf297845`) and F2-B (#562,
+`db544747`). The full CI passed on D2 (run 46993256327) after three fixes of older defects on `main` (#553, #560,
+#563): the full CI runs only before a release, and it had been red without anyone seeing it. In review: G1a, the
+gateway in `apps/api` (#554), and F1, the core (#555). In work: G1b. The first check of I1 passed (see I1).
 
 Correction, 2026-12-02, from three source designs for C1, G1 and F1 (each read `main`, the template at v1.10.0 and
 rt100k): the gateway forwards a fixed list of owner routes and never Pi's producer routes; no owner route streams SSE;
@@ -426,6 +431,15 @@ Steps:
 - Check, in `moon run dev`: sign in through Mailpit. Open the gateway's `/` and confirm that the release bundle, built
   with no key, signs in.
 
+#### G1 is three units
+
+- G1a, in `apps/api`: the owner check, the route table, the HTTP forwarder and the socket relay (#554).
+- G1b, in `apps/dogsled` and the build: `dogsled web` embeds two bundles and serves the `apps/web` bundle on the gateway
+  entrance. One CI or release job with package access builds both bundles once and passes them on as artifacts; the
+  release build gets no long-lived token.
+- G1c, the dev stack: a disposable `dogsled serve` and `dogsled web`, and one origin for `/auth/v1`, `/api` and `/`, so
+  that the release bundle with no build-time key can sign in through Mailpit.
+
 ### G2. Gateway image
 
 - `apps/api/Dockerfile` and `.dockerignore`, after zoomies' `Dockerfile`. The image holds `api-cli` only.
@@ -433,13 +447,19 @@ Steps:
   `ghcr.io/oisin-ee/dogsled-gateway:<tag>`. `dist-workspace.toml` adds it to `publish-jobs`, so the release is announced
   only when the image exists.
 - Check: `docker build -f apps/api/Dockerfile .` runs. The container answers `GET /api/board` with 401.
+- The gateway gets one more setting, an internal address of the Auth service for its own key and user checks. The
+  public address stays the token issuer and the origin of emailed links. Cluster DNS cannot resolve the tailnet name,
+  so one address cannot serve both.
+- `apps/api/config/production.yaml`: every required value comes from the environment with no default for an address, a
+  secret, the sender or the owner.
 
 ### I1. Deploy (infra, dotfiles)
 
-- First check: from a tailnet device, a WebSocket upgrade through an existing Tailscale ingress succeeds in a browser.
-  An open Tailscale issue reports failed upgrades over HTTP/2
-  ([tailscale#20882](https://github.com/tailscale/tailscale/issues/20882)). If it fails, stop and report. The other
-  supported routes are a Tailscale layer-3 Service and the cluster's Traefik ingress.
+- First check, done on 2026-12-03 with a temporary echo server behind the Tailscale ingress (operator v1.104.1,
+  Chrome 157, a page on the tailnet origin): one WebSocket stayed open and echoed after 60 s, and a close code 4401
+  from the backend reached the browser as a clean close. With curl the upgrade works over HTTP/1.1 and fails when
+  HTTP/2 is forced; the browser chose a working route. A socket opened from a page that is not on the tailnet failed at
+  once, so the shell must always be served from the tailnet origin. The probe is removed.
 - dotfiles `conf.d/agent-ide/mise.toml`: a `dogsled web` unit on netcup, and `[web] gateway_port` in netcup's Dogsled
   config.
 - infra `hosts/netcup/`: a socket bridge to the gateway entrance that admits only the pod network.
