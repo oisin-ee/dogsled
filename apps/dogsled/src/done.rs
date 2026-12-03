@@ -248,6 +248,14 @@ fn matches(mark: &Mark, agent: &Agent) -> bool {
     mark.pane == agent.pane && mark.session == agent.agent_session
 }
 
+/// Whether `agent`'s pane holds a done mark. Input to such a pane must take the done lock,
+/// which seals the mark and decides whether to refuse the input.
+pub(crate) fn marked(tx: &rusqlite::Transaction<'_>, agent: &Agent) -> Result<bool> {
+    Ok(crate::host_store::marks_rows(tx)?
+        .values()
+        .any(|mark| matches(mark, agent) && has_done(mark)))
+}
+
 fn owners(ledger: &Ledger) -> Result<BTreeMap<String, Vec<String>>> {
     let mut owners: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for item in crate::items::list(ledger)?

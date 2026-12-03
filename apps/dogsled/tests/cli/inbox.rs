@@ -114,10 +114,11 @@ fn send_reaches_only_a_registered_reader_and_ack_ends_redelivery() {
             .starts_with("lead (w1:p1 on ")
     );
     let (_, path) = as_pane(&rig, "w1:p2", &["inbox", "path"]);
-    assert_eq!(path["file"], "state.db");
+    assert_eq!(path["file"], "inbox.signal");
+    // The send rewrote the signal after its commit.
     assert!(
         std::path::Path::new(path["dir"].as_str().unwrap())
-            .join("state.db")
+            .join("inbox.signal")
             .is_file()
     );
     // The lease holds the record while the reader shows it.
@@ -140,7 +141,61 @@ fn send_reaches_only_a_registered_reader_and_ack_ends_redelivery() {
 }
 
 #[test]
-fn database_watcher_wakes_for_a_second_process_write_but_not_a_read() {
+fn an_empty_claim_does_not_wait_for_the_done_lock() {
+    let rig = Rig::new("inbox-quiet-claim");
+    agents(&rig, "state", &[("w1:p2", "term_work", "worker")]);
+    // The first claim registers the reader, so it takes the guarded path.
+    let (code, claimed) = as_pane(&rig, "w1:p2", &["inbox", "claim", "--harness", "pi"]);
+    assert_eq!((code, claimed), (0, json!([])));
+    let done = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(rig.dir.join("state/done.lock"))
+        .unwrap();
+    done.try_lock().unwrap();
+    let claim = || {
+        rig.cmd(&[
+            "inbox",
+            "claim",
+            "--harness",
+            "pi",
+            "--json",
+            "--budget-ms",
+            "300",
+        ])
+        .env("HERDR_PANE_ID", "w1:p2")
+        .output()
+        .unwrap()
+    };
+    let out = claim();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&out.stdout).unwrap(),
+        json!([])
+    );
+    // A claim that takes a record still holds the lock that serializes it with done.
+    let record = json!([{"id":"r1","terminal":"term_work","pane":"w1:p2","from":{"host":"local"},
+        "kind":"message","text":"hi","created_ms":1,"state":"pending","attempts":0,"next_ms":0}]);
+    let mut put = rig.cmd(&["state", "inbox", "term_work", "--put"]);
+    put.stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null());
+    let mut child = put.spawn().unwrap();
+    serde_json::to_writer(child.stdin.take().unwrap(), &record).unwrap();
+    assert!(child.wait().unwrap().success());
+    let out = claim();
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("done.lock"),
+        "{out:?}"
+    );
+    done.unlock().unwrap();
+    let (_, claimed) = as_pane(&rig, "w1:p2", &["inbox", "claim", "--harness", "pi"]);
+    assert_eq!(claimed[0]["id"], "r1");
+}
+
+#[test]
+fn inbox_signal_wakes_a_reader_for_a_new_record_but_not_for_other_writes() {
     let rig = Rig::new("inbox-db-watch");
     agents(&rig, "state", &[("w1:p2", "term_work", "worker")]);
     as_pane(&rig, "w1:p2", &["inbox", "claim", "--harness", "pi"]);
@@ -168,13 +223,15 @@ function command(args, input) {
     });
     try {
         await command(['state', 'inbox', 'term_work']);
+        await command(['state', 'inbox-reader', 'term_work', '--put'],
+            JSON.stringify({ harness: 'pi', pane: 'w1:p2', registered_ms: 2 }));
         await new Promise(resolve => setImmediate(resolve));
-        assert.deepEqual(events, [], 'a pure read must not trigger another inbox claim');
+        assert.deepEqual(events, [], 'a read or another write must not trigger another inbox claim');
         const record = { id: 'wake', terminal: 'term_work', pane: 'w1:p2',
             from: { host: 'local' }, kind: 'message', text: 'wake the reader',
             created_ms: 1, state: 'pending', attempts: 0, next_ms: 0 };
         await Promise.all([awakened, command(['state', 'inbox', 'term_work', '--put'], JSON.stringify([record]))]);
-        assert.ok(events.length > 0, 'the second process write must wake the reader');
+        assert.ok(events.length > 0, 'a new pending record must wake the reader');
         const received = JSON.parse(await command(['state', 'inbox', 'term_work']));
         assert.equal(received[0].id, 'wake');
     } finally { watcher.close(); }
