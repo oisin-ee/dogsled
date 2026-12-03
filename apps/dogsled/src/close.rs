@@ -852,11 +852,7 @@ fn establish_close_identity(
     }
     // Saved identity stays launch-bound; HEAD is the close request's observation.
     if let Some(now) = lifecycle.observe(shell, &planned.path)? {
-        match planned.drift(&now.tree()) {
-            crate::cleanup::Drift::Identity => return Err(refuse("worktree identity changed")),
-            crate::cleanup::Drift::HeadMoved => return Err(refuse("HEAD moved before close")),
-            crate::cleanup::Drift::Same => (),
-        }
+        validate_close_tree(&planned, &now.tree())?;
     }
     Ok(planned)
 }
@@ -933,6 +929,33 @@ fn validate_absent_target(
     Ok(())
 }
 
+fn validate_close_tree(expected: &crate::cleanup::Tree, now: &crate::cleanup::Tree) -> Result<()> {
+    if !expected.same_worktree(now) {
+        return Err(refuse("worktree identity changed"));
+    }
+    if now.branch != expected.branch {
+        if expected.branch.is_empty() {
+            return Err(refuse(&format!(
+                "checkout left detached HEAD for branch {}; detach HEAD again, then close",
+                now.branch
+            )));
+        }
+        let current = if now.branch.is_empty() {
+            format!("HEAD is detached at {:.7}", now.head)
+        } else {
+            format!("HEAD is on branch {}", now.branch)
+        };
+        return Err(refuse(&format!(
+            "checkout left branch {branch} ({current}); switch it back to {branch}, then close",
+            branch = expected.branch
+        )));
+    }
+    if now.head != expected.head {
+        return Err(refuse("HEAD moved before close"));
+    }
+    Ok(())
+}
+
 /// Repeat the captured-resource check before entering any close effect.
 fn validate_checkout(
     shell: &dyn crate::shell::Shell,
@@ -941,16 +964,10 @@ fn validate_checkout(
 ) -> Result<worktree::Linked> {
     let now = worktree::linked_or_detached(shell, &expected.path)?
         .ok_or_else(|| refuse("checkout identity is unreadable"))?;
-    if expected.identity.is_none()
-        || now.identity != expected.identity
-        || now.branch != expected.branch
-        || !worktree::same(&now.path, &expected.path)
-    {
+    if expected.identity.is_none() {
         return Err(refuse("worktree identity changed"));
     }
-    if now.head != expected.head {
-        return Err(refuse("HEAD moved before close"));
-    }
+    validate_close_tree(expected, &now.tree())?;
     if let Some(target) = target {
         worktree::validate_pane_checkout(shell, target, &now)?;
     }
