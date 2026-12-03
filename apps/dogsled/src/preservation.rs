@@ -377,9 +377,11 @@ impl Operation {
                 format!("; stage {:?} started {age} ago", self.stage)
             });
         crate::error::Error::Invalid(format!(
-            "{reason}; recovery {id}; operation {}{stage}; live content {}; inspect the checkout before retrying",
+            "{reason}; recovery {id}; operation {}{stage}; live content {}; inspect it with dogsled recovery show {} --repo {}",
             self.id,
-            self.live_content()
+            self.live_content(),
+            crate::shell::quote(id),
+            crate::shell::quote(&self.expectation.tree.repo)
         ))
     }
 

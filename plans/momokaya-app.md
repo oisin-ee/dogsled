@@ -5,10 +5,15 @@ A. The SMTP sender (choice 2) is answered: Resend, as Rondo uses. W1 is merged (
 reviews; the owner can change any frame. B1 is merged (#539, `af7c6a79`). T1 is released as momokaya-template v1.10.0
 (`324916cb`). D1 is merged (#548, `ea5423e8`).
 
-Status, 2026-12-03. On `main`: D2 (#550, `f1b9f6d4`), C1 (#552, `2db55c81`), F2-A (#559, `bf297845`) and F2-B (#562,
-`db544747`). The full CI passed on D2 (run 46993256327) after three fixes of older defects on `main` (#553, #560,
-#563): the full CI runs only before a release, and it had been red without anyone seeing it. In review: G1a, the
-gateway in `apps/api` (#554), and F1, the core (#555). In work: G1b. The first check of I1 passed (see I1).
+Status, 2026-12-04. On `main`: D2 (#550, `f1b9f6d4`), C1 (#552, `2db55c81`), F2-A (#559, `bf297845`), F2-B (#562,
+`db544747`), G1b (#566, `7390199b`), G1a, the gateway in `apps/api` (#554, `69c32a4d`), and F1, the core (#555,
+`36b1f2f4`). The full CI passed on D2 (run 46993256327) after three fixes of older defects on `main` (#553, #560,
+#563): the full CI runs only before a release, and it had been red without anyone seeing it. The full CI and a release
+dry-run passed on G1b (runs 47006079568 and 47006085617). F1 landed before the F2 shell cutover: it keeps `Sample`, so
+the web and native shells still build, as the F1 correction allows. G1a had three security reviews and F1 four
+correctness reviews (`plans/briefs/momokaya-review-g1a*.md`, `momokaya-review-f1*.md`); the lead read the last fix
+round of each. In work: F2-C (web runtime and sign-in), F2-D (greeting removed) and G1c (dev stack). Designed: S1
+(`plans/briefs/momokaya-design-s1.md`). The first check of I1 passed (see I1).
 
 Correction, 2026-12-02, from three source designs for C1, G1 and F1 (each read `main`, the template at v1.10.0 and
 rt100k): the gateway forwards a fixed list of owner routes and never Pi's producer routes; no owner route streams SSE;

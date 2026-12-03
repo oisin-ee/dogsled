@@ -260,7 +260,7 @@ fn background_close_rig(name: &str) -> (Rig, PathBuf) {
     (rig, tree)
 }
 
-fn no_wait_close_client(rig: &Rig) -> super::mcp::Client {
+pub(super) fn no_wait_close_client(rig: &Rig) -> super::mcp::Client {
     super::mcp::Client::start_with(rig, &[("DOGSLED_TEST_CLOSE_NO_WAIT", Path::new("1"))])
 }
 
@@ -270,7 +270,7 @@ fn queue_close(client: &mut super::mcp::Client, target: &str) -> Value {
     result
 }
 
-fn serve_close_once(rig: &Rig) {
+pub(super) fn serve_close_once(rig: &Rig) {
     let out = rig
         .cmd(&["serve", "--once", "--interval", "1"])
         // An environment-based caller would refuse to close its own pane.

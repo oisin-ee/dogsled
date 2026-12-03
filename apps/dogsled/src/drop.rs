@@ -43,10 +43,11 @@ fn validate(item: &Item) -> Result<&Branch> {
 
 /// Authorization belongs to the originating item, before host transport.
 pub fn drop(fleet: &Fleet<'_>, id: &str, host: Option<&str>) -> Result<Dropped> {
-    let item = items::list(fleet.ledger)?
-        .into_iter()
-        .find(|i| i.id == id)
-        .ok_or_else(|| Error::Invalid(format!("unknown item {id}")))?;
+    let request = crate::address::request_id(fleet.ledger, id)?;
+    let item = crate::store::read(fleet.ledger, |tx| {
+        crate::tables::item(tx, request.as_deref().unwrap_or(id))
+    })?
+    .ok_or_else(|| Error::Invalid(format!("unknown item {id}")))?;
     drop_item(fleet, &item, Caller::Pane(host)).map_err(|error| match error {
         Error::Refused {
             code: Refusal::DropHeld,

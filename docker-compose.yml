@@ -41,12 +41,12 @@ services:
       - ./compose/auth-db-init.sql:/docker-entrypoint-initdb.d/auth.sql:ro
 
   # Credentials and the Send Email hook secret come from `.env.dev`. The
-  # issuer (`iss` of every token) is the gateway's published address with
-  # the `/auth/v1` prefix: the Rust API's `SUPABASE_URL` is that address,
-  # and it verifies `iss` against `SUPABASE_URL` + `/auth/v1`. The web
-  # app reaches the same gateway through its own origin (the Vite `/auth/v1`
-  # proxy), the iOS Simulator through 127.0.0.1, and the Android emulator
-  # through 10.0.2.2. The hook calls this stack's API through
+  # issuer (`iss` of every token) is the front door's address with the
+  # `/auth/v1` prefix: the Rust API's `SUPABASE_URL` is that address, and it
+  # verifies `iss` against `SUPABASE_URL` + `/auth/v1`. The release-built
+  # shell reaches Auth through its own origin, the front door
+  # (`RELEASE_APP_URL`), the iOS Simulator through 127.0.0.1, and the
+  # Android emulator through 10.0.2.2. The hook calls this stack's API through
   # host.docker.internal. Auth uses 10-minute tokens, refresh token rotation, email
   # confirmation, secure email change, 8-character passwords.
   auth:
@@ -59,11 +59,12 @@ services:
     environment:
       GOTRUE_API_HOST: 0.0.0.0
       GOTRUE_API_PORT: "9999"
-      API_EXTERNAL_URL: http://127.0.0.1:${DOGSLED_AUTH_PORT:-5151}/auth/v1
+      API_EXTERNAL_URL: ${SUPABASE_URL:-http://127.0.0.1:5151}/auth/v1
       GOTRUE_DB_DRIVER: postgres
       GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:auth@auth-db:5432/postgres
-      GOTRUE_SITE_URL: ${APP_URL:-https://dogsled.localhost}
-      GOTRUE_URI_ALLOW_LIST: https://dogsled.localhost,https://*.dogsled.localhost/**,https://dogsled.momokaya.ee,https://*.dogsled.momokaya.ee/**,https://dogsled.localhost/**,https://dogsled.momokaya.ee/**,http://dogsled.localhost:1355/**,http://*.dogsled.localhost:1355/**,https://dogsled-e2e.localhost/**,https://*.dogsled-e2e.localhost/**,http://dogsled-e2e.localhost:1355/**,http://*.dogsled-e2e.localhost:1355/**,dogsled://auth/callback,dogsled://auth/callback?**,dogsled://auth,dogsled://auth?**
+      GOTRUE_SITE_URL: ${RELEASE_APP_URL:-http://127.0.0.1:5151}
+      # The front door's exact origin, then the hosted and hot-reload origins.
+      GOTRUE_URI_ALLOW_LIST: ${RELEASE_APP_URL:-http://127.0.0.1:5151},${RELEASE_APP_URL:-http://127.0.0.1:5151}/**,https://dogsled.localhost,https://*.dogsled.localhost/**,https://dogsled.momokaya.ee,https://*.dogsled.momokaya.ee/**,https://dogsled.localhost/**,https://dogsled.momokaya.ee/**,http://dogsled.localhost:1355/**,http://*.dogsled.localhost:1355/**,https://dogsled-e2e.localhost/**,https://*.dogsled-e2e.localhost/**,http://dogsled-e2e.localhost:1355/**,http://*.dogsled-e2e.localhost:1355/**,dogsled://auth/callback,dogsled://auth/callback?**,dogsled://auth,dogsled://auth?**
       GOTRUE_DISABLE_SIGNUP: "false"
       # The Dioxus app calls Auth from the browser with the publishable key in
       # the `apikey` header. GoTrue's CORS allows only the headers it lists.
@@ -75,7 +76,7 @@ services:
       GOTRUE_JWT_AUD: authenticated
       GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
       GOTRUE_JWT_EXP: "600"
-      GOTRUE_JWT_ISSUER: http://127.0.0.1:${DOGSLED_AUTH_PORT:-5151}/auth/v1
+      GOTRUE_JWT_ISSUER: ${SUPABASE_URL:-http://127.0.0.1:5151}/auth/v1
       GOTRUE_JWT_SECRET: ${JWT_SECRET}
       GOTRUE_JWT_KEYS: ${GOTRUE_JWT_KEYS}
       # ES256 signs sessions; generated anon and service-role keys use HS256.
@@ -118,14 +119,19 @@ services:
       timeout: 5s
       retries: 10
 
-  # The Auth gateway publishes GoTrue below `/auth/v1`
-  # (compose/auth.Caddyfile), so every client uses one
-  # URL shape: `<origin>/auth/v1`.
+  # The front door (compose/auth.Caddyfile): GoTrue below `/auth/v1`, so
+  # every client uses one URL shape, `<origin>/auth/v1`, and the stack's API
+  # on the host at every other path. The API starts after the containers, so
+  # no health check waits for it.
   auth-gateway:
     image: caddy:2.11.7-alpine
     depends_on:
       auth:
         condition: service_healthy
+    environment:
+      DOGSLED_API_PORT: ${DOGSLED_API_PORT:-5150}
+    extra_hosts:
+      - host.docker.internal:host-gateway
     volumes:
       - ./compose/auth.Caddyfile:/etc/caddy/Caddyfile:ro
     ports:

@@ -233,7 +233,7 @@ dogsled read api-dups
 dogsled send api-dups --message 'Also cover the empty case.'
 dogsled track netcup w1:p2 --name child
 dogsled items --owner "$HERDR_PANE_ID" --json
-dogsled cancel TICKET
+dogsled cancel REQUEST_ID
 ```
 
 With `--branch`, an agent uses the pane of the worktree's new Herdr workspace.
@@ -351,7 +351,7 @@ See [Agent lifecycle and recovery](docs/lifecycle.md) for the state signals and 
 ```sh
 dogsled close w2:p1
 dogsled close w9:p1 --host netcup --json
-dogsled drop <item-id> --host netcup
+dogsled drop REQUEST_ID
 dogsled end-turn --kind done --message "Merged in #12."  # managed agents use the native end_turn tool
 dogsled end-turn --kind ask --message "I need one choice." --questions questions.json  # JSON text or a file
 dogsled done                       # the same signals for scripts
@@ -650,7 +650,8 @@ See [Retention](docs/lifecycle.md#retention) for the current rules and pending r
 Disk usage above 90% lists the largest known Dogsled-owned paths.
 A `targets` entry is build output: a directory with a `CACHEDIR.TAG` that starts with the cache-directory signature, directly under a main checkout or a linked worktree, such as Rust's `target/`.
 It is removable when no Herdr workspace shows the checkout and no pane or process works in it. Work in a linked worktree inside the main checkout uses that worktree, not the main checkout.
-Prune removes it after it checks the tag again. A worktree that the same plan removes takes its build output with it, so that output is not listed.
+Prune checks the tag again before removal. Doctor reports an untagged `target/`, but Dogsled never removes it as build output.
+A worktree that the same plan removes takes its build output with it, so that output is not listed.
 Processes above 100% CPU outside Herdr pane ancestry are report-only. Prune never kills processes or frees arbitrary disk paths.
 
 Prune displays a plan and asks before removal. `--yes` skips that question, not safety checks.
@@ -681,6 +682,7 @@ Each requested pass builds the doctor plan in sweep scope. It applies only entri
 
 - `panes` and `workspaces`: the shared pane rule above. A workspace closes whole only when every pane qualifies. Final launch panes close separately under their launch locks.
 - `worktrees` and `branches`: the shared loss rule and holds described above, identical to prune.
+- `targets`: when free disk space is below the admission gate, remove tagged build output only from unused linked worktrees.
 - Stale repository and worktree registrations: remove only records whose paths are absent, with the same locked recheck as prune.
 - Orphaned children: a child that called `done`, whose owner is gone, and whose checkout passes the shared loss rule. Close runs teardown and removes its workspace, checkout, and item.
 
@@ -923,7 +925,10 @@ Plugin commands end with `|| true`. Pi also leaves the prompt unchanged if the b
 ### Tools
 
 `dogsled mcp` serves the dogsled commands as MCP tools over stdio: `status`, `spawn`, `run`, `send`, `inbox`, `read`, `close`, `drop`, `end_turn`, `decide`, `stop`, `cancel`, and `place`.
-Tools share the CLI action code. `spawn` returns a durable queued ticket, even when a host has room.
+Tools share the CLI action code. `spawn` and `run` return the request ID as `id`, plus a ticket when queued.
+On the issuing host, use either address with `read`, `send`, `transfer_send`, `close`, `drop`, and `cancel`. No `host` argument is necessary.
+Each command still requires the correct target type and state. For example, `send` requires an open agent, and `drop` requires a closed child with a retained branch.
+Dogsled sends by ID or ticket only to the terminal that the execution host recorded for the launch.
 
 For [todo units](docs/todo-workflows.md), `scope.repositoryId` is optional. Pi-todo derives it from the checkout origin if you omit it.
 If a repeat `spawn` refuses a placement change for the same revision, follow the earlier request's state:
@@ -1054,4 +1059,10 @@ proto run moon -- run workspace:bootstrap
 proto run moon -- run dev
 ```
 
-Press Ctrl-C to stop the stack and keep its data. `proto run moon -- run dev-reset` deletes this checkout's development and test data. Native development, the brand guide, and the template's checks are in [AGENTS.md](AGENTS.md), [brand/README.md](brand/README.md), [apps/ios/README.md](apps/ios/README.md), and [apps/android/README.md](apps/android/README.md).
+Press Ctrl-C to stop the stack and keep its data. `proto run moon -- run dev-reset` deletes this checkout's development and test data.
+
+### Dev stack
+
+`moon run dev` also runs a disposable Dogsled publication: a private Herdr, the checkout's `target/debug/dogsled serve`, and `dogsled web` with its gateway entrance. `scripts/dev-dogsled.sh` gives them an empty HOME, a private Herdr socket, and the ledger and policy in `target/dev-serve/<stack>/`, with no variable of the caller's Herdr or SSH agent. They never read the operator's Dogsled state or reach the operator's Herdr. The stack removes these files when it stops.
+
+The front door is `http://127.0.0.1:$DOGSLED_AUTH_PORT` (`RELEASE_APP_URL` in `.dev-environment/.env`): Auth at `/auth/v1`, and the API at every other path. The API forwards the owner's `/api` requests and `/` to that `dogsled web`, so the front door serves the release-built shell. Sign in as `owner@example.test` and open the sign-in link of its mail in Mailpit (`MAILPIT_URL`). Every other account gets 403. The Portless address of `dx serve` is the hot-reload screen. Native development, the brand guide, and the template's checks are in [AGENTS.md](AGENTS.md), [brand/README.md](brand/README.md), [apps/ios/README.md](apps/ios/README.md), and [apps/android/README.md](apps/android/README.md).

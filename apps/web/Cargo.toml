@@ -26,9 +26,16 @@ serde_json.workspace = true
 supabase-client-auth = "=0.2.2"
 tracing = "0.1"
 web-sys = { version = "0.3", features = [
+  "BinaryType",
+  "CloseEvent",
+  "Event",
+  "EventTarget",
   "History",
   "Location",
+  "MessageEvent",
   "Storage",
+  "StorageEvent",
+  "WebSocket",
   "Window",
 ] }
 

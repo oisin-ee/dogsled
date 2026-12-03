@@ -880,6 +880,8 @@ pub enum HostCommand {
     TransferPut {
         #[arg(long, value_parser = ["-"])]
         input: String,
+        #[arg(long)]
+        launch: Option<String>,
     },
     /// Start a lead on this host only, using a versioned delivery read from stdin.
     #[command(hide = true)]
@@ -936,6 +938,8 @@ pub enum HostCommand {
     InboxPut {
         #[arg(long)]
         record: String,
+        #[arg(long)]
+        launch: Option<String>,
     },
     /// The states of records in one terminal's inbox.
     InboxState {

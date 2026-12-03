@@ -1,41 +1,44 @@
-//! The shared rendering of request states and failures.
+//! The shared rendering of request states and failures. Every title, description and
+//! action comes from the core; an action dispatches its typed recovery.
 use dioxus::prelude::*;
 
 use dogsled_core::{
-    Event,
-    region::{Refresh, RequestError, Submission, ViewError},
+    app::{BoardRegion, Event},
+    region::{RequestError, Submission, ViewError},
 };
 
+use dogsled_web::components::button::{Button, ButtonVariant};
+
 use crate::shell::Shell;
+use crate::sign_in::EntranceCard;
 
 #[component]
 pub fn ViewErrorDisplay(error: ViewError) -> Element {
     let shell = use_context::<Shell>();
     rsx! {
-        div { class: "text-error", role: "alert",
-            p {
+        div { class: "grid gap-2", role: "alert",
+            p { class: "text-error",
                 strong { "{error.title}" }
             }
             if let Some(description) = &error.description {
                 p { "{description}" }
             }
-            {
-                error
-                    .actions
-                    .iter()
-                    .map(|action| {
-                        let shell = shell.clone();
-                        let recovery = action.recovery.clone();
-                        rsx! {
-                            button {
-                                key: "{action.label}",
-                                class: "me-(--spacing-small) my-(--spacing-small)",
-                                r#type: "button",
-                                onclick: move |_| shell.dispatch(Event::Recover(recovery.clone())),
-                                "{action.label}"
-                            }
+            if !error.actions.is_empty() {
+                div { class: "flex flex-wrap gap-2",
+                    for action in error.actions.iter() {
+                        Button {
+                            key: "{action.label}",
+                            variant: ButtonVariant::Secondary,
+                            r#type: "button",
+                            onclick: {
+                                let shell = shell.clone();
+                                let recovery = action.recovery.clone();
+                                move |_| shell.dispatch(Event::Recover(recovery.clone()))
+                            },
+                            "{action.label}"
                         }
-                    })
+                    }
+                }
             }
         }
     }
@@ -66,27 +69,35 @@ pub fn RegionError(error: RequestError) -> Element {
 }
 
 #[component]
-pub fn RefreshNotice(refresh: Refresh) -> Element {
-    match refresh {
-        Refresh::Idle => rsx! {},
-        Refresh::Refreshing => rsx! {
-            p { role: "status", "Refreshing…" }
-        },
-        Refresh::Failed(error) => rsx! {
+pub fn SubmissionStatus(submission: Submission) -> Element {
+    match submission {
+        Submission::Idle | Submission::Pending => rsx! {},
+        Submission::Failed(error) => rsx! {
             RegionError { error }
         },
     }
 }
 
+/// The entrance while the core restores the session or reads the board the first time.
 #[component]
-pub fn SubmissionStatus(submission: Submission) -> Element {
-    match submission {
-        Submission::Idle => rsx! {},
-        Submission::Pending => rsx! {
-            p { role: "status", "Submitting…" }
-        },
-        Submission::Failed(error) => rsx! {
-            RegionError { error }
-        },
+pub fn Checking() -> Element {
+    rsx! {
+        EntranceCard {
+            p { class: "text-text-muted", role: "status", "Loading…" }
+        }
+    }
+}
+
+/// The first board read failed without an answer about access: the core's error and
+/// its retry.
+#[component]
+pub fn Unavailable() -> Element {
+    let board = use_context::<Shell>().regions().board;
+    rsx! {
+        EntranceCard {
+            if let BoardRegion::Failed(error) = board() {
+                RegionError { error }
+            }
+        }
     }
 }
