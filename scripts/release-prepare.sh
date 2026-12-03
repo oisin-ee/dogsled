@@ -10,9 +10,11 @@
 #   it will never be published. Relabel it `autorelease: superseded`.
 # - Otherwise it is the outstanding release. The gate validates only the commit this run
 #   checked out, so the tag goes only on that commit. When this run is for the release
-#   commit itself (its push, or a dispatch retry before main moved on), print its tag and
-#   commit. When main has moved past it, nothing can validate the release commit any more:
-#   fail, and name the revert that supersedes it.
+#   commit itself (its push, a dispatch retry before main moved on, or a run on its gate
+#   branch), print its tag and commit. When main has moved past it, print `gate-` lines
+#   instead: the workflow points `release-gate/<tag>` at the release commit and dispatches
+#   a run there, which validates and tags that commit. Main moving on never forces a
+#   revert.
 #
 # For the outstanding release, also decide whether CI must run on it. A release commit
 # that changes only release-please's version files carries the code of its first parent.
@@ -20,8 +22,8 @@
 # job in ci.yml), the release is already proved: print `tested=true`. Anything else, or a
 # failed lookup, prints `tested=false` and the gate runs the full suite.
 #
-# Output: `release-pr=`, `tag=`, `sha=` and `tested=` lines for $GITHUB_OUTPUT, or nothing
-# when no release is outstanding. With DRY_RUN=1 the script changes no labels.
+# Output: `release-pr=`, `tag=`, `sha=` and `tested=` lines, or `gate-tag=` and `gate-sha=`
+# lines, for $GITHUB_OUTPUT, or nothing when no release is outstanding. With DRY_RUN=1 the script changes no labels.
 set -eu
 
 repo=${GITHUB_REPOSITORY:?}
@@ -86,9 +88,9 @@ printf '%s\n' "$pending" | grep . |
 				echo "#$pr and #$outstanding both claim $tag" >&2
 				exit 1
 			elif [ "$sha" != "$head_sha" ]; then
-				echo "#$pr: $tag never passed its gate at $sha, and main has moved on to $head_sha." >&2
-				echo "Supersede it: revert $sha on main with a chore(release): subject." >&2
-				exit 1
+				outstanding=$pr
+				echo "#$pr: $tag is outstanding at $sha, and this run is for $head_sha; gate it on release-gate/$tag" >&2
+				printf 'gate-tag=%s\ngate-sha=%s\n' "$tag" "$sha"
 			else
 				outstanding=$pr
 				echo "#$pr: $tag is outstanding at $sha" >&2

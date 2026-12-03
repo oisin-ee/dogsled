@@ -1,20 +1,23 @@
 name: Release please
 
 # Every push to main settles the release main still owes, not only the push that merged
-# it. A release is tagged only by a run for its own release commit: its push, or a
-# dispatch retry before main moves on. The commit is validated once. When it changes only
-# release-please's version files on top of a tree that a passing CI run already proved,
-# that proof stands; otherwise the full CI suite runs on it here. A release that main has
-# moved past is abandoned by reverting its release commit; the next run then marks its PR
-# superseded and release-please opens a fresh release PR.
+# it. A release is tagged only by a run for its own release commit: its push, a dispatch
+# retry before main moves on, or a run on its gate branch. The commit is validated once.
+# When it changes only release-please's version files on top of a tree that a passing CI
+# run already proved, that proof stands; otherwise the full CI suite runs on it here.
+# When main has moved past an untagged release commit, the gate job points
+# `release-gate/<tag>` at that commit and dispatches this workflow there, so the run
+# validates and tags the commit that holds the release. Main moving on never forces a
+# revert. To retry a failed gate, rerun the failed jobs of the gate branch's run.
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
-# Keep release-PR updates behind publication and its lifecycle-label change.
+# Keep release-PR updates behind publication and its lifecycle-label change. Each ref has
+# its own group, so a push to main never displaces a pending gate run.
 concurrency:
-  group: release-please-main
+  group: release-please-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -31,6 +34,8 @@ jobs:
       release-pr: ${{ steps.release.outputs.release-pr }}
       tag: ${{ steps.release.outputs.tag }}
       tested: ${{ steps.release.outputs.tested }}
+      gate-tag: ${{ steps.release.outputs.gate-tag }}
+      gate-sha: ${{ steps.release.outputs.gate-sha }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -45,7 +50,7 @@ jobs:
 
   release-please:
     needs: prepare
-    if: needs.prepare.outputs.release-pr == ''
+    if: needs.prepare.outputs.release-pr == '' && needs.prepare.outputs.gate-tag == ''
     runs-on: ubuntu-24.04
     # The permissions that release-please-action documents for GITHUB_TOKEN.
     permissions:
@@ -60,6 +65,36 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           skip-github-release: true
+
+  # Main has moved past the outstanding release commit. Point its gate branch at it and
+  # dispatch one run there. A later push finds the branch at the commit and does nothing.
+  gate:
+    needs: prepare
+    if: needs.prepare.outputs.gate-tag != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ needs.prepare.outputs.gate-tag }}
+      SHA: ${{ needs.prepare.outputs.gate-sha }}
+    steps:
+      - name: Point the gate branch at the release commit and dispatch its run
+        run: |
+          branch="release-gate/$TAG"
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/$branch" \
+            --jq ".[] | select(.ref == \"refs/heads/$branch\") | .object.sha")
+          if [ "$current" = "$SHA" ]; then
+            echo "$branch already holds $SHA; its run gates $TAG. Rerun its failed jobs to retry."
+            exit 0
+          fi
+          if [ -n "$current" ]; then
+            echo "$branch holds $current, not the release commit $SHA" >&2
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$branch" -f "sha=$SHA" >/dev/null
+          gh workflow run release-please.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"
 
   # Validate the release commit only when no passing CI run already proved its code.
   ci:
@@ -102,3 +137,6 @@ jobs:
           gh label create "autorelease: tagged" --repo "$GITHUB_REPOSITORY" --force
           gh pr edit "$RELEASE_PR" --repo "$GITHUB_REPOSITORY" \
             --remove-label "autorelease: pending" --add-label "autorelease: tagged"
+      - name: Remove the gate branch
+        if: startsWith(github.ref, 'refs/heads/release-gate/')
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/${GITHUB_REF#refs/heads/}"

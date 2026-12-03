@@ -129,9 +129,11 @@ Until its tag exists, the merged release PR stays the outstanding release.
 Every run of `release-please.yml` settles it, and `scripts/release-prepare.sh` decides what the run owes.
 The gate validates only the commit the run is for, so only a run for the release commit itself can tag it.
 
-- If CI failed for a reason outside the release commit, and `main` has not moved on, dispatch `release-please.yml` on `main` to retry it.
-- If `main` has moved past the release commit, the run fails and names the commit to revert.
-  Revert it on `main` with a `chore(release):` subject.
+- If CI failed for a reason outside the release commit, such as a flaky test, rerun the failed jobs of that run.
+- If `main` has moved past the release commit, the next run on `main` points the branch `release-gate/vX.Y.Z` at the release commit and dispatches `release-please.yml` there.
+  That run validates and tags the release commit, then deletes the branch.
+  Later runs on `main` find the branch and do nothing. To retry its gate, rerun the failed jobs of the gate branch's run.
+- If the release commit itself is broken, revert it on `main` with a `chore(release):` subject, and delete its gate branch.
   The next run marks its PR `autorelease: superseded`, and release-please opens a fresh release PR for the same version.
 - If a tag exists but its PR still has `autorelease: pending`, the next run changes the label to `autorelease: tagged`.
 
