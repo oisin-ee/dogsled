@@ -97,6 +97,12 @@
 //!
 //! Each reducer step emits at most one `Write`, so a shell that keeps one FIFO writer per
 //! connection sends the frames in the order that the core decided them.
+//!
+//! # Home
+//!
+//! Home reprojects after an accepted board (read or published), an accepted portal event or
+//! inbox frame, and a retired connection, whose lanes go stale. A detail frame does not
+//! reproject it. An accepted inbox anchors the ages of its items at Home's last clock.
 
 use crux_core::Command;
 use dogsled_contract::{
@@ -369,6 +375,7 @@ impl State {
 /// A read's board, ordered with the live boards by its stamp.
 pub(crate) fn read_board(model: &mut Model, board: BoardView, stamp: ObservationStamp) {
     model.live.publications.read(board, &stamp);
+    app::home::project(model);
 }
 
 /// End the stream and forget the identity's live data. Counters stay, to fence late results.
@@ -616,7 +623,8 @@ fn opened(model: &mut Model, socket: u64) -> Command<Effect, Event> {
         *resume = None;
     }
     // A newer connection without a reported loss retires the old one first.
-    if stream.attempt.is_some() {
+    let retired = stream.attempt.is_some();
+    if retired {
         retire(live);
     }
     live.selection.connected();
@@ -642,6 +650,9 @@ fn opened(model: &mut Model, socket: u64) -> Command<Effect, Event> {
             }],
         )
     });
+    if retired {
+        app::home::project(model);
+    }
     credentials.and(render())
 }
 
@@ -669,6 +680,7 @@ fn disconnected(model: &mut Model, socket: u64, code: Option<u16>) -> Command<Ef
     stream.last_socket = Some(stream.last_socket.map_or(socket, |last| last.max(socket)));
     let id = stream.id;
     retire(live);
+    app::home::project(model);
     match code {
         Some(CLOSE_FORBIDDEN) if current => app::deny(model),
         Some(CLOSE_FORBIDDEN | CLOSE_UNAUTHENTICATED) => refused(model, socket),
@@ -713,6 +725,7 @@ fn reject(model: &mut Model, socket: u64) -> Command<Effect, Event> {
         .as_ref()
         .is_some_and(|attempt| attempt.published);
     retire(&mut model.live);
+    app::home::project(model);
     if proven {
         reconnect(id, socket).and(render())
     } else {
@@ -747,6 +760,7 @@ fn receive_text(model: &mut Model, socket: u64, text: &str) -> Command<Effect, E
         return Command::done();
     };
     let mut board = false;
+    let mut publication = true;
     match frame {
         ServerFrame::Portal { event } => {
             if !attempt.stamp.accept(&event) {
@@ -757,12 +771,18 @@ fn receive_text(model: &mut Model, socket: u64, text: &str) -> Command<Effect, E
         }
         ServerFrame::Inbox { result } => {
             attempt.published = true;
+            if result.is_ok() {
+                model.home.inbox_received();
+            }
             live.publications.inbox(result);
         }
         // Detail answers a selection, which goes out only after a publication: before one,
         // this text did not start the socket.
         _ if !attempt.published => return reject(model, socket),
-        detail => live.selection.receive(detail, &mut live.conversations),
+        detail => {
+            publication = false;
+            live.selection.receive(detail, &mut live.conversations);
+        }
     }
     // A publication proves the credential on this socket: the budget is full again.
     if attempt.published {
@@ -770,6 +790,9 @@ fn receive_text(model: &mut Model, socket: u64, text: &str) -> Command<Effect, E
     }
     if board {
         app::show_board(model);
+    }
+    if publication {
+        app::home::project(model);
     }
     // The first publication of the attempt releases the selection; a history that needed a
     // reset moved it to a fresh ID. Either way the latest selection goes out once.
@@ -785,6 +808,7 @@ fn end(model: &mut Model, reason: LiveEnd) -> Command<Effect, Event> {
     retire(&mut model.live);
     let command = close(&mut model.live);
     model.live.ended = Some(reason);
+    app::home::project(model);
     command.and(render())
 }
 
