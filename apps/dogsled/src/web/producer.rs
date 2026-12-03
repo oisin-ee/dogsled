@@ -432,18 +432,19 @@ fn serve_router() -> Router<Producer> {
 }
 
 /// Answer the producer routes on `listener` until `producer.stop` is cancelled.
-pub async fn run(listener: tokio::net::UnixListener, producer: Producer, state: super::AppState) {
+pub(crate) async fn run(
+    listener: crate::service::accept::Capped<tokio::net::UnixListener>,
+    producer: Producer,
+    state: super::AppState,
+) -> std::io::Result<()> {
     let stop = producer.stop.clone();
     let app = serve_router()
         .with_state(producer)
         .merge(super::questions::routes().with_state(state.clone()))
         .merge(super::reviews::routes().with_state(state));
-    if let Err(error) = axum::serve(listener, app)
+    axum::serve(listener, app)
         .with_graceful_shutdown(stop.cancelled_owned())
         .await
-    {
-        eprintln!("dogsled producer endpoint stopped: {error}");
-    }
 }
 
 fn unauthorized(producer: &Producer, headers: &axum::http::HeaderMap) -> bool {
@@ -718,6 +719,45 @@ mod tests {
             .map(|(_, body)| body.to_owned())
             .unwrap_or_default();
         (status, body)
+    }
+
+    #[tokio::test]
+    async fn service_fd_producer_connection_cap_releases_on_disconnect() {
+        use crate::test_support::WAIT_DEADLINE;
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        const REQUEST: &[u8] = b"GET /not-found HTTP/1.1\r\nHost: localhost\r\n\r\n";
+        let ledger = crate::ledger::Ledger::temporary();
+        let publisher = crate::observation::Publisher::new().unwrap();
+        let mut server = ipc::Server::new(&ledger.dir).unwrap();
+        let mut budget = crate::fd_budget::FdBudget::current().unwrap();
+        budget.producer = 1;
+        let (events, _receive) = std::sync::mpsc::channel();
+        server.supervise(budget, events);
+        server.bind(publisher.subscribe()).unwrap();
+        let path = crate::observation::socket_path(&ledger.dir, SOCKET).unwrap();
+        let mut first = tokio::net::UnixStream::connect(&path).await.unwrap();
+        let mut status = [0; 12];
+        first.write_all(REQUEST).await.unwrap();
+        tokio::time::timeout(WAIT_DEADLINE, first.read_exact(&mut status))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&status, b"HTTP/1.1 404");
+
+        let mut second = tokio::net::UnixStream::connect(&path).await.unwrap();
+        second.write_all(REQUEST).await.unwrap();
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(100), second.readable())
+                .await
+                .is_err()
+        );
+        drop(first);
+        tokio::time::timeout(WAIT_DEADLINE, second.read_exact(&mut status))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&status, b"HTTP/1.1 404");
     }
 
     struct InteractiveHost {

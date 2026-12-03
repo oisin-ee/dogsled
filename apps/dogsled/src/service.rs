@@ -4,6 +4,7 @@
 
 use crate::config::Policy;
 use crate::error::{Error, Result};
+use crate::fd_budget::FdBudget;
 use crate::hosts::Fleet;
 use crate::ledger::{Ledger, now_ms};
 use crate::node::Node;
@@ -12,6 +13,8 @@ use crate::{items, work};
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+
+pub(crate) mod accept;
 
 #[path = "observation/wake.rs"]
 pub(crate) mod wake;
@@ -58,42 +61,71 @@ impl Lane {
 #[derive(Default)]
 struct LaneDiagnostics {
     unrecorded: std::collections::BTreeMap<&'static str, (Option<String>, String)>,
+    sockets: std::collections::BTreeMap<&'static str, (u64, Option<String>)>,
 }
 
 impl LaneDiagnostics {
-    fn record(&mut self, ledger: &Ledger, lane: Lane, result: Result<()>) {
-        let error = result.err().map(|error| error.to_string());
+    fn record(&mut self, ledger: &Ledger, name: &'static str, error: Option<&str>) -> bool {
         match crate::store::write(ledger, |tx| {
-            crate::tables::record_lane(tx, lane.name(), error.as_deref(), now_ms())
+            crate::tables::record_lane(tx, name, error, now_ms())
         }) {
             Ok(changed) => {
-                self.unrecorded.remove(lane.name());
+                self.unrecorded.remove(name);
                 if changed {
                     if let Some(error) = error {
-                        eprintln!("dogsled service lane {}: {error}", lane.name());
+                        eprintln!("dogsled service lane {name}: {error}");
                     } else {
-                        eprintln!("dogsled service lane {}: recovered", lane.name());
+                        eprintln!("dogsled service lane {name}: recovered");
                     }
                 }
+                true
             }
             Err(recording_error) => {
-                let current = (error, recording_error.to_string());
-                let previous = self.unrecorded.get(lane.name());
+                let current = (error.map(str::to_owned), recording_error.to_string());
+                let previous = self.unrecorded.get(name);
                 if previous.map(|old| &old.0) != Some(&current.0)
-                    && let Some(error) = &current.0
+                    && let Some(error) = error
                 {
-                    eprintln!("dogsled service lane {}: {error}", lane.name());
+                    eprintln!("dogsled service lane {name}: {error}");
                 }
                 if previous.map(|old| &old.1) != Some(&current.1) {
                     eprintln!(
-                        "dogsled service lane {}: cannot record lane status: {}",
-                        lane.name(),
+                        "dogsled service lane {name}: cannot record lane status: {}",
                         current.1
                     );
                 }
-                self.unrecorded.insert(lane.name(), current);
+                self.unrecorded.insert(name, current);
+                false
             }
         }
+    }
+
+    fn action(&mut self, ledger: &Ledger, lane: Lane, result: Result<()>) {
+        let error = result.err().map(|error| error.to_string());
+        self.record(ledger, lane.name(), error.as_deref());
+    }
+
+    fn sockets<'a>(&mut self, ledger: &Ledger, meters: impl Iterator<Item = &'a accept::Meter>) {
+        for meter in meters {
+            self.socket(ledger, meter);
+        }
+    }
+
+    fn socket(&mut self, ledger: &Ledger, meter: &accept::Meter) {
+        let counts = meter.counts();
+        let previous = self.sockets.get(meter.name);
+        let seen = previous.map_or(0, |(errors, _)| *errors);
+        // Sample errors even if a successful accept already ended the failure. Keep the
+        // failure until the next sample so that it can appear in the published lanes.
+        let error = (counts.failing || counts.errors != seen)
+            .then_some(counts.last_error)
+            .flatten();
+        if previous.is_none_or(|(_, previous)| *previous != error)
+            && !self.record(ledger, meter.name, error.as_deref())
+        {
+            return;
+        }
+        self.sockets.insert(meter.name, (counts.errors, error));
     }
 }
 
@@ -101,6 +133,7 @@ impl LaneDiagnostics {
 pub(crate) enum Event {
     Finished(usize, Result<()>),
     LeadsFinished(Result<()>),
+    ServerStopped,
     /// A durable request (cleanup or quota refresh) may be pending.
     Wake,
     Swept(Result<()>),
@@ -226,8 +259,9 @@ fn actions(
 }
 
 pub fn serve(node: &Node<'_>, policy: &Policy, interval: Duration, once: bool) -> Result<()> {
+    let budget = FdBudget::raise()?;
     node.ledger
-        .with_lock("service", || run(node, policy, interval, once))
+        .with_lock("service", || run(node, policy, interval, once, budget))
 }
 
 /// One `--once` pass imports the handoffs this pass made: children follows the handoff lane.
@@ -464,9 +498,16 @@ struct Observation {
 }
 
 impl Observation {
-    fn new(node: &Node<'_>, interval: Duration, dirty: &wake::Dirty) -> Result<Self> {
+    fn new(
+        node: &Node<'_>,
+        interval: Duration,
+        dirty: &wake::Dirty,
+        budget: FdBudget,
+        events: mpsc::Sender<Event>,
+    ) -> Result<Self> {
         let mut publisher = crate::observation::Publisher::new()?;
         let mut server = crate::observation::ipc::Server::new(&node.ledger.dir)?;
+        server.supervise(budget, events);
         let channels = crate::observation::peer_channel::Registry::default();
         server.peers(channels.clone());
         let interests = crate::observation::peers::Interests::default();
@@ -480,9 +521,7 @@ impl Observation {
         server.activity(commands, feed);
         server.details(details.interests.clone());
         publisher.details(details.payloads.clone());
-        if let Err(error) = server.bind(publisher.subscribe()) {
-            eprintln!("observation socket unavailable: {error}");
-        }
+        server.bind(publisher.subscribe())?;
         let commits = match wake::Commits::start(node.ledger, dirty.clone()) {
             Ok(listener) => Some(listener),
             Err(error) => {
@@ -567,9 +606,15 @@ impl Observation {
                 once,
             ),
         );
-        self.exchange
-            .timings
-            .flush(Instant::now(), |line| eprintln!("{line}"));
+        self.exchange.timings.flush(Instant::now(), |line| {
+            let sockets = self
+                .server
+                .meters()
+                .map(accept::Meter::timing)
+                .collect::<Vec<_>>()
+                .join("; ");
+            eprintln!("{line} sockets: {sockets}");
+        });
         result
     }
 
@@ -748,10 +793,16 @@ fn finish_sweep(
     Ok(())
 }
 
-fn run(node: &Node<'_>, policy: &Policy, interval: Duration, once: bool) -> Result<()> {
+fn run(
+    node: &Node<'_>,
+    policy: &Policy,
+    interval: Duration,
+    once: bool,
+    budget: FdBudget,
+) -> Result<()> {
     let (send, recv) = mpsc::channel();
     let dirty = wake::Dirty::new(send.clone());
-    let mut observation = Observation::new(node, interval, &dirty)?;
+    let mut observation = Observation::new(node, interval, &dirty, budget, send.clone())?;
     let _listener = Listener::start(node.ledger, send.clone())
         .inspect_err(|error| {
             eprintln!("dogsled service: warning: cleanup wake socket unavailable: {error}");
@@ -769,6 +820,7 @@ fn run(node: &Node<'_>, policy: &Policy, interval: Duration, once: bool) -> Resu
         let scheduled = Instant::now() >= next;
         let baseline_due = baseline.take_if(|at| Instant::now() >= *at).is_some();
         let domains = dirty.take();
+        diagnostics.sockets(node.ledger, observation.server.meters());
         let refreshed = observation.timed_refresh(
             node,
             policy,
@@ -791,6 +843,7 @@ fn run(node: &Node<'_>, policy: &Policy, interval: Duration, once: bool) -> Resu
         leads.wake();
         loop {
             if workers.drained() && leads.thread.is_none() && sweep.is_none() {
+                observation.server.finish()?;
                 eprintln!("dogsled service: exiting to start the new release");
                 return Ok(());
             }
@@ -803,7 +856,7 @@ fn run(node: &Node<'_>, policy: &Policy, interval: Duration, once: bool) -> Resu
                 && leads.thread.is_none()
                 && sweep.is_none()
             {
-                return Ok(());
+                return observation.server.finish();
             }
             let observation_due = Observation::due(next, baseline);
             match recv.recv_timeout(observation_due.saturating_duration_since(Instant::now())) {
@@ -823,10 +876,11 @@ fn run(node: &Node<'_>, policy: &Policy, interval: Duration, once: bool) -> Resu
                     }
                 }
                 Ok(Event::LeadsFinished(result)) => leads.finished(result)?,
+                Ok(Event::ServerStopped) => return observation.server.finish(),
                 Ok(Event::Swept(result)) => finish_sweep(&mut sweep, &dirty, result)?,
                 Ok(Event::Finished(lane, result)) => {
                     workers.finished(lane)?;
-                    diagnostics.record(node.ledger, LANES[lane], result);
+                    diagnostics.action(node.ledger, LANES[lane], result);
                     dirty.mark(wake::LEDGER);
                     if once {
                         if LANES[lane] == Lane::Handoff {

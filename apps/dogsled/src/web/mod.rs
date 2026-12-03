@@ -37,7 +37,7 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::Policy;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::ledger::Ledger;
 
 /// Connection retries do not perform observation.
@@ -191,6 +191,7 @@ pub fn serve(
     port: Option<u16>,
     config_path: &std::path::Path,
 ) -> Result<()> {
+    let budget = crate::fd_budget::FdBudget::raise()?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
@@ -208,6 +209,7 @@ pub fn serve(
         policy.web.gateway_port,
         leads,
         stopping,
+        budget,
     ))
 }
 
@@ -230,11 +232,16 @@ async fn run_until(
     gateway_port: Option<u16>,
     leads: LeadLaunch,
     stopping: impl std::future::Future<Output = ()> + Send + 'static,
+    budget: crate::fd_budget::FdBudget,
 ) -> Result<()> {
     let (sender, receiver) = watch::channel(PortalState::default());
     let (listener, state) = listen(ledger, port, receiver).await?;
     let gateway = match gateway_port {
-        Some(port) => Some(tokio::net::TcpListener::bind(("127.0.0.1", port)).await?),
+        Some(port) => Some(
+            tokio::net::TcpListener::bind(("127.0.0.1", port))
+                .await
+                .map_err(|error| Error::Invalid(format!("bind gateway port {port}: {error}")))?,
+        ),
         None => None,
     };
     let state = state.with_leads(leads);
@@ -252,11 +259,17 @@ async fn run_until(
         let stop = state.stop.clone();
         println!("dogsled web gateway on http://{address} (bearer token required)");
         tokio::try_join!(
-            serve_until(listener, state, stopping),
-            serve_until(gateway, gateway_state, stop.cancelled_owned()),
+            serve_capped(listener, state, stopping, "portal", budget.portal),
+            serve_capped(
+                gateway,
+                gateway_state,
+                stop.cancelled_owned(),
+                "gateway",
+                budget.gateway
+            ),
         )?;
     } else {
-        serve_until(listener, state, stopping).await?;
+        serve_capped(listener, state, stopping, "portal", budget.portal).await?;
     }
     Ok(())
 }
@@ -266,14 +279,46 @@ async fn serve_until(
     state: AppState,
     stopping: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
+    let limit = crate::fd_budget::FdBudget::current()?.portal;
+    serve_capped(listener, state, stopping, "portal", limit)
+        .await
+        .map_err(std::io::Error::other)
+}
+
+async fn serve_capped(
+    listener: tokio::net::TcpListener,
+    state: AppState,
+    stopping: impl std::future::Future<Output = ()> + Send + 'static,
+    name: &'static str,
+    limit: usize,
+) -> Result<()> {
+    use crate::service::accept::{Capped, Meter, supervise};
+
+    if limit == 0 {
+        return Err(Error::Invalid(format!(
+            "open file limit is too low for the {name}"
+        )));
+    }
     let stop = state.stop.clone();
     let _cancel = stop.clone().drop_guard();
-    axum::serve(listener, router(state))
+    let stopping_token = stop.clone();
+    let meter = Meter::new(name, limit, None);
+    let server = axum::serve(Capped::new(listener, meter.clone()), router(state))
         .with_graceful_shutdown(async move {
             stopping.await;
-            stop.cancel();
-        })
-        .await
+            stopping_token.cancel();
+        });
+    let server = supervise(name, &stop, server);
+    tokio::pin!(server);
+    let window = Duration::from_secs(60);
+    let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + window, window);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            result = &mut server => return result,
+            _ = tick.tick() => eprintln!("dogsled web timing: {}", meter.timing()),
+        }
+    }
 }
 
 /// Bind before constructing guards from the actual port. Herdr serves only the
@@ -283,7 +328,9 @@ async fn listen(
     port: u16,
     portal: watch::Receiver<PortalState>,
 ) -> Result<(tokio::net::TcpListener, AppState)> {
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+        .await
+        .map_err(|error| Error::Invalid(format!("bind portal port {port}: {error}")))?;
     let port = listener.local_addr()?.port();
     let mut state = AppState::new(
         portal,

@@ -454,6 +454,10 @@ After retirement fences exist, the plan prohibits downgrade to versions that ign
 Deployment and cleanup of existing host state require separate approval.
 Rollback must retain receipts, fences, and recovery refs.
 
+## Socket limits
+
+At startup, `dogsled serve` raises its soft open file limit toward the hard limit, up to the macOS per-process ceiling. It caps observation and producer connections to leave file descriptors for other service work. The portal and gateway also cap their connections. If a socket cannot bind or a server exits before a stop request, the command exits with an error. Accept errors cause a retry, not an exit. The observation and producer lanes show accept failures, and the timing logs show connection and accept-error counts.
+
 ## In progress
 
 Service retention expires eligible finished records after 30 days. It keeps records with unresolved references.
