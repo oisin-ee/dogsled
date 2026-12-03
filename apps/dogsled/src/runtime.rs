@@ -971,7 +971,6 @@ pub fn dispatch(fleet: &Fleet, command: Command, json_output: bool) -> Result<Ex
             message_file,
             profile,
             placement,
-            files,
         } => {
             let message = crate::inbox::message_text(message, message_file)?;
             let action = agent_action(
@@ -982,7 +981,7 @@ pub fn dispatch(fleet: &Fleet, command: Command, json_output: bool) -> Result<Ex
                 profile,
                 placement.host.as_deref(),
             )?;
-            submit(fleet, &placement, action, &files, true)
+            submit(fleet, &placement, action, &[], true)
         }
         Command::Read { target, host } => {
             let read = read(fleet, &target, host.as_deref())?;

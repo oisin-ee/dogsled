@@ -132,9 +132,6 @@ pub struct LegacySpawn {
     pub profile: Option<String>,
     /// `pi` (default), `claude`, or `codex`.
     pub kind: Option<String>,
-    /// Files to copy for the child.
-    #[serde(default)]
-    pub files: Vec<std::path::PathBuf>,
     #[serde(flatten)]
     pub placement: Placement,
 }
@@ -563,7 +560,9 @@ impl Server {
         .map_err(|error| error.tool_message())
     }
 
-    #[tool(description = "Queue a child and get its ID and ticket; the reply goes to your inbox.")]
+    #[tool(
+        description = "Queue a Pi, Claude, or Codex child. Returns its id and ticket; the outcome and reply go to your inbox."
+    )]
     async fn spawn(&self, Parameters(args): Parameters<SpawnArgs>) -> Result<String, String> {
         self.call(move |fleet| {
             let args = match args {
@@ -586,7 +585,7 @@ impl Server {
                 args.profile,
                 placement.host.as_deref(),
             )?;
-            let request = crate::runtime::request_with_files(fleet, &placement, action, &args.files)?;
+            let request = crate::runtime::request(fleet, &placement, action)?;
             crate::runtime::start_queued(fleet, request)
         })
         .await

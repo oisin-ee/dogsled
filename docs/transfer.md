@@ -6,11 +6,12 @@ A transfer does not push a branch, complete a task, or close an agent.
 
 ## Carry files at launch
 
-Use `--file PATH` with `dogsled run` or `dogsled agent`. Repeat the option for each file.
-MCP `run` and plain `spawn` take `files`, a list of paths. Relative paths start at the caller’s working directory, not `--cwd`.
+Use `--file PATH` with `dogsled run`. Repeat the option for each file.
+MCP `run` takes `files`, a list of paths. Relative paths start at the caller’s working directory, not `--cwd`.
 
-Dogsled stores the files on the execution host before the job command or first prompt starts.
-A job gets their directory in `DOGSLED_FILES`. An agent gets an `Input files:` line in its task file.
+Dogsled stores the files on the execution host before the job command starts.
+The job gets their directory in `DOGSLED_FILES`.
+A child gets no launch files. Name repository files in its brief, or send other files with a transfer.
 
 The same 10 MiB per-file limit and file rules apply as for a transfer.
 Launch files stay outside the checkout and expire with the launch records.

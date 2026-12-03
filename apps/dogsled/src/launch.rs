@@ -2632,8 +2632,7 @@ fn start_or_reconcile(
     // process snapshot here rejects startup before that supported boundary can run.
     let profile = launch_profile(profile.as_deref())?;
     let receipts = ledger.child("launches");
-    let task = crate::launch_files::task(ledger, &request.id, message)?;
-    let files = work::Files::write(&receipts.dir, &request.id, &task)?;
+    let files = work::Files::write(&receipts.dir, &request.id, message)?;
     let seed_flags = seed_flags(ledger, request, profile.as_ref())?;
     let mut args = vec![
         "agent".into(),

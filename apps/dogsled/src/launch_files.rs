@@ -1,6 +1,5 @@
 //! Request-scoped input files. Only a complete, verified directory is published.
 
-use std::borrow::Cow;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Read as _, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
@@ -74,13 +73,6 @@ pub(crate) fn directory(ledger: &Ledger, id: &str) -> Result<Option<PathBuf>> {
             path.display()
         ))),
     }
-}
-
-pub(crate) fn task<'a>(ledger: &Ledger, id: &str, message: &'a str) -> Result<Cow<'a, str>> {
-    Ok(match directory(ledger, id)? {
-        Some(dir) => Cow::Owned(format!("{message}\n\nInput files: {}\n", dir.display())),
-        None => Cow::Borrowed(message),
-    })
 }
 
 fn read_file(path: &Path) -> Result<Vec<u8>> {

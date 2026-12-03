@@ -237,9 +237,10 @@ dogsled items --owner "$HERDR_PANE_ID" --json
 dogsled cancel REQUEST_ID
 ```
 
-Use repeatable `--file PATH` with `run` or `agent` to carry local files to the execution host.
-MCP `run` and plain `spawn` accept a `files` list. Each file can be up to 10 MiB.
-Dogsled stores the files before startup. Jobs get `DOGSLED_FILES`; agents get the directory in their task file.
+Use repeatable `--file PATH` with `run` to carry local files to the execution host.
+MCP `run` accepts a `files` list. Each file can be up to 10 MiB.
+Dogsled stores the files before the command starts, and the job gets their directory in `DOGSLED_FILES`.
+To give a child a file, name it in the brief or send it with a transfer.
 See [files at launch](docs/transfer.md#carry-files-at-launch).
 
 With `--branch`, an agent uses the pane of the worktree's new Herdr workspace.

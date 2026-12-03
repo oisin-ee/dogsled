@@ -102,38 +102,6 @@ fn peer_run_stores_input_before_launch_and_sets_job_environment() {
 }
 
 #[test]
-fn local_spawn_stores_input_and_task_line_before_agent_start() {
-    let rig = rig("files-local-spawn");
-    let herdr = HERDR_SCRIPT.replace(
-        "if test \"$1 $2\" = 'agent start'; then",
-        r#"if test "$1 $2" = 'agent start'; then
-  for task do :; done
-  task=${task#@}
-  files=${task%.task.md}.files
-  cmp "$RIG/home/note.txt" "$files/note.txt" || exit 98
-  grep -Fx "Input files: $files" "$task" > "$RIG/at-agent-start" || exit 98"#,
-    );
-    rig.script("herdr", &herdr);
-    let mut mcp = mcp::Client::start(&rig);
-    let (result, failed) = mcp.call(
-        "spawn",
-        &json!({"name":"worker","task":"Read the input.","files":["note.txt"]}),
-    );
-    assert!(!failed, "{result}");
-    assert_eq!(result["queued"], true, "{result}");
-    let id = result["id"].as_str().unwrap();
-    let dir = files(&rig, "state", id);
-    assert_eq!(fs::read_to_string(dir.join("note.txt")).unwrap(), CONTENT);
-    assert!(!rig.log("herdr.log").contains("agent start"));
-    serve_once(&rig);
-    assert_eq!(rig.tickets()[0]["state"], "admitted");
-    assert_eq!(
-        rig.log("at-agent-start"),
-        format!("Input files: {}\n", dir.display())
-    );
-}
-
-#[test]
 fn oversized_input_refuses_entire_call_before_creating_a_ticket_or_files() {
     let rig = rig("files-limit");
     fs::File::create(rig.dir.join("home/oversized.bin"))
@@ -262,13 +230,18 @@ fn settle_and_age(rig: &Rig, state: &str, id: &str) {
         assert!(Instant::now() < deadline, "job did not end: {job}");
         std::thread::sleep(Duration::from_millis(10));
     };
+    let mut served = String::new();
     for _ in 0..2 {
-        serve_once(rig);
+        let out = rig.run(&["serve", "--once", "--interval", "1"]);
+        served.push_str(&String::from_utf8_lossy(&out.stderr));
     }
     let attempt = rig.admission(id);
     assert!(
         attempt["ordinary_release"]["acknowledgement"].is_object(),
-        "{attempt}"
+        "attempt: {attempt}\nitems: {}\nserve: {served}\nremote: {}\nssh: {}",
+        rig.items(),
+        rig.read("remote.json")["jobs"],
+        rig.log("ssh.log")
     );
     let accepted = attempt["ordinary_release"]["acknowledgement"]["accepted_ms"]
         .as_u64()

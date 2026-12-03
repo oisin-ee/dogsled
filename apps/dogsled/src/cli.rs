@@ -266,9 +266,6 @@ pub enum Command {
         /// A file with the task, or `-` for stdin.
         #[arg(long, value_name = "PATH")]
         message_file: Option<PathBuf>,
-        /// Carry a local file to the execution host. Repeat for more files.
-        #[arg(long = "file", value_name = "PATH")]
-        files: Vec<PathBuf>,
         /// A profile in `~/.config/dogsled/profiles`; Pi only.
         #[arg(long)]
         profile: Option<String>,
