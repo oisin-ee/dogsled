@@ -37,11 +37,32 @@ impl Initializer for AuthInitializer {
                 .map(str::to_owned)
                 .ok_or_else(|| loco_rs::Error::Message(format!("{key} missing")))
         };
-        ctx.shared_store.insert(Arc::new(
-            crate::auth::Supabase::new(read("supabase_url")?, read("publishable_key")?)
-                .map_err(loco_rs::Error::wrap)?,
-        ));
+        // `auth_internal_base` is optional: dev and test call the public issuer.
+        let internal = settings
+            .get("auth_internal_base")
+            .map(|_| read("auth_internal_base"))
+            .transpose()?;
+        ctx.shared_store.insert(Arc::new(crate::auth::Supabase::new(
+            &read("supabase_url")?,
+            internal.as_deref(),
+            read("publishable_key")?,
+        )?));
+        // A bad hook secret or sender stops the start, not the first sign-in.
+        crate::send_email::check_secret(ctx)?;
         crate::send_email::sender(ctx)?;
+        let smtp = ctx
+            .config
+            .mailer
+            .as_ref()
+            .and_then(|mailer| mailer.smtp.as_ref());
+        if smtp
+            .and_then(|smtp| smtp.auth.as_ref())
+            .is_some_and(|auth| auth.user.trim().is_empty() || auth.password.trim().is_empty())
+        {
+            return Err(loco_rs::Error::Message(
+                "mailer.smtp.auth has an empty user or password".into(),
+            ));
+        }
         // The portal token is read at each start, so a new token needs a restart.
         ctx.shared_store
             .insert(Arc::new(crate::gateway::Gateway::load(Some(settings))?));
