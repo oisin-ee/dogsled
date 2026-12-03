@@ -140,6 +140,19 @@ struct EmailData {
     email_action_type: String,
 }
 
+/// The sender address of the sign-in email, from `settings.mail_from`.
+pub fn sender(ctx: &AppContext) -> Result<String> {
+    ctx.config
+        .settings
+        .as_ref()
+        .and_then(|settings| settings.get("mail_from"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|sender| !sender.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| Error::Message("settings.mail_from is missing or empty".into()))
+}
+
 pub async fn send(
     State(ctx): State<AppContext>,
     headers: HeaderMap,
@@ -174,7 +187,7 @@ pub async fn send(
         .as_ref()
         .ok_or_else(|| Error::Message("Mailer missing".into()))?;
     let email = loco_rs::mailer::Email {
-        from: Some("App <no-reply@app.test>".into()),
+        from: Some(sender(&ctx)?),
         to: payload.user.email,
         subject: "Sign in".into(),
         text: format!("Sign in: {url}"),

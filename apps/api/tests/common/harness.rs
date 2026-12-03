@@ -1,5 +1,8 @@
 // The API uses real Postgres and optional OpenFGA containers.
-// A local Auth double serves the JWKS and the live user of each token.
+// A local Auth double serves the JWKS and the live user of each token, in the
+// shape of GoTrue's `/user` reply. tests/api.rs and tests/gateway.rs include
+// this file; the gateway tests also start a real `dogsled web`
+// (common/dogsled.rs).
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{
     io::Write,
@@ -21,7 +24,7 @@ use migration::Migrator;
 use p256::pkcs8::EncodePrivateKey;
 use rand_core::OsRng;
 use dogsled_contract::CommonError;
-use dogsled_contract::{Endpoint, Failure, GetGreeting, Greeting};
+use dogsled_contract::{Endpoint, Failure, GetGreeting};
 use sea_orm::Database;
 use sea_orm::prelude::Uuid;
 use sea_orm_migration::MigratorTrait;
@@ -97,22 +100,41 @@ async fn stack() -> &'static Stack {
         .await
 }
 
+/// The owner in `config/test.yaml`.
+const OWNER: &str = "owner@example.test";
+
+#[allow(
+    dead_code,
+    reason = "tests/api.rs reads only the token; tests/gateway.rs reads every field"
+)]
 struct User {
     id: String,
+    email: String,
     token: String,
+    /// Unix seconds.
+    exp: u64,
 }
 
 /// One booted API with its real app router.
 /// Each API owns its Auth double.
 struct TestApi {
     server: TestServer,
+    #[allow(dead_code, reason = "only tests/gateway.rs listens on a real socket")]
+    router: axum::Router,
     auth: MockServer,
     key: EncodingKey,
     kid: String,
 }
 
 impl TestApi {
+    /// An API whose gateway entrance is a closed port.
     async fn start() -> Self {
+        let token = std::env::temp_dir().join(format!("gw-token-{}", std::process::id()));
+        std::fs::write(&token, "test-portal-token\n").unwrap();
+        Self::start_with("127.0.0.1:9", &token).await
+    }
+
+    async fn start_with(entrance: &str, token_path: &std::path::Path) -> Self {
         let stack = stack().await;
         let auth = MockServer::start().await;
         let secret = p256::SecretKey::random(&mut OsRng);
@@ -129,49 +151,106 @@ impl TestApi {
         config.database.uri = stack.database_url.clone();
         let settings = config.settings.as_mut().unwrap();
         settings["supabase_url"] = json!(auth.uri());
+        settings["gateway"]["entrance"] = json!(entrance);
+        settings["gateway"]["token_path"] = json!(token_path);
         let boot = App::boot(StartMode::ServerOnly, &Environment::Test, config)
             .await
             .unwrap();
+        let router = boot.router.unwrap();
         let server = TestServer::new(
-            boot.router
+            router
                 .clone()
-                .unwrap()
                 .into_make_service_with_connect_info::<SocketAddr>(),
         )
         .unwrap();
         Self {
             server,
+            router,
             auth,
             key,
             kid,
         }
     }
 
-    /// A signed-in user: an ES256 token of the test key, and its live user.
+    /// The signed-in owner.
     async fn user(&self) -> User {
+        self.sign_in(OWNER, 600).await
+    }
+
+    /// A signed-in user of `email` whose token expires in `lifetime` seconds.
+    async fn sign_in(&self, email: &str, lifetime: u64) -> User {
         let id = Uuid::new_v4().to_string();
+        let (token, exp) = self.token(&id, email, lifetime, confirmed(&id, email)).await;
+        User {
+            id,
+            email: email.to_owned(),
+            token,
+            exp,
+        }
+    }
+
+    /// An ES256 token of the test key with `email` in its claims, and its
+    /// expiry. Auth answers `live` as the token's current user.
+    async fn token(
+        &self,
+        id: &str,
+        email: &str,
+        lifetime: u64,
+        live: serde_json::Value,
+    ) -> (String, u64) {
+        self.token_answered(
+            id,
+            email,
+            lifetime,
+            ResponseTemplate::new(200).set_body_json(live),
+        )
+        .await
+    }
+
+    /// An ES256 token as [`TestApi::token`] makes it, and its expiry. Auth
+    /// answers the token's `/user` request with `reply`.
+    async fn token_answered(
+        &self,
+        id: &str,
+        email: &str,
+        lifetime: u64,
+        reply: ResponseTemplate,
+    ) -> (String, u64) {
         let mut header_fields = Header::new(Algorithm::ES256);
         header_fields.kid = Some(self.kid.clone());
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_secs();
+        let exp = now + lifetime;
         let claims = json!({
             "iss": format!("{}/auth/v1", self.auth.uri()),
             "aud": "authenticated",
             "sub": id,
-            "email": format!("{id}@example.test"),
-            "exp": now + 600,
+            "email": email,
+            "exp": exp,
         });
         let token = jsonwebtoken::encode(&header_fields, &claims, &self.key).unwrap();
         Mock::given(method("GET"))
             .and(path("/auth/v1/user"))
             .and(header("authorization", format!("Bearer {token}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": id })))
+            .respond_with(reply)
             .mount(&self.auth)
             .await;
-        User { id, token }
+        (token, exp)
     }
+}
+
+/// GoTrue's `/user` reply for a user whose `email` is confirmed
+/// (`internal/models/user.go` of supabase/auth v2.197.0).
+fn confirmed(id: &str, email: &str) -> serde_json::Value {
+    json!({
+        "id": id,
+        "aud": "authenticated",
+        "role": "authenticated",
+        "email": email,
+        "email_confirmed_at": "2026-01-01T00:00:00Z",
+    })
 }
 
 fn failure<E: Endpoint>(response: &axum_test::TestResponse) -> Failure<E::Error> {

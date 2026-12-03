@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use axum::Router as AxumRouter;
 use loco_rs::{
     Result,
     app::{AppContext, Hooks, Initializer},
@@ -40,6 +41,10 @@ impl Initializer for AuthInitializer {
             crate::auth::Supabase::new(read("supabase_url")?, read("publishable_key")?)
                 .map_err(loco_rs::Error::wrap)?,
         ));
+        crate::send_email::sender(ctx)?;
+        // The portal token is read at each start, so a new token needs a restart.
+        ctx.shared_store
+            .insert(Arc::new(crate::gateway::Gateway::load(Some(settings))?));
         Ok(())
     }
 }
@@ -58,6 +63,12 @@ impl Hooks for App {
     ) -> Result<BootResult> {
         create_app::<Self, Migrator>(mode, environment, config).await
     }
+    /// Loco's logger, with WebSocket wire traces capped at `warn`
+    /// (see `crate::logging`).
+    fn init_logger(ctx: &AppContext) -> Result<bool> {
+        crate::logging::init::<Self>(&ctx.config.logger)?;
+        Ok(true)
+    }
     async fn after_context(ctx: AppContext) -> Result<AppContext> {
         // reqwest takes its TLS crypto from the process provider (see Cargo.toml).
         // Every command builds its context here: the server, the seed and the
@@ -73,10 +84,19 @@ impl Hooks for App {
         Ok(initializers)
     }
     fn routes(_ctx: &AppContext) -> AppRoutes {
-        AppRoutes::with_default_routes().add_route(crate::routes::routes())
+        AppRoutes::with_default_routes()
+            .add_route(crate::routes::routes())
+            .add_route(crate::gateway::routes())
+    }
+    /// A request that no route matches goes to the gateway: a bundle asset
+    /// upstream, or the gateway's own 404 or 405.
+    async fn before_routes(_ctx: &AppContext) -> Result<AxumRouter<AppContext>> {
+        Ok(AxumRouter::new().fallback(crate::gateway::fallback))
     }
     fn middlewares(ctx: &AppContext) -> Vec<Box<dyn MiddlewareLayer>> {
         let mut stack = middleware::default_middleware_stack(ctx);
+        // Loco's development fallback would replace the gateway's.
+        stack.retain(|layer| layer.name() != "fallback");
         // The first layer is the innermost, so every Loco layer, such as CORS,
         // also wraps a fault response.
         if let Some(faults) = crate::dev_faults::middleware(&ctx.environment) {

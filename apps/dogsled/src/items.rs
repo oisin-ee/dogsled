@@ -518,6 +518,236 @@ pub fn list(ledger: &Ledger) -> Result<Vec<Item>> {
     crate::store::read(ledger, crate::tables::items)
 }
 
+/// One explicit close request per child on its origin host.
+#[derive(Debug)]
+pub(crate) struct CloseRequest {
+    pub item: String,
+    pub requested_ms: u64,
+    pub caller: crate::close::Caller,
+    pub started: bool,
+    pub outcome: Option<CloseOutcome>,
+}
+
+#[derive(Debug)]
+pub(crate) enum CloseOutcome {
+    Closed {
+        text: String,
+        result: Option<Box<crate::close::Closed>>,
+    },
+    Held {
+        text: String,
+        tool_error: String,
+    },
+}
+
+pub(crate) fn request_close(
+    ledger: &Ledger,
+    item: &str,
+    caller: &crate::close::Caller,
+) -> Result<Option<u64>> {
+    use rusqlite::OptionalExtension as _;
+    crate::store::write(ledger, |tx| {
+        let open: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM items WHERE id = ?1 AND closed_ms IS NULL)",
+            [item],
+            |row| row.get(0),
+        )?;
+        if !open {
+            return Ok(None);
+        }
+        if let Some(requested_ms) = tx
+            .query_row(
+                "SELECT requested_ms FROM close_requests WHERE item = ?1 AND state = 'pending'",
+                [item],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?
+        {
+            return Ok(Some(crate::rows::unsigned(requested_ms)?));
+        }
+        let requested_ms = tx.query_row(
+            "INSERT INTO close_requests (item, requested_ms, caller_pane, caller_workspace, caller_cwd, state)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'pending')
+             ON CONFLICT (item) DO UPDATE SET
+                 requested_ms = max(requested_ms + 1, excluded.requested_ms),
+                 caller_pane = excluded.caller_pane, caller_workspace = excluded.caller_workspace,
+                 caller_cwd = excluded.caller_cwd, started = 0,
+                 state = 'pending', outcome = NULL, result = NULL, told = 0
+             RETURNING requested_ms",
+            rusqlite::params![item, crate::rows::integer(crate::ledger::now_ms())?, caller.pane, caller.workspace, caller.cwd],
+            |row| row.get(0),
+        )?;
+        Ok(Some(crate::rows::unsigned(requested_ms)?))
+    })
+}
+
+pub(crate) fn close_request_pending(ledger: &Ledger, item: &str) -> Result<bool> {
+    crate::store::read(ledger, |tx| {
+        Ok(tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM close_requests WHERE item = ?1 AND state = 'pending')",
+            [item],
+            |row| row.get(0),
+        )?)
+    })
+}
+
+pub(crate) fn close_requests(ledger: &Ledger, pending: bool) -> Result<Vec<CloseRequest>> {
+    crate::store::read(ledger, |tx| {
+        let mut query = tx.prepare_cached(
+            "SELECT * FROM close_requests WHERE (state = 'pending') = ?1 AND told = 0
+             ORDER BY requested_ms, item",
+        )?;
+        let mut rows = query.query([pending])?;
+        let mut requests = Vec::new();
+        while let Some(row) = rows.next()? {
+            requests.push(CloseRequest {
+                item: row.get("item")?,
+                requested_ms: crate::rows::unsigned(row.get("requested_ms")?)?,
+                caller: crate::close::Caller {
+                    pane: row.get("caller_pane")?,
+                    workspace: row.get("caller_workspace")?,
+                    cwd: row.get("caller_cwd")?,
+                },
+                started: row.get("started")?,
+                outcome: close_outcome(row)?,
+            });
+        }
+        Ok(requests)
+    })
+}
+
+fn close_outcome(row: &rusqlite::Row<'_>) -> Result<Option<CloseOutcome>> {
+    let state: String = row.get("state")?;
+    Ok(match state.as_str() {
+        "pending" => None,
+        "closed" => Some(CloseOutcome::Closed {
+            text: row.get("outcome")?,
+            result: row
+                .get::<_, Option<String>>("result")?
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()?,
+        }),
+        "held" => Some(CloseOutcome::Held {
+            text: row.get("outcome")?,
+            tool_error: row.get("result")?,
+        }),
+        _ => {
+            return Err(crate::error::Error::Invalid(format!(
+                "unknown close request state {state}"
+            )));
+        }
+    })
+}
+
+pub(crate) fn close_request_outcome(
+    ledger: &Ledger,
+    item: &str,
+    requested_ms: u64,
+) -> Result<Option<CloseOutcome>> {
+    crate::store::read(ledger, |tx| {
+        let mut query = tx.prepare_cached(
+            "SELECT state, outcome, result FROM close_requests WHERE item = ?1 AND requested_ms = ?2",
+        )?;
+        let mut rows = query.query(rusqlite::params![item, crate::rows::integer(requested_ms)?])?;
+        match rows.next()? {
+            Some(row) => close_outcome(row),
+            None => Ok(None),
+        }
+    })
+}
+
+/// Record entry before effects. The service lock and its children lane are the only runner.
+/// If they stop after entry, the next service reports a held request instead of retrying it.
+pub(crate) fn start_close_request(ledger: &Ledger, request: &CloseRequest) -> Result<bool> {
+    crate::store::write(ledger, |tx| {
+        Ok(tx.execute(
+            "UPDATE close_requests SET started = 1
+             WHERE item = ?1 AND requested_ms = ?2 AND state = 'pending' AND started = 0",
+            rusqlite::params![request.item, crate::rows::integer(request.requested_ms)?],
+        )? == 1)
+    })
+}
+
+pub(crate) fn finish_close_request(
+    ledger: &Ledger,
+    request: &CloseRequest,
+    outcome: &CloseOutcome,
+) -> Result<()> {
+    let (state, text, result) = match outcome {
+        CloseOutcome::Closed { text, result } => (
+            "closed",
+            text,
+            result.as_ref().map(serde_json::to_string).transpose()?,
+        ),
+        CloseOutcome::Held { text, tool_error } => ("held", text, Some(tool_error.clone())),
+    };
+    crate::store::write(ledger, |tx| {
+        tx.execute(
+            "UPDATE close_requests SET state = ?3, outcome = ?4, result = ?5
+             WHERE item = ?1 AND requested_ms = ?2 AND state = 'pending'",
+            rusqlite::params![
+                request.item,
+                crate::rows::integer(request.requested_ms)?,
+                state,
+                text,
+                result
+            ],
+        )?;
+        Ok(())
+    })
+}
+
+pub(crate) fn tell_close_request(ledger: &Ledger, request: &CloseRequest) -> Result<()> {
+    crate::store::write(ledger, |tx| {
+        tx.execute(
+            "UPDATE close_requests SET told = 1 WHERE item = ?1 AND requested_ms = ?2 AND state != 'pending'",
+            rusqlite::params![request.item, crate::rows::integer(request.requested_ms)?],
+        )?;
+        Ok(())
+    })
+}
+
+/// A request whose child item is no longer recorded has nothing to close and nobody to tell.
+/// Read first: a write on each service pass would wake the observation loop each time.
+pub(crate) fn forget_close_requests_without_items(ledger: &Ledger) -> Result<()> {
+    const STALE: &str = "FROM close_requests WHERE item NOT IN (SELECT id FROM items)";
+    let stale: bool = crate::store::read(ledger, |tx| {
+        Ok(
+            tx.query_row(&format!("SELECT EXISTS (SELECT 1 {STALE})"), [], |row| {
+                row.get(0)
+            })?,
+        )
+    })?;
+    if !stale {
+        return Ok(());
+    }
+    crate::store::write(ledger, |tx| {
+        tx.execute(&format!("DELETE {STALE}"), [])?;
+        Ok(())
+    })
+}
+
+pub(crate) fn saved_or_missing_close(
+    ledger: &Ledger,
+    item: &str,
+    pane: &str,
+) -> Result<crate::close::Closed> {
+    Ok(list(ledger)?
+        .iter()
+        .find(|saved| saved.id == item)
+        .map_or_else(
+            || {
+                Item {
+                    pane: pane.to_owned(),
+                    ..Item::default()
+                }
+                .saved_close()
+            },
+            Item::saved_close,
+        ))
+}
+
 /// Historical panes are replayable only for their owner and when the host is unambiguous.
 pub(crate) fn closed_child_on_pane<'a>(
     items: &'a [Item],

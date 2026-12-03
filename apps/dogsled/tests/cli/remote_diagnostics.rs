@@ -1,3 +1,4 @@
+use super::close::git;
 use super::*;
 
 fn run_json(rig: &Rig, args: &[&str]) -> (i32, Value) {
@@ -638,6 +639,107 @@ fn a_base_pushed_after_the_clone_is_fetched_and_resolves() {
         .output()
         .unwrap();
     assert!(fetched.status.success());
+}
+
+fn main_clone(name: &str) -> (Rig, PathBuf, PathBuf) {
+    let (rig, publisher) = place::place_rig_with(name, "[worktree]\n");
+    origin_with_branch(&rig, &publisher, "main");
+    let repo = rig.dir.join("home/clone");
+    git(
+        &publisher,
+        &[
+            "clone",
+            "-q",
+            "--",
+            rig.dir.join("origin.git").to_str().unwrap(),
+            repo.to_str().unwrap(),
+        ],
+    );
+    (rig, repo.canonicalize().unwrap(), publisher)
+}
+
+fn prepare_args<'a>(repo: &'a Path, base: &'a str) -> [&'a str; 10] {
+    [
+        "host",
+        "prepare",
+        "--repo",
+        repo.to_str().unwrap(),
+        "--branch",
+        "worker",
+        "--base",
+        base,
+        "--request-id",
+        "worker-request",
+    ]
+}
+
+#[test]
+fn a_stale_origin_base_is_refreshed_before_creating_the_worktree() {
+    let (rig, repo, publisher) = main_clone("prepare-stale-origin");
+    let stale = git(&repo, &["rev-parse", "refs/remotes/origin/main"]);
+    git(
+        &publisher,
+        &["commit", "-qm", "advance main", "--allow-empty"],
+    );
+    git(&publisher, &["push", "-q", "origin", "main"]);
+    let current = git(&publisher, &["rev-parse", "refs/heads/main"]);
+    assert_ne!(stale, current);
+    assert_eq!(
+        git(&repo, &["rev-parse", "refs/remotes/origin/main"]),
+        stale
+    );
+
+    rig.reserve_request("worker-request", "w1:p1", false);
+    let (code, prepared) = rig.json(&prepare_args(&repo, "origin/main"));
+    assert_eq!(code, 0, "{prepared}");
+    let tree = Path::new(prepared["path"].as_str().unwrap());
+    assert_eq!(git(tree, &["rev-parse", "HEAD"]), current);
+    assert_eq!(git(&repo, &["rev-parse", "refs/heads/worker"]), current);
+}
+
+#[test]
+fn an_unreachable_origin_refuses_preparation_even_with_a_cached_base() {
+    let (rig, repo, _) = main_clone("prepare-unreachable-origin");
+    fs::rename(rig.dir.join("origin.git"), rig.dir.join("offline.git")).unwrap();
+    let before = git(&repo, &["show-ref"]);
+    assert!(before.contains("refs/remotes/origin/main"), "{before}");
+    let trees = git(&repo, &["worktree", "list", "--porcelain"]);
+
+    rig.reserve_request("worker-request", "w1:p1", false);
+    let (code, error) = rig.json(&prepare_args(&repo, "origin/main"));
+    assert_eq!(code, 2, "{error}");
+    assert_eq!(error["diagnostic"]["cause"], "base_unavailable", "{error}");
+    assert_eq!(
+        error["diagnostic"]["context"]["base"], "origin/main",
+        "{error}"
+    );
+    assert_eq!(git(&repo, &["show-ref"]), before);
+    assert_eq!(git(&repo, &["worktree", "list", "--porcelain"]), trees);
+    assert!(!repo.join(".worktrees/worker").exists());
+}
+
+#[test]
+fn a_local_branch_base_does_not_fetch() {
+    let (rig, repo, _) = main_clone("prepare-local-base");
+    let trace = rig.dir.canonicalize().unwrap().join("git-trace");
+    rig.reserve_request("worker-request", "w1:p1", false);
+    let output = rig
+        .cmd(&prepare_args(&repo, "main"))
+        .env("GIT_TRACE", &trace)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let trace = fs::read_to_string(trace).unwrap();
+    assert!(trace.contains("built-in: git rev-parse "), "{trace}");
+    assert!(!trace.contains("built-in: git fetch "), "{trace}");
+    assert_eq!(
+        git(&repo, &["rev-parse", "refs/heads/worker"]),
+        git(&repo, &["rev-parse", "refs/heads/main"])
+    );
 }
 
 /// A clone that fetches one branch resolves a base on another branch, because the fetch

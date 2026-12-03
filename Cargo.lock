@@ -148,9 +148,12 @@ dependencies = [
  "axum",
  "axum-test",
  "base64 0.22.1",
+ "chrono",
  "dogsled-contract",
+ "futures-util",
  "hmac 0.12.1",
  "jsonwebtoken",
+ "libc",
  "loco-rs",
  "migration",
  "moka",
@@ -166,7 +169,11 @@ dependencies = [
  "testcontainers",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-tungstenite",
  "tracing",
+ "tracing-appender",
+ "tracing-log",
+ "tracing-subscriber",
  "wiremock",
 ]
 
@@ -9137,6 +9144,17 @@ checksum = "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a"
 dependencies = [
  "once_cell",
  "valuable",
+]
+
+[[package]]
+name = "tracing-log"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee855f1f400bd0e5c02d150ae5de3840039a3f54b025156404e34c23c03f47c3"
+dependencies = [
+ "log",
+ "once_cell",
+ "tracing-core",
 ]
 
 [[package]]

@@ -14,6 +14,21 @@ use crate::rows::{
 };
 use crate::work::Ticket;
 
+pub(crate) const CLOSE_REQUESTS_SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS close_requests (
+    item TEXT PRIMARY KEY NOT NULL,
+    requested_ms INTEGER NOT NULL CHECK (requested_ms >= 0),
+    caller_pane TEXT,
+    caller_workspace TEXT,
+    caller_cwd TEXT,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'closed', 'held')),
+    started INTEGER NOT NULL DEFAULT 0 CHECK (started IN (0, 1)),
+    outcome TEXT,
+    result TEXT,
+    told INTEGER NOT NULL DEFAULT 0 CHECK (told IN (0, 1))
+) STRICT;
+";
+
 pub(crate) const SCHEMA: &str = concat!(
     "
 CREATE TABLE tickets (

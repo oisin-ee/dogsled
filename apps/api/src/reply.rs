@@ -1,10 +1,15 @@
 //! HTTP adapters for the shared endpoint contract.
 use axum::{
-    extract::{FromRequest, FromRequestParts, Json, Path, Request},
-    http::{StatusCode, request::Parts},
+    body::Body,
+    extract::{
+        FromRequest, FromRequestParts, Json, Path, Request,
+        ws::{WebSocket, WebSocketUpgrade},
+    },
+    http::{HeaderMap, StatusCode, request::Parts},
     response::{IntoResponse, Response},
 };
 use dogsled_contract::{Endpoint, EndpointError};
+use futures_util::future::BoxFuture;
 use loco_rs::app::AppContext;
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -46,6 +51,67 @@ impl<E: Endpoint> From<dogsled_contract::CommonError> for Rejection<E> {
 }
 
 pub type Reply<E> = Result<Success<E>, Rejection<E>>;
+
+/// An upstream reply that the gateway passes on: its status, its end-to-end
+/// headers and its body as a stream.
+pub struct Forwarded {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub body: Body,
+}
+
+impl IntoResponse for Forwarded {
+    fn into_response(self) -> Response {
+        let mut response = Response::new(self.body);
+        *response.status_mut() = self.status;
+        *response.headers_mut() = self.headers;
+        response
+    }
+}
+
+/// Why the gateway did not forward a request.
+#[derive(Debug)]
+pub enum Refusal {
+    Common(CommonError),
+    /// The path is in the route table, but not with this method.
+    MethodNotAllowed,
+}
+
+impl From<CommonError> for Refusal {
+    fn from(error: CommonError) -> Self {
+        Self::Common(error)
+    }
+}
+
+impl IntoResponse for Refusal {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Common(error) => error.into_response(),
+            Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED.into_response(),
+        }
+    }
+}
+
+type Serve = Box<dyn FnOnce(WebSocket) -> BoxFuture<'static, ()> + Send>;
+
+/// A WebSocket upgrade. The socket protocol follows it, not an endpoint body.
+pub struct Upgrade(WebSocketUpgrade, Serve);
+
+impl Upgrade {
+    pub fn new<F, Fut>(ws: WebSocketUpgrade, serve: F) -> Self
+    where
+        F: FnOnce(WebSocket) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        Self(ws, Box::new(move |socket| Box::pin(serve(socket))))
+    }
+}
+
+impl IntoResponse for Upgrade {
+    fn into_response(self) -> Response {
+        self.0.on_upgrade(self.1)
+    }
+}
 
 impl<E: Endpoint> IntoResponse for Success<E>
 where

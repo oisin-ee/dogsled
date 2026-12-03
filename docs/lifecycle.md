@@ -173,7 +173,9 @@ dogsled recovery restore RECOVERY_ID --repo /path/to/repo --to /path/to/new-chec
 dogsled recovery restore RECOVERY_ID --repo /path/to/repo --to /path/to/new-checkout --branch recovered/work
 ```
 
-`close` refuses busy work and removal that loses unsaved content.
+`dogsled close` waits for the result. Close refuses busy work and removal that loses unsaved content.
+
+For an owned child, the `close` tool can return `closing` after 30 seconds. The service sends the result to your inbox. A `closing` child still counts as open for `done`.
 
 If the owner closes the same child again by ID, name, or pane, Dogsled returns the saved pane, retained branch, and recovery.
 The JSON result sets `already_closed`. Dogsled does not contact the execution host or run teardown again.
@@ -285,6 +287,10 @@ Read-only receipt replay does not authorize new execution.
 Source: [`src/jobs.rs`](../src/jobs.rs) and [`src/work.rs`](../src/work.rs).
 
 ## Preparation dispositions and placement replay
+
+For each preparation with an `origin/<branch>` base, Dogsled fetches that branch before it resolves the base.
+If the fetch fails, Dogsled refuses preparation instead of using a cached ref.
+A local branch or commit does not trigger a fetch.
 
 A disposition records what happens to one preparation claim.
 The versioned receipt binds the request, checkout identity, claim, policy, and execution outcome.
