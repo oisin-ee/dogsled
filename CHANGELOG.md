@@ -2,6 +2,59 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.47.0](https://github.com/oisin-ee/dogsled/compare/v0.46.0...v0.47.0) (2026-12-03)
+
+
+### Features
+
+* **api:** publish a gateway image with each release ([#576](https://github.com/oisin-ee/dogsled/issues/576)) ([5cb46ac](https://github.com/oisin-ee/dogsled/commit/5cb46acf78298adba8ca830b7666fdf69fc1d54d))
+* **close:** the service finishes a slow close and tells the owner ([#568](https://github.com/oisin-ee/dogsled/issues/568)) ([05f1901](https://github.com/oisin-ee/dogsled/commit/05f1901360c40cbd4259228a0ec3c769228652de))
+* **core:** add the Dogsled app with session, board read and the live protocol ([#555](https://github.com/oisin-ee/dogsled/issues/555)) ([36b1f2f](https://github.com/oisin-ee/dogsled/commit/36b1f2f4f20595ac9f59fb3f142320a399a92bbc))
+* **core:** answer questions and terminal prompts ([#583](https://github.com/oisin-ee/dogsled/issues/583)) ([c502cac](https://github.com/oisin-ee/dogsled/commit/c502cac2d9861759f23395a2ed636101969102fe))
+* **core:** project Home from the live publications ([#579](https://github.com/oisin-ee/dogsled/issues/579)) ([7ba13cc](https://github.com/oisin-ee/dogsled/commit/7ba13cc2ae9da0c521d36502e532f1bae71e573b))
+* **dev:** sign in against a disposable published board in the dev stack ([#572](https://github.com/oisin-ee/dogsled/issues/572)) ([33c2216](https://github.com/oisin-ee/dogsled/commit/33c2216fc775304b9763f551ce6de72574f29101))
+* **dogsled:** one request ID addresses a child or job in every verb ([#575](https://github.com/oisin-ee/dogsled/issues/575)) ([8967aa2](https://github.com/oisin-ee/dogsled/commit/8967aa2ad1a63d3b50ccfe466e76802064aaa9a3))
+* **gateway:** forward an owner's requests and live socket to dogsled web ([#554](https://github.com/oisin-ee/dogsled/issues/554)) ([69c32a4](https://github.com/oisin-ee/dogsled/commit/69c32a4df8da324fa926e8204e002a725e681e27))
+* **launch:** carry files with run ([#582](https://github.com/oisin-ee/dogsled/issues/582)) ([a2a83d9](https://github.com/oisin-ee/dogsled/commit/a2a83d99c44fd327456e0cf4b5a56f16a4eea0f9))
+* **metrics:** report tool failure causes and child endings ([#546](https://github.com/oisin-ee/dogsled/issues/546)) ([c13c3a5](https://github.com/oisin-ee/dogsled/commit/c13c3a5e796a08fbf196f054baf6ea2835a3999c))
+* **portal:** open starting leads in the sidebar and choose their host ([c6ca56a](https://github.com/oisin-ee/dogsled/commit/c6ca56ab172450ba742a59ac272b61dc0a8dc9d8))
+* **portal:** open starting leads in the sidebar and choose their host ([207d84d](https://github.com/oisin-ee/dogsled/commit/207d84dc92f504144bd642e66cef488070f5e67d))
+* **portal:** publish host meter identity and sample time ([3d98df7](https://github.com/oisin-ee/dogsled/commit/3d98df751e432c1c52c88de61f369042a4a7cc96))
+* **portal:** show delayed host reads on existing CPU meters ([85eef6e](https://github.com/oisin-ee/dogsled/commit/85eef6ef3a4c361ce9727a9daa1528fed2b50a8c))
+* **portal:** show host delays on existing CPU meters ([e180636](https://github.com/oisin-ee/dogsled/commit/e1806365f678c23d9b21b7b67d5bf4d208361ede))
+* **repo:** adopt the momokaya template baseline ([#550](https://github.com/oisin-ee/dogsled/issues/550)) ([f1b9f6d](https://github.com/oisin-ee/dogsled/commit/f1b9f6d427735ac230621a7fd5fc850b6c4ca48a))
+* **units:** retry an open worker unit in one spawn call ([#585](https://github.com/oisin-ee/dogsled/issues/585)) ([f6acecd](https://github.com/oisin-ee/dogsled/commit/f6acecd080af2ddbbb586979c192126e1009d0f5))
+* **web:** add an opt-in token-only gateway entrance ([#539](https://github.com/oisin-ee/dogsled/issues/539)) ([af7c6a7](https://github.com/oisin-ee/dogsled/commit/af7c6a79194c7f8b6e8f0f4e98a32975126dbf03))
+* **web:** add the components, routes and the empty frame of the new shell ([#562](https://github.com/oisin-ee/dogsled/issues/562)) ([db54474](https://github.com/oisin-ee/dogsled/commit/db5447476b101eed0496066d54c9e772cbeea117))
+* **web:** add the console tokens and assets to the new shell ([#559](https://github.com/oisin-ee/dogsled/issues/559)) ([bf29784](https://github.com/oisin-ee/dogsled/commit/bf29784584586d5579c56e39ccd169916cb7850c))
+* **web:** retry checks for individual peers ([b7b3392](https://github.com/oisin-ee/dogsled/commit/b7b33928a85f39a4b6866b742555f15f1bbc52ac))
+* **web:** run the Dogsled core in the browser with sign-in and the live socket ([#573](https://github.com/oisin-ee/dogsled/issues/573)) ([9f673cc](https://github.com/oisin-ee/dogsled/commit/9f673cc499948acef1516abf2d920740915cbbdf))
+* **web:** serve the new shell on the gateway entrance ([#566](https://github.com/oisin-ee/dogsled/issues/566)) ([7390199](https://github.com/oisin-ee/dogsled/commit/7390199b73e85037a37d7ea903b7b4e233911fd8))
+* **web:** show Home in the new frame ([#584](https://github.com/oisin-ee/dogsled/issues/584)) ([6221b31](https://github.com/oisin-ee/dogsled/commit/6221b31256af9d3b07df5b8ffa5b935b068863f6))
+
+
+### Bug Fixes
+
+* **ci:** give the rust jobs room for a cold tool cache ([#564](https://github.com/oisin-ee/dogsled/issues/564)) ([79ea8ad](https://github.com/oisin-ee/dogsled/commit/79ea8adc8f8a99ee6c53934a54b2dc07ebeb9807))
+* **cleanup:** reclaim idle build output when the host is low on disk ([#574](https://github.com/oisin-ee/dogsled/issues/574)) ([99f8ac8](https://github.com/oisin-ee/dogsled/commit/99f8ac8d23cf7c235b37b3d9f73456fc59a8d315))
+* **cli:** accept hyphen-leading end-turn messages ([5850319](https://github.com/oisin-ee/dogsled/commit/5850319927308c0a2edd16f9154ee55f30b44fb9))
+* **cli:** accept hyphen-leading end-turn messages ([e7cd74d](https://github.com/oisin-ee/dogsled/commit/e7cd74d46ed1873d47e88b4a40c0e9dad7c43de3))
+* **cli:** accept hyphen-leading end-turn messages ([#535](https://github.com/oisin-ee/dogsled/issues/535)) ([5850319](https://github.com/oisin-ee/dogsled/commit/5850319927308c0a2edd16f9154ee55f30b44fb9))
+* **close:** replay a saved close and name the holder and next command of a refusal ([#549](https://github.com/oisin-ee/dogsled/issues/549)) ([8f69c85](https://github.com/oisin-ee/dogsled/commit/8f69c85bdf2240a954c7a961a7505b26ed06b8d3))
+* **contract:** keep the Codex launch line inside its budget again ([1813945](https://github.com/oisin-ee/dogsled/commit/181394531537a4391e60ae8b92e424aae56b6d53))
+* **done:** keep a pending ask until it is answered, rejected, withdrawn, or replaced ([#561](https://github.com/oisin-ee/dogsled/issues/561)) ([3ec31d6](https://github.com/oisin-ee/dogsled/commit/3ec31d691cb5bfa9645af4bc320c642496e472ad))
+* **handoff:** reject done before a worker seals its unit ([#534](https://github.com/oisin-ee/dogsled/issues/534)) ([f566414](https://github.com/oisin-ee/dogsled/commit/f56641481c3d33b47187a9629cf1ec9d97325d59))
+* **lifecycle:** require evidence before scheduling cleanup and release ([#533](https://github.com/oisin-ee/dogsled/issues/533)) ([e8474be](https://github.com/oisin-ee/dogsled/commit/e8474be841c8d7404c41445b9693c6d7a4ee4001))
+* **observation:** release fleet frames before subscription waits ([#531](https://github.com/oisin-ee/dogsled/issues/531)) ([1f4bc21](https://github.com/oisin-ee/dogsled/commit/1f4bc21376812152c9eb60321711bf84f59ae52c))
+* **portal:** distinguish a requested check from a completed one ([4902edd](https://github.com/oisin-ee/dogsled/commit/4902eddc9d8a3c32c04647874fc56a9bd93ef292))
+* **portal:** fence stale agent reads and recover without repeating writes ([a3738a8](https://github.com/oisin-ee/dogsled/commit/a3738a8836dfbd66f1fc22780a188cdb30b04a48))
+* **portal:** keep plan reviews and questions in the existing tab ([03fa839](https://github.com/oisin-ee/dogsled/commit/03fa8399afdc1fbeedace531493180153a43f578))
+* **portal:** keep plan reviews and questions in the existing tab ([f1f9fbd](https://github.com/oisin-ee/dogsled/commit/f1f9fbd44002f33156483633875f06849dbea056))
+* **portal:** preserve in-flight drafts and fence host controls ([342be31](https://github.com/oisin-ee/dogsled/commit/342be3197961b362c0d3dcebe5980d0a078fdd1e))
+* **portal:** remove the Answer button from question cards ([#542](https://github.com/oisin-ee/dogsled/issues/542)) ([95c6290](https://github.com/oisin-ee/dogsled/commit/95c62901e582dbda9a14f3fedd61cffe8f3cdd81))
+* **prepare:** fetch origin base before resolving it ([#567](https://github.com/oisin-ee/dogsled/issues/567)) ([7fb08b0](https://github.com/oisin-ee/dogsled/commit/7fb08b01aec1e93d234c3c61ef6d927480380fc9))
+* **spawn:** derive the unit repository and name the fix for a repeat dispatch ([#545](https://github.com/oisin-ee/dogsled/issues/545)) ([ec90190](https://github.com/oisin-ee/dogsled/commit/ec9019094cce0616d442d539f03904559ac77dab))
+
 ## [0.46.0](https://github.com/oisin-ee/dogsled/compare/v0.45.1...v0.46.0) (2026-12-01)
 
 
