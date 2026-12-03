@@ -1,0 +1,303 @@
+/*
+ * The phone layout and the sheets of the new shell. The desktop rules stay in
+ * console.css; this file adds only what a phone needs and the new frame controls.
+ */
+
+/* The phone's bar controls, Back and ··· exist only below 800 px. */
+.console-provider .console-shell :is(.frame-bar-controls, .frame-back),
+.console-provider .console-shell .lead-header > .frame-more {
+  display: none;
+}
+
+/* The sheets and the bar menu. */
+.console-provider .console-shell .frame-sheet[data-side="bottom"] {
+  max-height: calc(100dvh - 48px - var(--frame-footer-height, 0px));
+  gap: 0;
+  padding: 8px 16px 16px;
+  overflow: auto;
+  border-top: 1px solid var(--console-line-strong);
+  border-radius: 12px 12px 0 0;
+  background: var(--console-raised);
+  color: var(--console-text);
+  font-family: var(--console-ui);
+}
+.console-provider .console-shell .frame-sheet[data-side="bottom"]::before {
+  content: "";
+  align-self: center;
+  flex: none;
+  width: 48px;
+  height: 4px;
+  margin-bottom: 10px;
+  border-radius: 2px;
+  background: var(--console-line-strong);
+}
+.console-provider .console-shell .frame-sheet [data-slot="sheet-header"] {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0;
+}
+.console-provider .console-shell .frame-sheet [data-slot="sheet-title"] {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--console-text);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.console-provider
+  .console-shell
+  .frame-sheet
+  [data-slot="sheet-header"]
+  > button {
+  position: static;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--console-muted);
+}
+.console-provider .console-shell .frame-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  padding-top: 12px;
+}
+.console-provider .console-shell .frame-hosts[data-side="bottom"] {
+  /* The Hosts sheet stops above the screen's footer, which stays in view. */
+  bottom: var(--frame-footer-height, 0px);
+  border-bottom: 1px solid var(--console-line-strong);
+}
+.console-provider .console-shell [data-slot="sheet-root"]:has(> .frame-hosts) {
+  bottom: var(--frame-footer-height, 0px);
+}
+.console-provider .console-shell .frame-hosts .frame-sheet-body {
+  min-height: 96px;
+}
+.console-provider .console-shell .frame-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: auto;
+  z-index: 1000;
+  width: 196px;
+  margin: 0;
+  padding: 6px;
+  gap: 4px;
+  border: 1px solid var(--console-line-strong);
+  border-radius: 8px;
+  background: var(--console-raised);
+  box-shadow: 0 6px 24px #060b1877;
+  color: var(--console-text);
+  text-align: left;
+  transform: none;
+}
+.console-provider .console-shell .frame-menu-item {
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  height: 40px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--console-text);
+  font-size: 14px;
+  font-weight: 400;
+}
+.console-provider .console-shell .frame-menu .autonomy-switch,
+.console-provider .console-shell .frame-thread-actions .autonomy-switch {
+  min-height: 36px;
+  padding-inline: 8px;
+  font-size: 14px;
+}
+.console-provider
+  .console-shell
+  :is(.frame-menu, .frame-thread-actions)
+  [data-orientation] {
+  margin-block: 4px;
+}
+
+@media (max-width: 799px) {
+  /* The console's two 800 px minimums would scroll the document sideways. */
+  body,
+  .console-provider[data-slot="sidebar-wrapper"] {
+    min-width: 0;
+  }
+
+  .console-provider .console-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The bar: Dogsled, then Hosts and the bar menu. The meters move into the sheet. */
+  .console-provider .console-shell .console-topbar {
+    gap: 8px;
+    padding: 0 8px 0 14px;
+  }
+  .console-provider
+    .console-shell
+    .console-topbar
+    > :is(.console-actions, .console-tally, .console-hosts) {
+    display: none;
+  }
+  .console-provider .console-shell .frame-bar-controls {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+  }
+  .console-provider .console-shell .frame-hosts-button {
+    height: 32px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--console-text);
+    font-size: 13px;
+  }
+  .console-provider .console-shell .frame-menu-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--console-muted);
+  }
+
+  /* The list is Home, not a sidebar beside every screen. */
+  .console-provider .console-shell .console-agents[data-slot="sidebar"] {
+    display: none;
+  }
+  .console-provider .console-shell .console-main {
+    grid-column: 1;
+  }
+
+  /* Home: the list scrolls between the bar and the composer dock. */
+  .console-provider .console-shell[data-view="home"] {
+    grid-template-rows: 48px minmax(0, 1fr) auto;
+  }
+  .console-provider
+    .console-shell[data-view="home"]
+    .console-agents[data-slot="sidebar"] {
+    display: flex;
+    flex-direction: column;
+    grid-column: 1;
+    border-right: 0;
+  }
+  .console-provider .console-shell[data-view="home"] .console-main {
+    grid-row: 3;
+  }
+  .console-provider .console-shell[data-view="home"] .new-lead {
+    height: auto;
+    padding: 0;
+    overflow: visible;
+  }
+  .console-provider .console-shell[data-view="home"] .new-lead-center {
+    gap: 0;
+    max-width: none;
+    margin: 0;
+  }
+  .console-provider
+    .console-shell[data-view="home"]
+    :is(.new-lead-title, .new-lead-lede) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .console-provider .console-shell[data-view="home"] .new-lead-composer {
+    padding: 12px 12px 18px;
+    border-top: 1px solid var(--console-line);
+    background: var(--console-bg);
+  }
+  .console-provider
+    .console-shell[data-view="home"]
+    .new-lead-composer
+    textarea[data-slot="textarea"] {
+    min-height: calc(2lh + 8px);
+  }
+
+  /* A lead: Back, the title and ···, then the six tabs in one row. */
+  .console-provider .console-shell .lead-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 6px 8px;
+    padding: 8px 8px 8px 12px;
+  }
+  .console-provider .console-shell .lead-header > .lead-heading {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .console-provider .console-shell .lead-header > .lead-tabs {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    min-width: 0;
+  }
+  .console-provider .console-shell .lead-header > .lead-tabs [role="tablist"] {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+    overflow-x: auto;
+  }
+  .console-provider .console-shell .lead-header > .lead-tabs [role="tab"] {
+    flex: none;
+    padding: 0 6px;
+  }
+  .console-provider
+    .console-shell
+    .lead-header
+    > :is(.autonomy-switch, .lead-actions) {
+    display: none;
+  }
+  .console-provider .console-shell .lead-header .lead-heading h1 {
+    overflow: hidden;
+    font-size: 16px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .console-provider .console-shell :is(.frame-back, .frame-more) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    color: var(--console-muted);
+  }
+  .console-provider .console-shell .lead-header > .frame-back {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .console-provider .console-shell .lead-header > .frame-more {
+    display: inline-flex;
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  /* A review: Back closes it, as the X does on a wide window. */
+  .console-provider .console-shell .review-header {
+    gap: 8px;
+    padding: 0 8px 0 12px;
+  }
+  .console-provider .console-shell .review-header > .frame-review-close {
+    display: none;
+  }
+}

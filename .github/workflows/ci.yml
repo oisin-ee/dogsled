@@ -79,7 +79,10 @@ jobs:
             tests: dogsled:test-shard-2
             lint: false
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    # The first macOS shard needs about 16 minutes with a warm tool cache and
+    # over 20 with a cold one (run 46997832599: lint and tests passed, and the
+    # cache save was cut off). The limit still stops a hung test.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
