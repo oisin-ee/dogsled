@@ -43,7 +43,7 @@ fn peer_rig(name: &str, older: bool) -> Rig {
     for remote do :; done
     remote=${remote#* host }
     DOGSLED_STATE="$RIG/peer-state" sh -c '"$DOGSLED_BIN" host '"$remote" ;;
-  *'host execution-evidence '*|*'host release-references '*|*'host logs '*)
+  *'host execution-evidence '*|*'host release-references '*|*'host tail '*|*'host logs '*)
     for remote do :; done
     remote=${remote#* host }
     DOGSLED_STATE="$RIG/peer-state" sh -c '"$DOGSLED_BIN" host '"$remote" ;;
