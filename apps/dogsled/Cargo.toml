@@ -1,6 +1,6 @@
 [package]
 name = "dogsled"
-version = "0.47.1"
+version = "0.47.2"
 edition = "2024"
 rust-version = "1.99"
 description = "Host status and placement for coding agents across Herdr hosts"
@@ -27,7 +27,7 @@ clap = { version = "4.6.7", features = ["derive"] }
 crossterm = "0.29.0"
 futures-util = { version = "0.3.34", default-features = false }
 getrandom = "0.3.4"
-nix = { version = "0.31.3", features = ["signal", "process", "hostname", "user", "poll", "socket"] }
+nix = { version = "0.31.3", features = ["signal", "process", "hostname", "user", "poll", "socket", "resource"] }
 notify = "8.2.0"
 dogsled-contract = { path = "../../crates/dogsled-contract" }
 rust-embed = "8.13.0"

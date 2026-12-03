@@ -1493,36 +1493,13 @@ fn local_guarded(
             ),
         );
     }
-    // After the existing-branch refusal, fetch an origin branch before resolving the base
-    // for each preparation. The explicit destination also works in a single-branch clone.
-    // Report fetch execution errors and deadlines directly. A non-zero exit refuses the
-    // base even if an older ref exists. Other bases resolve locally without a fetch.
-    if !has_branch && let Some(base) = base {
-        let fetched = if let Some(remote) = remote_branch(base) {
-            let refspec = format!("+refs/heads/{remote}:refs/remotes/origin/{remote}");
-            check_effect(ledger, request_id)?;
-            git(
-                checkout,
-                &["fetch", "--no-tags", "--", "origin", refspec.as_str()],
-            )
-            .run(shell)?
-            .ok()
-        } else {
-            true
-        };
-        if !fetched || !resolve_base(shell, checkout, base)? {
-            return Err(
-                Error::Invalid("requested base unavailable on this host".into()).with_diagnostic(
-                    Diagnostic::new(
-                        Operation::Prepare,
-                        Cause::BaseUnavailable,
-                        Context::new(Some(branch), Some(base), None),
-                    )
-                    .request(request_id),
-                ),
-            );
-        }
-    }
+    let start = if has_branch {
+        None
+    } else {
+        Some(branch_start(
+            shell, ledger, checkout, request_id, branch, base,
+        )?)
+    };
     // Publish the intended path before creating or reusing it. Cleanup must not race setup
     // or the transport gap before launch has recorded its receipt.
     let pending = crate::cleanup::Tree {
@@ -1547,7 +1524,7 @@ fn local_guarded(
         tree: pending,
         request_id: id.into(),
     });
-    make(preparation, existing, branch, base, has_branch)
+    make(preparation, existing, branch, base, start.as_ref())
 }
 
 fn check_delivery(
@@ -1592,7 +1569,7 @@ fn make(
     existing: Option<worktree::Listed>,
     branch: &str,
     base: Option<&str>,
-    has_branch: bool,
+    start: Option<&BranchStart>,
 ) -> Result<Prepared> {
     let Preparation {
         guard,
@@ -1614,15 +1591,11 @@ fn make(
             .display()
             .to_string();
         let mut args = vec!["worktree", "add", "--lock", "--reason", AGENT_LOCK];
-        let start;
-        if has_branch {
-            args.extend([path.as_str(), branch]);
+        if let Some(start) = start {
+            args.extend(start.tracking);
+            args.extend(["-b", branch, path.as_str(), &start.reference]);
         } else {
-            start = match base {
-                Some(base) => base.to_string(),
-                None => default_branch(shell, checkout)?,
-            };
-            args.extend(["-b", branch, path.as_str(), start.as_str()]);
+            args.extend([path.as_str(), branch]);
         }
         if Path::new(&path).exists() {
             return Err(
@@ -1669,7 +1642,7 @@ fn make(
             })
             .is_err()
         {
-            discard(guard, shell, &linked, (!has_branch).then_some(branch)).map_err(|error| {
+            discard(guard, shell, &linked, start.map(|_| branch)).map_err(|error| {
                 error.with_diagnostic(Diagnostic::new(
                     Operation::Prepare,
                     Cause::SetupFailed,
@@ -1836,7 +1809,101 @@ fn remote_branch(base: &str) -> Option<&str> {
     Some(branch)
 }
 
-/// The local name of the repository's default branch, the base of a new branch.
+struct BranchStart {
+    reference: String,
+    tracking: Option<&'static str>,
+}
+
+/// Pick the start before recording any checkout intent. Fetch the selected origin branch
+/// exactly once, with an explicit destination. Never resolve a cached ref after a failed fetch.
+fn branch_start(
+    shell: &dyn Shell,
+    ledger: &crate::ledger::Ledger,
+    checkout: &Path,
+    request_id: Option<&str>,
+    branch: &str,
+    base: Option<&str>,
+) -> Result<BranchStart> {
+    let unavailable = |base: &str| {
+        Error::Invalid("requested base unavailable on this host".into()).with_diagnostic(
+            Diagnostic::new(
+                Operation::Prepare,
+                Cause::BaseUnavailable,
+                Context::new(Some(branch), Some(base), None),
+            )
+            .request(request_id),
+        )
+    };
+    let (reference, remote, tracking) = if let Some(base) = base {
+        (
+            base.to_owned(),
+            remote_branch(base).map(str::to_owned),
+            None,
+        )
+    } else {
+        let requested = format!("origin/{branch}");
+        let remotes = git(checkout, &["remote"]).run(shell)?;
+        if !remotes.ok() {
+            return Err(unavailable(&requested));
+        }
+        if !remotes.stdout.lines().any(|name| name == "origin") {
+            return Ok(BranchStart {
+                reference: default_branch(shell, checkout)?,
+                tracking: None,
+            });
+        }
+        check_effect(ledger, request_id)?;
+        let head = format!("refs/heads/{branch}");
+        let advertised = git(
+            checkout,
+            &["ls-remote", "--symref", "--", "origin", "HEAD", &head],
+        )
+        .run(shell)?;
+        if !advertised.ok() {
+            return Err(unavailable(&requested));
+        }
+        let mut refs = advertised
+            .stdout
+            .lines()
+            .filter_map(|line| line.split_once('\t'));
+        let (remote, tracking) = if refs.clone().any(|(_, name)| name == head) {
+            (branch, "--track")
+        } else {
+            let default = refs
+                .find_map(|(target, name)| {
+                    (name == "HEAD")
+                        .then(|| target.strip_prefix("ref: refs/heads/"))
+                        .flatten()
+                })
+                .ok_or_else(|| unavailable("origin/HEAD"))?;
+            (default, "--no-track")
+        };
+        (
+            format!("refs/remotes/origin/{remote}"),
+            Some(remote.to_owned()),
+            Some(tracking),
+        )
+    };
+    if let Some(remote) = remote {
+        let refspec = format!("+refs/heads/{remote}:refs/remotes/origin/{remote}");
+        check_effect(ledger, request_id)?;
+        if !git(checkout, &["fetch", "--no-tags", "--", "origin", &refspec])
+            .run(shell)?
+            .ok()
+        {
+            return Err(unavailable(&reference));
+        }
+    }
+    if !resolve_base(shell, checkout, &reference)? {
+        return Err(unavailable(&reference));
+    }
+    Ok(BranchStart {
+        reference,
+        tracking,
+    })
+}
+
+/// The previous local default when this repository has no origin.
 fn default_branch(shell: &dyn Shell, checkout: &Path) -> Result<String> {
     let base = crate::integration::base(shell, &checkout.display().to_string())?;
     Ok(base

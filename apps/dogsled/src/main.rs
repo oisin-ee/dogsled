@@ -22,6 +22,7 @@ mod done;
 mod drop;
 mod error;
 mod facts;
+mod fd_budget;
 mod gate;
 mod git_status;
 mod herdr_socket;
