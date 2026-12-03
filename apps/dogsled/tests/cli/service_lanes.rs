@@ -332,8 +332,13 @@ impl Observer {
         });
         observer.wait(|_| {
             let db = observer.rig.database();
-            db.query_row::<i64, _, _>("SELECT count(*) FROM service_lanes", [], |row| row.get(0))
-                .unwrap()
+            // The eight action lanes; the observation and producer socket lanes are not passes.
+            db.query_row::<i64, _, _>(
+                "SELECT count(*) FROM service_lanes WHERE lane NOT IN ('observation', 'producer')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
                 == 8
         });
         observer.wait(|frame| {

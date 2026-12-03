@@ -76,9 +76,14 @@ fn quiet_observer(rig: &Rig) -> Background {
         .unwrap();
     let observer = super::place::placement_observer_every(rig, "3600");
     let deadline = Instant::now() + PROCESS_DEADLINE;
+    // The action lanes only: the observation and producer socket lanes record at startup.
     let lanes = || -> i64 {
         rig.database()
-            .query_row("SELECT count(*) FROM service_lanes", [], |row| row.get(0))
+            .query_row(
+                "SELECT count(*) FROM service_lanes WHERE lane NOT IN ('observation', 'producer')",
+                [],
+                |row| row.get(0),
+            )
             .unwrap()
     };
     while lanes() < 8 {
