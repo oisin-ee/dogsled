@@ -1,0 +1,184 @@
+//! Needs you: the items that wait on the owner, one card per lead, at the top of the
+//! list (`web/src/app.rs` `NeedsYou`). A card has one primary action: it opens its first
+//! item's typed destination. Each later item is its own link.
+use dioxus::prelude::*;
+
+use dogsled_core::app::home::{Ending, NeedCard, NeedItem, NeedKind, NeedsBadge, Notice};
+
+use super::{Alert, AutoBadge, EndGlyph, UnreadDot};
+use crate::components::badge::{Badge, BadgeVariant};
+use crate::components::button::{Button, ButtonVariant};
+use crate::components::sidebar::{
+    SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuButton,
+    SidebarMenuButtonSize, SidebarMenuItem,
+};
+use crate::routes::Route;
+
+/// The route that an item's one action opens: a question's form, a plan at the item's
+/// revision, or the agent's work.
+pub fn target(item: &NeedItem) -> Route {
+    let host = item.host.clone();
+    let pane = item.pane.clone();
+    match item.kind {
+        NeedKind::Question => Route::Question {
+            host,
+            id: item.id.clone(),
+            pane,
+        },
+        NeedKind::Review => Route::Review {
+            host,
+            id: item.id.clone(),
+            pane,
+        },
+        NeedKind::Blocked | NeedKind::Prompt | NeedKind::Idle => Route::Lead { host, pane },
+    }
+}
+
+/// The badge of the group: a definite count only for a complete inbox. `None` hides the
+/// group.
+pub fn badge_label(badge: NeedsBadge) -> Option<String> {
+    match badge {
+        NeedsBadge::Hidden => None,
+        NeedsBadge::Unknown => Some("—".to_owned()),
+        NeedsBadge::Exact(count) => Some(count.to_string()),
+        NeedsBadge::Partial(Some(count)) => Some(format!("{count} known · partial")),
+        NeedsBadge::Partial(None) => Some("Partial".to_owned()),
+    }
+}
+
+/// The kind as the card says it.
+pub fn kind_label(kind: NeedKind) -> &'static str {
+    match kind {
+        NeedKind::Prompt => "Prompt",
+        NeedKind::Question => "Questions",
+        NeedKind::Review => "Plan review",
+        NeedKind::Idle => "Idle",
+        NeedKind::Blocked => "Blocked",
+    }
+}
+
+/// The glyph of a card: a question is the agent's ask.
+fn glyph(kind: NeedKind) -> Option<Ending> {
+    match kind {
+        NeedKind::Question => Some(Ending::Ask),
+        NeedKind::Blocked => Some(Ending::Blocked),
+        NeedKind::Prompt | NeedKind::Review | NeedKind::Idle => None,
+    }
+}
+
+/// The agent that a route shows, by host and pane.
+pub fn route_agent(route: &Route) -> Option<(&str, &str)> {
+    match route {
+        Route::Lead { host, pane }
+        | Route::LeadPanel { host, pane, .. }
+        | Route::Question { host, pane, .. }
+        | Route::Review { host, pane, .. } => Some((host.as_str(), pane.as_str())),
+        _ => None,
+    }
+}
+
+#[component]
+pub fn NeedsYou(
+    badge: NeedsBadge,
+    notices: Vec<Notice>,
+    cards: Vec<NeedCard>,
+    #[props(default)] link_error: Option<String>,
+    #[props(default)] current: Option<Route>,
+    #[props(default)] on_open: EventHandler<Route>,
+) -> Element {
+    let label = match (badge_label(badge), &link_error) {
+        (Some(label), _) => label,
+        (None, Some(_)) => "—".to_owned(),
+        (None, None) => return rsx! {},
+    };
+    let waiting = !cards.is_empty();
+    rsx! {
+        SidebarGroup { class: "needs-you", aria_label: "Needs you",
+            SidebarGroupLabel {
+                span { "Needs you" }
+                Badge { "data-part": "inbox-count", variant: BadgeVariant::Secondary, "data-waiting": waiting, "{label}" }
+            }
+            if let Some(message) = link_error { Alert { "{message}" } }
+            for notice in notices {
+                Alert { key: "{notice.text}", "{notice.text}" }
+            }
+            SidebarGroupContent {
+                SidebarMenu {
+                    for card in cards {
+                        NeedsCard { key: "{card.owner.host}:{card.owner.pane}", card, current: current.clone(), on_open }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route>) -> Element {
+    let Some(item) = card.items.first().cloned() else {
+        return rsx! {};
+    };
+    let kind = item.kind;
+    let more = card.items.len() - 1;
+    let shown = current.as_ref().and_then(route_agent);
+    let is_selected = shown.is_some_and(|shown| {
+        shown == (item.host.as_str(), item.pane.as_str())
+            || shown == (card.owner.host.as_str(), card.owner.pane.as_str())
+    });
+    let open = current
+        .as_ref()
+        .is_some_and(|current| card.items.iter().any(|item| &target(item) == current));
+    let summary = format!("{} · {}: {}", card.title, kind_label(kind), item.title);
+    let primary = target(&item);
+    let body = rsx! {
+        span { class: "agent-title", "{card.title}" }
+        span { class: "inbox-kind",
+            if let Some(kind) = glyph(kind) { EndGlyph { kind } }
+            span { class: "inbox-place", if card.worker { "Worker · " } "{kind_label(kind)}" }
+            if card.auto { AutoBadge {} }
+            if more > 0 { span { class: "inbox-more", "+{more}" } }
+            span { class: "inbox-age", "{item.age}" }
+            UnreadDot { reply: card.reply.clone() }
+        }
+        span { class: "inbox-title", "{item.title}" }
+    };
+    rsx! {
+        SidebarMenuItem { class: "waiting-agent", "data-open": open,
+            SidebarMenuButton { is_active: is_selected, size: SidebarMenuButtonSize::Lg, title: "{summary}",
+                r#as: move |attributes: Vec<Attribute>| {
+                    let body = body.clone();
+                    let primary = primary.clone();
+                    rsx! {
+                        button { r#type: "button", aria_current: is_selected.then_some("true"),
+                            onclick: move |_| on_open.call(primary.clone()),
+                            ..attributes,
+                            {body}
+                        }
+                    }
+                },
+            }
+            if kind == NeedKind::Prompt && !card.keys.is_empty() {
+                // The key write comes with the prompt unit; the keys show what the prompt offers.
+                div { class: "inbox-keys",
+                    for option in card.keys.iter() {
+                        Button { key: "{option.key}", variant: ButtonVariant::Secondary, r#type: "button",
+                            disabled: true, title: "{option.label}", aria_label: "{option.label}",
+                            "{option.key}"
+                        }
+                    }
+                }
+            }
+            for extra in card.items.iter().skip(1) {
+                {
+                    let route = target(extra);
+                    rsx! {
+                        Button { key: "{extra.host}:{extra.pane}:{extra.id}", r#type: "button", variant: ButtonVariant::Ghost,
+                            onclick: move |_| on_open.call(route.clone()),
+                            "{extra.title}"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

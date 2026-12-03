@@ -6,7 +6,10 @@ use std::str::FromStr;
 
 use dioxus::prelude::*;
 
+use dogsled_core::app::home::{HomeList, ListState, NeedKind, NeedsBadge};
+
 use crate::frame::{Frame, HomeView, LeadView, MetricsView, MissingView, ReviewView, StartView};
+use crate::home::{needs::target, use_screen};
 
 #[derive(Clone, Debug, PartialEq, Routable)]
 #[rustfmt::skip]
@@ -199,16 +202,131 @@ impl LegacyQuery {
             pane,
         })
     }
+
+    /// The pending item that an old link names without a host. Its host comes from the
+    /// inbox, as the old portal found it.
+    pub fn pending(&self) -> Option<PendingLink> {
+        let mut host = false;
+        let mut review = None;
+        let mut question = None;
+        for (name, value) in form_urlencoded::parse(self.0.as_bytes()) {
+            if value.is_empty() {
+                continue;
+            }
+            match name.as_ref() {
+                "host" => host = true,
+                "review" => review = Some(value.into_owned()),
+                "question" => question = Some(value.into_owned()),
+                // A recorded review has a route of its own.
+                "recorded_review" => return None,
+                _ => {}
+            }
+        }
+        if host {
+            return None;
+        }
+        match (review, question) {
+            (Some(id), _) => Some(PendingLink {
+                kind: NeedKind::Review,
+                id,
+            }),
+            (None, Some(id)) => Some(PendingLink {
+                kind: NeedKind::Question,
+                id,
+            }),
+            (None, None) => None,
+        }
+    }
+}
+
+/// A question or a review that an old link names by its ID alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingLink {
+    pub kind: NeedKind,
+    pub id: String,
+}
+
+/// What the inbox says of a pending link.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Resolution {
+    /// One host has the item: its host-qualified route.
+    Open(Route),
+    /// The list is loading, or the inbox is incomplete: the item may still come.
+    Wait,
+    /// A complete inbox does not have it.
+    Missing,
+    /// Pane and item IDs can repeat across hosts: more than one host has it.
+    Ambiguous,
+}
+
+impl Resolution {
+    /// The old portal's words for a link that did not open.
+    pub fn message(&self) -> Option<&'static str> {
+        match self {
+            Self::Missing => Some("This question or review is no longer pending."),
+            Self::Ambiguous => Some(
+                "This item id exists on more than one host. Select the item from its host's inbox instead.",
+            ),
+            Self::Open(_) | Self::Wait => None,
+        }
+    }
+}
+
+/// Finds the item of `link` in the list's pending items.
+pub fn resolve(link: &PendingLink, list: Option<&HomeList>) -> Resolution {
+    let Some(list) = list else {
+        return Resolution::Wait;
+    };
+    let mut found = list
+        .needs
+        .iter()
+        .flat_map(|card| &card.items)
+        .filter(|item| item.kind == link.kind && item.id == link.id);
+    match (found.next(), found.next()) {
+        (Some(item), None) => Resolution::Open(target(item)),
+        (Some(_), Some(_)) => Resolution::Ambiguous,
+        (None, _)
+            if list.state == ListState::Loading
+                || matches!(
+                    list.needs_badge,
+                    NeedsBadge::Partial(_) | NeedsBadge::Unknown
+                ) =>
+        {
+            Resolution::Wait
+        }
+        (None, _) => Resolution::Missing,
+    }
 }
 
 #[component]
 fn Home(query: LegacyQuery) -> Element {
     let navigator = use_navigator();
+    let screen = use_screen();
+    let list = screen.regions.list;
+    let mut link_error = screen.link_error;
     // Replace an old link with its typed route, so Back does not return to it.
     let target = use_memo(use_reactive!(|query| query.route()));
+    let pending = use_memo(use_reactive!(|query| query.pending()));
     use_effect(move || {
         if let Some(target) = target() {
             navigator.replace(target);
+            return;
+        }
+        let Some(link) = pending() else {
+            return;
+        };
+        let resolution = resolve(&link, list.read().as_ref());
+        let message = resolution.message().map(str::to_owned);
+        if *link_error.peek() != message {
+            link_error.set(message);
+        }
+        if let Resolution::Open(route) = resolution {
+            navigator.replace(route);
+        }
+    });
+    use_drop(move || {
+        if link_error.peek().is_some() {
+            link_error.set(None);
         }
     });
     if target.read().is_some() {
@@ -217,9 +335,10 @@ fn Home(query: LegacyQuery) -> Element {
     rsx! { HomeView {} }
 }
 
+/// Home with the composer in focus.
 #[component]
 fn New() -> Element {
-    rsx! { HomeView {} }
+    rsx! { HomeView { focus: true } }
 }
 
 #[component]
