@@ -80,7 +80,7 @@ async fn gateway_board_needs_an_owner_and_equals_the_entrance() {
     let anonymous = api.server.get("/api/board").await;
     anonymous.assert_status(StatusCode::UNAUTHORIZED);
     assert!(matches!(
-        failure::<GetGreeting>(&anonymous),
+        failure::<GetBoard>(&anonymous),
         Failure::Common(CommonError::Unauthorized(_))
     ));
     let outsider = api.sign_in("outsider@example.test", 600).await;
@@ -91,7 +91,7 @@ async fn gateway_board_needs_an_owner_and_equals_the_entrance() {
         .await;
     refused.assert_status(StatusCode::FORBIDDEN);
     assert!(matches!(
-        failure::<GetGreeting>(&refused),
+        failure::<GetBoard>(&refused),
         Failure::Common(CommonError::Forbidden(_))
     ));
     let owner = api.user().await;
@@ -126,6 +126,91 @@ async fn gateway_board_needs_an_owner_and_equals_the_entrance() {
         .await
         .assert_status(StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(api.user_requests().await, asked, "HEAD asked Auth");
+}
+
+/// A development fault answers one request with its typed error, and the next
+/// request reaches the running entrance. An Auth outage is the gateway's typed
+/// unavailable reply, not one of `dogsled web`.
+#[tokio::test]
+async fn gateway_board_failures_are_typed_and_a_fault_is_one_shot() {
+    let (dogsled, api, address) = gateway().await;
+    let owner = api.user().await;
+    let direct = || async {
+        reply(
+            dogsled
+                .direct(reqwest::Method::GET, "/api/board")
+                .send()
+                .await
+                .unwrap(),
+        )
+        .await
+    };
+    for (error, status) in [
+        ("Unauthorized", 401),
+        ("Forbidden", 403),
+        ("NotFound", 404),
+        ("BadInput", 400),
+        ("TooManyRequests", 429),
+        ("ServiceUnavailable", 503),
+    ] {
+        api.server
+            .post("/_dev/faults")
+            .json(&json!({"path": "/api/board", "error": error}))
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+        // A different path must not consume the armed fault.
+        api.server
+            .get("/api/unrelated")
+            .authorization_bearer(&owner.token)
+            .await
+            .assert_status_not_found();
+        let failed = api
+            .server
+            .get("/api/board")
+            .authorization_bearer(&owner.token)
+            .await;
+        assert_eq!(failed.status_code().as_u16(), status);
+        assert!(matches!(
+            failure::<GetBoard>(&failed),
+            Failure::Common(_)
+        ));
+        assert_eq!(
+            failed
+                .json::<serde_json::Value>()
+                .as_object()
+                .unwrap()
+                .keys()
+                .collect::<Vec<_>>(),
+            vec![error]
+        );
+        let recovered = reply(
+            client()
+                .get(format!("{address}/api/board"))
+                .bearer_auth(&owner.token)
+                .send()
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(recovered, direct().await, "after {error}");
+    }
+    // The same token, while Auth fails every request: it refused no
+    // credential.
+    api.auth.reset().await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&api.auth)
+        .await;
+    let outage = api
+        .server
+        .get("/api/board")
+        .authorization_bearer(&owner.token)
+        .await;
+    outage.assert_status(StatusCode::SERVICE_UNAVAILABLE);
+    assert!(matches!(
+        failure::<GetBoard>(&outage),
+        Failure::Common(CommonError::ServiceUnavailable(_))
+    ));
 }
 
 #[tokio::test]
@@ -599,33 +684,42 @@ async fn gateway_live_relays_only_open_frames_upstream() {
     admitted(&mut live, &owner.token).await;
     let relayed = recorder.next(0).await;
     // An `Open` frame goes upstream as the gateway serializes it: a nested
-    // field outside the schema stays behind. `dogsled web` closes on the
-    // invalid address, and the gateway closes the browser socket with it.
+    // field outside the schema stays behind.
     let marker = format!("marker-{}", Uuid::new_v4());
     let sent = json!({
         "type": "open",
         "id": 1,
-        "address": {"host": "", "pane": "%1", marker.clone(): 1},
+        "address": {"host": "local", "pane": "%1", marker.clone(): 1},
     });
     let open = serde_json::to_string(&ClientFrame::Open {
         id: 1,
-        address: Some(AgentAddress {
-            host: String::new(),
-            pane: "%1".into(),
-        }),
+        address: Some(AgentAddress::local("%1")),
         conversation: None,
     })
     .unwrap();
     live.send(Message::text(sent.to_string())).await.unwrap();
-    assert!(closes_within(&mut live, Duration::from_secs(5)).await);
-    assert!(relayed.ends_within(Duration::from_secs(5)).await);
+    let until = Instant::now() + Duration::from_secs(5);
+    while !relayed.upstream().contains(&open) {
+        assert!(Instant::now() < until, "{}", relayed.upstream());
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     assert!(
         !relayed.upstream().contains(&marker),
         "{}",
         relayed.upstream()
     );
-    assert!(relayed.upstream().contains(&open), "{}", relayed.upstream());
     assert!(!relayed.upstream().contains(&owner.token));
+    // An `Open` frame with an address that `dogsled web` refuses ends the
+    // socket at the gateway, as `dogsled web` would end it, and does not go
+    // upstream.
+    live.send(Message::text(
+        json!({"type": "open", "id": 2, "address": {"host": "", "pane": "%2"}}).to_string(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(closed_with(&mut live).await, None);
+    assert!(relayed.ends_within(Duration::from_secs(5)).await);
+    assert!(!relayed.upstream().contains("%2"), "{}", relayed.upstream());
     // An `Open` frame over the entrance's limit does not go upstream.
     let mut live = socket(&address).await;
     admitted(&mut live, &owner.token).await;
@@ -798,9 +892,10 @@ async fn gateway_live_releases_the_upstream_when_the_browser_leaves() {
     admitted(&mut live, &owner.token).await;
     let relayed = recorder.next(0).await;
     relayed.stall();
-    let pane = format!("%{}", "9".repeat(900));
+    // The longest pane that `dogsled web` accepts.
+    let pane = format!("%{}", "9".repeat(127));
     let sending = async {
-        for id in 0..32_768 {
+        for id in 0..163_840 {
             let open = ClientFrame::Open {
                 id,
                 address: Some(AgentAddress {

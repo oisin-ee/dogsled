@@ -24,7 +24,7 @@ use migration::Migrator;
 use p256::pkcs8::EncodePrivateKey;
 use rand_core::OsRng;
 use dogsled_contract::CommonError;
-use dogsled_contract::{Endpoint, Failure, GetGreeting};
+use dogsled_contract::{Endpoint, Failure, endpoints::GetBoard};
 use sea_orm::Database;
 use sea_orm::prelude::Uuid;
 use sea_orm_migration::MigratorTrait;
@@ -173,6 +173,10 @@ impl TestApi {
     }
 
     /// The signed-in owner.
+    #[allow(
+        dead_code,
+        reason = "tests/api.rs reaches no upstream, so it never admits the owner"
+    )]
     async fn user(&self) -> User {
         self.sign_in(OWNER, 600).await
     }
