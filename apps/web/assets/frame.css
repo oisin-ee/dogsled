@@ -129,6 +129,61 @@
   margin-block: 4px;
 }
 
+/* A stopped live stream: the core's title and its recovery stay in the bar. */
+.console-provider .console-shell .frame-live-notice {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--console-waiting);
+  font-size: 12.5px;
+}
+.console-provider .console-shell .frame-live-notice .frame-live-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.console-provider .console-shell .frame-live-notice button {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+/* The Hosts sheet: a meter per row, and the open host's details under it. */
+.console-provider .console-shell .frame-host {
+  display: flex;
+  flex-direction: column;
+}
+.console-provider .console-shell .frame-host > .console-host {
+  grid-template-columns: minmax(0, 1fr) 96px 48px;
+  min-height: 44px;
+  font-size: 14px;
+}
+.console-provider
+  .console-shell
+  .frame-host
+  > .console-host
+  [role="progressbar"] {
+  width: 96px;
+  min-width: 96px;
+}
+.console-provider .console-shell .frame-host > .console-host .host-label {
+  text-align: start;
+}
+.console-provider .console-shell .frame-host > .console-host .host-value {
+  text-align: end;
+}
+.console-provider .console-shell .host-details.frame-host-details {
+  position: static;
+  width: auto;
+  max-height: none;
+  margin: 0 0 8px;
+  box-shadow: none;
+}
+
 @media (max-width: 799px) {
   /* The console's two 800 px minimums would scroll the document sideways. */
   body,
@@ -157,6 +212,23 @@
     align-items: center;
     gap: 4px;
     margin-left: auto;
+  }
+  .console-provider .console-shell .frame-need-count b {
+    padding: 0 7px;
+    border-radius: 9px;
+    background: var(--console-waiting);
+    color: var(--console-on-waiting);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .console-provider .console-shell .console-topbar > .frame-live-notice {
+    flex: 1 1 0;
+  }
+  /* The repository decisions end the list. */
+  .console-provider .console-shell .frame-decisions {
+    display: grid;
+    gap: 8px;
+    padding: 8px 12px 16px;
   }
   .console-provider .console-shell .frame-hosts-button {
     height: 32px;

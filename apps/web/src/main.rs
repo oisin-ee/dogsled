@@ -3,6 +3,7 @@ mod auth;
 mod config;
 mod http;
 mod live;
+mod receipts;
 mod shell;
 mod sign_in;
 mod status;
@@ -12,6 +13,7 @@ use dioxus::prelude::*;
 
 use dogsled_core::app::Entrance;
 
+use dogsled_web::Screen;
 use dogsled_web::component_styles::ComponentStyles;
 use dogsled_web::frame::FrameStyles;
 use dogsled_web::routes::Route;
@@ -21,6 +23,8 @@ use status::{Checking, Unavailable};
 use styles::Styles;
 
 const FAVICON: Asset = asset!("/assets/favicon.ico");
+/// The read receipts' storage and read-edge adapter.
+const UNREAD_JS: Asset = asset!("/assets/unread.js");
 
 fn main() {
     dioxus::launch(App);
@@ -37,13 +41,28 @@ fn App() -> Element {
         Styles {}
         ComponentStyles {}
         FrameStyles {}
+        document::Script { src: UNREAD_JS }
         // The core's entrance gates every route, so a deep link cannot skip it.
         match entrance() {
-            Entrance::Portal => rsx! { Router::<Route> {} },
+            Entrance::Portal => rsx! { Portal {} },
             Entrance::SignIn => rsx! { SignIn {} },
             Entrance::Denied => rsx! { Denied {} },
             Entrance::Unavailable => rsx! { Unavailable {} },
             Entrance::Restoring | Entrance::Checking => rsx! { Checking {} },
         }
     }
+}
+
+/// The admitted root: the screens read the core's view through [`Screen`].
+#[component]
+fn Portal() -> Element {
+    let shell = use_context::<Shell>();
+    use_context_provider(|| {
+        let send = shell.clone();
+        Screen::new(
+            shell.regions().home,
+            Callback::new(move |event| send.dispatch(event)),
+        )
+    });
+    rsx! { Router::<Route> {} }
 }

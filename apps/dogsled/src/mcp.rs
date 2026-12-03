@@ -158,6 +158,9 @@ pub struct RunArgs {
     /// Kill the job after this long without output.
     #[serde(default)]
     pub idle_timeout: Option<String>,
+    /// Local paths to carry to the job before the command starts.
+    #[serde(default)]
+    pub files: Vec<std::path::PathBuf>,
     #[serde(flatten)]
     pub placement: Placement,
 }
@@ -590,6 +593,7 @@ impl Server {
 
     #[tool(
         description = "Run a shell command as a job in a Herdr tab on the host with room. \
+        Local files arrive before startup; DOGSLED_FILES names their directory. \
         Returns its request ID as id, plus a ticket when queued. Use read for its state or output."
     )]
     async fn run(&self, Parameters(args): Parameters<RunArgs>) -> Result<String, String> {
@@ -603,7 +607,12 @@ impl Server {
                 idle_timeout_ms: duration(args.idle_timeout)?,
                 validity: None,
             };
-            let request = crate::runtime::request(fleet, &args.placement.args(), action)?;
+            let request = crate::runtime::request_with_files(
+                fleet,
+                &args.placement.args(),
+                action,
+                &args.files,
+            )?;
             crate::runtime::start(fleet, request, false)
         })
         .await
@@ -851,7 +860,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Send files or changes to another agent. Use the spawn ID or ticket on the issuing host without a host argument. \
+        description = "Send files or changes to an agent on any host. Use the spawn ID or ticket on the issuing host without a host argument. \
         An ID reaches only its recorded launch terminal. Dogsled puts a notice in the recipient's inbox and does not change its checkout. \
         Fails when the agent has no inbox reader."
     )]

@@ -222,6 +222,7 @@ When every host is full, `place`, `agent`, and `run` print `{"queued":true,"tick
 dogsled run --wait -- sh -c 'echo hi; exit 3'
 dogsled run --host netcup --cwd /tmp --timeout 1h --idle-timeout 10m -- make test
 dogsled run --branch feat/job --base main --cwd /path/to/repo -- cargo test
+dogsled run --host netcup --file check.sh -- sh -c 'sh "$DOGSLED_FILES/check.sh"'
 dogsled ps --all
 dogsled logs JOB --follow
 dogsled stop JOB
@@ -235,6 +236,12 @@ dogsled track netcup w1:p2 --name child
 dogsled items --owner "$HERDR_PANE_ID" --json
 dogsled cancel REQUEST_ID
 ```
+
+Use repeatable `--file PATH` with `run` to carry local files to the execution host.
+MCP `run` accepts a `files` list. Each file can be up to 10 MiB.
+Dogsled stores the files before the command starts, and the job gets their directory in `DOGSLED_FILES`.
+To give a child a file, name it in the brief or send it with a transfer.
+See [files at launch](docs/transfer.md#carry-files-at-launch).
 
 With `--branch`, an agent uses the pane of the worktree's new Herdr workspace.
 Other work in a repository opens a new tab where that repository is shown: the workspace of its worktree, else the main checkout's workspace.

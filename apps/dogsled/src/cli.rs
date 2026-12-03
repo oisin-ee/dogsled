@@ -208,6 +208,9 @@ pub enum Command {
     Run {
         #[command(flatten)]
         placement: WorkArgs,
+        /// Carry a local file to the execution host. Repeat for more files.
+        #[arg(long = "file", value_name = "PATH")]
+        files: Vec<PathBuf>,
         #[arg(long, value_parser = crate::jobs::duration)]
         timeout: Option<u64>,
         #[arg(long, value_parser = crate::jobs::duration)]
@@ -882,6 +885,14 @@ pub enum HostCommand {
         input: String,
         #[arg(long)]
         launch: Option<String>,
+    },
+    /// Store the input files for a launch, with the envelope read from stdin.
+    #[command(hide = true)]
+    LaunchFilesPut {
+        #[arg(long)]
+        request: String,
+        #[arg(long, value_parser = ["-"])]
+        input: String,
     },
     /// Start a lead on this host only, using a versioned delivery read from stdin.
     #[command(hide = true)]

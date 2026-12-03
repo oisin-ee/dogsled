@@ -3,11 +3,19 @@
 //! (`web/src/app.rs`, `agent_view.rs`, `review_view.rs`), so a wide window looks like
 //! today's portal. `assets/frame.css` adds the phone layout and the sheets.
 //!
-//! The frame holds no data. Its slots are empty, and the controls that later units
-//! wire are present for the layout and disabled.
+//! The bar, the list and Home draw the core's `HomeView` (`crate::home`). The slots of
+//! the later units are empty, and their controls are present for the layout and
+//! disabled.
+use std::{cell::RefCell, rc::Rc};
+
 use dioxus::prelude::*;
 use dioxus_icons::lucide::{ArrowUp, ChevronLeft, Paperclip, Plus, Square, X};
 use dioxus_primitives::scroll_area::ScrollDirection;
+
+use dogsled_core::app::{
+    Event,
+    home::{Event as HomeEvent, HomeList, ListState, NeedsBadge, NoticeKind},
+};
 
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::scroll_area::ScrollArea;
@@ -15,6 +23,10 @@ use crate::components::sidebar::{Sidebar, SidebarCollapsible, SidebarProvider};
 use crate::components::switch::Switch;
 use crate::components::tabs::{TabContent, TabList, TabTrigger, Tabs};
 use crate::components::textarea::Textarea;
+use crate::home::{
+    Decisions, FleetSwitch, FleetTally, HomeDecisions, LiveNotice, Version, hosts::HostMeters,
+    leads::Leads, needs::NeedsYou, use_screen,
+};
 use crate::menus::{BarControls, HostsSheet, ThreadMenu, ThreadMenuButton, use_overlays_provider};
 use crate::routes::{LeadTab, Route};
 
@@ -32,7 +44,7 @@ pub fn FrameStyles() -> Element {
 /// as the old portal does.
 const WIDE: u32 = 1400;
 /// Below this width the frame takes the phone layout (`assets/frame.css`).
-const PHONE: u32 = 800;
+pub const PHONE: u32 = 800;
 
 /// The window width, which chooses the lead's wide or narrow panels.
 #[derive(Clone, Copy)]
@@ -92,10 +104,15 @@ pub fn Frame() -> Element {
     let width = use_console_width_provider();
     let overlays = use_overlays_provider();
     let navigator = use_navigator();
+    let screen = use_screen();
+    let mut open_host = screen.open_host;
     // An overlay belongs to the screen that opened it.
     use_effect(use_reactive!(|route| {
         let _ = &route;
         overlays.dismiss();
+        if open_host.peek().is_some() {
+            open_host.set(None);
+        }
     }));
     use_effect(move || {
         if width() >= PHONE {
@@ -103,6 +120,18 @@ pub fn Frame() -> Element {
         }
     });
     let (view, tab, lead) = shown(&route);
+    let phone = width() < PHONE;
+    // A wide window shows the list beside every screen; a phone shows it on Home only.
+    let list_visible = !phone || view == "home";
+    use_effect(use_reactive!(|list_visible| {
+        let detail_host = open_host();
+        screen.send(Event::Home(HomeEvent::Observe {
+            list_visible,
+            detail_host,
+        }));
+    }));
+    let new = matches!(route, Route::New {});
+    let metrics = matches!(route, Route::Metrics {});
     rsx! {
         SidebarProvider { class: "console-provider",
         Tabs { class: "console-shell", "data-view": view, "data-panel": tab.value(), horizontal: true,
@@ -115,26 +144,28 @@ pub fn Frame() -> Element {
             header { class: "console-topbar",
                 div { class: "console-brand",
                     Link { to: Route::home(), aria_label: "Homepage", "Dogsled" }
+                    Version {}
                 }
                 div { class: "console-actions",
-                    Button { class: "console-new", variant: ButtonVariant::Secondary, r#type: "button", disabled: true,
+                    Button { class: "console-new", variant: ButtonVariant::Secondary, r#type: "button", aria_pressed: new,
+                        onclick: move |_| { navigator.push(Route::New {}); },
                         Plus { size: 16, "aria-hidden": "true" }
                         "New"
                     }
-                    Button { class: "console-metrics", variant: ButtonVariant::Secondary, r#type: "button", disabled: true,
+                    Button { class: "console-metrics", variant: ButtonVariant::Secondary, r#type: "button", aria_pressed: metrics,
+                        onclick: move |_| { navigator.push(Route::Metrics {}); },
                         "Metrics"
                     }
-                    div { class: "autonomy-switch",
-                        Switch { id: "fleet-autonomy", checked: Some(false), disabled: true }
-                        label { r#for: "fleet-autonomy", "Autonomous" }
-                    }
+                    FleetSwitch { id: "fleet-autonomy" }
                 }
-                div { class: "console-hosts", aria_label: "Host load" }
+                FleetTally {}
+                LiveNotice {}
+                HostMeters {}
                 BarControls {}
             }
             Sidebar { class: "console-agents", collapsible: SidebarCollapsible::None, aria_label: "Repositories and agents",
                 ScrollArea { class: "console-scroll", direction: ScrollDirection::Vertical,
-                    h2 { class: "sidebar-section", "Leads" }
+                    HomeListView { phone }
                 }
             }
             main { class: "console-main", Outlet::<Route> {} }
@@ -144,14 +175,72 @@ pub fn Frame() -> Element {
     }
 }
 
-/// A message box and its send controls, disabled until a later unit wires them.
+/// The list: Needs you above the leads, and on a phone the repository decisions below
+/// them. It stays mounted while the route changes, so Back finds it as it was. While a
+/// phone hides it the core sends no list, and it keeps the last one.
 #[component]
-fn Composer(label: &'static str, placeholder: Option<&'static str>) -> Element {
+fn HomeListView(phone: bool) -> Element {
+    let screen = use_screen();
+    let route = use_route::<Route>();
+    let navigator = use_navigator();
+    let kept = use_hook(|| Rc::new(RefCell::new(None::<HomeList>)));
+    let shown = screen.regions.list.read().clone();
+    let list = match shown {
+        Some(list) => {
+            kept.replace(Some(list.clone()));
+            Some(list)
+        }
+        None => kept.borrow().clone(),
+    };
+    let link_error = (screen.link_error)();
+    let on_open = move |route: Route| {
+        navigator.push(route);
+    };
+    let Some(list) = list else {
+        return rsx! {
+            NeedsYou { badge: NeedsBadge::Hidden, notices: Vec::new(), cards: Vec::new(), link_error, on_open }
+            Leads { count: None, state: ListState::Loading, notices: Vec::new(), repos: Vec::new(), on_open }
+        };
+    };
+    let (inbox, lanes): (Vec<_>, Vec<_>) = list
+        .notices
+        .into_iter()
+        .partition(|notice| matches!(notice.kind, NoticeKind::Inbox | NoticeKind::InboxHosts));
+    rsx! {
+        NeedsYou { badge: list.needs_badge, notices: inbox, cards: list.needs, link_error,
+            current: Some(route.clone()), on_open }
+        Leads { count: list.lead_count, state: list.state, notices: lanes, repos: list.repos,
+            current: Some(route), on_open }
+        if phone {
+            div { class: "frame-decisions",
+                Decisions { cards: list.decisions, unavailable: list.decisions_unavailable }
+            }
+        }
+    }
+}
+
+/// A message box and its send controls. Home's box takes a draft; sending, and the
+/// other screens' boxes, wait for the units that wire them.
+#[component]
+fn Composer(
+    label: &'static str,
+    placeholder: Option<&'static str>,
+    #[props(default)] draft: bool,
+    #[props(default)] focus: bool,
+) -> Element {
     rsx! {
         form { class: "console-composer message-composer", aria_label: "Message composer",
             onsubmit: move |event| event.prevent_default(),
             div { class: "composer-field",
-                Textarea { name: "message", aria_label: label, placeholder, rows: "1", disabled: true }
+                Textarea { name: "message", aria_label: label, placeholder, rows: "1", disabled: !draft,
+                    onmounted: move |event: MountedEvent| {
+                        if focus {
+                            spawn(async move {
+                                let _ = event.set_focus(true).await;
+                            });
+                        }
+                    },
+                }
             }
             div { class: "composer-toolbar",
                 Button { class: "icon-button attach-button", variant: ButtonVariant::Ghost, r#type: "button",
@@ -177,16 +266,23 @@ fn BackLink(to: Route, label: &'static str) -> Element {
     }
 }
 
-/// Home: the composer of a new conversation. On a phone, the list above it is Home.
+/// Home: the composer of a new conversation, then the repository decisions. On a phone
+/// the list above it is Home, and the decisions are at the end of the list. `/new`
+/// focuses the composer.
 #[component]
-pub fn HomeView() -> Element {
+pub fn HomeView(#[props(default)] focus: bool) -> Element {
+    let width = use_context::<ConsoleWidth>().0;
+    let phone = width() < PHONE;
     rsx! {
         section { class: "new-lead", aria_label: "New conversation",
             div { class: "new-lead-center",
                 h1 { class: "new-lead-title", "New conversation" }
                 p { class: "new-lead-lede", "Describe the task. Choose a host or let Dogsled pick one." }
                 div { class: "new-lead-composer", "data-frame-footer": "true",
-                    Composer { label: "Message", placeholder: Some("Send a message or start a task…") }
+                    Composer { label: "Message", placeholder: Some("Send a message or start a task…"), draft: true, focus }
+                }
+                if !phone {
+                    HomeDecisions {}
                 }
             }
         }
