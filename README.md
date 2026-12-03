@@ -53,7 +53,7 @@ herdr plugin install oisin-ee/dogsled --ref release --yes
 
 The `release` branch points at the newest published release. The release workflow moves it forward before it announces each release. Tags never move.
 
-The Claude and Codex plugins use the binary on `PATH`. The Herdr plugin's build step (`plugin/fetch.sh`) installs its own binary at `bin/dogsled`: the release archive for the manifest version, checked against its published SHA-256. When that release has no archive for the platform, it runs `cargo build --release --locked` instead, which needs Rust at the crate's `rust-version` or newer. A checksum mismatch stops the install. `DOGSLED_RELEASES` replaces the download base, such as a mirror. `herdr plugin link` skips build steps, so run `sh plugin/fetch.sh` in a linked checkout. No plugin starts host services.
+The Claude and Codex plugins use the binary on `PATH`. The Herdr plugin's build step (`plugin/fetch.sh`) installs its own binary at `bin/dogsled`: the release archive for the manifest version, checked against its published SHA-256. When that release has no archive for the platform, it builds from source instead. It runs `proto run moon -- run workspace:portal-bundles` and then `cargo build --release --locked`. That needs Rust at the crate's `rust-version` or newer, [proto](https://moonrepo.dev/docs/proto/install), and a GitHub token that can read packages, because pnpm installs the `@oisin-ee` brand packages from GitHub Packages. A checksum mismatch stops the install. `DOGSLED_RELEASES` replaces the download base, such as a mirror. `herdr plugin link` skips build steps, so run `sh plugin/fetch.sh` in a linked checkout. No plugin starts host services.
 
 ## Updates
 
@@ -984,14 +984,24 @@ cargo build --release
 proto run pnpm -- install --frozen-lockfile
 ```
 
-The server embeds the Dioxus portal UI, so the web bundle must exist before the binary builds.
-`moon run :web-build` runs `dx bundle --web --release` and writes the bundle to `web/public`.
-Run it before a plain `cargo build`:
+The server embeds two Dioxus bundles, so both must exist before the binary builds:
+
+| Entrance | Bundle | Task | Folder |
+| --- | --- | --- | --- |
+| Loopback (`[web] port`) | The old portal in `web/` | `moon run :web-build` | `web/public` |
+| Gateway (`[web] gateway_port`) | The shell in `apps/web` | `moon run web:build` | `target/dx/dogsled-web/release/web/public` |
+
+`moon run workspace:portal-bundles` runs both tasks. Run it before a plain `cargo build`.
+The shell's packages install from GitHub Packages, so pnpm needs a GitHub token that can read packages.
+Leave `WEB_API_URL`, `WEB_AUTH_URL`, and `WEB_SUPABASE_PUBLISHABLE_KEY` unset for a bundle you distribute: the shell then uses its page's origin.
 
 ```sh
-proto run moon -- run :web-build
+proto run moon -- run workspace:portal-bundles
 cargo build --release
 ```
+
+A build without either `index.html` fails with a message that names the missing folder.
+The release builds both bundles once, in the dist plan job `build-portal-bundles`, and each binary build downloads them.
 
 Proto and moon own the development tooling. `proto install` installs the versions in `.prototools`, and `moon run` runs the checks:
 
@@ -1000,7 +1010,7 @@ proto install
 proto run moon -- run :fmt-check :lint :test :typecheck :test-shim
 ```
 
-Clippy runs without a web bundle. The `test` task still builds the bundle because the asset tests serve its files.
+Clippy runs without the web bundles. The `test` task still builds both bundles because the asset tests serve their files.
 
 The executable is `target/release/dogsled`.
 Release archives include the binary and three service templates from `plugin/services/`: `dogsled.service`, `dev.dogsled.plist`, and `dev.dogsled.web.plist`.
