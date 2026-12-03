@@ -3,7 +3,11 @@
 @layer theme, base, components, utilities;
 @layer theme {
   :root, :host {
+    --spacing: 0.25rem;
     --container-md: 28rem;
+    --text-2xl: 1.5rem;
+    --text-2xl--line-height: calc(2 / 1.5);
+    --font-weight-semibold: 600;
   }
 }
 @layer utilities {
@@ -34,21 +38,6 @@
       max-width: 96rem;
     }
   }
-  .mx-auto {
-    margin-inline: auto;
-  }
-  .my-\(--spacing-large\) {
-    margin-block: var(--spacing-large);
-  }
-  .my-\(--spacing-small\) {
-    margin-block: var(--spacing-small);
-  }
-  .my-\[12vh\] {
-    margin-block: 12vh;
-  }
-  .me-\(--spacing-small\) {
-    margin-inline-end: var(--spacing-small);
-  }
   .flex {
     display: flex;
   }
@@ -58,24 +47,53 @@
   .hidden {
     display: none;
   }
-  .max-w-md {
-    max-width: var(--container-md);
+  .min-h-dvh {
+    min-height: 100dvh;
+  }
+  .w-full {
+    width: 100%;
+  }
+  .max-w-\[440px\] {
+    max-width: 440px;
   }
   .resize {
     resize: both;
   }
-  .gap-\(--spacing-small\) {
-    gap: var(--spacing-small);
+  .flex-wrap {
+    flex-wrap: wrap;
+  }
+  .place-items-center {
+    place-items: center;
+  }
+  .gap-2 {
+    gap: calc(var(--spacing) * 2);
+  }
+  .gap-4 {
+    gap: calc(var(--spacing) * 4);
   }
   .border {
     border-style: var(--tw-border-style);
     border-width: 1px;
   }
-  .p-\(--spacing-large\) {
-    padding: var(--spacing-large);
+  .p-4 {
+    padding: calc(var(--spacing) * 4);
+  }
+  .p-6 {
+    padding: calc(var(--spacing) * 6);
+  }
+  .text-2xl {
+    font-size: var(--text-2xl);
+    line-height: var(--tw-leading, var(--text-2xl--line-height));
+  }
+  .font-semibold {
+    --tw-font-weight: var(--font-weight-semibold);
+    font-weight: var(--font-weight-semibold);
   }
   .text-error {
     color: var(--error);
+  }
+  .text-text-muted {
+    color: var(--text-muted);
   }
   .italic {
     font-style: italic;
@@ -172,6 +190,10 @@
   inherits: false;
   initial-value: solid;
 }
+@property --tw-font-weight {
+  syntax: "*";
+  inherits: false;
+}
 @property --tw-outline-style {
   syntax: "*";
   inherits: false;
@@ -181,6 +203,7 @@
   @supports ((-webkit-hyphens: none) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {
     *, ::before, ::after, ::backdrop {
       --tw-border-style: solid;
+      --tw-font-weight: initial;
       --tw-outline-style: solid;
     }
   }
