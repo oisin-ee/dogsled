@@ -24,6 +24,11 @@ jobs:
     needs: typescript
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # The apps/web shell reads the brand tokens, whose packages install from
+    # GitHub Packages.
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v5
         with:
@@ -46,13 +51,28 @@ jobs:
         run: moon run dogsled:fmt-check todo-core:fmt todo-wasm:fmt prewalk-core:fmt prewalk-wasm:fmt
       - name: Web lint
         run: moon run :web-lint
-      - name: Web build
-        run: moon run :web-build
+      - name: Install dependencies
+        env:
+          PNPM_CONFIG__AUTH: '{"https://npm.pkg.github.com":{"@oisin-ee":{"authToken":"${{ github.token }}"}}}'
+        run: moon run dogsled:install
+      # The binary embeds both bundles: web/public on the loopback entrance and
+      # the apps/web shell on the gateway entrance. WEB_API_URL, WEB_AUTH_URL
+      # and WEB_SUPABASE_PUBLISHABLE_KEY stay unset.
+      - name: Portal bundles
+        run: moon run workspace:portal-bundles
       - name: Upload web bundle
         uses: actions/upload-artifact@v7
         with:
           name: web-bundle
           path: web/public
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload shell bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: shell-bundle
+          path: target/dx/dogsled-web/release/web/public
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
@@ -98,8 +118,14 @@ jobs:
         with:
           auto-install: true
       - uses: Swatinem/rust-cache@v2
-      # The checks job already satisfied the web-build dependency. Keep the
-      # local Moon dependencies, but do not rebuild the downloaded bundle.
+      # The shell bundle lives in target/, so it lands after the cache restore.
+      - name: Download shell bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: shell-bundle
+          path: target/dx/dogsled-web/release/web/public
+      # The checks job already satisfied the portal-bundles dependency. Keep the
+      # local Moon dependencies, but do not rebuild the downloaded bundles.
       - name: Lint
         if: matrix.lint
         # Name Dogsled's crates. `:clippy` would also lint the momokaya template
