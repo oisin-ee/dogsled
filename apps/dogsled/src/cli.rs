@@ -687,6 +687,11 @@ pub enum UnitCommand {
         #[arg(long)]
         input: String,
     },
+    /// The newest attempt of this owner's unit, if any.
+    Latest {
+        #[arg(long)]
+        input: String,
+    },
     AbandonPrepared {
         #[arg(long)]
         input: String,

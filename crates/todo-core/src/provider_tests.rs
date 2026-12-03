@@ -136,6 +136,90 @@ fn exact_claim_replay_and_explicit_acceptance() {
     );
 }
 
+#[test]
+fn renew_advances_an_attempted_revision_as_an_unchanged_update() {
+    let list = pending();
+    let input = input(&list, "first");
+    let claimed = claim(list, &input, "session").unwrap();
+    let list = settle(claimed.list, &returned(claimed.value.binding), "session")
+        .unwrap()
+        .list;
+    let renewed = renew(
+        list.clone(),
+        &input.expected.unit_id,
+        "session",
+        input.expected.revision,
+    )
+    .unwrap();
+    let mut update = request(Operation::Update, &input.expected.unit_id);
+    update.contract = Some(list.tasks[0].unit.as_ref().unwrap().draft.clone());
+    let updated = apply(list, update, &context()).unwrap();
+    assert!(renewed.persist);
+    assert_eq!(renewed.list.tasks, updated.list.tasks);
+    let unit = renewed.list.tasks[0].unit.as_ref().unwrap();
+    assert_eq!(unit.reference.revision, input.expected.revision + 1);
+    assert_eq!(unit.reference.contract_entry_id, "");
+    assert!(unit.acceptance_evidence.is_none());
+}
+
+#[test]
+fn renew_refuses_held_and_closed_units() {
+    let list = pending();
+    let input = input(&list, "held-request");
+    let unit_id = &input.expected.unit_id;
+    let rev = input.expected.revision;
+    let claimed = claim(list, &input, "session").unwrap();
+    assert_eq!(
+        renew(claimed.list.clone(), unit_id, "session", rev)
+            .unwrap_err()
+            .to_string(),
+        "UNIT_ALREADY_BOUND: request held-request holds the contract"
+    );
+    for op in [Operation::Done, Operation::Drop] {
+        let mut close = request(op, unit_id);
+        close.evidence = matches!(op, Operation::Done).then(|| "reviewed diff".to_owned());
+        let closed = apply(claimed.list.clone(), close, &context()).unwrap().list;
+        assert_eq!(
+            renew(closed, unit_id, "session", rev)
+                .unwrap_err()
+                .to_string(),
+            "UNIT_FROZEN: add a follow-up unit"
+        );
+    }
+}
+
+#[test]
+fn renew_advances_an_unclaimed_attempt_but_not_its_unused_successor() {
+    let list = pending();
+    let origin = input(&list, "unclaimed").expected;
+    let renewed = renew(list, &origin.unit_id, "session", origin.revision).unwrap();
+    assert!(renewed.persist);
+    assert_eq!(
+        renewed.list.tasks[0]
+            .unit
+            .as_ref()
+            .unwrap()
+            .reference
+            .revision,
+        origin.revision + 1
+    );
+    let again = renew(
+        renewed.list.clone(),
+        &origin.unit_id,
+        "session",
+        origin.revision,
+    )
+    .unwrap();
+    assert!(!again.persist);
+    assert_eq!(again.list.tasks, renewed.list.tasks);
+    assert_eq!(
+        renew(again.list, &origin.unit_id, "session", origin.revision + 2)
+            .unwrap_err()
+            .to_string(),
+        "STALE_ORIGIN: invalid attempted revision"
+    );
+}
+
 fn scoped_worker(content: &str, path: &str, generated: bool) -> Item {
     let mut contract = pending().tasks[0].unit.as_ref().unwrap().draft.clone();
     contract.scope = Some(Scope {

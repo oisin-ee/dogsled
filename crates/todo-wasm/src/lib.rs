@@ -103,6 +103,20 @@ pub fn claim(
     Ok(todo_core::claim(list.to_rust()?, &input, session_id)?.into_ts()?)
 }
 
+/// Advances an attempted worker revision after its binding has settled.
+///
+/// # Errors
+/// Rejects invalid branch state, foreign sessions, or units that cannot renew.
+#[wasm_bindgen]
+pub fn renew(
+    list: &Ts<TodoList>,
+    id: &str,
+    session_id: &str,
+    attempted: u32,
+) -> Result<Ts<Change>, JsError> {
+    Ok(todo_core::renew(list.to_rust()?, id, session_id, attempted)?.into_ts()?)
+}
+
 /// Imports one validated seed into a fresh worker session.
 ///
 /// # Errors

@@ -111,6 +111,9 @@ pub struct UnitSelector {
 #[serde(deny_unknown_fields)]
 pub struct UnitSpawn {
     pub unit: UnitSelector,
+    // The Pi bridge consumes this option before the native spawn runs.
+    #[serde(rename = "retry")]
+    pub _retry: Option<bool>,
     #[serde(flatten)]
     pub placement: crate::unit_transport::Placement,
 }
@@ -126,7 +129,7 @@ pub struct PreparedSpawn {
 pub struct LegacySpawn {
     /// The child's first prompt.
     pub task: String,
-    /// A short name for the child.
+    /// The child's name.
     pub name: String,
     /// A Pi profile from `dogsled profiles`.
     pub profile: Option<String>,
@@ -561,7 +564,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Queue a Pi, Claude, or Codex child. Returns its id and ticket; the outcome and reply go to your inbox."
+        description = "Queue a child; returns its ID and ticket. retry: true reruns an open unit."
     )]
     async fn spawn(&self, Parameters(args): Parameters<SpawnArgs>) -> Result<String, String> {
         self.call(move |fleet| {

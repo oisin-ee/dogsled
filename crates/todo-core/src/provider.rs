@@ -2,7 +2,7 @@
 use crate::selection::{Selected, selected};
 use crate::validation::{error, nonempty, prerequisites, units};
 use crate::{
-    AcceptedEvent, Assignment, BoundResult, ExecutionRef, Operation, Prerequisite, Request,
+    AcceptedEvent, Assignment, BoundResult, Change, ExecutionRef, Operation, Prerequisite, Request,
     Settlement, Status, TaskBinding, TaskExport, TodoError, TodoList, Unit, UnitContract, UnitRef,
     UnstartedResult, validate,
 };
@@ -289,6 +289,46 @@ pub fn claim(
         persist: true,
         value,
     })
+}
+
+/// Advances an attempted worker revision after its binding has settled.
+///
+/// # Errors
+/// Rejects foreign sessions, closed units, local assignments and held bindings.
+pub fn renew(
+    mut list: TodoList,
+    unit_id: &str,
+    session_id: &str,
+    attempted: u32,
+) -> Result<Change, TodoError> {
+    validate(&list)?;
+    nonempty(unit_id)?;
+    let (_, unit, status, leaf) = entry(&list, unit_id)?;
+    if unit.reference.session_id != session_id {
+        return Err(error("STALE_ORIGIN: unit belongs to another session"));
+    }
+    if !status.is_open() {
+        return Err(error("UNIT_FROZEN: add a follow-up unit"));
+    }
+    if let Some(binding) = &unit.binding {
+        return Err(error(&format!(
+            "UNIT_ALREADY_BOUND: request {} holds the contract",
+            binding.execution.request_id
+        )));
+    }
+    if !leaf || unit.local_session_id.is_some() || unit.draft.assignment == Some(Assignment::Self_)
+    {
+        return Err(error("WRONG_ASSIGNMENT: renew requires a worker leaf"));
+    }
+    if attempted == 0 || attempted > unit.reference.revision {
+        return Err(error("STALE_ORIGIN: invalid attempted revision"));
+    }
+    let attempted_here = unit.reference.revision == attempted;
+    let Selected { unit, .. } = select(&mut list, unit_id)?;
+    let unit = unit.as_mut().ok_or_else(|| error("UNIT_NOT_FOUND"))?;
+    let persist = crate::operations::revise(unit, None, attempted_here)?;
+    validate(&list)?;
+    Ok(Change { list, persist })
 }
 
 fn validate_result(input: &Settlement, identity: &AcceptedEvent) -> Result<(), TodoError> {

@@ -841,6 +841,31 @@ fn read_on(fleet: &Fleet, item: Item, host: &crate::hosts::Host) -> Result<Value
     if item.closed_ms.is_none() && items::close_request_pending(fleet.ledger, &item.id)? {
         value["closing"] = json!(true);
     }
+    if item.kind == "agent"
+        && !item.id.is_empty()
+        && let Some(unit) = crate::admissions::get(fleet.ledger, &item.id)?.and_then(|a| a.unit)
+    {
+        let origin = &unit.origin;
+        let attempts = crate::admissions::owned(fleet.ledger, &unit.execution.owner_id)?;
+        let mut related: Vec<_> = attempts
+            .into_iter()
+            .filter_map(|attempt| attempt.unit)
+            .filter(|attempt| {
+                attempt.origin.session_id == origin.session_id
+                    && attempt.origin.unit_id == origin.unit_id
+            })
+            .collect();
+        related.sort_unstable_by_key(|attempt| attempt.origin.revision);
+        if let Some(previous) = related
+            .iter()
+            .rfind(|a| a.origin.revision < origin.revision)
+        {
+            value["previous"] = json!(previous.execution.request_id);
+        }
+        if let Some(next) = related.iter().find(|a| a.origin.revision > origin.revision) {
+            value["next"] = json!(next.execution.request_id);
+        }
+    }
     Ok(value)
 }
 

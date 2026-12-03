@@ -35,6 +35,9 @@ dogsled profiles
 - `--host H` pins the host. Without it, dogsled chooses the host with most room.
 - A launch returns `{id,host,pane,name}`. If every host is full, the CLI returns `{queued:true,id,ticket}` and exits with code 1. The service starts the ticket later and reports the result in your inbox.
 
+To start another attempt of an open unit, call `spawn {unit: {id}, retry: true}`. If the child is still live, use `send` or `close` with its request ID instead.
+JSON `read` shows the previous and next attempt IDs when they exist.
+
 `spawn` and `run` return the request ID as `id`, plus a ticket when queued. On the issuing host, use either with `read`, `send`, `transfer_send`, `close`, `drop`, or `cancel`. Omit `host`.
 A send or transfer by ID or ticket reaches only the terminal in the confirmed launch record.
 
