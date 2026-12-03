@@ -2,16 +2,6 @@
 
 All notable changes to this project are documented in this file.
 
-## [0.47.2](https://github.com/oisin-ee/dogsled/compare/v0.47.1...v0.47.2) (2026-12-03)
-
-
-### Bug Fixes
-
-* **close:** withdraw a preservation operation that can never resume ([#595](https://github.com/oisin-ee/dogsled/issues/595)) ([bcfb6e4](https://github.com/oisin-ee/dogsled/commit/bcfb6e4b9602b338dd6f935978a728b5afacfe8c))
-* **moon:** run the Dogsled format tasks with the pinned oxfmt ([#596](https://github.com/oisin-ee/dogsled/issues/596)) ([2777b8f](https://github.com/oisin-ee/dogsled/commit/2777b8f288ae278cc0ad35de4baece1f768be5ec))
-* **place:** continue branches from their current origin tip ([#594](https://github.com/oisin-ee/dogsled/issues/594)) ([1eb2a34](https://github.com/oisin-ee/dogsled/commit/1eb2a344226ab12f574630670adac691333d3533))
-* **service:** keep the sockets alive under file-descriptor pressure ([#601](https://github.com/oisin-ee/dogsled/issues/601)) ([98ed88a](https://github.com/oisin-ee/dogsled/commit/98ed88aa2d66e4034c35d730065a6b461e5cd8a5))
-
 ## [0.47.1](https://github.com/oisin-ee/dogsled/compare/v0.47.0...v0.47.1) (2026-12-03)
 
 
