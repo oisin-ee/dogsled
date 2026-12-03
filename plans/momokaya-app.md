@@ -484,6 +484,19 @@ Steps:
 - `apps/api/src/`: remove the sample greeting route.
 - Check, in `moon run dev`: the gateway entrance shows sign-in and then the empty frame, at a phone width and at
   1440 × 900. The same bundle on a loopback origin shows the frame with no sign-in.
+- F2 is four writer units (design: `plans/briefs/momokaya-design-f2.md`):
+  - F2-A, brand and assets: the console tokens are added to the template's token files, never in place of the generic
+    roles that the native shells read. The portal's CSS, fonts and `unread.js` are copied to `apps/web/assets/`.
+  - F2-B, components and frame: the 25 components are copied (not shared: the two Dioxus versions cannot share a
+    crate), plus typed routes, the frame for both sizes and the menus. The frame holds no invented data.
+  - F2-C, runtime and sign-in: the shell on `Core<Dogsled>`, the browser WebSocket executor with one FIFO writer per
+    physical socket and the close code reported to the core, sign-in, and one bundle for both entrances with no
+    build-time value. It needs the corrected F1 and the gateway's close codes.
+  - F2-D, greeting: the gateway stops serving `/api/greeting`. The contract type and the sample core stay, because the
+    native sample shells still build from them until N1 and N2.
+  A and B run now and in parallel. C follows the corrected F1. D follows G1.
+- A refused gateway socket closes with code 4401 (missing, invalid or expired token) or 4403 (not an owner). The core
+  answers 4401 with one board read and 4403 with the denied entrance.
 
 ### S1–S6. Slices
 

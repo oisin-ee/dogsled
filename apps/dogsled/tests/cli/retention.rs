@@ -87,6 +87,8 @@ fn r1b_last_job_identity_expiry_never_resolves_a_reused_agent() {
     let mut item = closed_item("r-old-job", ended);
     item["kind"] = json!("job");
     item["name"] = json!("reused");
+    // A job item is the job's own: only a job with the same pane and owner proves its end.
+    item["pane"] = json!("w2:p1");
     rig.put_items(&json!([item]));
     clock(&rig, ended + WINDOW + 1);
     serve(&rig);

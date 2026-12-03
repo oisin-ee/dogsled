@@ -498,9 +498,11 @@ fn retired_resource_leaves_unit_unresolved() {
 fn retirement_and_dispatch_share_the_request_gate() {
     for retire_first in [true, false] {
         let (rig, _) = prepared(&format!("retire-dispatch-{retire_first}"), "a");
+        // Caller provenance the reserve ingress publishes before a launch.
+        rig.put_request_owner("a", "parent", "origin");
         let prepared = rig.preparation_record("state", "receipt", "a").read()["prepared"].clone();
         let binding = rig.preparation_record("state", "receipt", "a").read()["binding"].clone();
-        let launch = json!({"id":"a","validity":rig.job_validity(),"action":{"type":"agent","kind":"pi","name":"worker","message":"go"},"host":"local","cwd":prepared["path"],"pane":prepared["pane_id"],"terminal":prepared["terminal_id"],"workspace":"w1","workspace_name":"caller","owner":"parent","preparation":binding,"preparation_protocol":1});
+        let launch = json!({"id":"a","validity":rig.job_validity(),"action":{"type":"agent","kind":"pi","name":"worker","message":"go"},"host":"local","cwd":prepared["path"],"pane":prepared["pane_id"],"terminal":prepared["terminal_id"],"workspace":"w1","workspace_name":"caller","owner":"parent","owner_host":"origin","preparation":binding,"preparation_protocol":1});
         let (mut retirement, retire_go) = barrier(
             &rig,
             if retire_first {
