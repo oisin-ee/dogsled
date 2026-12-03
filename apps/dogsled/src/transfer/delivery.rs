@@ -350,7 +350,13 @@ pub(crate) fn send(
             .map(|record| record.id)
     } else {
         // The peer stores its own copy and writes the notice with its own paths.
-        match super::peer::push(fleet, &to.host, &delivery.id) {
+        match super::peer::push(
+            fleet,
+            &to.host,
+            &delivery.id,
+            &to.agent.pane,
+            to.launch.as_deref(),
+        ) {
             Ok(super::peer::Pushed::Stored(notice)) => Ok(notice),
             Ok(super::peer::Pushed::Refused(reason)) => Err(invalid(format!(
                 "{} refused the transfer: {reason}",

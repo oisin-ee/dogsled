@@ -473,7 +473,12 @@ fn mcp_end_turn_ends_a_reply_turn_and_refuses_an_unknown_kind() {
 fn p3_close_and_read_keep_the_same_recovery_without_task_completion() {
     let (rig, tree) = preservation::p3_rig("p3-mcp-close");
     fs::write(tree.join("draft"), b"abandoned work\n").unwrap();
-    let mut client = Client::start(&rig);
+    // The tool saves the close and returns; the service runs it, and a repeat replays it.
+    let mut client = super::close::no_wait_close_client(&rig);
+    let (closing, failed) = client.call("close", &json!({"pane":"w2:p1"}));
+    assert!(!failed, "{closing}");
+    assert_eq!(closing["state"], "closing", "{closing}");
+    super::close::serve_close_once(&rig);
     let (closed, failed) = client.call("close", &json!({"pane":"w2:p1"}));
     assert!(!failed, "{closed}");
     assert!(closed["recovery"]["id"].is_string(), "{closed}");

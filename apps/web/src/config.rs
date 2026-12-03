@@ -1,7 +1,9 @@
-//! The service addresses, read when `dx` compiles the app.
+//! The service addresses.
 //!
-//! An unset address means the page's own origin, where a reverse proxy serves
-//! the API and Auth.
+//! A release build has no build-time values: the API and Auth are on the page's own
+//! origin, where `dogsled web` or the gateway serves them, and the key is empty. A
+//! development build (`dx serve`) reads overrides when `dx` compiles it, so the
+//! development stack can point the page at its own API and Auth.
 
 pub struct Config {
     pub api_url: String,
@@ -10,13 +12,38 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn from_build() -> Self {
+    pub fn current() -> Self {
+        let (api_url, auth_url, publishable_key) = overrides();
         Self {
-            api_url: option_env!("WEB_API_URL").map_or_else(origin, str::to_owned),
-            auth_url: option_env!("WEB_AUTH_URL").map_or_else(origin, str::to_owned),
-            publishable_key: option_env!("WEB_SUPABASE_PUBLISHABLE_KEY").unwrap_or_default(),
+            api_url: api_url.map_or_else(origin, str::to_owned),
+            auth_url: auth_url.map_or_else(origin, str::to_owned),
+            publishable_key: publishable_key.unwrap_or_default(),
         }
     }
+}
+
+/// The development overrides: the API, Auth and the Auth key.
+#[cfg(debug_assertions)]
+fn overrides() -> (
+    Option<&'static str>,
+    Option<&'static str>,
+    Option<&'static str>,
+) {
+    (
+        option_env!("WEB_API_URL"),
+        option_env!("WEB_AUTH_URL"),
+        option_env!("WEB_SUPABASE_PUBLISHABLE_KEY"),
+    )
+}
+
+/// A release build has no overrides.
+#[cfg(not(debug_assertions))]
+fn overrides() -> (
+    Option<&'static str>,
+    Option<&'static str>,
+    Option<&'static str>,
+) {
+    (None, None, None)
 }
 
 pub fn origin() -> String {

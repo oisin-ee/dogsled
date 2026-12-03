@@ -45,7 +45,10 @@ use axum::{
     },
     http::header::AUTHORIZATION,
 };
-use dogsled_contract::live::{CLOSE_FORBIDDEN, CLOSE_UNAUTHENTICATED, ClientFrame};
+use dogsled_contract::{
+    agents::AgentAddress,
+    live::{CLOSE_FORBIDDEN, CLOSE_UNAUTHENTICATED, ClientFrame},
+};
 use futures_util::{FutureExt, Sink, SinkExt, Stream, StreamExt, future::BoxFuture};
 use loco_rs::app::AppContext;
 use std::{
@@ -298,8 +301,10 @@ async fn connect(gateway: &Gateway) -> Result<Upstream, tungstenite::Error> {
 struct Browser<C> {
     socket: C,
     /// The newest `Open` frame not yet sent upstream, as the gateway
-    /// serialized it. A newer `Open` replaces it: each one replaces the
-    /// browser's subscription, so only the newest one matters.
+    /// serialized it. A newer valid `Open` replaces it: each one replaces the
+    /// browser's subscription, so only the newest one matters. Each `Open` is
+    /// checked when it arrives, so an invalid one ends the session before a
+    /// newer one can hide it.
     open: Option<String>,
     /// The token of the newest `Authenticate` frame that waits for its
     /// verification. One token is verified at a time: a newer token replaces
@@ -335,8 +340,10 @@ where
 
     /// Keep a renewal's token or an `Open` frame. An `Open` frame is
     /// serialized again from its decoded value, so a field outside the
-    /// schema never goes upstream. Any other frame, and an `Open` frame over
-    /// the entrance's limit, ends the session.
+    /// schema never goes upstream. Any other frame, an `Open` frame with an
+    /// address that `dogsled web` refuses, and an `Open` frame over the
+    /// entrance's limit end the session with [`End::Closed`]: `dogsled web`
+    /// answers each of them with a close frame without a code.
     fn take(&mut self, text: &str) -> Result<(), End> {
         match serde_json::from_str::<ClientFrame>(text) {
             Ok(ClientFrame::Authenticate { token }) => self.token = Some(token),
@@ -345,6 +352,9 @@ where
                 address,
                 conversation,
             }) => {
+                if address.as_ref().is_some_and(|address| !valid(address)) {
+                    return Err(End::Closed);
+                }
                 let open = serde_json::to_string(&ClientFrame::Open {
                     id,
                     address,
@@ -397,6 +407,16 @@ where
         })
         .await
     }
+}
+
+/// The address checks of `dogsled web` (`apps/dogsled/src/web/live.rs`): a
+/// host of 1 to 255 bytes and a pane of 1 to 128 bytes, neither with a
+/// control character.
+fn valid(address: &AgentAddress) -> bool {
+    let bounded = |value: &str, max: usize| {
+        !value.is_empty() && value.len() <= max && !value.chars().any(char::is_control)
+    };
+    bounded(&address.host, 255) && bounded(&address.pane, 128)
 }
 
 /// The relay of one admitted session, until the token expires, a renewal
@@ -660,6 +680,7 @@ async fn close_client<C: Sink<Message> + Unpin>(client: &mut C, code: Option<u16
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::{collections::VecDeque, sync::Mutex};
 
     /// A transport whose frames are ready at once and whose sink is always
@@ -769,6 +790,29 @@ mod tests {
         assert!(upstream.sent.is_empty());
         assert_eq!(upstream.sink_polls, 0);
         assert_eq!(browser.socket.sink_polls, 0);
+    }
+
+    fn open_at(id: u64, host: &str) -> Message {
+        Message::Text(
+            json!({"type": "open", "id": id, "address": {"host": host, "pane": "%1"}})
+                .to_string()
+                .into(),
+        )
+    }
+
+    #[tokio::test]
+    async fn an_invalid_open_ends_the_relay_before_a_newer_one() {
+        let expires = Instant::now() + Duration::from_secs(3600);
+        let clock = Still(Arc::new(Mutex::new(expires - Duration::from_secs(60))));
+        // `dogsled web` refuses an empty host. The valid `Open` after it must
+        // not replace it.
+        let mut browser = Browser::new(Ready::new([open_at(1, ""), open_at(2, "local")]));
+        let mut upstream = Ready::new([]);
+        assert_eq!(
+            relay(&mut browser, &mut upstream, &clock, no_renewal, expires),
+            Some(End::Closed)
+        );
+        assert!(upstream.sent.is_empty(), "{:?}", upstream.sent);
     }
 
     fn authenticate(token: &str) -> Message {

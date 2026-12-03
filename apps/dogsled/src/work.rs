@@ -594,6 +594,15 @@ pub(crate) fn queued(ledger: &Ledger, id: &str) -> Result<Option<Ticket>> {
     }))
 }
 
+/// Read one ticket by the request it admitted or is waiting to admit.
+pub(crate) fn ticket_for_request(ledger: &Ledger, id: &str) -> Result<Option<Ticket>> {
+    let mut ticket = crate::store::read(ledger, |tx| crate::tables::ticket_by_request(tx, id))?;
+    if let Some(ticket) = &mut ticket {
+        end_expired_wait(ticket);
+    }
+    Ok(ticket)
+}
+
 fn end_expired_wait(ticket: &mut Ticket) {
     if ticket
         .waiting_until_ms
@@ -1120,10 +1129,12 @@ fn project_ticket(tickets: &mut [Ticket], saved: &Cancellation) -> Result<bool> 
 
 pub fn cancel(ledger: &Ledger, id: &str) -> Result<Value> {
     let original = queued_ticket(ledger, id)?;
+    let id = original.id.as_str();
     launch_test_barrier("CANCEL_BEFORE_ADMISSION")?;
     crate::admissions::lock(ledger, &original.request.id, || {
         launch_test_barrier("CANCEL_ENTERED_ADMISSION")?;
-        let ticket = queued_ticket(ledger, id)?;
+        let ticket =
+            queued(ledger, id)?.ok_or_else(|| Error::Invalid(format!("unknown ticket {id}")))?;
         if serde_json::to_value(&original.request)? != serde_json::to_value(&ticket.request)? {
             return Err(crate::unit_transport::conflict(
                 "ticket changed while cancelling",
@@ -3186,12 +3197,14 @@ fn item(
     })
 }
 
-/// One ticket by its ticket id.
+/// The ticket addressed by a request ID or ticket ID on this host.
 fn queued_ticket(ledger: &Ledger, id: &str) -> Result<Ticket> {
-    queue(ledger)?
-        .into_iter()
-        .find(|t| t.id == id)
-        .ok_or_else(|| Error::Invalid(format!("unknown ticket {id}")))
+    if let Some(request) = crate::address::request_id(ledger, id)?
+        && let Some(ticket) = ticket_for_request(ledger, &request)?
+    {
+        return Ok(ticket);
+    }
+    Err(Error::Invalid(format!("unknown ticket {id}")))
 }
 
 fn update_ticket(ledger: &Ledger, id: &str, update: impl FnOnce(&mut Ticket)) -> Result<Ticket> {

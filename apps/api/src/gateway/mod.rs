@@ -17,8 +17,10 @@
 //!   until a place is free.
 //! - Anonymous replies show which method-and-path shapes exist (401 or 405
 //!   against 404). They never show whether a host, a review or an owner exists.
-//! - `Open` frames that arrive while an upstream write is blocked collapse to
-//!   the newest one, so an intermediate selection can be skipped.
+//! - Valid `Open` frames that arrive while an upstream write is blocked
+//!   collapse to the newest one, so an intermediate selection can be skipped.
+//!   Each `Open` is checked when it arrives, so an invalid one is never
+//!   skipped: it ends the socket.
 
 pub mod http;
 mod live;
