@@ -2247,6 +2247,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dioxus-attributes"
+version = "0.1.0"
+source = "git+https://github.com/DioxusLabs/components?rev=9db1d9a8a60a7e05bc1284ad6bd1d16ea74bbed3#9db1d9a8a60a7e05bc1284ad6bd1d16ea74bbed3"
+dependencies = [
+ "dioxus-rsx",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "dioxus-cli-config"
 version = "0.8.0-alpha.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2541,6 +2552,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dioxus-icons"
+version = "0.2.0-alpha.3"
+source = "git+https://github.com/DioxusLabs/dioxus-icons?rev=f06e3332b34bad46e097b7e4af70fb68885947c7#f06e3332b34bad46e097b7e4af70fb68885947c7"
+dependencies = [
+ "dioxus",
+ "dioxus-core-template",
+ "dioxus-signals",
+ "lazy-js-bundle",
+]
+
+[[package]]
 name = "dioxus-interpreter-js"
 version = "0.8.0-alpha.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2566,6 +2588,22 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "dioxus-primitives"
+version = "0.0.1"
+source = "git+https://github.com/DioxusLabs/components?rev=9db1d9a8a60a7e05bc1284ad6bd1d16ea74bbed3#9db1d9a8a60a7e05bc1284ad6bd1d16ea74bbed3"
+dependencies = [
+ "dioxus",
+ "dioxus-attributes",
+ "dioxus-sdk-time",
+ "lazy-js-bundle",
+ "num-integer",
+ "palette",
+ "serde",
+ "time",
+ "tracing",
 ]
 
 [[package]]
@@ -2615,6 +2653,17 @@ dependencies = [
  "quote",
  "rustversion",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "dioxus-sdk-time"
+version = "0.8.0-alpha.3"
+source = "git+https://github.com/DioxusLabs/sdk?branch=dioxus-v0.8.0-alpha.3#318793f53cf7e0cdaf6d671d7096de6e5d20dc6c"
+dependencies = [
+ "dioxus",
+ "futures",
+ "gloo-timers 0.3.0",
+ "tokio",
 ]
 
 [[package]]
@@ -2809,6 +2858,8 @@ dependencies = [
  "crux_core",
  "crux_http",
  "dioxus",
+ "dioxus-icons",
+ "dioxus-primitives",
  "dogsled-core",
  "form_urlencoded",
  "gloo-timers 0.3.0",
@@ -5781,6 +5832,7 @@ dependencies = [
  "libm",
  "palette_derive",
  "palette_math",
+ "phf 0.13.1",
 ]
 
 [[package]]
@@ -8676,6 +8728,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cdb87b95ec50ddfa440816d227a17b2ccbdda963a316a727fda0fc4334f7d134"
 dependencies = [
  "deranged",
+ "js-sys",
  "libc",
  "num-conv",
  "num_threads",

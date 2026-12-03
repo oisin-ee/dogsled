@@ -4,6 +4,7 @@ mod config;
 mod http;
 mod shell;
 mod status;
+mod styles;
 
 use std::cell::Cell;
 
@@ -15,18 +16,14 @@ use dogsled_core::{
     region::{Recovery, RequestError, Submission},
 };
 
+use dogsled_web::component_styles::ComponentStyles;
+use dogsled_web::frame::FrameStyles;
+use dogsled_web::routes::Route;
 use shell::Shell;
 use status::{RefreshNotice, RegionError, SubmissionStatus};
-
-#[derive(Debug, Clone, Routable, PartialEq)]
-#[rustfmt::skip]
-enum Route {
-    #[route("/")]
-    Home {},
-}
+use styles::Styles;
 
 const FAVICON: Asset = asset!("/assets/favicon.ico");
-const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 
 fn main() {
     dioxus::launch(App);
@@ -40,14 +37,16 @@ fn App() -> Element {
     use_context_provider(|| shell);
     rsx! {
         document::Link { rel: "icon", href: FAVICON }
-        document::Link { rel: "stylesheet", href: TAILWIND_CSS }
+        Styles {}
+        ComponentStyles {}
+        FrameStyles {}
         Router::<Route> {}
     }
 }
 
-/// Home page
+/// The sample sign-in screen. F2-C replaces it with the entrance gate.
 #[component]
-fn Home() -> Element {
+fn SignIn() -> Element {
     let shell = use_context::<Shell>();
     let view = shell.view();
     let mut email = use_signal(String::new);
@@ -145,6 +144,13 @@ fn Home() -> Element {
 }
 
 /// A view whose request failed because the session ended.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "only the sample sign-in screen reads it until F2-C"
+    )
+)]
 fn signed_out(view: &ViewModel) -> bool {
     let ended = |error: &RequestError| matches!(error, RequestError::SignedOut { .. });
     let region = |state: &GreetingRegion| match state {
