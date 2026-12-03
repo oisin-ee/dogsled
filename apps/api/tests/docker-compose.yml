@@ -11,8 +11,10 @@ services:
       - "127.0.0.1::5432"
     tmpfs:
       - /var/lib/postgresql:size=512m
+    # Over TCP: the image's first-start server listens only on the socket and
+    # restarts once, so a socket check passes too early.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U dogsled -d dogsled"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U dogsled -d dogsled"]
       interval: 2s
       timeout: 5s
       retries: 30
