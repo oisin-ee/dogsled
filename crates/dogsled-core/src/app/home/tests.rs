@@ -284,8 +284,11 @@ fn partial_paused_and_delayed_are_different_states() {
         [HostStatus::Live, HostStatus::Delayed, HostStatus::Live]
     );
     assert_eq!(
-        view.hosts[1].reading.map(|reading| reading.percent),
-        Some(75)
+        view.hosts[1]
+            .reading
+            .as_ref()
+            .map(|reading| (reading.value.as_str(), reading.percent)),
+        Some(("6/8", 75.0))
     );
     assert_eq!(
         view.hosts[2].reading, None,
@@ -453,7 +456,9 @@ fn a_receipt_marks_only_its_exact_reply_read() {
         Some(exact.clone())
     );
     let stored = |shell: &mut Shell, generation, entries| {
+        let identity = home(shell).identity;
         shell.event(AppEvent::Home(Event::StoredReceipts {
+            identity,
             generation,
             entries,
         }));
@@ -473,7 +478,9 @@ fn a_receipt_marks_only_its_exact_reply_read() {
     );
     // A read edge counts only for the exact reply that the confirmed history shows.
     let visible = |shell: &mut Shell, id: &str| {
+        let identity = home(shell).identity;
         shell.event(AppEvent::Home(Event::VisibleReply {
+            identity,
             target: key("local", "w1"),
             session: "s1".into(),
             id: id.into(),
@@ -578,6 +585,14 @@ fn a_check_is_acknowledged_with_202_and_recovers_nothing() {
     );
     assert_eq!(details.next_check.as_deref(), Some("In 5s"));
     assert_eq!(view.bar.live, LiveStatus::Delayed(vec!["peer".into()]));
+    // A board without the peer forgets its check; the peer comes back with none.
+    let local = json!([host("local", true, None)]);
+    shell.text(1, snapshot(2, &local, &json!([]), &json!([]), &json!([])));
+    shell.text(1, snapshot(3, &hosts, &json!([]), &json!([]), &json!([])));
+    assert_eq!(
+        check(&shell).map(|check| check.state),
+        Some(CheckState::Idle)
+    );
 }
 
 /// Report the size of a 20-lead, 3-host Home and show that a conversation does not grow it.
@@ -617,6 +632,7 @@ fn the_home_view_stays_small_and_ignores_conversation_growth() {
         .as_u64()
         .expect("a selection ID");
     shell.event(AppEvent::Home(Event::StoredReceipts {
+        identity: home(&shell).identity,
         generation: 1,
         entries: Vec::new(),
     }));
@@ -638,8 +654,30 @@ fn the_home_view_stays_small_and_ignores_conversation_growth() {
             &json!([]),
         ),
     );
-    let (with_cards, _) = size(&shell);
-    println!("with 3 Needs you cards: root view {with_cards} B");
+    let (with_cards, cards_home) = size(&shell);
+    println!("with 3 Needs you cards: root view {with_cards} B, Home {cards_home} B");
+    let decisions: Vec<Value> = (0..3)
+        .map(|index| {
+            json!({"repository": format!("github.com/oisin-ee/repo-{index}"), "branches": [
+                {"host": "local", "name": format!("feat/branch-{index}-a"), "ahead": 1,
+                 "pull_request": [100 + index, "open"]},
+                {"host": "peer-a", "name": format!("fix/branch-{index}-b"), "ahead": 12,
+                 "pull_request": null}]})
+        })
+        .collect();
+    let mut decided: PortalSnapshot = test_shell::snapshot("serve", 2);
+    decided.board = Some(
+        serde_json::from_value(json!({"hosts": hosts, "repos": [], "generated_ms": 1}))
+            .expect("a board"),
+    );
+    decided.agents = Some(serde_json::from_value(json!(agents)).expect("agents"));
+    decided.lead_teams = Some(Vec::new());
+    decided.repository_decisions =
+        Some(serde_json::from_value(json!(decisions)).expect("decisions"));
+    shell.text(1, test_shell::portal_snapshot(decided));
+    assert_eq!(list(&shell).decisions.len(), 3);
+    let (with_decisions, decisions_home) = size(&shell);
+    println!("with 3 cards and 3 decisions: root view {with_decisions} B, Home {decisions_home} B");
     let turns: Vec<Turn> = (0..700)
         .map(|index| Turn {
             id: format!("t{index}"),
@@ -666,16 +704,316 @@ fn the_home_view_stays_small_and_ignores_conversation_growth() {
     };
     let before = home(&shell);
     shell.text(1, conversation(open, reset));
+    let held = shell
+        .core
+        .view()
+        .conversation
+        .and_then(|conversation| conversation.history)
+        .map(|history| history.turns);
+    assert_eq!(held, Some(700), "the selected history holds every turn");
     let (grown, grown_home) = size(&shell);
     println!("after a 1.4 MB conversation: root view {grown} B");
     assert_eq!(home(&shell), before, "a conversation does not change Home");
     assert_eq!(grown_home, size_of_home(&before));
     assert!(
-        with_cards < 8_192,
-        "Home stays a small projection: {with_cards} B"
+        with_decisions < 8_192,
+        "Home stays a small projection: {with_decisions} B"
     );
 }
 
 fn size_of_home(home: &HomeView) -> usize {
     bincode::serialize(&Some(home)).expect("a Home view").len()
+}
+
+/// A board row of an agent pane, owned by `lead`.
+fn agent_row(host: &str, pane: &str, lead: &str) -> Value {
+    json!({"group": "running", "kind": "agent", "id": format!("row-{pane}"), "lead_id": lead,
+           "name": pane, "what": "work", "host": host, "pane": pane, "state": "working",
+           "activity": "editing", "age_ms": 1_000})
+}
+
+fn team(lead: &str, pane: &str, members: &[&str]) -> Value {
+    let members: Vec<Value> = members
+        .iter()
+        .map(|member| {
+            json!({"item_id": format!("i-{member}"), "kind": "agent",
+                   "address": {"host": "local", "pane": member}, "name": member,
+                   "state": "working", "branch": null, "closed_ms": null})
+        })
+        .collect();
+    json!({"lead_id": lead, "host": "local", "address": {"host": "local", "pane": pane},
+           "members": members, "receipts": []})
+}
+
+#[test]
+fn the_first_team_in_order_owns_a_worker_by_its_board_row_or_its_membership() {
+    let mut shell = shown();
+    let agents = json!([
+        agent("local", "lead-a", &json!({"name": "lead A"})),
+        agent("local", "lead-b", &json!({"name": "lead B"})),
+        agent("local", "w", &json!({"name": "u-1", "launch": "confirmed"})),
+    ]);
+    let repos = json!([{"repository": null, "todos": [], "rows": [agent_row("local", "w", "A")]}]);
+    let teams = json!([team("A", "lead-a", &[]), team("B", "lead-b", &["w"])]);
+    let hosts = json!([host("local", true, None)]);
+    shell.text(1, snapshot(1, &hosts, &repos, &agents, &teams));
+    shell.text(
+        1,
+        inbox(
+            &json!([item("local", "w", "question", "q1", 0)]),
+            &json!([]),
+        ),
+    );
+    let list = list(&shell);
+    assert_eq!(list.needs.len(), 1);
+    assert_eq!(
+        list.needs[0].owner,
+        key("local", "lead-a"),
+        "team A comes first and its board row names the worker"
+    );
+    assert!(list.needs[0].worker);
+}
+
+#[test]
+fn a_fleet_of_workers_alone_is_not_empty() {
+    let mut shell = shown();
+    let agents = json!([agent("local", "w", &json!({"launch": "confirmed"}))]);
+    let hosts = json!([host("local", true, None)]);
+    shell.text(1, snapshot(1, &hosts, &json!([]), &agents, &json!([])));
+    let list = list(&shell);
+    assert_eq!(list.lead_count, Some(0), "a worker is not a lead");
+    assert_eq!(
+        list.state,
+        ListState::Populated,
+        "but the fleet is not empty"
+    );
+}
+
+#[test]
+fn repository_decisions_show_only_an_observed_list_or_its_gap() {
+    let mut shell = shown();
+    let hosts = json!([host("local", true, None)]);
+    let decided = |shell: &mut Shell, revision, decisions: Option<Value>, gaps: Value| {
+        let mut snapshot: PortalSnapshot = test_shell::snapshot("serve", revision);
+        snapshot.board = Some(
+            serde_json::from_value(json!({"hosts": hosts, "repos": [], "generated_ms": 1}))
+                .expect("a board"),
+        );
+        snapshot.repository_decisions =
+            decisions.map(|decisions| serde_json::from_value(decisions).expect("decisions"));
+        snapshot.gaps = serde_json::from_value(gaps).expect("gaps");
+        shell.text(1, test_shell::portal_snapshot(snapshot));
+        list(shell)
+    };
+    let gap = json!([{"domain": "repository_decisions", "availability": "failed",
+                      "detail": "GitHub is unreachable"}]);
+    let unavailable = decided(&mut shell, 1, None, gap);
+    assert!(unavailable.decisions.is_empty());
+    assert_eq!(
+        unavailable.decisions_unavailable.as_deref(),
+        Some("Repository decisions unavailable: GitHub is unreachable")
+    );
+    let empty = decided(&mut shell, 2, Some(json!([])), json!([]));
+    assert!(empty.decisions.is_empty() && empty.decisions_unavailable.is_none());
+    let decisions = json!([{"repository": "github.com/oisin-ee/dogsled", "branches": [
+        {"host": "local", "name": "feat/a", "ahead": 1, "pull_request": [12, "draft"]},
+        {"host": "local", "name": "fix/b", "ahead": 3, "pull_request": null}]}]);
+    let shown = decided(&mut shell, 3, Some(decisions), json!([]));
+    let card = &shown.decisions[0];
+    assert_eq!(
+        (
+            card.label.as_str(),
+            card.repository.as_str(),
+            card.branch_count
+        ),
+        ("dogsled", "github.com/oisin-ee/dogsled", 2)
+    );
+    assert_eq!(card.caption, "2 branches have commits and no lead");
+    let branches: Vec<(&str, &str, &str)> = card
+        .branches
+        .iter()
+        .map(|branch| {
+            (
+                branch.name.as_str(),
+                branch.commits.as_str(),
+                branch.pull_request.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        branches,
+        [
+            ("feat/a", "1 commit", "PR #12 Draft"),
+            ("fix/b", "3 commits", "PR not observed")
+        ]
+    );
+}
+
+#[test]
+fn a_meter_rounds_its_text_and_keeps_its_fill() {
+    let mut shell = shown();
+    let hosts = json!([host("local", true, Some(2.5))]);
+    shell.text(1, snapshot(1, &hosts, &json!([]), &json!([]), &json!([])));
+    let reading = home(&shell).hosts[0].reading.clone().expect("a reading");
+    assert_eq!(
+        (reading.value.as_str(), reading.percent),
+        ("2/8", 31.25),
+        "the text as the legacy meter, the fill unrounded"
+    );
+}
+
+#[test]
+fn a_late_older_board_read_does_not_change_home() {
+    let mut shell = shown();
+    let hosts = json!([host("local", true, Some(1.0)), host("peer", true, None)]);
+    shell.text(1, snapshot(6, &hosts, &json!([]), &json!([]), &json!([])));
+    let before = home(&shell);
+    let mut read = http(
+        shell.event(AppEvent::Recover(crate::region::Recovery::Retry(
+            crate::region::Region::Board,
+        ))),
+    );
+    shell.answer(
+        &mut read,
+        test_shell::board_reply(&test_shell::board(), "serve", 5),
+    );
+    assert_eq!(home(&shell), before, "the older read is not accepted");
+}
+
+#[test]
+fn a_refusal_of_a_superseded_credential_does_not_end_the_renewed_session() {
+    let mut shell = Shell::new();
+    shell.admit(Some(test_shell::TOKEN));
+    shell.opened(1);
+    let hosts = json!([host("local", true, None), host("peer", false, None)]);
+    shell.text(1, snapshot(1, &hosts, &json!([]), &json!([]), &json!([])));
+    shell.event(AppEvent::Home(Event::Observe {
+        list_visible: false,
+        detail_host: Some("peer-id".into()),
+    }));
+    let mut request = http(shell.event(AppEvent::Home(Event::CheckHost {
+        id: "peer-id".into(),
+    })));
+    shell.refresh("renewed-token");
+    let session = shell.core.view().session;
+    let effects = shell.answer(&mut request, reply(401, b""));
+    assert!(
+        effects
+            .iter()
+            .all(|effect| !matches!(effect, Effect::Http(_))),
+        "no replay"
+    );
+    let view = shell.core.view();
+    assert_eq!(view.session, session, "the renewed session stays");
+    assert!(view.session.is_some(), "still signed in");
+    let check = home(&shell)
+        .host_details
+        .and_then(|details| details.check)
+        .expect("a peer check");
+    assert_eq!(check.state, CheckState::Idle, "the old check settles");
+    assert!(check.enabled, "and the current credential may check again");
+}
+
+#[test]
+fn an_old_identitys_receipts_are_ignored() {
+    let mut shell = shown();
+    let old = home(&shell).identity;
+    let stamp = json!({"reply": {"session": "s1", "id": "r1"}});
+    let snapshot_text = snapshot(
+        1,
+        &json!([host("local", true, None)]),
+        &json!([]),
+        &json!([agent("local", "w1", &stamp)]),
+        &json!([]),
+    );
+    shell.text(1, snapshot_text.clone());
+    let mut read = shell.session(None);
+    shell.answer(
+        &mut read,
+        test_shell::board_reply(&test_shell::board(), "serve", 1),
+    );
+    assert_ne!(home(&shell).identity, old, "a new identity");
+    shell.opened(2);
+    shell.text(2, snapshot_text);
+    shell.event(AppEvent::Home(Event::StoredReceipts {
+        identity: old,
+        generation: 1,
+        entries: vec![ReceiptKey {
+            host: "local".into(),
+            pane: "w1".into(),
+            session: "s1".into(),
+            id: "r1".into(),
+        }],
+    }));
+    let unread = list(&shell).repos[0].rows[0]
+        .reply
+        .as_ref()
+        .map(|reply| reply.unread);
+    assert_eq!(
+        unread,
+        Some(Unread::Unknown),
+        "the old identity's receipts mark nothing"
+    );
+}
+
+#[test]
+fn a_delayed_peers_visible_reply_is_not_accepted() {
+    let mut shell = Shell::new();
+    shell.admit(None);
+    shell.event(AppEvent::Select(Some(key("peer", "w1"))));
+    shell.opened(1);
+    let stamp = json!({"reply": {"session": "s1", "id": "r1"}});
+    let hosts = json!([host("local", true, None), host("peer", false, None)]);
+    let effects = shell.text(
+        1,
+        snapshot(
+            1,
+            &hosts,
+            &json!([]),
+            &json!([agent("peer", "w1", &stamp)]),
+            &json!([]),
+        ),
+    );
+    let open = writes(&effects)[0].1[0]["id"]
+        .as_u64()
+        .expect("a selection ID");
+    shell.event(AppEvent::Home(Event::StoredReceipts {
+        identity: home(&shell).identity,
+        generation: 1,
+        entries: Vec::new(),
+    }));
+    let turn = Turn {
+        id: "r1".into(),
+        role: Role::Assistant,
+        text: "Done.".into(),
+        source: Source::Harness {
+            harness: "pi".into(),
+            model: None,
+            provider: None,
+        },
+        timestamp: None,
+        tool: None,
+        end_turn: None,
+    };
+    let reset = ConversationUpdate::Reset {
+        cursor: ConversationCursor {
+            token: "serve-session".into(),
+            revision: 1,
+        },
+        session: "s1".into(),
+        turns: vec![turn],
+        truncated: false,
+    };
+    shell.text(1, conversation(open, reset));
+    shell.event(AppEvent::Home(Event::VisibleReply {
+        identity: home(&shell).identity,
+        target: key("peer", "w1"),
+        session: "s1".into(),
+        id: "r1".into(),
+    }));
+    assert_eq!(
+        home(&shell).accepted_reply,
+        None,
+        "a delayed peer's reply stays unread"
+    );
 }

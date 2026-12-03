@@ -111,9 +111,10 @@ impl Publications {
         true
     }
 
-    /// The board of a read, ordered with the live boards by its stamp.
-    pub(crate) fn read(&mut self, view: BoardView, stamp: &ObservationStamp) {
-        self.keep(view, &stamp.epoch, stamp.revision);
+    /// The board of a read, ordered with the live boards by its stamp. Returns whether it was
+    /// accepted.
+    pub(crate) fn read(&mut self, view: BoardView, stamp: &ObservationStamp) -> bool {
+        self.keep(view, &stamp.epoch, stamp.revision)
     }
 
     /// Apply an accepted portal event. A status leaves the inbox alone. Returns whether the

@@ -35,7 +35,8 @@ pub struct HostPath {
 }
 
 /// The acknowledgment of `RetryHost`. It is not a health result: the live feed reports health.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// It carries no `Debug`: a token is never logged.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RetryToken {
     pub retry_token: String,
 }

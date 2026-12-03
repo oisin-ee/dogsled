@@ -29,7 +29,11 @@
 //!    the selected conversation intersects. When `accepted_reply` names a key, store it with
 //!    [`ReceiptKey::storage_key`] and the value `1`. A Home visit, a preview or a question
 //!    click marks nothing.
-//! 5. A question card's one action opens its item's typed destination. Home writes nothing.
+//! 5. Put [`HomeView::identity`], as read when the task started, in each `StoredReceipts` and
+//!    `VisibleReply`. The core drops one of another identity: a queued event of an old
+//!    identity marks nothing.
+//! 6. A question card's one action opens its item's typed destination. Home writes nothing
+//!    but `RetryHost`. A repository decision is read-only here.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -55,14 +59,18 @@ pub enum Event {
     },
     /// The shell's clock, in Unix milliseconds.
     Clock { now_ms: u64 },
-    /// Every receipt that this browser profile stored. An older `generation` changes nothing.
+    /// Every receipt that this browser profile stored. An older `generation`, or another
+    /// `identity` than [`HomeView::identity`], changes nothing.
     StoredReceipts {
+        identity: u64,
         generation: u64,
         entries: Vec<ReceiptKey>,
     },
     /// The read edge of the selected conversation is visible: the reply `session`/`id` of
-    /// `target` was read. The core accepts it only for the exact current reply.
+    /// `target` was read. The core accepts it only for the exact current reply of a reachable
+    /// agent in a current transcript, and only for the current `identity`.
     VisibleReply {
+        identity: u64,
         target: AgentKey,
         session: String,
         id: String,
@@ -121,6 +129,8 @@ impl ReceiptKey {
 /// Home, as the shells render it. Only the demanded regions are present.
 #[derive(Facet, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HomeView {
+    /// The admitted identity. The shell echoes it in `StoredReceipts` and `VisibleReply`.
+    pub identity: u64,
     pub bar: Bar,
     /// One meter per board host, in server order. Empty until a board arrives.
     pub hosts: Vec<HostMeter>,
@@ -177,6 +187,35 @@ pub struct HomeList {
     /// Lead rows; `None` until the board and the inventory arrive.
     pub lead_count: Option<u32>,
     pub repos: Vec<RepoSection>,
+    /// Repositories with branches that have commits and no lead, read-only. Empty until the
+    /// portal publishes the list, and for an observed empty list.
+    pub decisions: Vec<DecisionCard>,
+    /// "Repository decisions unavailable: …", when the portal published a gap and no list.
+    pub decisions_unavailable: Option<String>,
+}
+
+/// One repository decision: its branches that have commits and no lead. Landing and
+/// dropping them are not Home's.
+#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecisionCard {
+    /// The full repository name, for a tooltip.
+    pub repository: String,
+    /// The short name: "Decision · {label}".
+    pub label: String,
+    pub branch_count: u32,
+    /// "1 branch has commits and no lead" or "n branches have commits and no lead".
+    pub caption: String,
+    pub branches: Vec<DecisionBranch>,
+}
+
+#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecisionBranch {
+    pub host: String,
+    pub name: String,
+    /// "1 commit" or "n commits".
+    pub commits: String,
+    /// "PR #12 Open", or "PR not observed".
+    pub pull_request: String,
 }
 
 #[derive(Facet, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -356,12 +395,16 @@ pub struct HostMeter {
     pub status: HostStatus,
 }
 
-#[derive(Facet, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// A known CPU reading, as the legacy meter showed it.
+#[derive(Facet, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Reading {
-    pub busy: u32,
+    /// The busy cores, with their fraction.
+    pub busy: f64,
     pub cores: u32,
-    /// 0 to 100.
-    pub percent: u8,
+    /// "2/8": the busy cores rounded to a whole number, over the cores.
+    pub value: String,
+    /// The fill, unrounded: 0 to 100.
+    pub percent: f64,
 }
 
 /// `Delayed` and `Paused` draw the striped, last-known meter.
@@ -420,7 +463,8 @@ pub(crate) struct Home {
     inbox_received_ms: Option<u64>,
     /// The last generation of stored receipts. It survives teardown, as a fence.
     receipts: u64,
-    /// `None` until the stored receipts arrive.
+    /// `None` until the stored receipts arrive. Once the inventory is known, only the current
+    /// reply of each inventory agent is kept, so the set stays bounded.
     seen: Option<BTreeSet<ReceiptKey>>,
     accepted: Option<ReceiptKey>,
     checks: BTreeMap<String, Check>,
@@ -433,6 +477,8 @@ pub(crate) struct Home {
 
 struct Check {
     request: u64,
+    /// The credential generation that the request was sent with.
+    credential: u64,
     state: CheckState,
 }
 
@@ -490,10 +536,11 @@ pub(crate) fn update(event: Event, model: &mut Model) -> Command<Effect, AppEven
         }
         Event::Clock { now_ms } => clock(model, now_ms),
         Event::StoredReceipts {
+            identity,
             generation,
             entries,
         } => {
-            if generation <= model.home.receipts {
+            if identity != model.home.identity || generation <= model.home.receipts {
                 return Command::done();
             }
             model.home.receipts = generation;
@@ -502,10 +549,16 @@ pub(crate) fn update(event: Event, model: &mut Model) -> Command<Effect, AppEven
             render()
         }
         Event::VisibleReply {
+            identity,
             target,
             session,
             id,
-        } => visible_reply(model, target, session, id),
+        } => {
+            if identity != model.home.identity {
+                return Command::done();
+            }
+            visible_reply(model, target, session, id)
+        }
         Event::CheckHost { id } => hosts::check(model, id),
         Event::CheckFinished {
             identity,
@@ -547,7 +600,8 @@ fn clock(model: &mut Model, now_ms: u64) -> Command<Effect, AppEvent> {
     if changed { render() } else { Command::done() }
 }
 
-/// Accept a read only for the exact reply that the selected, confirmed conversation shows.
+/// Accept a read only for the exact reply that the selected, confirmed and current
+/// conversation shows, of an agent on a reachable host while the portal is live.
 fn visible_reply(
     model: &mut Model,
     target: AgentKey,
@@ -555,9 +609,19 @@ fn visible_reply(
     id: String,
 ) -> Command<Effect, AppEvent> {
     let live = &model.live;
+    let lanes = &live.publications.lanes;
     let address = dogsled_contract::agents::AgentAddress::from(target);
+    let reachable = live.publications.board().is_some_and(|board| {
+        board
+            .hosts
+            .iter()
+            .any(|host| host.label == address.host && host.reachable)
+    });
     let current = live.selection() == Some(&address)
-        && live.publications.lanes.agents == Freshness::Current
+        && reachable
+        && lanes.portal == Freshness::Current
+        && lanes.agents == Freshness::Current
+        && live.selection.transcript_current
         && !live.selection.transcript_unavailable
         && live.selected_history().is_some_and(|history| {
             history.session == session
@@ -589,6 +653,7 @@ fn visible_reply(
 
 /// Reproject Home from the accepted publications.
 pub(crate) fn project(model: &mut Model) {
+    prune(model);
     let publications = &model.live.publications;
     let lanes = &publications.lanes;
     let status = live_status(&lanes.portal, publications.board());
@@ -627,12 +692,35 @@ pub(crate) fn project(model: &mut Model) {
     let home = &mut model.home;
     home.ages = ages;
     home.projection = HomeView {
+        identity: home.identity,
         bar,
         hosts,
         list,
         host_details,
         accepted_reply: home.accepted.clone(),
     };
+}
+
+/// Forget what no accepted publication can show: the receipts of replies that no inventory
+/// agent has now, and the checks of peers that the board no longer lists.
+fn prune(model: &mut Model) {
+    let publications = &model.live.publications;
+    let home = &mut model.home;
+    if let (Some(seen), Some(agents)) = (home.seen.as_mut(), publications.agents.as_deref()) {
+        seen.retain(|key| {
+            agents.iter().any(|agent| {
+                agent.host == key.host
+                    && agent.pane == key.pane
+                    && agent
+                        .reply
+                        .as_ref()
+                        .is_some_and(|reply| reply.session == key.session && reply.id == key.id)
+            })
+        });
+    }
+    if let Some(board) = publications.board() {
+        home.checks.retain(|wanted, _| hosts::listed(board, wanted));
+    }
 }
 
 /// The portal lane decides: a status or a loss pauses everything; a current portal is live,

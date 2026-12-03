@@ -35,6 +35,11 @@ fn host<'a>(board: &'a BoardView, wanted: &str) -> Option<&'a HostView> {
     board.hosts.iter().find(|host| id(host) == wanted)
 }
 
+/// Whether the board lists the host of meter `wanted`.
+pub(super) fn listed(board: &BoardView, wanted: &str) -> bool {
+    host(board, wanted).is_some()
+}
+
 /// The portal published a status, or the connection was lost.
 const fn paused(portal: &Freshness) -> bool {
     matches!(portal, Freshness::Stale(_) | Freshness::Unavailable(_))
@@ -59,21 +64,17 @@ pub(super) fn meters(board: &BoardView, paused: bool) -> Vec<HostMeter> {
         .collect()
 }
 
-/// Only a finite reading of a host with cores is known; the percentage is clamped.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "each value is rounded and clamped to its target range first"
-)]
+/// Only a finite reading of a host with cores is known. As the legacy meter: the text rounds
+/// the busy cores, and the fill is the unrounded share, clamped to 0..100.
 fn reading(host: &HostView) -> Option<Reading> {
     let busy = host
         .busy
         .filter(|busy| busy.is_finite() && host.cores != 0)?;
-    let percent = (100.0 * busy / f64::from(host.cores)).clamp(0.0, 100.0);
     Some(Reading {
-        busy: busy.round().clamp(0.0, f64::from(u32::MAX)) as u32,
+        busy,
         cores: host.cores,
-        percent: percent.round() as u8,
+        value: format!("{busy:.0}/{}", host.cores),
+        percent: (100.0 * busy / f64::from(host.cores)).clamp(0.0, 100.0),
     })
 }
 
@@ -179,6 +180,7 @@ pub(super) fn check(model: &mut Model, wanted: String) -> Command<Effect, AppEve
         wanted.clone(),
         Check {
             request,
+            credential: model.session.credential(),
             state: CheckState::Requesting,
         },
     );
@@ -241,7 +243,9 @@ fn check_failed(label: &str, failure: &RequestFailure<NoError>) -> RequestError 
     }
 }
 
-/// The answer of a check, for the current identity and the newest request of that host.
+/// The answer of a check, for the current identity and the newest request of that host. A
+/// 401 or 403 ends the identity only for the credential that is current now: a refresh may
+/// have replaced the one that the request carried.
 pub(super) fn finished(
     model: &mut Model,
     identity: u64,
@@ -249,17 +253,27 @@ pub(super) fn finished(
     wanted: &str,
     outcome: Result<RetryToken, RequestFailure<NoError>>,
 ) -> Command<Effect, AppEvent> {
+    let current = model.session.credential();
     let home = &mut model.home;
-    if identity != home.identity
-        || home.checks.get(wanted).map(|check| check.request) != Some(request)
-    {
+    let fenced = identity == home.identity;
+    let Some(check) = home
+        .checks
+        .get_mut(wanted)
+        .filter(|check| fenced && check.request == request)
+    else {
         return Command::done();
-    }
+    };
     let failure = match outcome {
         // The acknowledgment is not a health result: the meter waits for the live feed.
         Ok(_) => None,
         Err(failure @ (RequestFailure::SignedOut { .. } | RequestFailure::Denied { .. })) => {
-            return session::refused(model, failure);
+            if check.credential == current {
+                return session::refused(model, failure);
+            }
+            // A superseded credential's refusal says nothing of the peer: settle, no replay.
+            check.state = CheckState::Idle;
+            project(model);
+            return render();
         }
         Err(failure) => Some(failure),
     };

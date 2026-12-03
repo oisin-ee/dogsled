@@ -7,15 +7,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use dogsled_contract::{
-    BoardView, RowView, TodoStatusView, TodoView,
+    BoardView, PortalSnapshot, RowView, TodoStatusView, TodoView,
     agents::{AgentView, EndTurnKind},
     inbox::{InboxItem, InboxKind, InboxView},
-    lead_work::{LeadTeam, TeamMember, TeamMemberKind, TeamMemberState},
+    lead_work::{LeadTeam, PullRequestState, TeamMember, TeamMemberKind, TeamMemberState},
 };
 
 use super::{
-    Ending, HomeList, LeadRow, ListState, Model, NeedCard, NeedItem, NeedKind, NeedsBadge, Notice,
-    NoticeKind, Pip, Progress, PromptKey, ReceiptKey, Reply, RepoSection, Unread, age_label,
+    DecisionBranch, DecisionCard, Ending, HomeList, LeadRow, ListState, Model, NeedCard, NeedItem,
+    NeedKind, NeedsBadge, Notice, NoticeKind, Pip, Progress, PromptKey, ReceiptKey, Reply,
+    RepoSection, Unread, age_label,
 };
 use crate::{app::AgentKey, live::Freshness};
 
@@ -73,11 +74,10 @@ struct Join<'a> {
     rows: BTreeMap<Address<'a>, &'a RowView>,
     /// Live agent and job rows: their panes are not leads.
     running: BTreeSet<Address<'a>>,
-    /// Agent members of a team, by address.
-    members: BTreeMap<Address<'a>, &'a str>,
     /// Teams by their verified lead address.
     roots: BTreeMap<Address<'a>, &'a LeadTeam>,
-    teams: BTreeSet<&'a str>,
+    /// Every team, in the snapshot's order.
+    teams: &'a [LeadTeam],
 }
 
 impl<'a> Join<'a> {
@@ -97,20 +97,12 @@ impl<'a> Join<'a> {
                 running.insert(address);
             }
         }
-        let mut members = BTreeMap::new();
         let mut roots = BTreeMap::new();
         for team in teams {
             if let Some(address) = &team.address {
                 roots
                     .entry((address.host.as_str(), address.pane.as_str()))
                     .or_insert(team);
-            }
-            for member in &team.members {
-                if let (TeamMemberKind::Agent, Some(address)) = (member.kind, &member.address) {
-                    members
-                        .entry((address.host.as_str(), address.pane.as_str()))
-                        .or_insert(team.lead_id.as_str());
-                }
             }
         }
         Self {
@@ -121,20 +113,30 @@ impl<'a> Join<'a> {
                 .collect(),
             rows,
             running,
-            members,
             roots,
-            teams: teams.iter().map(|team| team.lead_id.as_str()).collect(),
+            teams,
         }
     }
 
-    /// The lead that owns `address`: a team that lists it, or the team of its board row.
+    /// The lead that owns `address`, as `web/src/board.rs` decides: the first team, in team
+    /// order, that lists it as an agent member or that its current board row names.
     fn owner(&self, address: Address<'_>) -> Option<&'a str> {
-        self.members.get(&address).copied().or_else(|| {
-            self.rows
-                .get(&address)
-                .and_then(|row| row.lead_id.as_deref())
-                .filter(|id| self.teams.contains(id))
-        })
+        let row_lead = self
+            .rows
+            .get(&address)
+            .and_then(|row| row.lead_id.as_deref());
+        self.teams
+            .iter()
+            .find(|team| {
+                row_lead == Some(team.lead_id.as_str())
+                    || team.members.iter().any(|member| {
+                        member.kind == TeamMemberKind::Agent
+                            && member.address.as_ref().is_some_and(|member| {
+                                (member.host.as_str(), member.pane.as_str()) == address
+                            })
+                    })
+            })
+            .map(|team| team.lead_id.as_str())
     }
 
     /// Whether an inventory agent is a lead row: a verified team root, or none of a worker,
@@ -211,8 +213,14 @@ pub(super) fn list(model: &Model, paused: bool) -> (HomeList, Vec<Vec<u64>>) {
         }
         _ => (None, Vec::new()),
     };
+    // Empty only as the legacy console decides: no board row in any repository and no
+    // inventory agent. A fleet of workers alone is not empty.
+    let observed_empty = publications.board().is_some_and(|board| {
+        board.repos.iter().all(|repo| repo.rows.is_empty())
+            && publications.agents.as_deref().is_some_and(<[_]>::is_empty)
+    });
     let state = match &repos {
-        Some(repos) if repos.iter().any(|repo| !repo.rows.is_empty()) => ListState::Populated,
+        Some(_) if !observed_empty => ListState::Populated,
         Some(_) if lanes.board == Freshness::Current && lanes.agents == Freshness::Current => {
             ListState::Empty
         }
@@ -240,6 +248,7 @@ pub(super) fn list(model: &Model, paused: bool) -> (HomeList, Vec<Vec<u64>>) {
         .as_ref()
         .map(|repos| super::count(repos.iter().flat_map(|repo| &repo.rows)));
     let repos = repos.unwrap_or_default();
+    let (decisions, decisions_unavailable) = decisions(publications.snapshot.as_deref());
     (
         HomeList {
             state,
@@ -248,9 +257,77 @@ pub(super) fn list(model: &Model, paused: bool) -> (HomeList, Vec<Vec<u64>>) {
             needs,
             lead_count,
             repos,
+            decisions,
+            decisions_unavailable,
         },
         ages,
     )
+}
+
+/// The repository decisions of the last snapshot, as `web/src/lead_work.rs` shows them: the
+/// cards of an observed list, or the gap of a list that the portal could not read.
+fn decisions(snapshot: Option<&PortalSnapshot>) -> (Vec<DecisionCard>, Option<String>) {
+    let Some(snapshot) = snapshot else {
+        return (Vec::new(), None);
+    };
+    let Some(decisions) = &snapshot.repository_decisions else {
+        let details: Vec<&str> = snapshot
+            .gaps
+            .iter()
+            .filter(|gap| gap.domain == "repository_decisions")
+            .map(|gap| gap.detail.as_str())
+            .collect();
+        let unavailable = (!details.is_empty())
+            .then(|| format!("Repository decisions unavailable: {}", details.join("; ")));
+        return (Vec::new(), unavailable);
+    };
+    let cards = decisions
+        .iter()
+        .map(|decision| {
+            let branch_count = decision.branches.len();
+            DecisionCard {
+                repository: decision.repository.clone(),
+                label: repository_name(&decision.repository).to_owned(),
+                branch_count: u32::try_from(branch_count).unwrap_or(u32::MAX),
+                caption: if branch_count == 1 {
+                    "1 branch has commits and no lead".to_owned()
+                } else {
+                    format!("{branch_count} branches have commits and no lead")
+                },
+                branches: decision
+                    .branches
+                    .iter()
+                    .map(|branch| DecisionBranch {
+                        host: branch.host.clone(),
+                        name: branch.name.clone(),
+                        commits: format!(
+                            "{} {}",
+                            branch.ahead,
+                            if branch.ahead == 1 {
+                                "commit"
+                            } else {
+                                "commits"
+                            }
+                        ),
+                        pull_request: branch.pull_request.map_or_else(
+                            || "PR not observed".to_owned(),
+                            |(number, state)| format!("PR #{number} {}", pull_state(state)),
+                        ),
+                    })
+                    .collect(),
+            }
+        })
+        .collect();
+    (cards, None)
+}
+
+const fn pull_state(state: PullRequestState) -> &'static str {
+    match state {
+        PullRequestState::Draft => "Draft",
+        PullRequestState::Open => "Open",
+        PullRequestState::Merged => "Merged",
+        PullRequestState::Closed => "Closed",
+    }
 }
 
 /// Lane alerts and incomplete inbox hosts. A pause suppresses them all: the bar says it once.

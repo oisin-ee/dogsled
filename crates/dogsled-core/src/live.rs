@@ -372,10 +372,12 @@ impl State {
     }
 }
 
-/// A read's board, ordered with the live boards by its stamp.
+/// A read's board, ordered with the live boards by its stamp. Only an accepted board
+/// reprojects Home: a late, older read changes nothing.
 pub(crate) fn read_board(model: &mut Model, board: BoardView, stamp: ObservationStamp) {
-    model.live.publications.read(board, &stamp);
-    app::home::project(model);
+    if model.live.publications.read(board, &stamp) {
+        app::home::project(model);
+    }
 }
 
 /// End the stream and forget the identity's live data. Counters stay, to fence late results.
