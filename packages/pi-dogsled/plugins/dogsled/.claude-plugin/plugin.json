@@ -1,6 +1,6 @@
 {
   "name": "dogsled",
-  "version": "0.46.0",
+  "version": "0.47.0",
   "description": "Host status, placement, jobs, and queue admission for Herdr agents.",
   "author": {
     "name": "oisin-ee",
