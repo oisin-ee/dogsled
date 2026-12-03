@@ -1,13 +1,23 @@
-//! The portal's own assets: the Dioxus bundle the browser loads.
+//! The portal's own assets: the Dioxus bundles the browser loads.
 //!
-//! `dx bundle --web --release` writes the bundle to `web/public`
-//! (`moon run :web-build`). The server embeds that folder, so the page and
-//! the files it names travel with the binary.
+//! The binary embeds two bundles, so the page and the files it names travel
+//! with the binary. The listener's entrance selects the bundle, never the
+//! request:
 //!
-//! The bundle is a single-page app. A path that names no file is a route of
+//! - The loopback entrance serves the old portal. `dx bundle --web --release`
+//!   writes it to `web/public` (`moon run :web-build`).
+//! - The gateway entrance serves the `apps/web` shell. `dx build --release`
+//!   writes it to `target/dx/dogsled-web/release/web/public` in the workspace
+//!   (`moon run web:build`).
+//!
+//! `moon run workspace:portal-bundles` builds both.
+//!
+//! Each bundle is a single-page app. A path that names no file is a route of
 //! the app, and the app answers such a path with the page. A path under
 //! `/api` is not a route of the app, so an unknown API path stays a 404.
 
+use super::{AppState, Entrance};
+use axum::extract::State;
 use axum::http::{HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use rust_embed::RustEmbed;
@@ -47,26 +57,40 @@ const CONTENT_TYPES: [(&str, &str); 18] = [
 /// The type of a file whose extension the table does not name.
 const DEFAULT_TYPE: &str = "application/octet-stream";
 
-// Lint the real handler and embedding code without producing the portal. All binary
-// builds still require a complete bundle, including the entry point.
-#[cfg(all(portal_index_missing, not(clippy)))]
+// Lint the real handler and embedding code without producing the portals. All binary
+// builds still require both complete bundles, including their entry points.
+#[cfg(all(loopback_index_missing, not(clippy)))]
 compile_error!(
-    "web/public/index.html is missing; run 'moon run :web-build' before building dogsled"
+    "web/public/index.html is missing; run 'proto run moon -- run workspace:portal-bundles' (it runs ':web-build') before building dogsled"
+);
+#[cfg(all(gateway_index_missing, not(clippy)))]
+compile_error!(
+    "target/dx/dogsled-web/release/web/public/index.html is missing; run 'proto run moon -- run workspace:portal-bundles' (it runs 'web:build') before building dogsled"
 );
 
-/// The embedded bundle.
+/// The old portal, served on the loopback entrance.
 #[derive(RustEmbed)]
 #[cfg_attr(clippy, allow_missing = true)]
 #[folder = "../../web/public/"]
-struct Bundle;
+struct LoopbackBundle;
 
-/// Serve one asset, or the page for a route of the app.
-pub async fn serve(uri: Uri) -> Response {
-    respond(uri.path())
+/// The `apps/web` shell, served on the gateway entrance.
+#[derive(RustEmbed)]
+#[cfg_attr(clippy, allow_missing = true)]
+#[folder = "../../target/dx/dogsled-web/release/web/public/"]
+struct GatewayBundle;
+
+/// Serve one asset, or the page for a route of the app, from the bundle of
+/// the listener's entrance.
+pub async fn serve(State(state): State<AppState>, uri: Uri) -> Response {
+    match state.entrance {
+        Entrance::Loopback => respond::<LoopbackBundle>(uri.path()),
+        Entrance::Gateway => respond::<GatewayBundle>(uri.path()),
+    }
 }
 
-/// The answer for a request path, read from the embedded bundle.
-fn respond(request_path: &str) -> Response {
+/// The answer for a request path, read from one embedded bundle.
+fn respond<Bundle: RustEmbed>(request_path: &str) -> Response {
     let Some(name) = normalise(request_path) else {
         return not_found();
     };
@@ -167,7 +191,7 @@ mod tests {
     use super::*;
 
     fn get(path: &str) -> Response {
-        respond(path)
+        respond::<LoopbackBundle>(path)
     }
 
     fn header_of(response: &Response, name: header::HeaderName) -> String {
@@ -188,7 +212,7 @@ mod tests {
 
     /// The first file of the bundle whose name ends with `suffix`.
     fn embedded(suffix: &str) -> Option<String> {
-        Bundle::iter()
+        LoopbackBundle::iter()
             .find(|name| name.ends_with(suffix))
             .map(std::borrow::Cow::into_owned)
     }

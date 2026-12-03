@@ -90,12 +90,20 @@ jobs:
           name: artifacts-plan-dist-manifest
           path: plan-dist-manifest.json
 
+  custom-build-portal-bundles:
+    uses: ./.github/workflows/build-portal-bundles.yml
+    secrets: inherit
+    permissions:
+      "contents": "read"
+      "packages": "read"
+
   # Build and packages all the platform-specific things
   build-local-artifacts:
     name: build-local-artifacts (${{ join(matrix.targets, ', ') }})
     # Let the initial task tell us to not run (currently very blunt)
     needs:
       - plan
+      - custom-build-portal-bundles
     if: ${{ fromJson(needs.plan.outputs.val).ci.github.artifacts_matrix.include != null && (needs.plan.outputs.publishing == 'true' || fromJson(needs.plan.outputs.val).ci.github.pr_run_mode == 'upload') || inputs.tag == 'dry-run' }}
     strategy:
       fail-fast: false
@@ -130,19 +138,16 @@ jobs:
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
             echo "$HOME/.cargo/bin" >> $GITHUB_PATH
           fi
-      - name: "Install the wasm target"
-        run: "rustup target add wasm32-unknown-unknown"
-      - name: "Install cargo-binstall"
-        uses: "cargo-bins/cargo-binstall@81df5c23b0dc775b009efdfc9895c5965b7a4e40"
-      - name: "Install dx"
-        run: |
-          if [ "$(uname -s)" = "Linux" ]; then
-            cargo install --locked dioxus-cli@0.7.10
-          else
-            cargo binstall --no-confirm --locked dioxus-cli@0.7.10
-          fi
-      - name: "Bundle the web portal UI"
-        run: "cd web && dx bundle --web --release"
+      - name: "Download the web portal bundle"
+        uses: "actions/download-artifact@v8"
+        with:
+          "name": "portal-web-bundle"
+          "path": "web/public"
+      - name: "Download the shell bundle"
+        uses: "actions/download-artifact@v8"
+        with:
+          "name": "portal-shell-bundle"
+          "path": "target/dx/dogsled-web/release/web/public"
       - name: Install dist
         run: ${{ matrix.install_dist.run }}
       # Get the dist-manifest
