@@ -370,17 +370,33 @@ fn update(list: &mut TodoList, request: &Request) -> Result<(), TodoError> {
             "UNIT_FROZEN: only pending or non-executing legacy contracts can change",
         ));
     }
-    if unit.draft != draft || unit.attempted_revision == Some(unit.reference.revision) {
-        unit.draft = draft;
-        unit.reference.revision = unit
-            .reference
-            .revision
-            .checked_add(1)
-            .ok_or_else(|| error("REVISION_EXHAUSTED"))?;
-        unit.reference.contract_entry_id.clear();
-        unit.acceptance_evidence = None;
-    }
+    revise(unit, Some(draft), false)?;
     Ok(())
+}
+
+/// Replaces a changed draft or advances a revision that has already been attempted.
+pub(crate) fn revise(
+    unit: &mut Unit,
+    draft: Option<ContractDraft>,
+    attempted_here: bool,
+) -> Result<bool, TodoError> {
+    if !attempted_here
+        && draft.as_ref().is_none_or(|draft| *draft == unit.draft)
+        && unit.attempted_revision != Some(unit.reference.revision)
+    {
+        return Ok(false);
+    }
+    unit.reference.revision = unit
+        .reference
+        .revision
+        .checked_add(1)
+        .ok_or_else(|| error("REVISION_EXHAUSTED"))?;
+    if let Some(draft) = draft {
+        unit.draft = draft;
+    }
+    unit.reference.contract_entry_id.clear();
+    unit.acceptance_evidence = None;
+    Ok(true)
 }
 
 fn close_leaf(

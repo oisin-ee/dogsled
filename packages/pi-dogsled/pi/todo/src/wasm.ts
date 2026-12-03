@@ -24,6 +24,7 @@ export {
   imported,
   protect,
   releasable,
+  renew,
   settle,
   completion_reminder as completionReminder,
   init,

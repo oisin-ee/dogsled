@@ -92,8 +92,8 @@ export function unwrap(result: Result): unknown {
 	if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
 	return result.value;
 }
-export function unitInput(input: Record<string, unknown>): { id: string; placement: Placement } {
-	if (Object.keys(input).some(key => !["unit", "host", "branch", "base"].includes(key)) || !record(input.unit)
+export function unitInput(input: Record<string, unknown>): { id: string; placement: Placement; retry: boolean } {
+	if (Object.keys(input).some(key => !["unit", "host", "branch", "base", "retry"].includes(key)) || !record(input.unit)
 		|| Object.keys(input.unit).length !== 1 || !text(input.unit.id)) throw new Error("REQUEST_CONFLICT: unit spawn cannot include a brief, profile, cwd, or prepared envelope");
 	const placement: Placement = {};
 	for (const key of ["host", "branch", "base"] as const) {
@@ -102,7 +102,8 @@ export function unitInput(input: Record<string, unknown>): { id: string; placeme
 		placement[key] = input[key];
 	}
 	if (placement.base && !placement.branch) throw new Error("REQUEST_CONFLICT: base requires branch");
-	return { id: input.unit.id, placement };
+	if (input.retry !== undefined && typeof input.retry !== "boolean") throw new Error("REQUEST_CONFLICT: retry must be a boolean");
+	return { id: input.unit.id, placement, retry: input.retry === true };
 }
 
 /** Clone transport is not repository identity. Keep path case; do not accept local paths. */

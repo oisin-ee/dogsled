@@ -81,20 +81,18 @@ Other guardrails retain their own blocking decisions.
 
 Dogsled calls `createTodo(...).tasks()` directly. Only separate extensions, such as pi-prewalk, acquire the capability through `oisin.tasks.acquire.v1` with `{version: 1, reply}`.
 Only the winning `todo` owner responds. Consumers must reject multiple responses.
-Methods are `inspect`, `claim`, `settle`, `active`, and `imported`. They return `{ok, value}` or `{ok:false, error}`.
+Methods include `inspect`, `claim`, `renew`, `settle`, `active`, and `imported`. They return `{ok, value}` or `{ok:false, error}`.
 `imported()` returns the validated worker receipt, including its immutable completion seal, or `null` for an ordinary session.
 
 Rust owns claim and settlement validation. A claim stores the binding and exact canonical export bytes in one branch snapshot.
 Same-execution replay returns the frozen export. Settlement stores accepted event identities across later revisions, so reordered duplicates cannot release a newer binding.
 `not_started` identifies only the origin and execution. Returned and stopped results also require the exact export digest.
 Held bindings block task replacement, updates, completion, and parent cascades. Released evidence permits explicit `todo done` review, not automatic acceptance.
-A new execution requires `todo update` to establish a new revision, even when the draft fields stay unchanged.
-
-If `spawn` refuses a placement change for the same unit revision, it names the earlier request and the next call:
-
-- Queued: `cancel` the named ticket. Then call `todo update` on the unit and call `spawn` again.
-- Running: `send` to the named child or `close` it.
-- Ended: Call `todo update` to create a new revision. Then call `spawn` again.
+To start another attempt of an open worker unit, use `spawn {unit: {id}, retry: true}`.
+Dogsled cancels queued attempts that have not started. It does not replace a live child or a held binding.
+Once the old attempt settles, the provider advances the revision without changing the draft.
+If the unit already has an unused revision, the provider keeps it.
+For completed or dropped units, add a follow-up unit.
 
 The digest is SHA-256 over compact UTF-8 JSON, excluding `digest`. Field order follows the normative schema and preserves array order.
 The fixed brief contains title, deliverable, repository, owned/read/generated paths, acceptance, and origin.

@@ -27,7 +27,11 @@ fn worker_profile(rig: &Rig) {
 }
 
 pub(super) fn prepare(rig: &Rig) -> Value {
-    let input = json!({"origin":exported(0)["contract"]["ref"],"placement":{}});
+    prepare_origin(rig, &exported(0)["contract"]["ref"])
+}
+
+fn prepare_origin(rig: &Rig, origin: &Value) -> Value {
+    let input = json!({"origin":origin,"placement":{}});
     let (code, execution) = rig.json(&[
         "unit",
         "prepare",
@@ -117,6 +121,84 @@ fn prepared_listing_is_owner_scoped_and_never_abandons_or_launches() {
     assert_eq!(operation(&rig, "commit", &commit_input(&execution, 0)).0, 0);
     drop(publisher);
     assert_eq!(rig.json(&["unit", "prepared"]).1, json!([]));
+}
+
+#[test]
+fn latest_returns_the_newest_attempt_and_its_queue_ticket() {
+    let rig = rig("unit-latest", true);
+    let mut exported = exported(0);
+    let origin = &mut exported["contract"]["ref"];
+    let input = json!({"unitId":origin["unitId"],"sessionId":origin["sessionId"]});
+    assert_eq!(operation(&rig, "latest", &input), (0, Value::Null));
+    let first = prepare(&rig);
+    let (code, latest) = operation(&rig, "latest", &input);
+    assert_eq!(code, 0, "{latest}");
+    assert_eq!(
+        latest,
+        json!({"execution":first,"origin":origin,"phase":"prepared"})
+    );
+    assert_eq!(
+        operation(&rig, "abandon-prepared", &execution_input(&first)).0,
+        0
+    );
+
+    origin["revision"] = json!(2);
+    origin["contractEntryId"] = json!("entry-2");
+    let second = prepare_origin(&rig, origin);
+    exported.as_object_mut().unwrap().remove("digest");
+    let data: todo_core::ExportData = serde_json::from_value(exported.clone()).unwrap();
+    let digest = todo_core::export_digest(&data.canonical().unwrap()).unwrap();
+    exported["digest"] = json!(digest);
+    let origin = &exported["contract"]["ref"];
+    let commit = json!({"execution":second,"binding":{"contract":origin,"execution":second,"exportDigest":digest},"exported":exported});
+    let publisher = super::observation::seeded(&rig);
+    let (code, receipt) = operation(&rig, "commit", &commit);
+    drop(publisher);
+    assert_eq!(code, 0, "{receipt}");
+    assert!(receipt["ticket"].is_string(), "{receipt}");
+    assert_eq!(
+        operation(&rig, "latest", &input),
+        (
+            0,
+            json!({"execution":second,"origin":origin,"phase":"queued","ticket":receipt["ticket"]})
+        )
+    );
+    let other = rig
+        .cmd(&["unit", "latest", "--input", &input.to_string()])
+        .env("HERDR_PANE_ID", "other")
+        .output()
+        .unwrap();
+    assert!(other.status.success(), "{other:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&other.stdout).unwrap(),
+        Value::Null
+    );
+}
+
+#[test]
+fn read_links_the_adjacent_unit_attempts_by_revision() {
+    let rig = rig("unit-read-links", false);
+    let first = prepare(&rig);
+    let mut origin = exported(0)["contract"]["ref"].clone();
+    origin["revision"] = json!(3);
+    let second = prepare_origin(&rig, &origin);
+    origin["revision"] = json!(2);
+    origin["sessionId"] = json!("different-session");
+    prepare_origin(&rig, &origin);
+    let a = first["requestId"].as_str().unwrap();
+    let b = second["requestId"].as_str().unwrap();
+    rig.put_items(&json!([
+        {"id":a,"kind":"agent","host":"local","pane":"w2:p1","owner_pane":first["ownerId"],"created_ms":1,"closed_ms":2},
+        {"id":b,"kind":"agent","host":"local","pane":"w3:p1","owner_pane":second["ownerId"],"created_ms":3,"closed_ms":4}
+    ]));
+    let (code, old) = rig.json(&["read", a]);
+    assert_eq!(code, 0, "{old}");
+    assert_eq!(old["next"], b);
+    assert!(old.get("previous").is_none());
+    let (code, new) = rig.json(&["read", b]);
+    assert_eq!(code, 0, "{new}");
+    assert_eq!(new["previous"], a);
+    assert!(new.get("next").is_none());
 }
 
 #[test]

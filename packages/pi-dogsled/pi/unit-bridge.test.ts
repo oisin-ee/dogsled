@@ -42,6 +42,86 @@ test("one spawn prepares, claims and enriches exact bytes but never commits in t
 	assert.equal(r.state().abandons, 0);
 });
 
+function retryRig(phase: string, cancelStatus = "cancelled") {
+	const r = rig();
+	const origin = { ...r.ref }, earlier = { ...r.execution, requestId: phase === "prepared" ? r.execution.requestId : "earlier-request" };
+	const events: string[] = [];
+	const bridge = new UnitBridge({ ...r.api, async exec(binary, args, options) {
+		if (args[0] === "cancel") {
+			assert.deepEqual(args, ["cancel", "ticket-1", "--json"]);
+			events.push("cancel");
+			if (cancelStatus === "cancelled") r.settlements.push({
+				version: 1, eventId: "cancelled", origin, execution: earlier,
+				result: { kind: "not_started", reason: "cancelled" },
+			});
+			return { code: cancelStatus === "too_late" ? 2 : 0, stdout: JSON.stringify({ status: cancelStatus, outcome: "not_started" }), stderr: "", killed: false };
+		}
+		if (args[1] === "latest") {
+			assert.deepEqual(JSON.parse(args[3]!), { unitId: origin.unitId, sessionId: origin.sessionId });
+			events.push("latest");
+			return { code: 0, stdout: JSON.stringify({ execution: earlier, origin, phase, ticket: phase === "queued" ? "ticket-1" : undefined }), stderr: "", killed: false };
+		}
+		if (args[1] === "settlements" || args[1] === "ack-settlement") events.push(args[1]);
+		if (args[1] === "prepare") {
+			const input = JSON.parse(args[3]!);
+			assert.deepEqual(input.origin, r.ref);
+			assert.equal("previous" in input, false);
+			events.push("prepare");
+		}
+		return r.api.exec(binary, args, options);
+	} }, "dogsled", () => ({ ...r.provider, renew(id, attempted) {
+		assert.equal(id, origin.unitId);
+		assert.equal(attempted, origin.revision);
+		events.push("renew");
+		r.ref.revision++;
+		return { ok: true, value: r.ref };
+	} }));
+	return { ...r, bridge, events, retry: () => r.event({ unit: { id: origin.unitId }, retry: true }, "retry") };
+}
+
+test("retry cancels a queued attempt, drains its settlement, and dispatches a new revision", async () => {
+	const r = retryRig("queued"), event = r.retry();
+	assert.equal(await r.bridge.call(event, r.ctx), undefined);
+	assert.deepEqual(r.events.slice(r.events.indexOf("latest") - 1), ["settlements", "latest", "cancel", "settlements", "ack-settlement", "renew", "prepare"]);
+	assert.equal(r.state().claims, 1);
+	assert.deepEqual(event.input, { preparedUnit: r.prepared });
+	assert.equal(r.ref.revision, 2);
+});
+
+test("retry refuses late cancellation and names the admitted child", async () => {
+	const r = retryRig("queued", "too_late");
+	const result = await r.bridge.call(r.retry(), r.ctx);
+	assert.equal(result?.block, true);
+	assert.match(result?.reason ?? "", /earlier-request admitted; use send or close/);
+	assert.deepEqual(r.events.slice(r.events.indexOf("latest")), ["latest", "cancel"]);
+});
+
+test("retry refuses a running attempt and names the child", async () => {
+	const r = retryRig("running");
+	const result = await r.bridge.call(r.retry(), r.ctx);
+	assert.equal(result?.block, true);
+	assert.match(result?.reason ?? "", /earlier-request is running; use send earlier-request or close earlier-request/);
+	assert.deepEqual(r.events.slice(r.events.indexOf("latest")), ["latest"]);
+});
+
+test("retry renews and dispatches after a returned attempt", async () => {
+	const r = retryRig("returned"), event = r.retry();
+	assert.equal(await r.bridge.call(event, r.ctx), undefined);
+	assert.deepEqual(r.events.slice(r.events.indexOf("latest")), ["latest", "renew", "prepare"]);
+	assert.deepEqual(event.input, { preparedUnit: r.prepared });
+	assert.equal(r.ref.revision, 2);
+});
+
+test("retry cannot abandon a preparation still owned by an active spawn", async () => {
+	const r = retryRig("prepared");
+	assert.equal(await r.bridge.call(r.event(), r.ctx), undefined);
+	const result = await r.bridge.call(r.retry(), r.ctx);
+	assert.equal(result?.block, true);
+	assert.match(result?.reason ?? "", /another spawn of this unit is in progress \(request request\)/);
+	assert.equal(r.state().abandons, 0);
+	assert.deepEqual(r.events.slice(r.events.indexOf("latest")), ["latest"]);
+});
+
 test("later-hook block without tool_result abandons only on actual execution end", async () => {
 	const r = rig(), event = r.event(undefined, "outer/1");
 	await r.bridge.call(event, r.ctx);
