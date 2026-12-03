@@ -320,10 +320,18 @@ Completed replay only reads the saved result.
 
 Source: [`src/prepare/disposition.rs`](../src/prepare/disposition.rs), [`src/work/placement.rs`](../src/work/placement.rs), and [`src/work.rs`](../src/work.rs).
 
+## Address a child or job
+
+`spawn` and `run` return the request ID as `id`. A queued response also contains `ticket`.
+On the issuing host, use either address with `read`, `send`, `transfer_send`, `close`, `drop`, or `cancel`. Omit `host`: the item names its execution host.
+Before admission, `read` reports `queued` or `starting`. After admission, it reads the item. If the ticket fails, `read` returns the saved error.
+For a message or transfer by ID or ticket, the execution host checks the live terminal against the confirmed launch record.
+If the check fails, Dogsled refuses delivery and shows the pane-and-host form for addressing the current agent explicitly.
+
 ## Cancellation and retirement
 
 ```sh
-dogsled cancel TICKET
+dogsled cancel REQUEST_ID  # or TICKET
 dogsled retire-preparation REQUEST_ID --host HOST --reason "Historical claim no longer has an owner."
 ```
 

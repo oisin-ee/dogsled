@@ -233,7 +233,7 @@ dogsled read api-dups
 dogsled send api-dups --message 'Also cover the empty case.'
 dogsled track netcup w1:p2 --name child
 dogsled items --owner "$HERDR_PANE_ID" --json
-dogsled cancel TICKET
+dogsled cancel REQUEST_ID
 ```
 
 With `--branch`, an agent uses the pane of the worktree's new Herdr workspace.
@@ -351,7 +351,7 @@ See [Agent lifecycle and recovery](docs/lifecycle.md) for the state signals and 
 ```sh
 dogsled close w2:p1
 dogsled close w9:p1 --host netcup --json
-dogsled drop <item-id> --host netcup
+dogsled drop REQUEST_ID
 dogsled end-turn --kind done --message "Merged in #12."  # managed agents use the native end_turn tool
 dogsled end-turn --kind ask --message "I need one choice." --questions questions.json  # JSON text or a file
 dogsled done                       # the same signals for scripts
@@ -923,7 +923,10 @@ Plugin commands end with `|| true`. Pi also leaves the prompt unchanged if the b
 ### Tools
 
 `dogsled mcp` serves the dogsled commands as MCP tools over stdio: `status`, `spawn`, `run`, `send`, `inbox`, `read`, `close`, `drop`, `end_turn`, `decide`, `stop`, `cancel`, and `place`.
-Tools share the CLI action code. `spawn` returns a durable queued ticket, even when a host has room.
+Tools share the CLI action code. `spawn` and `run` return the request ID as `id`, plus a ticket when queued.
+On the issuing host, use either address with `read`, `send`, `transfer_send`, `close`, `drop`, and `cancel`. No `host` argument is necessary.
+Each command still requires the correct target type and state. For example, `send` requires an open agent, and `drop` requires a closed child with a retained branch.
+Dogsled sends by ID or ticket only to the terminal that the execution host recorded for the launch.
 
 For [todo units](docs/todo-workflows.md), `scope.repositoryId` is optional. Pi-todo derives it from the checkout origin if you omit it.
 If a repeat `spawn` refuses a placement change for the same revision, follow the earlier request's state:
