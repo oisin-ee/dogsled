@@ -109,6 +109,13 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// A ticket stays queued until it is admitted, failed or cancelled. Each admission pass
+/// marks the ticket it tries `admitting`, even when no host has room, and returns it to
+/// `pending` afterwards; a capture inside that pass must not drop the ticket from the queue.
+fn queued(ticket: &crate::work::Ticket) -> bool {
+    matches!(ticket.state.as_str(), "pending" | "admitting")
+}
+
 impl Display {
     /// Producer-only capture: all classifications and row selection happen here.
     pub fn capture(status: &Status) -> Self {
@@ -185,7 +192,7 @@ impl Display {
             queue: status
                 .queue
                 .iter()
-                .filter(|ticket| ticket.state == "pending")
+                .filter(|ticket| queued(ticket))
                 .map(|ticket| Queued {
                     id: ticket.id.clone(),
                     owner: ticket.request.owner.clone(),
@@ -367,11 +374,7 @@ impl Counts {
                     .filter(|orphan| orphan.status == crate::sweep::CustodyState::Orphaned)
                     .count()
             }),
-            queued: status
-                .queue
-                .iter()
-                .filter(|ticket| ticket.state == "pending")
-                .count(),
+            queued: status.queue.iter().filter(|ticket| queued(ticket)).count(),
             stalls: status
                 .hosts
                 .iter()

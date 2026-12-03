@@ -340,6 +340,37 @@ fn status_display_derives_lifecycle_without_trusting_a_published_label() {
 }
 
 #[test]
+fn a_ticket_inside_an_admission_pass_stays_queued() {
+    let ticket = |id: &str, state: &str| -> crate::work::Ticket {
+        serde_json::from_value(json!({
+            "id": id, "created_ms": 1, "state": state, "waiting": false, "notified": false,
+            "request": {"id": format!("request-{id}"), "action": {"type": "place"},
+                "owner": "owner", "cwd": "/checkout"},
+        }))
+        .unwrap()
+    };
+    let status = Status {
+        hosts: Vec::new(),
+        items: Vec::new(),
+        queue: vec![
+            ticket("tried", "admitting"),
+            ticket("next", "pending"),
+            ticket("done", "admitted"),
+            ticket("gone", "cancelled"),
+        ],
+        orphans: Vec::new(),
+        sweep: None,
+        stopped_activity: BTreeMap::new(),
+        holds: Vec::new(),
+    };
+    let display = super::super::display::Display::capture(&status);
+    assert!(display.brief(NOW).contains(" · 2 queued · "));
+    let text = display.render(NOW, false);
+    assert!(text.contains("queued tried owner owner"), "{text}");
+    assert!(text.contains("queued next owner owner"), "{text}");
+}
+
+#[test]
 fn closed_branch_has_no_cli_pane_but_keeps_portal_identity() {
     let mut fixture = Fixture::new();
     fixture.local.probe.as_mut().unwrap().agent_panes.clear();

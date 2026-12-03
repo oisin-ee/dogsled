@@ -178,8 +178,7 @@ No second queue, job table, attempt state machine, worker poller, profile resolv
 
 ```ts
 type Result<T> =
-  | { ok: true; value: T }
-  | { ok: false; error: { code: string; message: string; unitId?: string } };
+  { ok: true; value: T } | { ok: false; error: { code: string; message: string; unitId?: string } };
 
 type UnitRef = {
   sessionId: string;

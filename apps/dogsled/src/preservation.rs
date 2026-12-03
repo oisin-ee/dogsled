@@ -270,7 +270,10 @@ pub fn hold(
 ) -> crate::error::Result<Option<String>> {
     Ok(pending_for(ledger, tree)?.first().map(|operation| {
         operation
-            .refusal("unfinished preservation operation; checkout retained")
+            .refusal(format!(
+                "unfinished preservation operation; checkout retained; `dogsled close {}` resumes it, or withdraws it once that pane is gone",
+                operation.expectation.pane
+            ))
             .to_string()
     }))
 }
@@ -349,6 +352,27 @@ impl Operation {
         crate::store::write(ledger, |tx| {
             let mut operations = crate::host_store::operations_rows(tx)?;
             operations.insert(self.key.clone(), self.clone());
+            crate::host_store::replace_operations(tx, &operations)
+        })
+    }
+
+    /// Teardown never ran, so the live checkout still holds the original content.
+    pub(crate) fn untouched(&self) -> bool {
+        self.stage < Stage::TeardownEntered
+    }
+
+    /// End this operation without a close result. Its recovery refs stay pinned. Only the
+    /// same operation at the same stage is withdrawn, so a concurrent close keeps its record.
+    pub fn withdraw(&self, ledger: &crate::ledger::Ledger) -> crate::error::Result<()> {
+        crate::store::write(ledger, |tx| {
+            let mut operations = crate::host_store::operations_rows(tx)?;
+            if operations
+                .get(&self.key)
+                .is_none_or(|saved| saved.id != self.id || saved.stage != self.stage)
+            {
+                return Err(self.refusal("preservation operation changed; nothing was withdrawn"));
+            }
+            operations.remove(&self.key);
             crate::host_store::replace_operations(tx, &operations)
         })
     }
