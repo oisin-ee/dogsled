@@ -6,7 +6,11 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{BoardView, NoError};
+use crate::{
+    BoardView, DecodeFailure, EndpointError, NoError,
+    agents::{KeysBody, PromptBody, Screen},
+    questions::{AnswerBody, Answered, PendingList, Rejected, Rejection},
+};
 
 /// A projection read's header: the `version` of the publication that the body was cut from.
 pub const OBSERVATION_VERSION: &str = "x-observation-version";
@@ -52,6 +56,157 @@ crate::endpoint!(
     (),
     (),
     RetryToken,
+    NoError,
+    success: 202
+);
+
+/// The path of an owner write on one question: the fleet host label and the question ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionPath {
+    pub host: String,
+    pub id: String,
+}
+
+/// The path of an agent route: the fleet host label and the pane.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentPath {
+    pub host: String,
+    pub pane: String,
+}
+
+/// Why an answer or a rejection did not apply: the question was closed before it arrived.
+/// `dogsled web` answers each with `{"error": ...}`, so a reader decides it by status alone
+/// ([`QuestionClosed::from_status`]). Neither case says that this client saved anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum QuestionClosed {
+    /// 409: the question is already answered, or the interview already resolved.
+    Resolved,
+    /// 410: the question is not there.
+    Gone,
+}
+
+impl QuestionClosed {
+    /// The case of a status, or `None` for any other status.
+    #[must_use]
+    pub const fn from_status(status: u16) -> Option<Self> {
+        match status {
+            409 => Some(Self::Resolved),
+            410 => Some(Self::Gone),
+            _ => None,
+        }
+    }
+}
+
+impl EndpointError for QuestionClosed {
+    fn status(&self) -> u16 {
+        match self {
+            Self::Resolved => 409,
+            Self::Gone => 410,
+        }
+    }
+    fn tag(&self) -> &'static str {
+        match self {
+            Self::Resolved => "Resolved",
+            Self::Gone => "Gone",
+        }
+    }
+    fn body(&self) -> Result<serde_json::Value, serde_json::Error> {
+        serde_json::to_value(self)
+    }
+    /// `dogsled web` sends no envelope for these cases: only the status decides.
+    fn decode(_: u16, _: &str, _: serde_json::Value) -> Option<Result<Self, DecodeFailure>> {
+        None
+    }
+}
+
+crate::endpoint!(
+    /// The pending questions of one host, oldest first. A host that the reply lists in `gaps`
+    /// was not read: its list is unknown, not empty. 500 is a store failure and 502 a
+    /// host, IPC or peer failure, each with `{"error": ...}`. There is no read of one
+    /// question by its ID.
+    ListHostQuestions,
+    Get,
+    "/api/hosts/{host}/questions",
+    HostPath,
+    (),
+    (),
+    PendingList,
+    NoError
+);
+
+crate::endpoint!(
+    /// Answer a question: one `{id, value}` per answer field, in form order. The server
+    /// checks no revision and no required field. 409 is an answered question and 410 a
+    /// question that is not there; 400 a malformed body, 413 an oversized one, 500 a store
+    /// failure and 502 a forwarding failure.
+    AnswerQuestion,
+    Post,
+    "/api/hosts/{host}/questions/{id}/answer",
+    QuestionPath,
+    (),
+    AnswerBody,
+    Answered,
+    QuestionClosed
+);
+
+crate::endpoint!(
+    /// Reject an interview with an optional reason, without its draft answers. 409 is a
+    /// resolved interview and 410 a question that is not there; the other statuses are those
+    /// of `AnswerQuestion`.
+    RejectQuestion,
+    Post,
+    "/api/hosts/{host}/questions/{id}/reject",
+    QuestionPath,
+    (),
+    Rejection,
+    Rejected,
+    QuestionClosed
+);
+
+crate::endpoint!(
+    /// Send key presses to an agent's terminal. The server admits only its allowed keys,
+    /// case-insensitively, and checks the whole list, not the agent's state: 400 names a
+    /// missing or refused key, 503 a missing local Herdr socket and 502 a Herdr, machine or
+    /// transport failure. A 202 reply has an empty body; it does not say that the agent
+    /// unblocked.
+    SendAgentKeys,
+    Post,
+    "/api/agents/{host}/{pane}/keys",
+    AgentPath,
+    (),
+    KeysBody,
+    (),
+    NoError,
+    success: 202
+);
+
+crate::endpoint!(
+    /// The text on an agent's terminal, with its session and its screen revision. 404 is an
+    /// unknown pane; 503 an unavailable or pending detail, a timeout or a disconnected
+    /// observer; 502 a failed capture or peer transport.
+    GetAgentScreen,
+    Get,
+    "/api/agents/{host}/{pane}/screen",
+    AgentPath,
+    (),
+    (),
+    Screen,
+    NoError
+);
+
+crate::endpoint!(
+    /// Type text into an agent. With `reply: true` it answers the agent's terminal prompt;
+    /// the server does not check that the agent is still blocked. 400 is a blank text, 404 an
+    /// unknown local pane, 502 a missing live status or a Herdr or peer failure, 503 a missing
+    /// local socket. 409 refuses only text without `reply` while the agent is blocked. A 202
+    /// reply has an empty body.
+    SendPromptReply,
+    Post,
+    "/api/agents/{host}/{pane}/prompt",
+    AgentPath,
+    (),
+    PromptBody,
+    (),
     NoError,
     success: 202
 );

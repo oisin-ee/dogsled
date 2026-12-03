@@ -21,6 +21,7 @@ use crate::{
 };
 
 pub mod home;
+pub mod inbox;
 mod session;
 
 pub use session::{Credentials, Entrance};
@@ -63,6 +64,9 @@ pub enum Event {
     Recover(Recovery),
     /// Home: what needs the owner, the leads, and the hosts. See the module docs of `home`.
     Home(home::Event),
+    /// The inbox detail: a question form or a terminal prompt, and the owner's writes on
+    /// them. See the module docs of `inbox`.
+    Inbox(inbox::Event),
 
     // Slices: each adds `X(x::Event)` here, after its `mod x;` below.
     #[serde(skip)]
@@ -187,6 +191,9 @@ pub struct ViewModel {
     /// Home, at the portal only. The list and a host's details are present only while the
     /// shell observes them.
     pub home: Option<home::HomeView>,
+    /// The inbox detail, at the portal only. Its form or prompt is present only while the
+    /// shell's demand resolves to one.
+    pub inbox: Option<inbox::InboxView>,
 }
 
 /// Private state. Slices read `session` and `live`; neither leaves the core.
@@ -196,6 +203,7 @@ pub struct Model {
     pub(crate) board: BoardRegion,
     pub(crate) live: live::State,
     pub(crate) home: home::Home,
+    pub(crate) inbox: inbox::Inbox,
     // Slices: each adds its own model here.
 }
 
@@ -209,7 +217,12 @@ impl App for Dogsled {
     type Effect = Effect;
 
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
-        match event {
+        // The shell's one clock also ages the shown form.
+        let clock = match &event {
+            Event::Home(home::Event::Clock { now_ms }) => inbox::clock(model, *now_ms),
+            _ => Command::done(),
+        };
+        let command = match event {
             Event::Start { api_url } => session::start(model, api_url),
             Event::Session { start, credentials } => session::restore(model, start, credentials),
             Event::CredentialsRefreshed {
@@ -222,13 +235,16 @@ impl App for Dogsled {
             Event::Select(key) => live::select(model, key.map(AgentAddress::from)),
             Event::Recover(recovery) => session::recover(model, recovery),
             Event::Home(event) => home::update(event, model),
+            Event::Inbox(event) => inbox::update(event, model),
             Event::AuthDone { action, result } => session::auth_done(model, action, result),
             Event::BoardRead { read, result } => session::board_read(model, read, *result),
             Event::LiveDone { stream, result } => live::receive(model, stream, result),
             Event::LiveEnded { stream } => live::ended(model, stream),
             Event::LiveAck => Command::done(),
             // Slices: each adds `Event::X(event) => x::update(event, model)` here.
-        }
+        };
+        // The inbox reads what its demand needs from the data that the event accepted.
+        clock.and(command).and(inbox::sync(model))
     }
 
     fn view(&self, model: &Model) -> ViewModel {
@@ -244,6 +260,7 @@ impl App for Dogsled {
             selection: model.live.selection().map(AgentKey::from),
             conversation: model.live.conversation_view(),
             home: home::view(model),
+            inbox: inbox::view(model),
         }
     }
 }

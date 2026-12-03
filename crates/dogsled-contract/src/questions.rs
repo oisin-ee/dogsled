@@ -677,6 +677,20 @@ pub struct AnswerBody {
     pub responses: Vec<ResponseItem>,
 }
 
+/// The reply of a saved answer: `{"id": id, "answered": true}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Answered {
+    pub id: String,
+    pub answered: bool,
+}
+
+/// The reply of a saved rejection: `{"id": id, "rejected": true}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rejected {
+    pub id: String,
+    pub rejected: bool,
+}
+
 /// The id of a question the portal made.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PendingId {

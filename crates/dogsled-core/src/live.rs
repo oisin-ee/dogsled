@@ -783,6 +783,18 @@ fn receive_text(model: &mut Model, socket: u64, text: &str) -> Command<Effect, E
         _ if !attempt.published => return reject(model, socket),
         detail => {
             publication = false;
+            // The inbox follows the selected agent's events in order, before they apply.
+            if let ServerFrame::Agent { id, event } = &detail
+                && *id == live.selection.id
+                && let Some(address) = &live.selection.address
+            {
+                let changed = live
+                    .selection
+                    .session
+                    .as_ref()
+                    .is_some_and(|session| *session != event.session);
+                model.inbox.agent_event(address, event, changed);
+            }
             live.selection.receive(detail, &mut live.conversations);
         }
     }
