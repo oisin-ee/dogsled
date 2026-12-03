@@ -173,12 +173,12 @@ impl Store {
         let ledger = self.ledger.clone();
         let owned = id.to_owned();
         let outcome = run(move || {
-            crate::store::write(&ledger, |tx| {
+            let (outcome, put) = crate::store::write(&ledger, |tx| {
                 let Some(mut entry) = records::get(tx, &owned)? else {
-                    return Ok(Answered::Gone);
+                    return Ok((Answered::Gone, false));
                 };
                 if entry.resolved() {
-                    return Ok(Answered::Already);
+                    return Ok((Answered::Already, false));
                 }
                 match resolution {
                     Resolution::Answers(responses) => entry.answers = Some(responses),
@@ -187,11 +187,17 @@ impl Store {
                 let now = ledger::now_ms();
                 entry.answered_ms = Some(now);
                 records::put(tx, &entry)?;
-                if let Some(record) = entry.answer_record(now) {
+                let answer = entry.answer_record(now);
+                let put = answer.is_some();
+                if let Some(record) = answer {
                     crate::inbox::put_in(tx, record)?;
                 }
-                Ok(Answered::Saved)
-            })
+                Ok((Answered::Saved, put))
+            })?;
+            if put {
+                crate::inbox::signal(&ledger);
+            }
+            Ok(outcome)
         })
         .await?;
         if outcome == Answered::Saved {
