@@ -5,8 +5,8 @@ use crate::backoff::Backoff;
 use crate::error::{Error, Result};
 use crate::ledger::Ledger;
 use crate::shell::{Shell, System};
-use portal_types::ObservationAvailability as Availability;
-use portal_types::lead_work::{
+use dogsled_contract::ObservationAvailability as Availability;
+use dogsled_contract::lead_work::{
     PullRequestChecks as Checks, PullRequestIndex, PullRequestRow, PullRequestState as State,
     RepositoryPulls,
 };

@@ -1,6 +1,6 @@
 use super::*;
 use crate::observation::{Domains, Publication, Publisher, Sources};
-use portal_types::autonomy::{AutonomyCause, DecisionView};
+use dogsled_contract::autonomy::{AutonomyCause, DecisionView};
 use std::io::{Read as _, Write as _};
 use std::net::{SocketAddr, TcpStream};
 
@@ -51,7 +51,7 @@ async fn autonomy_routes_read_decisions_and_refuse_a_worker_switch() {
         }))]),
         views: Domains::from([
             ("portal".into(), json!({"data":{
-                "version":portal_types::PORTAL_VERSION,"epoch":"test","revision":1,"published_ms":10,
+                "version":dogsled_contract::PORTAL_VERSION,"epoch":"test","revision":1,"published_ms":10,
                 "board":null,"agents":null,"inbox":null,"repos":null,"gaps":[]
             },"gaps":[]})),
             (autonomy::VIEW.into(), json!({

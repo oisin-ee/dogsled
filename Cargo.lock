@@ -2736,11 +2736,11 @@ dependencies = [
  "chrono",
  "clap",
  "crossterm",
+ "dogsled-contract",
  "futures-util",
  "getrandom 0.3.4",
  "nix 0.31.3",
  "notify",
- "portal-types",
  "ratatui",
  "rmcp",
  "rusqlite",
@@ -2769,6 +2769,7 @@ dependencies = [
  "bincode",
  "facet",
  "facet_generate",
+ "pulldown-cmark",
  "serde",
  "serde_json",
 ]
@@ -6145,15 +6146,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715"
 dependencies = [
  "portable-atomic",
-]
-
-[[package]]
-name = "portal-types"
-version = "0.1.0"
-dependencies = [
- "pulldown-cmark",
- "serde",
- "serde_json",
 ]
 
 [[package]]

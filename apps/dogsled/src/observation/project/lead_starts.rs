@@ -2,7 +2,7 @@
 
 use super::{Domains, Gap, Views, insert};
 use crate::error::Result;
-use portal_types::agents::LeadStartView;
+use dogsled_contract::agents::LeadStartView;
 
 pub(in crate::observation) const VIEW: &str = "lead_starts";
 

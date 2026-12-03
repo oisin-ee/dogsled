@@ -3,8 +3,8 @@
 use crate::autonomy::{self, PublishedAutonomy};
 use crate::hosts::{HostReport, LOCAL};
 use crate::observation::{Availability, Gap, PeerSource, peers::Ownership};
-use portal_types::agents::AgentView;
-use portal_types::autonomy::{AutonomyView, DecisionMark, DecisionView};
+use dogsled_contract::agents::AgentView;
+use dogsled_contract::autonomy::{AutonomyView, DecisionMark, DecisionView};
 use std::collections::BTreeMap;
 
 pub(super) struct Projection {

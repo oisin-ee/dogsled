@@ -2,8 +2,8 @@
 
 use dioxus::prelude::*;
 use dioxus_icons::lucide::Check;
-use portal_types::agents::{AgentView, EndTurnKind};
-use portal_types::lead_work::{LeadTeam, TeamMemberKind, TeamMemberState};
+use dogsled_contract::agents::{AgentView, EndTurnKind};
+use dogsled_contract::lead_work::{LeadTeam, TeamMemberKind, TeamMemberState};
 
 use crate::app::InboxItem;
 
@@ -60,7 +60,7 @@ impl Pip {
 
 /// The pip of one member, or none for a member that was dropped or that ended.
 pub(crate) fn member_pip(
-    member: &portal_types::lead_work::TeamMember,
+    member: &dogsled_contract::lead_work::TeamMember,
     inbox: &[InboxItem],
     agents: &[AgentView],
 ) -> Option<Pip> {

@@ -5,11 +5,13 @@ use dioxus_icons::lucide::Server;
 use dioxus_primitives::combobox::{
     Combobox, ComboboxEmpty, ComboboxInput, ComboboxList, ComboboxOption, default_combobox_filter,
 };
-use portal_types::HostView;
-use portal_types::agents::{
+use dogsled_contract::HostView;
+use dogsled_contract::agents::{
     AgentAddress, CreateLeadBody, LeadStartState, LeadStartView, RepoChoice,
 };
-use portal_types::models::{ModelCatalogue, ModelChoice, ModelRef, SettingsChange, ThinkingLevel};
+use dogsled_contract::models::{
+    ModelCatalogue, ModelChoice, ModelRef, SettingsChange, ThinkingLevel,
+};
 
 use crate::agent_view::{Composer, PendingMessage, message_with_images, use_composer};
 use crate::api;
@@ -590,8 +592,8 @@ fn lead_status(row: &NavigationRow) -> &'static str {
 mod tests {
     use super::{LaunchSettings, RepositoryPicker, matches, repository};
     use dioxus::prelude::*;
-    use portal_types::agents::RepoChoice;
-    use portal_types::models::{ModelChoice, ModelRef, SettingsChange, ThinkingLevel};
+    use dogsled_contract::agents::RepoChoice;
+    use dogsled_contract::models::{ModelChoice, ModelRef, SettingsChange, ThinkingLevel};
 
     fn model_choice(id: &str, thinking: Vec<ThinkingLevel>) -> ModelChoice {
         ModelChoice {
@@ -882,7 +884,7 @@ mod tests {
         let publication = use_signal(crate::app::PortalState::default);
         let catalogue = use_memo(move || publication.read().catalogue.clone());
         use_context_provider(|| crate::app::CataloguePortal(catalogue));
-        use_context_provider(|| Signal::new(None::<portal_types::agents::AgentAddress>));
+        use_context_provider(|| Signal::new(None::<dogsled_contract::agents::AgentAddress>));
         use_context_provider(super::NewConversation::new);
         rsx! { super::NewLeadForm {} }
     }

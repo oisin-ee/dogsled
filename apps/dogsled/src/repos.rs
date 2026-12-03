@@ -1,6 +1,6 @@
 //! Repository identity comparison and the published GitHub catalogue's CLI display.
 
-use portal_types::agents::RepoList;
+use dogsled_contract::agents::RepoList;
 
 pub(crate) fn same_origin(left: &str, right: &str) -> bool {
     match (

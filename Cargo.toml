@@ -1,7 +1,6 @@
 [workspace]
 members = [
   "apps/dogsled",
-  "portal-types",
   "crates/*",
   # The momokaya-template sample projects.
   "apps/api",

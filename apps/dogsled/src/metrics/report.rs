@@ -1,7 +1,7 @@
 //! Local queries and histogram-preserving fleet aggregation.
 use std::collections::BTreeMap;
 
-use portal_types::metrics::{
+use dogsled_contract::metrics::{
     CharHistogram, Histogram, HostCoverage, InjectionRow, METRICS_VERSION, MetricsReport, Outcomes,
     RunGroup, RunRow, ToolGroup, ToolRow, UNATTRIBUTED, WaitKind, WaitRow, Window,
 };

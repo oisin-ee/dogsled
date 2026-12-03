@@ -13,9 +13,9 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use portal_types::PortalSnapshot;
-use portal_types::autonomy::{DecisionList, SwitchBody};
-use portal_types::inbox::HostGap;
+use dogsled_contract::PortalSnapshot;
+use dogsled_contract::autonomy::{DecisionList, SwitchBody};
+use dogsled_contract::inbox::HostGap;
 use serde_json::json;
 
 pub(super) fn router() -> Router<AppState> {

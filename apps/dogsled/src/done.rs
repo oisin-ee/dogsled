@@ -14,7 +14,7 @@ pub const CONTRACT: &str = "End every turn with the end_turn tool. Its kind says
 /// What `end_turn` recorded. The message itself is in the transcript, which is its record.
 #[derive(Debug, Clone, Serialize)]
 pub struct Ended {
-    pub kind: portal_types::agents::EndTurnKind,
+    pub kind: dogsled_contract::agents::EndTurnKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mark: Option<Mark>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -33,12 +33,12 @@ pub fn end_turn(
     ledger: &Ledger,
     shell: &dyn crate::shell::Shell,
     pane: Result<String>,
-    kind: portal_types::agents::EndTurnKind,
+    kind: dogsled_contract::agents::EndTurnKind,
     message: &str,
-    questions: Option<portal_types::questions::QuestionSet>,
+    questions: Option<dogsled_contract::questions::QuestionSet>,
     now: u64,
 ) -> Result<Ended> {
-    use portal_types::agents::EndTurnKind;
+    use dogsled_contract::agents::EndTurnKind;
     let message = message.trim();
     if message.is_empty() {
         return Err(Error::Invalid(
@@ -655,7 +655,7 @@ fn ask(
     shell: &dyn crate::shell::Shell,
     pane: &str,
     text: &str,
-    questions: portal_types::questions::QuestionSet,
+    questions: dogsled_contract::questions::QuestionSet,
     now: u64,
 ) -> Result<(Option<Signal>, String)> {
     let agent = crate::inbox::local_agent(shell, pane)?;
@@ -670,7 +670,7 @@ fn ask(
                 "{pane} has no dogsled inbox reader, so the answer cannot get to it; nothing was recorded"
             ))
         })?;
-    let form = crate::web::store::Form::read(portal_types::questions::AskBody {
+    let form = crate::web::store::Form::read(dogsled_contract::questions::AskBody {
         questions,
         pane: pane.to_owned(),
         session: working.1.clone(),

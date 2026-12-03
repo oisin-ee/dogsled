@@ -2,7 +2,7 @@
 //! neither HTTP readers nor IPC transports validate native files or mutate producer state.
 
 use super::details::Session;
-use portal_types::agents::{
+use dogsled_contract::agents::{
     ActivityAck, ActivityCode, ActivityDetail, ActivityError, ActivityProducer, ActivityView,
     ProducerEvidence, ProducerPayload, ProducerUnavailable, PublishActivity, RegisterProducer,
     UnavailableReason,
@@ -273,13 +273,15 @@ fn same_activity(previous: &[u8], current: &ActivityView) -> crate::error::Resul
 }
 
 fn activity_content(
-    mut view: portal_types::agents::ActivityView,
-) -> portal_types::agents::ActivityView {
+    mut view: dogsled_contract::agents::ActivityView,
+) -> dogsled_contract::agents::ActivityView {
     view.epoch.clear();
     view.revision = 0;
     // The deadline is min(received + LEASE, binding measurement + NATIVE_TTL_MS).
     // Compare the receipt time and binding measurement, not the falling countdown.
-    if let portal_types::agents::ActivityDetail::Available { valid_for_ms, .. } = &mut view.detail {
+    if let dogsled_contract::agents::ActivityDetail::Available { valid_for_ms, .. } =
+        &mut view.detail
+    {
         *valid_for_ms = 0;
     }
     view
@@ -959,7 +961,7 @@ fn validate_publication(body: &PublishActivity) -> std::result::Result<(), Activ
         ));
     }
     if let ProducerPayload::Snapshot { state } = &body.payload {
-        use portal_types::agents::LivePhase;
+        use dogsled_contract::agents::LivePhase;
         let mut ids = std::collections::BTreeSet::new();
         if state.active_tools.len() > 64
             || state

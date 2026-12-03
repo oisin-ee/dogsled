@@ -105,7 +105,7 @@ impl std::ops::Index<&str> for Views {
     }
 }
 
-pub(crate) use portal_types::{ObservationAvailability as Availability, ObservationGap as Gap};
+pub(crate) use dogsled_contract::{ObservationAvailability as Availability, ObservationGap as Gap};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct PeerSource {
@@ -368,7 +368,7 @@ impl Publisher {
             .and_then(|view| view.get_mut("data"))
             && !portal.is_null()
         {
-            let mut snapshot: portal_types::PortalSnapshot =
+            let mut snapshot: dogsled_contract::PortalSnapshot =
                 serde_json::from_value(portal.clone())?;
             snapshot.epoch.clone_from(&self.epoch);
             snapshot.revision = revision;

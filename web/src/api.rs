@@ -1,12 +1,12 @@
 //! The portal stream, independent agent detail reads, and actions.
 
+use dogsled_contract::PortalEvent;
+use dogsled_contract::agents::{CreateLeadBody, KeysBody, LeadStartView, PromptBody, Screen};
+use dogsled_contract::autonomy::{DecisionList, SwitchBody};
+use dogsled_contract::live::{ClientFrame, ServerFrame};
 use futures_util::{SinkExt, StreamExt};
 use gloo_net::http::Request;
 use gloo_net::websocket::{Message, futures::WebSocket};
-use portal_types::PortalEvent;
-use portal_types::agents::{CreateLeadBody, KeysBody, LeadStartView, PromptBody, Screen};
-use portal_types::autonomy::{DecisionList, SwitchBody};
-use portal_types::live::{ClientFrame, ServerFrame};
 use serde::de::DeserializeOwned;
 
 /// Where the API lives. Empty means the page's own origin; a dev build can
@@ -36,7 +36,7 @@ pub async fn upload_image_on(host: &str, file: &web_sys::File) -> Result<String,
     let request = Request::post(&host_url(host, "attachments"))
         .body(file.clone())
         .map_err(|error| error.to_string())?;
-    let attachment: portal_types::reviews::Attachment =
+    let attachment: dogsled_contract::reviews::Attachment =
         read_json(request.send().await.map_err(|error| error.to_string())?).await?;
     Ok(attachment.path)
 }
@@ -75,8 +75,8 @@ async fn failure(response: gloo_net::http::Response) -> String {
 /// session started before its Dogsled extension could publish settings never does; that is
 /// not a failure to show.
 pub async fn agent_settings(
-    address: &portal_types::agents::AgentAddress,
-) -> Result<Option<portal_types::models::AgentSettings>, String> {
+    address: &dogsled_contract::agents::AgentAddress,
+) -> Result<Option<dogsled_contract::models::AgentSettings>, String> {
     let response = Request::get(&agent_url(address, "settings"))
         .send()
         .await
@@ -97,7 +97,7 @@ pub async fn agent_settings(
 fn settings_failure(
     status: u16,
     body: Option<&serde_json::Value>,
-) -> Result<Option<portal_types::models::AgentSettings>, String> {
+) -> Result<Option<dogsled_contract::models::AgentSettings>, String> {
     match body {
         Some(body) if status == 404 && body["code"] == "settings_unavailable" => Ok(None),
         Some(body) => Err(body["error"]
@@ -109,9 +109,9 @@ fn settings_failure(
 
 /// Apply a live change; the reply contains Pi's effective settings, not an optimistic selection.
 pub async fn change_settings(
-    address: &portal_types::agents::AgentAddress,
-    change: &portal_types::models::SettingsChange,
-) -> Result<portal_types::models::AgentSettings, String> {
+    address: &dogsled_contract::agents::AgentAddress,
+    change: &dogsled_contract::models::SettingsChange,
+) -> Result<dogsled_contract::models::AgentSettings, String> {
     let request = Request::post(&agent_url(address, "settings"))
         .json(change)
         .map_err(|error| error.to_string())?;
@@ -119,7 +119,9 @@ pub async fn change_settings(
 }
 
 /// Read the terminal of the agent in `pane`.
-pub async fn fetch_screen(address: &portal_types::agents::AgentAddress) -> Result<Screen, String> {
+pub async fn fetch_screen(
+    address: &dogsled_contract::agents::AgentAddress,
+) -> Result<Screen, String> {
     let response = Request::get(&agent_url(address, "screen"))
         .send()
         .await
@@ -129,8 +131,8 @@ pub async fn fetch_screen(address: &portal_types::agents::AgentAddress) -> Resul
 
 /// Read checkout changes independently from the conversation and terminal.
 pub async fn fetch_files(
-    address: &portal_types::agents::AgentAddress,
-) -> Result<portal_types::files::FilesState, String> {
+    address: &dogsled_contract::agents::AgentAddress,
+) -> Result<dogsled_contract::files::FilesState, String> {
     let response = Request::get(&agent_url(address, "files"))
         .send()
         .await
@@ -139,7 +141,7 @@ pub async fn fetch_files(
 }
 
 /// Open the agent in Herdr.
-pub async fn focus_agent(address: &portal_types::agents::AgentAddress) -> Result<(), String> {
+pub async fn focus_agent(address: &dogsled_contract::agents::AgentAddress) -> Result<(), String> {
     let response = Request::post(&agent_url(address, "focus"))
         .send()
         .await
@@ -152,7 +154,7 @@ pub async fn focus_agent(address: &portal_types::agents::AgentAddress) -> Result
 }
 
 /// Close the terminal at this host-qualified address.
-pub async fn close_agent(address: &portal_types::agents::AgentAddress) -> Result<(), String> {
+pub async fn close_agent(address: &dogsled_contract::agents::AgentAddress) -> Result<(), String> {
     let response = Request::post(&agent_url(address, "close"))
         .send()
         .await
@@ -166,7 +168,7 @@ pub async fn close_agent(address: &portal_types::agents::AgentAddress) -> Result
 
 /// Send a prompt to the agent in `pane`.
 pub async fn send_prompt(
-    address: &portal_types::agents::AgentAddress,
+    address: &dogsled_contract::agents::AgentAddress,
     text: &str,
     reply: bool,
 ) -> Result<(), String> {
@@ -186,7 +188,7 @@ pub async fn send_prompt(
 }
 
 /// Read the serve-owned model catalogue for new conversations.
-pub async fn models() -> Result<portal_types::models::ModelCatalogue, String> {
+pub async fn models() -> Result<dogsled_contract::models::ModelCatalogue, String> {
     read_json(
         Request::get(&format!("{BASE}/api/models"))
             .send()
@@ -198,11 +200,11 @@ pub async fn models() -> Result<portal_types::models::ModelCatalogue, String> {
 
 /// Read fleet metrics for the selected window, tool grouping, and run grouping.
 pub async fn fetch_metrics(
-    window: portal_types::metrics::Window,
-    group: portal_types::metrics::ToolGroup,
-    run_group: portal_types::metrics::RunGroup,
-) -> Result<portal_types::metrics::MetricsReport, String> {
-    use portal_types::metrics::{RunGroup, ToolGroup, Window};
+    window: dogsled_contract::metrics::Window,
+    group: dogsled_contract::metrics::ToolGroup,
+    run_group: dogsled_contract::metrics::RunGroup,
+) -> Result<dogsled_contract::metrics::MetricsReport, String> {
+    use dogsled_contract::metrics::{RunGroup, ToolGroup, Window};
     let window = match window {
         Window::Day => "day",
         Window::Week => "week",
@@ -235,11 +237,11 @@ pub async fn fetch_metrics(
 pub(crate) fn create_lead_body(
     repo: &str,
     prompt: &str,
-    model: Option<portal_types::models::ModelRef>,
-    thinking: Option<portal_types::models::ThinkingLevel>,
+    model: Option<dogsled_contract::models::ModelRef>,
+    thinking: Option<dogsled_contract::models::ThinkingLevel>,
     host: Option<String>,
-) -> portal_types::agents::CreateLeadBody {
-    portal_types::agents::CreateLeadBody {
+) -> dogsled_contract::agents::CreateLeadBody {
+    dogsled_contract::agents::CreateLeadBody {
         repo: repo.to_owned(),
         host,
         prompt: prompt.to_owned(),
@@ -322,7 +324,7 @@ async fn post_lead(key: &str, body: &CreateLeadBody) -> Result<LeadStartView, Le
 
 /// Answer a blocked prompt with one key.
 pub async fn send_key(
-    address: &portal_types::agents::AgentAddress,
+    address: &dogsled_contract::agents::AgentAddress,
     key: &str,
 ) -> Result<(), String> {
     let body = KeysBody {
@@ -336,14 +338,14 @@ pub async fn switch_fleet(on: bool) -> Result<(), String> {
 }
 
 pub async fn switch_agent(
-    address: &portal_types::agents::AgentAddress,
+    address: &dogsled_contract::agents::AgentAddress,
     on: bool,
 ) -> Result<(), String> {
     post(&agent_url(address, "autonomy"), &SwitchBody { on }).await
 }
 
 pub async fn decisions(
-    address: &portal_types::agents::AgentAddress,
+    address: &dogsled_contract::agents::AgentAddress,
 ) -> Result<DecisionList, String> {
     let response = Request::get(&agent_url(address, "decisions"))
         .send()
@@ -354,8 +356,8 @@ pub async fn decisions(
 
 /// Drop one lead-less branch recorded in this origin's ledger.
 pub(crate) async fn drop_branch(
-    body: &portal_types::lead_work::DropBranchBody,
-) -> Result<portal_types::lead_work::DropBranchReply, String> {
+    body: &dogsled_contract::lead_work::DropBranchBody,
+) -> Result<dogsled_contract::lead_work::DropBranchReply, String> {
     let response = Request::post(&format!("{BASE}/api/branches/drop"))
         .json(body)
         .map_err(|error| error.to_string())?
@@ -402,7 +404,7 @@ async fn post<T: serde::Serialize>(url: &str, body: &T) -> Result<(), String> {
     }
 }
 
-fn agent_url(address: &portal_types::agents::AgentAddress, operation: &str) -> String {
+fn agent_url(address: &dogsled_contract::agents::AgentAddress, operation: &str) -> String {
     format!(
         "{BASE}/api/agents/{}/{}/{operation}",
         encode(&address.host),
@@ -464,7 +466,9 @@ pub async fn watch(
                 Err(error) => return Err(error.to_string()),
             }
         }
-        let command @ ClientFrame::Open { id, .. } = selection();
+        let command @ ClientFrame::Open { id, .. } = selection() else {
+            return Err("unexpected portal selection frame".into());
+        };
         if last_sent != Some(id) {
             let text = serde_json::to_string(&command).map_err(|error| error.to_string())?;
             send.send(Message::Text(text))
@@ -495,7 +499,7 @@ pub(crate) fn decode_live(
 /// Validate the portal payload independently of the observation IPC version.
 fn validate_portal(event: &PortalEvent, stamp: &mut Option<(String, u64)>) -> Result<(), String> {
     if let PortalEvent::Snapshot(snapshot) = event {
-        if snapshot.version != portal_types::PORTAL_VERSION {
+        if snapshot.version != dogsled_contract::PORTAL_VERSION {
             return Err(format!(
                 "unsupported portal snapshot version: {}",
                 snapshot.version
@@ -525,7 +529,7 @@ mod lead_tests {
         let receipt = LeadStartView {
             id: "saved".into(),
             revision: 1,
-            state: portal_types::agents::LeadStartState::Accepted,
+            state: dogsled_contract::agents::LeadStartState::Accepted,
             name: None,
             address: None,
             phase: None,
@@ -589,9 +593,9 @@ mod catalogue_tests {
     fn decode_portal(
         text: &str,
         stamp: &mut Option<(String, u64)>,
-    ) -> Result<portal_types::PortalEvent, String> {
+    ) -> Result<dogsled_contract::PortalEvent, String> {
         match decode_live(&format!(r#"{{"type":"portal","event":{text}}}"#), stamp)? {
-            portal_types::live::ServerFrame::Portal { event } => Ok(event),
+            dogsled_contract::live::ServerFrame::Portal { event } => Ok(event),
             _ => unreachable!("decoded portal frame"),
         }
     }
@@ -620,7 +624,7 @@ mod catalogue_tests {
     #[test]
     fn portal_decoder_requires_version_two_and_strict_ordered_shapes() {
         let mut stamp = None;
-        let mut value = json!({"version":portal_types::PORTAL_VERSION,"epoch":"serve","revision":2,
+        let mut value = json!({"version":dogsled_contract::PORTAL_VERSION,"epoch":"serve","revision":2,
             "published_ms":1,"board":null,"agents":null,"inbox":null,"repos":null,"gaps":[]});
         assert!(decode_portal(&value.to_string(), &mut stamp).is_ok());
         for version in [0, 1, 3] {
@@ -630,7 +634,7 @@ mod catalogue_tests {
                 format!("unsupported portal snapshot version: {version}")
             );
         }
-        value["version"] = json!(portal_types::PORTAL_VERSION);
+        value["version"] = json!(dogsled_contract::PORTAL_VERSION);
         value["revision"] = json!(1);
         assert!(
             decode_portal(&value.to_string(), &mut stamp)

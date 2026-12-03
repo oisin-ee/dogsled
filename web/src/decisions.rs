@@ -2,8 +2,8 @@
 
 use dioxus::prelude::*;
 use dioxus_primitives::scroll_area::ScrollDirection;
-use portal_types::agents::AgentAddress;
-use portal_types::autonomy::{
+use dogsled_contract::agents::AgentAddress;
+use dogsled_contract::autonomy::{
     AutonomyCause, AutonomyView, DecisionList, DecisionSource, DecisionView,
 };
 

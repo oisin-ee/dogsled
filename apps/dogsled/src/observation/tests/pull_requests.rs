@@ -496,7 +496,7 @@ fn lead_team_keeps_receipts_without_members_and_checks_root_terminal() -> Result
         let mut input = collector.refresh(&node, NOW, false).input;
         let local = project::Projector::default().inputs(&fleet, &input);
         project::derive(&local, collector.reports(), &fleet.thresholds(), &mut input)?;
-        let teams: Vec<portal_types::lead_work::LeadTeam> =
+        let teams: Vec<dogsled_contract::lead_work::LeadTeam> =
             serde_json::from_value(input.views["portal"]["data"]["lead_teams"].clone())?;
         assert_eq!(teams.len(), 2);
         assert_eq!(teams[0].lead_id, "lead-one");
@@ -505,7 +505,7 @@ fn lead_team_keeps_receipts_without_members_and_checks_root_terminal() -> Result
         assert_eq!(teams[0].address.is_some(), terminal == "root-terminal");
         assert_eq!(
             teams[0].members,
-            [] as [portal_types::lead_work::TeamMember; 0]
+            [] as [dogsled_contract::lead_work::TeamMember; 0]
         );
         assert_eq!(teams[0].receipts[0].number, 1);
         assert_eq!(teams[1].lead_id, "lead-gone");
@@ -803,7 +803,7 @@ fn held_export_distinguishes_older_empty_and_oversized_indexes() {
 
 #[test]
 fn decisions_offer_drop_only_for_recorded_agents_and_omit_merged_heads() {
-    use portal_types::lead_work::{PullRequestChecks, PullRequestRow, RepositoryPulls};
+    use dogsled_contract::lead_work::{PullRequestChecks, PullRequestRow, RepositoryPulls};
     let row = |state| PullRequestRow {
         lead_id: None,
         member_id: Some("worker".into()),

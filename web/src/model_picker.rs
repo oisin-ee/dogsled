@@ -4,7 +4,7 @@ use crate::components::popover::{PopoverContent, PopoverRoot, PopoverTrigger};
 use dioxus::html::geometry::PixelsVector2D;
 use dioxus::prelude::*;
 use dioxus_primitives::{ContentAlign, ContentSide};
-use portal_types::models::{ModelChoice, ModelRef, SettingsChange, ThinkingLevel};
+use dogsled_contract::models::{ModelChoice, ModelRef, SettingsChange, ThinkingLevel};
 
 // Two single-line labels per row keep scroll offsets and keyboard jumps exact.
 const ROW_HEIGHT: usize = 44;

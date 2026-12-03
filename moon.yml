@@ -161,7 +161,7 @@ tasks:
       - "web/**/*"
       - "!web/target/**/*"
       - "!web/public/**/*"
-      - "portal-types/**/*"
+      - "crates/dogsled-contract/**/*"
       - "rust-toolchain.toml"
       - "clippy.toml"
   web-build:
@@ -172,7 +172,7 @@ tasks:
       - "web/**/*"
       - "!web/target/**/*"
       - "!web/public/**/*"
-      - "portal-types/**/*"
+      - "crates/dogsled-contract/**/*"
       - "rust-toolchain.toml"
     outputs:
       - "web/public"

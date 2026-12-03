@@ -9,7 +9,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use portal_types::models::SettingsChange;
+use dogsled_contract::models::SettingsChange;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -180,7 +180,7 @@ mod tests {
                 let (headers, body) = response.split_once("\r\n\r\n").unwrap();
                 assert!(headers.starts_with("HTTP/1.1 200"), "{response}");
                 assert!(headers.contains("cache-control: no-store"), "{response}");
-                assert_eq!(serde_json::from_str::<portal_types::models::AgentSettings>(body).unwrap(), selection());
+                assert_eq!(serde_json::from_str::<dogsled_contract::models::AgentSettings>(body).unwrap(), selection());
             }
         }).await.unwrap();
         stop.cancel();
@@ -260,7 +260,7 @@ mod tests {
                 .unwrap();
             let pending: settings::Request = serde_json::from_str(data).unwrap();
             let mut applied = selection();
-            applied.thinking = portal_types::models::ThinkingLevel::Low;
+            applied.thinking = dogsled_contract::models::ThinkingLevel::Low;
             let result = Applied {
                 evidence: pending.evidence,
                 settings: (!refusal).then_some(applied.clone()),
