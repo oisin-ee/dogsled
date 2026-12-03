@@ -13,19 +13,38 @@ use std::{
 
 #[derive(Clone)]
 pub struct Supabase {
+    /// The public issuer: the `iss` of every token and the base of the
+    /// sign-in link.
     pub issuer: String,
+    /// The GoTrue API base that the server calls for the keys and the live
+    /// user. It comes from the configuration only, never from a request.
+    api: String,
     pub publishable_key: String,
     pub client: reqwest::Client,
     keys: moka::future::Cache<(), JwkSet>,
 }
 impl Supabase {
-    pub fn new(url: String, publishable_key: String) -> Result<Self, reqwest::Error> {
+    /// `url` is the public Auth address (`settings.supabase_url`). `internal`
+    /// is `settings.auth_internal_base`, a GoTrue API base that this server
+    /// can reach; without it the server calls the public issuer.
+    pub fn new(
+        url: &str,
+        internal: Option<&str>,
+        publishable_key: String,
+    ) -> loco_rs::Result<Self> {
+        let issuer = format!("{}/auth/v1", base("supabase_url", url)?);
+        let api = match internal {
+            Some(internal) => base("auth_internal_base", internal)?.to_owned(),
+            None => issuer.clone(),
+        };
         Ok(Self {
-            issuer: format!("{}/auth/v1", url.trim_end_matches('/')),
+            issuer,
+            api,
             publishable_key,
             client: reqwest::Client::builder()
                 .timeout(Duration::from_secs(5))
-                .build()?,
+                .build()
+                .map_err(loco_rs::Error::wrap)?,
             keys: moka::future::Cache::builder()
                 .max_capacity(1)
                 .time_to_live(Duration::from_secs(60))
@@ -48,7 +67,7 @@ impl Supabase {
             .keys
             .try_get_with((), async {
                 self.client
-                    .get(format!("{}/.well-known/jwks.json", self.issuer))
+                    .get(format!("{}/.well-known/jwks.json", self.api))
                     .send()
                     .await?
                     .error_for_status()?
@@ -69,7 +88,7 @@ impl Supabase {
             .claims;
         let response = self
             .client
-            .get(format!("{}/user", self.issuer))
+            .get(format!("{}/user", self.api))
             .bearer_auth(token)
             .header("apikey", &self.publishable_key)
             .send()
@@ -110,6 +129,26 @@ impl Supabase {
             current_email,
         })
     }
+}
+
+/// The setting `key` as an absolute `http` or `https` URL with a host and
+/// no query or fragment, without a trailing slash.
+fn base<'a>(key: &str, value: &'a str) -> loco_rs::Result<&'a str> {
+    let trimmed = value.trim().trim_end_matches('/');
+    reqwest::Url::parse(trimmed)
+        .ok()
+        .filter(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.has_host()
+                && url.query().is_none()
+                && url.fragment().is_none()
+        })
+        .map(|_| trimmed)
+        .ok_or_else(|| {
+            loco_rs::Error::Message(format!(
+                "settings.{key} must be an absolute http or https URL, not {value:?}"
+            ))
+        })
 }
 
 /// The signed claims of a session token.

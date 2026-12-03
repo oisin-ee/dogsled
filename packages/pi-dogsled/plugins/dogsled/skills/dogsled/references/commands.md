@@ -56,6 +56,12 @@ dogsled inbox list
 
 ## Pass files and changes
 
+To carry files to a job, use `files` with MCP `run`, or repeat `--file PATH` with `dogsled run`.
+Dogsled stores the files before the command starts. Each file can be up to 10 MiB.
+The job gets their directory in `DOGSLED_FILES`.
+
+To send files or changes to a running agent on any host, use a transfer.
+
 ```sh
 dogsled transfer send REQUEST_ID --files notes.md report.png
 dogsled transfer send NAME_OR_PANE --changes [--since REV] [--include-worktree]

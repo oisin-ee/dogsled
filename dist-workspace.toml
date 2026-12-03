@@ -30,13 +30,15 @@ hosting = "github"
 # two bundles on each runner.
 plan-jobs = ["./build-portal-bundles"]
 github-build-setup = "../build-setup.yml"
-# After the binaries are built, publish the Pi packages to npm and move the `release`
-# branch to the new tag. Both finish before `announce` makes the release the latest one,
-# so a host that sees the release finds every plugin channel already on it.
-publish-jobs = ["./publish-npm", "./advance-release-branch"]
+# After the binaries are built, publish the Pi packages to npm, push the gateway image
+# to GHCR and move the `release` branch to the new tag. All finish before `announce`
+# makes the release the latest one, so a host that sees the release finds every plugin
+# channel and the gateway image already on it. Prereleases publish none of them.
+publish-jobs = ["./publish-npm", "./publish-gateway-image", "./advance-release-branch"]
 # Checkout needs contents; npm trusted publishing needs the OIDC token. The bundle
-# build installs the brand token packages from GitHub Packages.
-github-custom-job-permissions = { "publish-npm" = { contents = "read", id-token = "write", packages = "read" }, "advance-release-branch" = { contents = "write" }, "build-portal-bundles" = { contents = "read", packages = "read" } }
+# build installs the brand token packages from GitHub Packages. The gateway image
+# pushes to GHCR with the job token.
+github-custom-job-permissions = { "publish-npm" = { contents = "read", id-token = "write", packages = "read" }, "publish-gateway-image" = { contents = "read", packages = "write" }, "advance-release-branch" = { contents = "write" }, "build-portal-bundles" = { contents = "read", packages = "read" } }
 # Service templates for a host that runs `dogsled serve` and `dogsled web` at login.
 include = ["plugin/services/dogsled.service", "plugin/services/dev.dogsled.plist", "plugin/services/dev.dogsled.web.plist"]
 

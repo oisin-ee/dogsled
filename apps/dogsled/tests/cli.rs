@@ -23,6 +23,8 @@ mod host_store;
 mod inbox;
 #[path = "cli/jobs.rs"]
 mod jobs;
+#[path = "cli/launch_files.rs"]
+mod launch_files;
 #[path = "cli/launch_retry.rs"]
 mod launch_retry;
 #[path = "cli/lead.rs"]

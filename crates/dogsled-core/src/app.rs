@@ -20,6 +20,7 @@ use crate::{
     request_failure::RequestFailure,
 };
 
+pub mod home;
 mod session;
 
 pub use session::{Credentials, Entrance};
@@ -60,6 +61,8 @@ pub enum Event {
     /// Follow one agent's detail and conversation, or none.
     Select(Option<AgentKey>),
     Recover(Recovery),
+    /// Home: what needs the owner, the leads, and the hosts. See the module docs of `home`.
+    Home(home::Event),
 
     // Slices: each adds `X(x::Event)` here, after its `mod x;` below.
     #[serde(skip)]
@@ -181,6 +184,9 @@ pub struct ViewModel {
     pub live: LiveView,
     pub selection: Option<AgentKey>,
     pub conversation: Option<live::ConversationView>,
+    /// Home, at the portal only. The list and a host's details are present only while the
+    /// shell observes them.
+    pub home: Option<home::HomeView>,
 }
 
 /// Private state. Slices read `session` and `live`; neither leaves the core.
@@ -189,6 +195,7 @@ pub struct Model {
     pub(crate) session: session::Session,
     pub(crate) board: BoardRegion,
     pub(crate) live: live::State,
+    pub(crate) home: home::Home,
     // Slices: each adds its own model here.
 }
 
@@ -214,6 +221,7 @@ impl App for Dogsled {
             Event::SignOut => session::sign_out(model),
             Event::Select(key) => live::select(model, key.map(AgentAddress::from)),
             Event::Recover(recovery) => session::recover(model, recovery),
+            Event::Home(event) => home::update(event, model),
             Event::AuthDone { action, result } => session::auth_done(model, action, result),
             Event::BoardRead { read, result } => session::board_read(model, read, *result),
             Event::LiveDone { stream, result } => live::receive(model, stream, result),
@@ -235,6 +243,7 @@ impl App for Dogsled {
             live: model.live.view(),
             selection: model.live.selection().map(AgentKey::from),
             conversation: model.live.conversation_view(),
+            home: home::view(model),
         }
     }
 }

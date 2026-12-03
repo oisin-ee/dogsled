@@ -293,6 +293,20 @@ jobs:
       "id-token": "write"
       "packages": "read"
 
+  custom-publish-gateway-image:
+    needs:
+      - plan
+      - host
+    if: ${{ !fromJson(needs.plan.outputs.val).announcement_is_prerelease || fromJson(needs.plan.outputs.val).publish_prereleases }}
+    uses: ./.github/workflows/publish-gateway-image.yml
+    with:
+      plan: ${{ needs.plan.outputs.val }}
+    secrets: inherit
+    # publish jobs get escalated permissions
+    permissions:
+      "contents": "read"
+      "packages": "write"
+
   custom-advance-release-branch:
     needs:
       - plan
@@ -312,11 +326,12 @@ jobs:
       - plan
       - host
       - custom-publish-npm
+      - custom-publish-gateway-image
       - custom-advance-release-branch
     # use "always() && ..." to allow us to wait for all publish jobs while
     # still allowing individual publish jobs to skip themselves (for prereleases).
     # "host" however must run to completion, no skipping allowed!
-    if: ${{ always() && needs.host.result == 'success' && (needs.custom-publish-npm.result == 'skipped' || needs.custom-publish-npm.result == 'success') && (needs.custom-advance-release-branch.result == 'skipped' || needs.custom-advance-release-branch.result == 'success') }}
+    if: ${{ always() && needs.host.result == 'success' && (needs.custom-publish-npm.result == 'skipped' || needs.custom-publish-npm.result == 'success') && (needs.custom-publish-gateway-image.result == 'skipped' || needs.custom-publish-gateway-image.result == 'success') && (needs.custom-advance-release-branch.result == 'skipped' || needs.custom-advance-release-branch.result == 'success') }}
     runs-on: "ubuntu-22.04"
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

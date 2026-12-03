@@ -14,7 +14,7 @@ use crate::ledger::Ledger;
 use crate::shell::Shell;
 
 /// The largest single attachment.
-pub(super) const MAX_ATTACHMENT_BYTES: u64 = 10 * 1024 * 1024;
+pub(crate) const MAX_ATTACHMENT_BYTES: u64 = 10 * 1024 * 1024;
 /// The inbox notice stays far below the inbox text limit, whatever the size of the change.
 const SUMMARY_LINES: usize = 40;
 const FILE: &str = "delivery.json";
@@ -121,15 +121,12 @@ pub(super) fn load(ledger: &Ledger, id: &str) -> Result<(PathBuf, Delivery)> {
     Ok((dir, delivery))
 }
 
-/// Copy each named regular file into `dir/files`. A symlink, a directory, a path inside
-/// `.git`, a repeated name, or an oversized file refuses the whole transfer.
-fn attach(paths: &[PathBuf], dir: &Path) -> Result<Vec<Attachment>> {
+/// Check every source before any file is copied. Both kinds of delivery use these rules.
+pub(crate) fn attachment_names(paths: &[PathBuf]) -> Result<Vec<String>> {
     if paths.is_empty() {
         return Err(invalid("name at least one file"));
     }
-    let files = dir.join("files");
-    fs::create_dir(&files)?;
-    let mut attachments: Vec<Attachment> = Vec::new();
+    let mut names = Vec::new();
     for path in paths {
         let shown = path.display();
         let metadata =
@@ -145,19 +142,37 @@ fn attach(paths: &[PathBuf], dir: &Path) -> Result<Vec<Attachment>> {
             .and_then(|name| name.to_str())
             .ok_or_else(|| invalid(format!("{shown} has no usable file name")))?
             .to_owned();
-        if attachments.iter().any(|attachment| attachment.name == name) {
+        if names.contains(&name) {
             return Err(invalid(format!("two files are named {name}")));
         }
+        check_attachment_size(path, metadata.len())?;
+        names.push(name);
+    }
+    Ok(names)
+}
+
+pub(crate) fn check_attachment_size(path: &Path, bytes: u64) -> Result<()> {
+    if bytes > MAX_ATTACHMENT_BYTES {
+        return Err(invalid(format!(
+            "{} is larger than {} MiB",
+            path.display(),
+            MAX_ATTACHMENT_BYTES / (1024 * 1024)
+        )));
+    }
+    Ok(())
+}
+
+fn attach(paths: &[PathBuf], dir: &Path) -> Result<Vec<Attachment>> {
+    let names = attachment_names(paths)?;
+    let files = dir.join("files");
+    fs::create_dir(&files)?;
+    let mut attachments = Vec::new();
+    for (path, name) in paths.iter().zip(names) {
         let copy = files.join(&name);
         fs::copy(path, &copy)?;
         // Measure the stored copy: the source may have changed after the first check.
         let stored = super::digest(&copy)?;
-        if stored.bytes > MAX_ATTACHMENT_BYTES {
-            return Err(invalid(format!(
-                "{shown} is larger than {} MiB",
-                MAX_ATTACHMENT_BYTES / (1024 * 1024)
-            )));
-        }
+        check_attachment_size(path, stored.bytes)?;
         attachments.push(Attachment {
             name,
             bytes: stored.bytes,

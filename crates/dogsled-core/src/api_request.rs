@@ -77,6 +77,36 @@ where
     )
 }
 
+/// Send an owner command to `dogsled web`. Like a projection read, its failure is decided by
+/// the status alone and its body is never read; unlike one, a success carries no observation
+/// stamp, so none is required. The path parameters are percent-encoded.
+pub(crate) fn portal_command<E, Ef, Ev>(
+    origin: &str,
+    token: Option<&str>,
+    path: &E::Path,
+    body: &E::Body,
+    receive: impl FnOnce(Result<E::Response, RequestFailure<NoError>>) -> Ev + Send + 'static,
+) -> Command<Ef, Ev>
+where
+    E: Endpoint<Query = (), Error = NoError> + 'static,
+    E::Path: Serialize,
+    E::Body: Serialize,
+    E::Response: DeserializeOwned + Send + 'static,
+    Ef: Send + From<crux_core::Request<HttpRequest>> + Unpin + 'static,
+    Ev: Send + Unpin + 'static,
+{
+    send::<E, (), Ef, Ev>(
+        origin,
+        token,
+        path,
+        &(),
+        body,
+        portal_failure,
+        |_| Ok(()),
+        move |result| receive(result.map(|(response, ())| response)),
+    )
+}
+
 fn portal_failure(error: crux_http::HttpError) -> RequestFailure<NoError> {
     match error.code() {
         None => RequestFailure::from(error),
