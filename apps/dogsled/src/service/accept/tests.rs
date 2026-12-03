@@ -74,6 +74,10 @@ async fn recover() {
     .unwrap();
 
     files.clear();
+    // When accept(2) has no descriptor for a pending connection, Linux leaves the
+    // connection queued, but XNU closes it (bsd/kern/uipc_syscalls.c, rdar://8554930).
+    // A new client gives both kernels a connection to accept after recovery.
+    let _retry = std::os::unix::net::UnixStream::connect(&path).unwrap();
     let mut diagnostics = LaneDiagnostics::default();
     diagnostics.socket(&ledger, &meter);
     let failing = crate::store::read(&ledger, crate::tables::failing_lanes).unwrap();
