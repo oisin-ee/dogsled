@@ -158,7 +158,7 @@ fn renew_advances_an_attempted_revision_as_an_unchanged_update() {
     assert_eq!(renewed.list.tasks, updated.list.tasks);
     let unit = renewed.list.tasks[0].unit.as_ref().unwrap();
     assert_eq!(unit.reference.revision, input.expected.revision + 1);
-    assert!(unit.reference.contract_entry_id.is_empty());
+    assert_eq!(unit.reference.contract_entry_id, "");
     assert!(unit.acceptance_evidence.is_none());
 }
 
@@ -212,7 +212,12 @@ fn renew_advances_an_unclaimed_attempt_but_not_its_unused_successor() {
     .unwrap();
     assert!(!again.persist);
     assert_eq!(again.list.tasks, renewed.list.tasks);
-    assert!(renew(again.list, &origin.unit_id, "session", origin.revision + 2).is_err());
+    assert_eq!(
+        renew(again.list, &origin.unit_id, "session", origin.revision + 2)
+            .unwrap_err()
+            .to_string(),
+        "STALE_ORIGIN: invalid attempted revision"
+    );
 }
 
 fn scoped_worker(content: &str, path: &str, generated: bool) -> Item {
