@@ -23,10 +23,10 @@ use crate::home::{Alert, Status, use_screen};
 /// The screen's keys that send a terminal key, as the console maps them.
 fn screen_key(key: &Key) -> Option<&'static str> {
     match key {
-        Key::Escape => Some("esc"),
-        Key::Enter => Some("enter"),
-        Key::ArrowUp => Some("up"),
-        Key::ArrowDown => Some("down"),
+        Key::Named(NamedKey::Escape) => Some("esc"),
+        Key::Named(NamedKey::Enter) => Some("enter"),
+        Key::Named(NamedKey::ArrowUp) => Some("up"),
+        Key::Named(NamedKey::ArrowDown) => Some("down"),
         _ => None,
     }
 }

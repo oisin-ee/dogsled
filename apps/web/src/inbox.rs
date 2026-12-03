@@ -5,6 +5,7 @@
 //! and whether a write may go; these components draw it and send the owner's intents.
 //! The shell never infers success from a click: it shows what the core reports.
 use dioxus::prelude::*;
+use dioxus::router::Navigator;
 
 use dogsled_core::app::{
     AgentKey, Event,

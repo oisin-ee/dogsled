@@ -2866,6 +2866,7 @@ dependencies = [
  "form_urlencoded",
  "gloo-timers 0.3.0",
  "js-sys",
+ "pulldown-cmark",
  "reqwest 0.12.28",
  "serde_json",
  "supabase-client-auth",
@@ -6420,8 +6421,15 @@ checksum = "278e9268c93b9e498a2da46c34d90ba93a3255eb99009646398f34bc73ab36eb"
 dependencies = [
  "bitflags 2.13.2",
  "memchr",
+ "pulldown-cmark-escape",
  "unicase",
 ]
+
+[[package]]
+name = "pulldown-cmark-escape"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "007d8adb5ddab6f8e3f491ac63566a7d5002cc7ed73901f72057943fa71ae1ae"
 
 [[package]]
 name = "pxfm"
