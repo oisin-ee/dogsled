@@ -80,7 +80,7 @@ use dogsled_contract::{BoardView, GetBoard, NoError};
 use facet::Facet;
 use serde::{Deserialize, Serialize};
 
-use super::{BoardRegion, Effect, Event, Model, SignInOutcome, render, show_board};
+use super::{BoardRegion, Effect, Event, Model, SignInOutcome, home, render, show_board};
 use crate::{
     AuthOperation, AuthResult,
     api_request::{self, ObservationStamp},
@@ -222,11 +222,15 @@ impl Session {
     }
 }
 
-/// Clear every private projection of the current identity and stop the live stream.
+/// Clear every private projection of the current identity, Home's included, and stop the
+/// live stream.
 fn clear(model: &mut Model) -> Command<Effect, Event> {
     model.session.forget();
     model.board = BoardRegion::default();
-    live::reset(model)
+    let command = live::reset(model);
+    home::clear(&mut model.home);
+    home::project(model);
+    command
 }
 
 /// End the identity at an entrance that shows `error` in the board region.
@@ -240,6 +244,21 @@ fn teardown(model: &mut Model, entrance: Entrance, error: RequestError) -> Comma
 /// This identity may not open the portal: a 403 reply or a gateway close with 4403.
 pub(crate) fn deny(model: &mut Model) -> Command<Effect, Event> {
     teardown(model, Entrance::Denied, messages::denied())
+}
+
+/// An owner command answered 401 or 403: end the identity as the board read does. Any other
+/// failure is the command's own.
+pub(crate) fn refused(
+    model: &mut Model,
+    failure: RequestFailure<NoError>,
+) -> Command<Effect, Event> {
+    match failure {
+        RequestFailure::SignedOut { .. } => {
+            teardown(model, Entrance::SignIn, messages::board_error(failure))
+        }
+        RequestFailure::Denied { .. } => deny(model),
+        _ => Command::done(),
+    }
 }
 
 /// The SDK reported a credential that the core cannot use: ask for sign-in with no bearer.
