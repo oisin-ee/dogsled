@@ -8,7 +8,10 @@ use facet::Facet;
 use serde::{Deserialize, Serialize};
 
 mod api_request;
+/// The `Dogsled` app. The template's `Sample` below stays until the shells move to it.
+pub mod app;
 pub mod ffi;
+pub mod live;
 mod logging;
 mod messages;
 
@@ -18,6 +21,8 @@ mod request_failure;
 use region::Submission;
 use region::{Recovery, Region, region, settle};
 use request_failure::RequestFailure;
+
+pub use app::Dogsled;
 
 #[derive(Facet, Debug, Clone, Serialize, Deserialize)]
 #[repr(C)]
@@ -265,9 +270,14 @@ fn greeting(model: &mut Model) -> Command<Effect, Event> {
     model.view.greeting.begin_refresh();
     let epoch = model.epoch;
     model.greeting_request = Some(epoch);
-    api_request::request::<GetGreeting>(&model.api_url, token, &(), &(), &(), move |result| {
-        Event::Loaded { epoch, result }
-    })
+    api_request::request::<GetGreeting, _, _>(
+        &model.api_url,
+        Some(token),
+        &(),
+        &(),
+        &(),
+        move |result| Event::Loaded { epoch, result },
+    )
     .and(render::render())
 }
 
@@ -276,6 +286,8 @@ fn recover(model: &mut Model, recovery: Recovery) -> Command<Effect, Event> {
         Recovery::Retry(Region::Greeting) => greeting(model),
         Recovery::Retry(Region::SignIn) => sign_in(model, model.sign_in_email.clone()),
         Recovery::Retry(Region::SignOut) => sign_out(model),
+        // The regions of the `Dogsled` app; the sample has none of them.
+        Recovery::Retry(Region::Board | Region::Live) => Command::done(),
         Recovery::SignOut => Command::event(Event::SignOut),
         Recovery::SignIn => {
             model.epoch = model.epoch.wrapping_add(1);
@@ -297,5 +309,7 @@ fn recover(model: &mut Model, recovery: Recovery) -> Command<Effect, Event> {
 
 #[cfg(test)]
 mod region_shape_tests;
+#[cfg(test)]
+mod test_shell;
 #[cfg(test)]
 mod tests;

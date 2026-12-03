@@ -1,30 +1,143 @@
 //! One request builder and decoder for every contract endpoint.
 use crux_core::{Command, command::RequestBuilder};
-use dogsled_contract::{Endpoint, Method};
+use crux_http::protocol::HttpRequest;
+use dogsled_contract::{Endpoint, Method, NoError, PORTAL_VERSION, endpoints};
 use serde::{Serialize, de::DeserializeOwned};
 
-use crate::{
-    Effect, Event,
-    request_failure::{MalformedCause, RequestFailure},
-};
+use crate::request_failure::{MalformedCause, RequestFailure};
 
 type ResultFor<E> = Result<<E as Endpoint>::Response, RequestFailure<<E as Endpoint>::Error>>;
 
-pub(crate) fn request<E>(
+/// Send a contract request and decode its reply strictly: a failure must be a declared
+/// or a common error envelope. Without a token the request has no `Authorization` header.
+pub(crate) fn request<E, Ef, Ev>(
     origin: &str,
-    token: &str,
+    token: Option<&str>,
     path: &E::Path,
     query: &E::Query,
     body: &E::Body,
-    receive: impl FnOnce(ResultFor<E>) -> Event + Send + 'static,
-) -> Command<Effect, Event>
+    receive: impl FnOnce(ResultFor<E>) -> Ev + Send + 'static,
+) -> Command<Ef, Ev>
 where
     E: Endpoint + 'static,
     E::Path: Serialize,
     E::Query: Serialize,
     E::Body: Serialize,
     E::Response: DeserializeOwned + Send + 'static,
-    E::Error: std::fmt::Debug + Send + 'static,
+    E::Error: dogsled_contract::EndpointError + std::fmt::Debug + Send + 'static,
+    Ef: Send + From<crux_core::Request<HttpRequest>> + Unpin + 'static,
+    Ev: Send + Unpin + 'static,
+{
+    send::<E, (), Ef, Ev>(
+        origin,
+        token,
+        path,
+        query,
+        body,
+        RequestFailure::from,
+        |_| Ok(()),
+        move |result| receive(result.map(|(response, ())| response)),
+    )
+}
+
+/// The publication that a projection read of `dogsled web` was cut from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObservationStamp {
+    pub(crate) epoch: String,
+    pub(crate) revision: u64,
+}
+
+/// Read a projection of `dogsled web`. Its routes answer a failure with `{"error": ...}` or an
+/// empty body, not with the contract's envelope, so the status alone decides the case: 401 is
+/// signed out, 403 is denied, and any other status is unavailable. The failure body is never
+/// read: it is not UI text and may echo a credential. A success decodes strictly and must
+/// carry the stamp of its publication.
+pub(crate) fn portal_projection<E, Ef, Ev>(
+    origin: &str,
+    token: Option<&str>,
+    receive: impl FnOnce(Result<(E::Response, ObservationStamp), RequestFailure<NoError>>) -> Ev
+    + Send
+    + 'static,
+) -> Command<Ef, Ev>
+where
+    E: Endpoint<Path = (), Query = (), Body = (), Error = NoError> + 'static,
+    E::Response: DeserializeOwned + Send + 'static,
+    Ef: Send + From<crux_core::Request<HttpRequest>> + Unpin + 'static,
+    Ev: Send + Unpin + 'static,
+{
+    send::<E, ObservationStamp, Ef, Ev>(
+        origin,
+        token,
+        &(),
+        &(),
+        &(),
+        portal_failure,
+        stamp,
+        receive,
+    )
+}
+
+fn portal_failure(error: crux_http::HttpError) -> RequestFailure<NoError> {
+    match error.code() {
+        None => RequestFailure::from(error),
+        Some(401) => RequestFailure::SignedOut {
+            message: String::new(),
+        },
+        Some(403) => RequestFailure::Denied {
+            message: String::new(),
+        },
+        Some(_) => RequestFailure::Unavailable {
+            message: String::new(),
+        },
+    }
+}
+
+/// The stamp headers of a projection reply, as `apps/dogsled/src/web/mod.rs` writes them.
+fn stamp(response: &crux_http::Response<Vec<u8>>) -> Result<ObservationStamp, MalformedCause> {
+    let header = |name: &'static str| {
+        response
+            .header(name)
+            .and_then(|value| value.to_str().ok())
+            .map(str::trim)
+    };
+    let version = header(endpoints::OBSERVATION_VERSION).and_then(|value| value.parse().ok());
+    let epoch = header(endpoints::OBSERVATION_EPOCH).filter(|epoch| !epoch.is_empty());
+    let revision = header(endpoints::OBSERVATION_REVISION)
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|revision| *revision != 0);
+    match (version, epoch, revision) {
+        (Some(PORTAL_VERSION), Some(epoch), Some(revision)) => Ok(ObservationStamp {
+            epoch: epoch.to_owned(),
+            revision,
+        }),
+        _ => Err(MalformedCause::ObservationStamp),
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one private builder for every endpoint"
+)]
+fn send<E, S, Ef, Ev>(
+    origin: &str,
+    token: Option<&str>,
+    path: &E::Path,
+    query: &E::Query,
+    body: &E::Body,
+    rejected: fn(crux_http::HttpError) -> RequestFailure<E::Error>,
+    headers: fn(&crux_http::Response<Vec<u8>>) -> Result<S, MalformedCause>,
+    receive: impl FnOnce(Result<(E::Response, S), RequestFailure<E::Error>>) -> Ev + Send + 'static,
+) -> Command<Ef, Ev>
+where
+    S: Send + 'static,
+    E: Endpoint + 'static,
+    E::Path: Serialize,
+    E::Query: Serialize,
+    E::Body: Serialize,
+    E::Response: DeserializeOwned + Send + 'static,
+    E::Error: dogsled_contract::EndpointError + std::fmt::Debug + Send + 'static,
+    Ef: Send + From<crux_core::Request<HttpRequest>> + Unpin + 'static,
+    Ev: Send + Unpin + 'static,
 {
     let built = (|| -> crux_http::Result<_> {
         let path = render_path(E::PATH, path)?;
@@ -36,8 +149,10 @@ where
             Method::Patch => crux_http::Method::PATCH,
             Method::Delete => crux_http::Method::DELETE,
         };
-        let mut request = crux_http::Http::<Effect, Event>::request(method, url);
-        request = request.header("Authorization", format!("Bearer {token}"));
+        let mut request = crux_http::Http::<Ef, Ev>::request(method, url);
+        if let Some(token) = token {
+            request = request.header("Authorization", format!("Bearer {token}"));
+        }
         if !serde_json::to_value(query)?.is_null() {
             request = request.query(query)?;
         }
@@ -52,13 +167,14 @@ where
             .build()
             .into_future(ctx)
             .await
-            .map_err(RequestFailure::from)?;
+            .map_err(rejected)?;
         if response.status().as_u16() != E::SUCCESS {
             return Err(RequestFailure::malformed(MalformedCause::UnexpectedStatus {
                 expected: E::SUCCESS,
                 actual: response.status().as_u16(),
             }));
         }
+        let stamp = headers(&response).map_err(RequestFailure::malformed)?;
         let bytes = response
             .take_body()
             .ok_or_else(|| RequestFailure::malformed(MalformedCause::MissingBody))?;
@@ -67,6 +183,7 @@ where
         } else {
             serde_json::from_slice(&bytes)
         }
+        .map(|response| (response, stamp))
         .map_err(RequestFailure::malformed)
     })
     .then_send(move |result| {
@@ -103,9 +220,8 @@ fn render_path(template: &str, params: &impl Serialize) -> crux_http::Result<Str
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::{
-        Sample,
+        Effect, Event, Sample,
         logging::tests::{capture, records},
     };
     use crux_core::Core;

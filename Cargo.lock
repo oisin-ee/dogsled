@@ -2845,6 +2845,7 @@ dependencies = [
  "env_logger",
  "facet",
  "facet_generate",
+ "futures",
  "log",
  "oslog",
  "percent-encoding",

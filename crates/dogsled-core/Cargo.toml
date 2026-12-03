@@ -26,6 +26,8 @@ boltffi = "=0.31.0"
 crux_core.workspace = true
 crux_http.workspace = true
 facet.workspace = true
+# Ends the live stream consumer from the core (a dropped oneshot sender).
+futures = { version = "0.3", default-features = false, features = ["std"] }
 serde.workspace = true
 serde_json.workspace = true
 percent-encoding = "2"
