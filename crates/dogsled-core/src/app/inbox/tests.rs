@@ -1174,3 +1174,83 @@ fn the_root_view_stays_small_and_an_inactive_inbox_does_not_grow() {
     assert!(after < 1_024, "after the conversation: {after} bytes");
     assert_eq!(inactive, idle, "the inactive inbox view does not grow");
 }
+
+#[test]
+fn an_attachment_read_is_fenced_by_its_credential_and_leaves_with_its_form() {
+    let mut shell = peer_question();
+    let fields = json!([{"id": "i", "type": "info", "question": "Look",
+        "media": {"type": "image", "src": "/api/attachments/shot.png", "alt": "Shot"}}]);
+    open(&mut shell, &key("peer", "w1"), "q1", &fields);
+    let attachment = super::AttachmentKey {
+        question: question("peer", "q1"),
+        name: "shot.png".into(),
+    };
+    let unnamed = super::AttachmentKey {
+        name: "other.png".into(),
+        ..attachment.clone()
+    };
+    assert!(
+        requests(inbox_event(
+            &mut shell,
+            Event::ShowAttachment {
+                attachment: unnamed
+            }
+        ))
+        .is_empty(),
+        "only an attachment that the shown form names is read"
+    );
+    let mut first = one(inbox_event(
+        &mut shell,
+        Event::ShowAttachment {
+            attachment: attachment.clone(),
+        },
+    ));
+    assert_eq!(
+        summary(&first),
+        (
+            "GET".into(),
+            "/api/hosts/peer/attachments/shot%2Epng".into(),
+            Value::Null
+        )
+    );
+    assert!(!first.operation.url.contains(TOKEN), "no bearer in a URL");
+    assert_eq!(
+        test_shell::header(&first, "Authorization").as_deref(),
+        Some(format!("Bearer {TOKEN}").as_str())
+    );
+
+    // A rotation retires the read in flight and reads again with the new credential.
+    let mut second = one(shell.refresh("second"));
+    assert_eq!(
+        test_shell::header(&second, "Authorization").as_deref(),
+        Some("Bearer second")
+    );
+    shell.answer(&mut first, reply(401, b""));
+    let root = shell.core.view();
+    assert_eq!(
+        root.entrance,
+        Entrance::Portal,
+        "a superseded credential's 401 does not end the session"
+    );
+    assert!(matches!(
+        view(&shell).attachments[0].state,
+        super::AttachmentState::Loading
+    ));
+
+    let image = crux_http::protocol::HttpResponse::status(200)
+        .header("content-type", "image/png")
+        .body(vec![0x89, b'P', b'N', b'G'])
+        .build();
+    shell.answer(&mut second, HttpResult::Ok(image));
+    let shown = view(&shell).attachments;
+    assert_eq!(shown.len(), 1);
+    assert!(matches!(
+        &shown[0].state,
+        super::AttachmentState::Ready { content_type, bytes }
+            if content_type == "image/png" && bytes.0.len() == 4
+    ));
+
+    // The form leaves: its attachment leaves the view with it.
+    observe(&mut shell, Demand::None);
+    assert!(view(&shell).attachments.is_empty());
+}

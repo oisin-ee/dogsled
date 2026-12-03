@@ -3,9 +3,10 @@
 //! (`web/src/app.rs`, `agent_view.rs`, `review_view.rs`), so a wide window looks like
 //! today's portal. `assets/frame.css` adds the phone layout and the sheets.
 //!
-//! The bar, the list and Home draw the core's `HomeView` (`crate::home`). The slots of
-//! the later units are empty, and their controls are present for the layout and
-//! disabled.
+//! The bar, the list and Home draw the core's `HomeView` (`crate::home`). A lead's
+//! pending question, plan review or terminal prompt takes Chat's place
+//! (`crate::inbox`). The slots of the later units are empty, and their controls are
+//! present for the layout and disabled.
 use std::{cell::RefCell, rc::Rc};
 
 use dioxus::prelude::*;
@@ -13,7 +14,7 @@ use dioxus_icons::lucide::{ArrowUp, ChevronLeft, Paperclip, Plus, Square, X};
 use dioxus_primitives::scroll_area::ScrollDirection;
 
 use dogsled_core::app::{
-    Event,
+    AgentKey, Event,
     home::{Event as HomeEvent, HomeList, ListState, NeedsBadge, NoticeKind},
 };
 
@@ -27,6 +28,7 @@ use crate::home::{
     Decisions, FleetSwitch, FleetTally, HomeDecisions, LiveNotice, Version, hosts::HostMeters,
     leads::Leads, needs::NeedsYou, use_screen,
 };
+use crate::inbox::{self, Aside, show_conversation};
 use crate::menus::{BarControls, HostsSheet, ThreadMenu, ThreadMenuButton, use_overlays_provider};
 use crate::routes::{LeadTab, Route};
 
@@ -106,6 +108,8 @@ pub fn Frame() -> Element {
     let navigator = use_navigator();
     let screen = use_screen();
     let mut open_host = screen.open_host;
+    // The route's inbox detail and selection, reported while the frame stays mounted.
+    inbox::use_detail(route.clone());
     // An overlay belongs to the screen that opened it.
     use_effect(use_reactive!(|route| {
         let _ = &route;
@@ -310,9 +314,9 @@ pub fn StartView(id: String) -> Element {
 /// The lead header: the heading, the narrow tab row, and the lead's actions. A phone
 /// shows Back and ··· instead of the actions; ··· opens the thread menu.
 #[component]
-fn LeadHeader(host: String, pane: String, tabs: bool, question: bool) -> Element {
-    let conversation = Route::lead(host.clone(), pane.clone(), LeadTab::Chat);
+fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<Aside>) -> Element {
     let navigator = use_navigator();
+    let screen = use_screen();
     rsx! {
         header { class: "lead-header",
             BackLink { to: Route::home(), label: "Back to Home" }
@@ -334,12 +338,11 @@ fn LeadHeader(host: String, pane: String, tabs: bool, question: bool) -> Element
                 label { r#for: "agent-autonomy", "Autonomous" }
             }
             div { class: "lead-actions",
-                if question {
+                if let Some(aside) = aside.clone() {
                     Button { class: "icon-button", variant: ButtonVariant::Ghost, r#type: "button",
                         aria_label: "Show conversation", title: "Show conversation",
-                        onclick: {
-                            let conversation = conversation.clone();
-                            move |_| { navigator.push(conversation.clone()); }
+                        onclick: move |_| {
+                            show_conversation(screen, navigator, &aside.target, aside.linked.as_deref(), false);
                         },
                         X { size: 16, "aria-hidden": "true" }
                     }
@@ -358,7 +361,7 @@ fn LeadHeader(host: String, pane: String, tabs: bool, question: bool) -> Element
             }
             ThreadMenuButton {}
         }
-        ThreadMenu { title: pane, host, conversation: question.then_some(conversation) }
+        ThreadMenu { title: pane, host, conversation: aside }
     }
 }
 
@@ -378,28 +381,49 @@ fn Chat() -> Element {
     }
 }
 
-/// A question form in the place of Chat. Its form and pinned answer bar come with
-/// the questions unit.
+/// Chat, or the pending item that takes its place: the core's form, prompt or plan
+/// link, with its pinned answer bar or reply dock.
 #[component]
-fn QuestionSlot(id: String) -> Element {
+fn ChatSlot(pending: bool, question: Option<String>) -> Element {
     rsx! {
-        div { class: "lead-chat", "data-question": id,
-            ScrollArea { class: "conversation-scroll", direction: ScrollDirection::Vertical,
-                aria_label: "Question",
-                div { class: "conversation-turns" }
-            }
+        if pending {
+            div { class: "lead-chat", "data-question": question, inbox::Detail {} }
+        } else {
+            Chat {}
         }
     }
 }
 
 /// A lead's thread. A wide window shows Chat in the centre and Now with the other
-/// tabs in a 400 px column; a narrower one puts all six tabs in the header. A question
-/// takes Chat's place.
+/// tabs in a 400 px column; a narrower one puts all six tabs in the header. A pending
+/// question, plan review or prompt takes Chat's place, inside the same six tabs.
 #[component]
 pub fn LeadView(host: String, pane: String, tab: LeadTab, question: Option<String>) -> Element {
     let width = use_context::<ConsoleWidth>().0;
     let wide = width() >= WIDE;
     let navigator = use_navigator();
+    let screen = use_screen();
+    inbox::use_settled_link(host.clone(), question.clone());
+    let detail = screen.inbox.detail.read();
+    let view = Option::as_ref(&*detail);
+    // A question link without a pane names its lead once the form is known.
+    let pane = if pane.is_empty() {
+        view.and_then(|view| view.question.as_ref()?.form.as_ref())
+            .map(|form| form.pane.clone())
+            .unwrap_or_default()
+    } else {
+        pane
+    };
+    let target = AgentKey {
+        host: host.clone(),
+        pane: pane.clone(),
+    };
+    let pending = inbox::takes_chat(view, &target, question.is_some());
+    drop(detail);
+    let aside = (pending && !pane.is_empty()).then(|| Aside {
+        target,
+        linked: question.clone(),
+    });
     let detail = if tab == LeadTab::Chat {
         LeadTab::Todos
     } else {
@@ -408,10 +432,10 @@ pub fn LeadView(host: String, pane: String, tab: LeadTab, question: Option<Strin
     let details = &LeadTab::ALL[1..];
     rsx! {
         section { class: "lead-panel", aria_label: "Lead conversation",
-            LeadHeader { host: host.clone(), pane: pane.clone(), tabs: !wide, question: question.is_some() }
+            LeadHeader { host: host.clone(), pane: pane.clone(), tabs: !wide, aside }
             div { class: "lead-notices" }
             if wide {
-                if let Some(id) = question.clone() { QuestionSlot { id } } else { Chat {} }
+                ChatSlot { pending, question: question.clone() }
                 aside { class: "console-todos",
                     section { class: "now-panel", aria_label: "Now",
                         h2 { class: "detail-heading", "Now" }
@@ -438,7 +462,7 @@ pub fn LeadView(host: String, pane: String, tab: LeadTab, question: Option<Strin
                 }
             } else {
                 TabContent { class: "chat-tab", value: "chat", index: 0usize,
-                    if let Some(id) = question { QuestionSlot { id } } else { Chat {} }
+                    ChatSlot { pending, question }
                 }
                 TabContent { class: "todos-tab", value: "todos", index: 1usize,
                     div { class: "todo-tab-body" }

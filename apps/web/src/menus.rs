@@ -12,6 +12,7 @@ use crate::components::separator::Separator;
 use crate::components::sheet::{Sheet, SheetContentClose, SheetHeader, SheetTitle};
 use crate::components::switch::Switch;
 use crate::home::{FleetSwitch, hosts::SheetHosts, use_screen};
+use crate::inbox::{Aside, show_conversation};
 use crate::routes::Route;
 
 /// An overlay of the phone frame.
@@ -257,11 +258,12 @@ pub fn ThreadMenuButton() -> Element {
 }
 
 /// The thread menu: the lead's actions of the wide header, disabled until a later
-/// unit reads the lead and wires them. On a question it also leads back to Chat.
+/// unit reads the lead and wires them. On a pending item it also leads back to Chat.
 #[component]
-pub fn ThreadMenu(title: String, host: String, conversation: Option<Route>) -> Element {
+pub fn ThreadMenu(title: String, host: String, conversation: Option<Aside>) -> Element {
     let overlays = use_overlays();
     let navigator = use_navigator();
+    let screen = use_screen();
     rsx! {
         Sheet { class: "frame-sheet frame-thread-menu", "data-side": "bottom",
             open: overlays.is_open(Overlay::ThreadMenu),
@@ -286,13 +288,13 @@ pub fn ThreadMenu(title: String, host: String, conversation: Option<Route>) -> E
                     X { size: 16, "aria-hidden": "true" }
                     "Close session"
                 }
-                if let Some(route) = conversation {
+                if let Some(aside) = conversation {
                     Separator { decorative: true }
                     Button { class: "frame-menu-item", variant: ButtonVariant::Ghost, r#type: "button",
-                        // Replace the menu's history entry, so Back returns to the question.
+                        // Replace the menu's history entry, so Back returns to the pending item.
                         onclick: move |_| {
                             overlays.dismiss();
-                            navigator.replace(route.clone());
+                            show_conversation(screen, navigator, &aside.target, aside.linked.as_deref(), true);
                         },
                         "Show conversation"
                     }

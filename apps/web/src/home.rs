@@ -83,6 +83,8 @@ fn set<T: PartialEq + 'static>(signal: &mut Signal<T>, value: T) {
 #[derive(Clone, Copy)]
 pub struct Screen {
     pub regions: HomeRegions,
+    /// The inbox detail, Home's inline key feedback and the core's selection.
+    pub inbox: crate::inbox::InboxRegions,
     /// The host whose details are open, by its meter ID: a meter's popover or the Hosts
     /// sheet. The frame reports it to the core with `Observe`.
     pub open_host: Signal<Option<String>>,
@@ -93,9 +95,14 @@ pub struct Screen {
 
 impl Screen {
     /// Creates the context. Call it inside a component scope.
-    pub fn new(regions: HomeRegions, send: Callback<Event>) -> Self {
+    pub fn new(
+        regions: HomeRegions,
+        inbox: crate::inbox::InboxRegions,
+        send: Callback<Event>,
+    ) -> Self {
         Self {
             regions,
+            inbox,
             open_host: Signal::new(None),
             link_error: Signal::new(None),
             send,

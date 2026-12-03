@@ -20,6 +20,10 @@ crux_http.workspace = true
 form_urlencoded = "1"
 gloo-timers = { version = "0.3", features = ["futures"] }
 js-sys = "0.3"
+# The safe Markdown of question content and plans, as the old console renders it.
+pulldown-cmark = { version = "0.13.5", default-features = false, features = [
+  "html",
+] }
 reqwest = { version = "0.12", default-features = false }
 serde_json.workspace = true
 # Unlike `supabase-auth` 0.10, it sends the sign-out scope where Auth reads it.
@@ -27,6 +31,8 @@ supabase-client-auth = "=0.2.2"
 tracing = "0.1"
 web-sys = { version = "0.3", features = [
   "BinaryType",
+  "Blob",
+  "BlobPropertyBag",
   "CloseEvent",
   "Event",
   "EventTarget",
@@ -35,6 +41,7 @@ web-sys = { version = "0.3", features = [
   "MessageEvent",
   "Storage",
   "StorageEvent",
+  "Url",
   "WebSocket",
   "Window",
 ] }

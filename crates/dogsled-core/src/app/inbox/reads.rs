@@ -77,6 +77,7 @@ pub(crate) fn sync(model: &mut Model) -> Command<Effect, AppEvent> {
     let resolved = resolve::resolve(model);
     let screen = sync_screen(model, &resolved);
     prune(model);
+    let screen = screen.and(super::media::sync(model));
     let pending = match &resolved {
         Resolved::Question(wanted) => resolve::find(model, wanted),
         _ => None,
