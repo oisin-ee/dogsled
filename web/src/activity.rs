@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use dioxus::prelude::*;
 use dioxus_sdk_time::sleep;
-use portal_types::agents::{
+use dogsled_contract::agents::{
     ActivityDetail, ActivityView, DetailSession, LivePhase, LiveState, UnavailableReason,
 };
 
@@ -208,7 +208,7 @@ fn valid(view: &ActivityView) -> bool {
 /// Follow the selected pane's activity. Changing `session` clears detail until a frame for
 /// the new session arrives. Heartbeats and activity frames never refresh history.
 pub fn use_live_activity(
-    address: portal_types::agents::AgentAddress,
+    address: dogsled_contract::agents::AgentAddress,
     session: Signal<Option<DetailSession>>,
 ) -> Signal<Live> {
     let mut live = use_signal(|| Live::Pending);
@@ -262,7 +262,7 @@ pub fn use_live_activity(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use portal_types::agents::{ActiveTool, ActivityProducer};
+    use dogsled_contract::agents::{ActiveTool, ActivityProducer};
 
     fn selected() -> Option<DetailSession> {
         Some(DetailSession::Available("native".into()))

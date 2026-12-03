@@ -14,7 +14,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use portal_types::questions::{AnswerBody, AskBody, PendingId, PendingList, Rejection};
+use dogsled_contract::questions::{AnswerBody, AskBody, PendingId, PendingList, Rejection};
 use serde_json::json;
 
 use crate::error::Error;

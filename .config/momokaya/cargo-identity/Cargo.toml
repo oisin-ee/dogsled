@@ -1,0 +1,19 @@
+[package]
+name = "momokaya-cargo-identity"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "cargo-momokaya-rustc-identity"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0"
+cargo = "=0.98.0"
+
+[dev-dependencies]
+tempfile = "3.27"

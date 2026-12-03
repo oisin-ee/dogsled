@@ -333,7 +333,7 @@ pub enum Command {
     /// the portal.
     EndTurn {
         #[arg(long)]
-        kind: portal_types::agents::EndTurnKind,
+        kind: dogsled_contract::agents::EndTurnKind,
         /// The final reply the owner reads.
         #[arg(long, allow_hyphen_values = true)]
         message: String,

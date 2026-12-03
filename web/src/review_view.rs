@@ -5,13 +5,13 @@ use std::ops::Range;
 
 use dioxus::prelude::*;
 use dioxus_primitives::dioxus_attributes::attributes;
-use futures_util::StreamExt;
-use gloo_net::http::{Request, RequestBuilder};
-use js_sys::wasm_bindgen::JsCast;
-use portal_types::reviews::{
+use dogsled_contract::reviews::{
     Annotation, AnnotationsBody, ApproveBody, ChangeKind, Decision, DiffView, GeneralBody, Review,
     plan_title,
 };
+use futures_util::StreamExt;
+use gloo_net::http::{Request, RequestBuilder};
+use js_sys::wasm_bindgen::JsCast;
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd, html};
 
 use dioxus_icons::lucide::{Pencil, Trash, X};

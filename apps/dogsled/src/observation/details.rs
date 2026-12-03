@@ -5,9 +5,9 @@ use crate::error::{Error, Result};
 use crate::herdr_socket::Client;
 use crate::probe::Agent;
 use crate::service::wake;
+use dogsled_contract::agents::{Conversation, DetailRevisions, Screen};
+use dogsled_contract::files::FilesState;
 use notify::{Event, RecursiveMode, Watcher as _};
-use portal_types::agents::{Conversation, DetailRevisions, Screen};
-use portal_types::files::FilesState;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -162,7 +162,7 @@ pub(crate) struct DetailFrame {
     pub found: bool,
     #[serde(default)]
     pub parts: Option<DetailRevisions>,
-    pub agent: Option<portal_types::agents::AgentView>,
+    pub agent: Option<dogsled_contract::agents::AgentView>,
     pub detail: Detail,
 }
 

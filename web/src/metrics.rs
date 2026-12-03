@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 
 use dioxus::prelude::*;
-use portal_types::metrics::{
+use dogsled_contract::metrics::{
     Histogram, InjectionRow, MetricsReport, RunGroup, ToolGroup, ToolRow, WaitKind, Window,
 };
 
@@ -260,7 +260,7 @@ pub(crate) fn MetricsReportView(
                                     for row in tools {
                                         tr { key: "{row.tool}:{row.group:?}",
                                             th { scope: "row", class: "metrics-tool", "{row.tool}" }
-                                            if grouped { td { "{row.group.as_deref().unwrap_or(portal_types::metrics::UNATTRIBUTED)}" } }
+                                            if grouped { td { "{row.group.as_deref().unwrap_or(dogsled_contract::metrics::UNATTRIBUTED)}" } }
                                             td { "{row.calls}" }
                                             td {
                                                 if error_rate(row).is_some_and(|(errors, known)| u128::from(errors) * 100 >= u128::from(known) * 15) {

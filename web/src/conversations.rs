@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
-use portal_types::agents::{AgentAddress, Conversation};
-use portal_types::live::{ConversationCursor, ConversationUpdate, splice};
+use dogsled_contract::agents::{AgentAddress, Conversation};
+use dogsled_contract::live::{ConversationCursor, ConversationUpdate, splice};
 
 /// Keep complete transcripts for the sixteen most recently visited panes on each host.
 const CAPACITY: usize = 16;
@@ -135,7 +135,7 @@ impl Conversations {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use portal_types::agents::{Role, Source, TimeMeaning, Timestamp, Turn};
+    use dogsled_contract::agents::{Role, Source, TimeMeaning, Timestamp, Turn};
 
     fn turn(text: &str) -> Turn {
         Turn {

@@ -220,7 +220,7 @@ fn correlated_reply(
             } else if message["role"] == "toolResult"
                 && message["toolName"]
                     .as_str()
-                    .is_some_and(portal_types::agents::is_end_turn_tool)
+                    .is_some_and(dogsled_contract::agents::is_end_turn_tool)
             {
                 if message["isError"] == true {
                     return Err(conflict("the final end_turn call was refused"));
@@ -285,7 +285,7 @@ fn end_turn_reply(message: &Value, call: &str) -> Result<String> {
     if block["id"] != call
         || !block["name"]
             .as_str()
-            .is_some_and(portal_types::agents::is_end_turn_tool)
+            .is_some_and(dogsled_contract::agents::is_end_turn_tool)
     {
         return Err(conflict("end_turn result does not follow its call"));
     }

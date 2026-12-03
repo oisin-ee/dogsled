@@ -4,9 +4,9 @@ use super::{CreateContext, Failure, FailureKind, LaunchContext, Phase, Started, 
 use crate::error::{Error, Result};
 use crate::ledger::{Ledger, now_ms};
 use crate::{lead_store, rows, store};
-pub(crate) use portal_types::agents::LeadStartState as State;
-use portal_types::agents::{AgentAddress, LeadStartView};
-use portal_types::models::{ModelRef, ThinkingLevel};
+pub(crate) use dogsled_contract::agents::LeadStartState as State;
+use dogsled_contract::agents::{AgentAddress, LeadStartView};
+use dogsled_contract::models::{ModelRef, ThinkingLevel};
 use rusqlite::{Row, Transaction, params};
 use serde::Serialize;
 

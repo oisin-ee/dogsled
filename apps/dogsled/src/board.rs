@@ -536,7 +536,7 @@ pub struct Row {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<portal_types::Cleanup>,
+    pub cleanup: Option<dogsled_contract::Cleanup>,
     /// A worker in idle/done/closed state whose newest inbox message to its owner
     /// is pending or claimed, not delivered (read) or failed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -818,8 +818,8 @@ pub(crate) fn item_repository(hosts: &[HostReport], item: &Item) -> Option<Strin
 pub(crate) fn member_state(
     item: &Item,
     hosts: &[HostReport],
-) -> portal_types::lead_work::TeamMemberState {
-    use portal_types::lead_work::TeamMemberState as State;
+) -> dogsled_contract::lead_work::TeamMemberState {
+    use dogsled_contract::lead_work::TeamMemberState as State;
     if item.kind == "job" {
         return match job(hosts, item) {
             Some(job) if job.ended_ms.is_some() => State::Ended,
@@ -996,8 +996,8 @@ pub fn build(status: &Status, owner: Option<&str>, now: u64) -> Board {
 }
 
 /// Annotate item-backed rows without changing their ownership or action groups.
-pub(crate) fn resolve_leads(board: &mut Board, teams: &[portal_types::lead_work::LeadTeam]) {
-    use portal_types::lead_work::TeamMemberKind;
+pub(crate) fn resolve_leads(board: &mut Board, teams: &[dogsled_contract::lead_work::LeadTeam]) {
+    use dogsled_contract::lead_work::TeamMemberKind;
     let leads: std::collections::BTreeMap<_, _> = teams
         .iter()
         .flat_map(|team| {
@@ -1212,9 +1212,9 @@ pub(crate) fn capture_enrichment(
     Enrichment { messages, ancestry }
 }
 
-fn cleanup(cause: portal_types::CleanupCause) -> portal_types::Cleanup {
-    use portal_types::{CleanupAction, CleanupCause};
-    portal_types::Cleanup {
+fn cleanup(cause: dogsled_contract::CleanupCause) -> dogsled_contract::Cleanup {
+    use dogsled_contract::{CleanupAction, CleanupCause};
+    dogsled_contract::Cleanup {
         cause,
         action: match cause {
             CleanupCause::NeverMerged => CleanupAction::Land,
@@ -1224,16 +1224,16 @@ fn cleanup(cause: portal_types::CleanupCause) -> portal_types::Cleanup {
     }
 }
 
-fn classify_cleanup(row: &Row, local_ancestry_status: i32) -> Option<portal_types::Cleanup> {
+fn classify_cleanup(row: &Row, local_ancestry_status: i32) -> Option<dogsled_contract::Cleanup> {
     if row.group != Group::ToLand {
         return None;
     }
     let cause = if row.dirty {
-        portal_types::CleanupCause::Dirty
+        dogsled_contract::CleanupCause::Dirty
     } else if row.ahead.is_some_and(|ahead| ahead > 0) {
         match local_ancestry_status {
-            0 => portal_types::CleanupCause::MergedNotPushed,
-            1 => portal_types::CleanupCause::NeverMerged,
+            0 => dogsled_contract::CleanupCause::MergedNotPushed,
+            1 => dogsled_contract::CleanupCause::NeverMerged,
             _ => return None,
         }
     } else {
@@ -2400,9 +2400,9 @@ mod tests {
         shell.on(second_command, "");
         enrich_rows(&mut board, &status, &[], &[], &shell);
         assert!(board.rows.iter().all(|row| {
-            row.cleanup
-                .as_ref()
-                .is_some_and(|cleanup| cleanup.cause == portal_types::CleanupCause::MergedNotPushed)
+            row.cleanup.as_ref().is_some_and(|cleanup| {
+                cleanup.cause == dogsled_contract::CleanupCause::MergedNotPushed
+            })
         }));
         assert_eq!(shell.calls.lock().expect("calls").len(), 3);
         for command in [command, second_command] {
@@ -2419,27 +2419,27 @@ mod tests {
         assert!(board.rows.iter().all(|row| {
             row.cleanup
                 .as_ref()
-                .is_some_and(|cleanup| cleanup.cause == portal_types::CleanupCause::NeverMerged)
+                .is_some_and(|cleanup| cleanup.cause == dogsled_contract::CleanupCause::NeverMerged)
         }));
     }
 
     #[test]
     fn cleanup_causes_follow_ancestry_and_unknown_is_not_a_guess() {
-        use portal_types::{CleanupAction, CleanupCause};
+        use dogsled_contract::{CleanupAction, CleanupCause};
         let status = status(vec![], vec![item("child", "local", "worker")]);
         let mut row = build(&status, None, NOW).rows.remove(0);
         row.group = Group::ToLand;
         row.ahead = Some(2);
         assert_eq!(
             classify_cleanup(&row, 1),
-            Some(portal_types::Cleanup {
+            Some(dogsled_contract::Cleanup {
                 cause: CleanupCause::NeverMerged,
                 action: CleanupAction::Land,
             })
         );
         assert_eq!(
             classify_cleanup(&row, 0),
-            Some(portal_types::Cleanup {
+            Some(dogsled_contract::Cleanup {
                 cause: CleanupCause::MergedNotPushed,
                 action: CleanupAction::PushMain,
             })
@@ -2448,7 +2448,7 @@ mod tests {
         row.dirty = true;
         assert_eq!(
             classify_cleanup(&row, 128),
-            Some(portal_types::Cleanup {
+            Some(dogsled_contract::Cleanup {
                 cause: CleanupCause::Dirty,
                 action: CleanupAction::Commit,
             })

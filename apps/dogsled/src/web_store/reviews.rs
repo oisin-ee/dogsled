@@ -1,4 +1,4 @@
-use portal_types::reviews::{Annotation, Decision, Review, Revision};
+use dogsled_contract::reviews::{Annotation, Decision, Review, Revision};
 use rusqlite::Transaction;
 use rusqlite::types::Value as Sql;
 use serde::{Deserialize, Serialize};

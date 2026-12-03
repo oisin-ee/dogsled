@@ -1,0 +1,15 @@
+# Shared Moon toolchain policy. Copier manages this file.
+# Proto owns the tool versions in `.prototools`; workspace:install owns
+# dependency installation. Moon must not install dependencies a second time.
+$schema: https://moonrepo.dev/schemas/toolchains.json
+javascript:
+  packageManager: pnpm
+  installDependencies: false
+  dedupeOnLockfileChange: false
+  inferTasksFromScripts: false
+  syncPackageManagerField: false
+  syncProjectWorkspaceDependencies: false
+node:
+  versionFromPrototools: false
+pnpm:
+  versionFromPrototools: false

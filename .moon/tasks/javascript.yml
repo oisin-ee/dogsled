@@ -1,4 +1,10 @@
 $schema: https://moonrepo.dev/schemas/tasks.json
+# The shared JavaScript task policy is managed by the momokaya template. Its `lint`
+# runs Oxlint, which reads the nearest config: `packages/.oxlintrc.json` for the
+# Pi packages (type-aware, with the TypeScript type check, so there is no
+# separate `tsc` task), and the template's root `oxlint.config.ts` for brand.
+# The settings below are Dogsled's and take precedence.
+extends: ../momokaya-tasks-javascript.yml
 inheritedBy:
   tag: javascript
 implicitInputs:
@@ -7,7 +13,7 @@ implicitInputs:
   - /pnpm-lock.yaml
   - /pnpm-workspace.yaml
   - /tsconfig.base.json
-  - /.oxlintrc.json
+  - /packages/.oxlintrc.json
   - /.npmrc
 fileGroups:
   sources:
@@ -16,19 +22,13 @@ fileGroups:
     - "!node_modules/**/*"
     - "!src/generated/**/*"
 tasks:
-  # Oxlint with type-aware rules and the TypeScript type check
-  # (`.oxlintrc.json` options), so there is no separate `tsc` task.
-  lint:
-    command: oxlint --config $workspaceRoot/.oxlintrc.json --deny-warnings
-    inputs: ["group://sources"]
-    tags: [precommit]
-    checks:
-      - check: fingerprint
-        script: node --version && pnpm --version && node -p "process.platform + process.arch"
-        hash: stdout
   test:
     command: vitest run
     inputs: ["group://sources"]
+    # A project that defines its own `test` command (brand) replaces these
+    # arguments instead of appending to them.
+    options:
+      mergeArgs: replace
     checks:
       - check: fingerprint
         script: node --version && pnpm --version && node -p "process.platform + process.arch"

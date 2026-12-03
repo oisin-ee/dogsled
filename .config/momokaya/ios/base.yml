@@ -1,0 +1,20 @@
+# Copier-managed Xcode policy. Names, deployment targets, packages, resources,
+# signing, and schemes belong to the application specification.
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    SWIFT_STRICT_CONCURRENCY: complete
+    EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+targetTemplates:
+  momokaya-app:
+    type: application
+    platform: iOS
+    settings:
+      base:
+        INFOPLIST_PREPROCESS: YES
+        INFOPLIST_OTHER_PREPROCESSOR_FLAGS: -traditional
+  momokaya-hot:
+    settings:
+      base:
+        OTHER_LDFLAGS: ["$(inherited)", "-ObjC", "-Xlinker", "-interposable"]
+        EMIT_FRONTEND_COMMAND_LINES: YES

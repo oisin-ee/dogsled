@@ -1,0 +1,4 @@
+[targets.apple]
+output = "../../apps/ios/Packages/DogsledCore/Generated/bridge-simulator"
+ios_architectures = []
+simulator_architectures = ["arm64"]

@@ -43,7 +43,7 @@ pub(crate) struct Execution {
     pub title: String,
     pub job_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub turn_clock: Option<portal_types::WorkerClock>,
+    pub turn_clock: Option<dogsled_contract::WorkerClock>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -86,8 +86,8 @@ impl WorkerClocks {
         }
     }
 
-    fn clock(&mut self, agent: &crate::probe::Agent) -> Option<portal_types::WorkerClock> {
-        use portal_types::agents::{ActivityDetail, TurnClock};
+    fn clock(&mut self, agent: &crate::probe::Agent) -> Option<dogsled_contract::WorkerClock> {
+        use dogsled_contract::agents::{ActivityDetail, TurnClock};
         let session = super::details::Session::of(agent)?;
         let now = crate::ledger::now_ms();
         let view = self
@@ -120,7 +120,7 @@ impl WorkerClocks {
         let history = reader
             .advance(agent.agent.as_deref()?, agent.transcript.as_deref()?)
             .ok()?;
-        Some(portal_types::WorkerClock {
+        Some(dogsled_contract::WorkerClock {
             clock: TurnClock::from_history(&history.turns, state.phase)?,
             valid_until_ms: now.saturating_add(valid_for_ms),
         })

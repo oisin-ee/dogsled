@@ -1,6 +1,6 @@
 use std::io::Write as _;
 
-use portal_types::metrics::{RunGroup, ToolGroup, WaitKind};
+use dogsled_contract::metrics::{RunGroup, ToolGroup, WaitKind};
 use rusqlite::params;
 
 use super::{Options, harvest, index, report, store};

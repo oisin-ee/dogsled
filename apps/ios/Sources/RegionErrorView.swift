@@ -1,0 +1,136 @@
+import App
+import SwiftUI
+
+/// A failed read without usable content. The core supplies copy and actions.
+struct RegionErrorView: View {
+    let error: ViewError
+    let recover: (Recovery) -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(error.title, systemImage: "exclamationmark.triangle")
+        } description: {
+            if let description = error.description {
+                Text(description)
+            }
+        } actions: {
+            RecoveryActions(error: error, recover: recover)
+        }
+    }
+}
+
+/// Adapt the core presentation without moving error policy into components.
+struct InlineFailureView: View {
+    let error: ViewError
+    let recover: (Recovery) -> Void
+
+    var body: some View {
+        InlineErrorView(title: error.title, description: error.description) {
+            RecoveryActions(error: error, recover: recover)
+        }
+    }
+}
+
+private struct RecoveryActions: View {
+    let error: ViewError
+    let recover: (Recovery) -> Void
+
+    var body: some View {
+        ForEach(error.actions.indices, id: \.self) { index in
+            let action = error.actions[index]
+            Button(action.label) { recover(action.recovery) }
+        }
+    }
+}
+
+struct RequestErrorView: View {
+    enum Presentation {
+        case region
+        case inline
+    }
+
+    let error: RequestError
+    var presentation: Presentation = .region
+    let recover: (Recovery) -> Void
+
+    var body: some View {
+        switch presentation {
+        case .region:
+            RegionErrorView(error: error.viewError, recover: recover)
+        case .inline:
+            InlineFailureView(error: error.viewError, recover: recover)
+        }
+    }
+}
+
+extension RequestError {
+    var viewError: ViewError {
+        switch self {
+        case let .signedOut(view, _):
+            return view
+        case let .denied(view, _), let .badInput(view, _),
+             let .rateLimited(view, _), let .unavailable(view, _):
+            return view
+        case let .notFound(view), let .offline(view), let .invalidReply(view):
+            return view
+        }
+    }
+
+    var requiresSignIn: Bool {
+        switch self {
+        case .signedOut: return true
+        case .notFound, .denied, .badInput, .rateLimited, .unavailable, .offline, .invalidReply:
+            return false
+        }
+    }
+}
+
+extension Refresh {
+    var requiresSignIn: Bool {
+        switch self {
+        case .idle, .refreshing: return false
+        case let .failed(error): return error.requiresSignIn
+        }
+    }
+}
+
+extension Submission {
+    var requiresSignIn: Bool {
+        switch self {
+        case .idle, .pending: return false
+        case let .failed(error): return error.requiresSignIn
+        }
+    }
+}
+
+struct RefreshNotice: View {
+    let refresh: Refresh
+    let recover: (Recovery) -> Void
+
+    var body: some View {
+        switch refresh {
+        case .idle:
+            EmptyView()
+        case .refreshing:
+            ProgressView().accessibilityLabel("Refreshing")
+        case let .failed(error):
+            RequestErrorView(error: error, presentation: .inline, recover: recover)
+        }
+    }
+}
+
+struct SubmissionStatus: View {
+    let submission: Submission
+    let recover: (Recovery) -> Void
+
+    var body: some View {
+        switch submission {
+        case .idle:
+            EmptyView()
+        case .pending:
+            ProgressView().accessibilityLabel("Loading")
+        case let .failed(error):
+            RequestErrorView(error: error, presentation: .inline, recover: recover)
+        }
+    }
+}

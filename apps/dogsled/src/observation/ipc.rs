@@ -827,7 +827,7 @@ async fn activity_command(
     request: Request,
     activity: Option<super::live_activity::Commands>,
 ) -> Result<()> {
-    use portal_types::agents::ActivityCode;
+    use dogsled_contract::agents::ActivityCode;
     let result = match (request.pane, request.activity, activity) {
         (Some(pane), Some(command), Some(activity)) => activity.send(pane, command).await,
         (_, _, None) => Err(super::live_activity::error(
@@ -1042,7 +1042,7 @@ async fn peer_connection(
 fn selected_agent(
     publication: &Published,
     pane: &str,
-) -> Result<Option<portal_types::agents::AgentView>> {
+) -> Result<Option<dogsled_contract::agents::AgentView>> {
     let Some(agents) = publication
         .views
         .get("portal")
@@ -1065,9 +1065,9 @@ fn selected_agent(
 async fn write_detail(
     socket: &tokio::net::UnixStream,
     publication: &Published,
-    agent: Option<portal_types::agents::AgentView>,
+    agent: Option<dogsled_contract::agents::AgentView>,
     found: bool,
-    parts: Option<&portal_types::agents::DetailRevisions>,
+    parts: Option<&dogsled_contract::agents::DetailRevisions>,
     content: &[u8],
 ) -> Result<()> {
     let mut header = serde_json::to_vec(&serde_json::json!({
@@ -1380,7 +1380,8 @@ impl Client {
         &self,
         pane: &str,
         command: super::settings::Command,
-    ) -> std::result::Result<portal_types::models::AgentSettings, super::settings::Failure> {
+    ) -> std::result::Result<dogsled_contract::models::AgentSettings, super::settings::Failure>
+    {
         let exchange = || -> Result<_> {
             let socket = self.settings_socket(pane, command)?;
             let mut bytes = Vec::new();
@@ -1400,7 +1401,7 @@ impl Client {
     pub fn settings_subscribe(
         &self,
         pane: &str,
-        evidence: portal_types::agents::ProducerEvidence,
+        evidence: dogsled_contract::agents::ProducerEvidence,
     ) -> std::result::Result<SettingsSubscription, super::settings::Failure> {
         let connect = || -> Result<_> {
             let socket =
@@ -1432,9 +1433,11 @@ impl Client {
         &self,
         pane: &str,
         command: super::live_activity::Command,
-    ) -> std::result::Result<portal_types::agents::ActivityAck, portal_types::agents::ActivityError>
-    {
-        use portal_types::agents::ActivityCode;
+    ) -> std::result::Result<
+        dogsled_contract::agents::ActivityAck,
+        dogsled_contract::agents::ActivityError,
+    > {
+        use dogsled_contract::agents::ActivityCode;
         let exchange = || -> Result<_> {
             let mut socket = self.connect()?;
             socket.set_write_timeout(Some(TIMEOUT))?;
@@ -1472,8 +1475,10 @@ impl Client {
     pub fn activity(
         &self,
         pane: &str,
-    ) -> std::result::Result<portal_types::agents::ActivityView, portal_types::agents::ActivityError>
-    {
+    ) -> std::result::Result<
+        dogsled_contract::agents::ActivityView,
+        dogsled_contract::agents::ActivityError,
+    > {
         let socket = self
             .open(Operation::Activity, Some(pane), None)
             .map_err(|error| activity_transport_error(&error))?;
@@ -1484,8 +1489,8 @@ impl Client {
         &self,
         pane: &str,
     ) -> std::result::Result<
-        Subscription<portal_types::agents::ActivityView>,
-        portal_types::agents::ActivityError,
+        Subscription<dogsled_contract::agents::ActivityView>,
+        dogsled_contract::agents::ActivityError,
     > {
         let socket = self
             .open(Operation::ActivitySubscribe, Some(pane), None)
@@ -1609,9 +1614,11 @@ impl SettingsSubscription {
     }
 }
 
-fn activity_transport_error(error: &impl std::fmt::Display) -> portal_types::agents::ActivityError {
+fn activity_transport_error(
+    error: &impl std::fmt::Display,
+) -> dogsled_contract::agents::ActivityError {
     super::live_activity::error(
-        portal_types::agents::ActivityCode::UpstreamUnavailable,
+        dogsled_contract::agents::ActivityCode::UpstreamUnavailable,
         &error.to_string(),
     )
 }
@@ -1619,8 +1626,11 @@ fn activity_transport_error(error: &impl std::fmt::Display) -> portal_types::age
 /// Keep protocol refusal codes typed across the socket boundary, separate from I/O loss.
 pub(super) fn read_activity(
     reader: &mut BufReader<UnixStream>,
-) -> std::result::Result<portal_types::agents::ActivityView, portal_types::agents::ActivityError> {
-    use portal_types::agents::ActivityCode;
+) -> std::result::Result<
+    dogsled_contract::agents::ActivityView,
+    dogsled_contract::agents::ActivityError,
+> {
+    use dogsled_contract::agents::ActivityCode;
     let invalid =
         |message: &str| super::live_activity::error(ActivityCode::UpstreamInvalid, message);
     let mut bytes = Vec::new();
@@ -1637,7 +1647,7 @@ pub(super) fn read_activity(
     if bytes.last() != Some(&b'\n') || bytes.len() > super::live_activity::MAX_FRAME {
         return Err(invalid("invalid activity frame"));
     }
-    let reply: Reply<portal_types::agents::ActivityView> =
+    let reply: Reply<dogsled_contract::agents::ActivityView> =
         serde_json::from_slice(&bytes).map_err(|_| invalid("invalid activity frame"))?;
     match reply {
         Reply::Publication(view)
@@ -1748,7 +1758,7 @@ impl Wire for Published {
     }
 }
 
-impl Wire for portal_types::agents::ActivityView {
+impl Wire for dogsled_contract::agents::ActivityView {
     const MAX_BYTES: usize = super::live_activity::MAX_FRAME;
     const VERSION: u32 = super::live_activity::VERSION;
     fn version(&self) -> u32 {

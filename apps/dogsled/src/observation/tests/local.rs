@@ -165,7 +165,7 @@ fn catalogue_failed_refresh_publishes_previous_repos_and_recovers_in_portal() {
         )
         .unwrap();
         let frame = publisher.replace(input).unwrap();
-        let list = read::view::<portal_types::agents::RepoList>(&frame, "repos").unwrap();
+        let list = read::view::<dogsled_contract::agents::RepoList>(&frame, "repos").unwrap();
         assert_eq!(
             frame.views["portal"]["data"]["repos"],
             serde_json::to_value(&list).unwrap(),

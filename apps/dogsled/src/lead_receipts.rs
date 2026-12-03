@@ -6,7 +6,7 @@ use crate::{
     rows::{integer, number, unsigned},
     store,
 };
-use portal_types::lead_work::{LeadReceipt, PullRequestIndex, PullRequestState};
+use dogsled_contract::lead_work::{LeadReceipt, PullRequestIndex, PullRequestState};
 use rusqlite::{Transaction, params};
 
 pub(crate) const SCHEMA: &str = "
@@ -211,7 +211,7 @@ pub(crate) fn list(ledger: &Ledger, lead_id: &str) -> Result<Vec<LeadReceipt>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use portal_types::lead_work::{PullRequestChecks, PullRequestRow, RepositoryPulls};
+    use dogsled_contract::lead_work::{PullRequestChecks, PullRequestRow, RepositoryPulls};
 
     const LEAD: &str = "lead";
     const REPO: &str = "github.com/owner/repo";
@@ -295,7 +295,7 @@ mod tests {
                 repository: "owner/repo".into(),
                 revision: 1,
                 fetched_ms: Some(3),
-                availability: portal_types::ObservationAvailability::Available,
+                availability: dogsled_contract::ObservationAvailability::Available,
                 error: None,
                 pulls: vec![
                     merged(1, "one", "one"),

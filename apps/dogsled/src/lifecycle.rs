@@ -313,8 +313,8 @@ pub fn publish(agent: &mut Agent, host: Host) {
 /// handoff decides first. A turn that ended with no signal, such as a lead's, uses the kind of
 /// the `end_turn` call that pinned its final reply. While the agent works, it has none.
 #[must_use]
-pub fn ending(agent: &Agent) -> Option<portal_types::agents::EndTurnKind> {
-    use portal_types::agents::EndTurnKind;
+pub fn ending(agent: &Agent) -> Option<dogsled_contract::agents::EndTurnKind> {
+    use dogsled_contract::agents::EndTurnKind;
     let state = agent
         .lifecycle
         .as_deref()
@@ -764,7 +764,7 @@ mod tests {
 
     #[test]
     fn the_ending_comes_from_the_signal_then_from_the_pinned_end_turn() {
-        use portal_types::agents::EndTurnKind;
+        use dogsled_contract::agents::EndTurnKind;
         let ending = |state: &str, signal: Option<&str>, ended: Option<EndTurnKind>| {
             let mut agent = agent("w2:p1", state);
             agent.signal = signal.map(str::to_owned);

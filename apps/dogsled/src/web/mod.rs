@@ -32,7 +32,7 @@ use axum::http::header;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use portal_types::PortalSnapshot;
+use dogsled_contract::PortalSnapshot;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
@@ -366,7 +366,7 @@ fn loopback_refusal(state: &AppState, request: &Request) -> Option<Response> {
         ))
     } else if activity_write && !guard::bearer_allowed(request.headers(), &state.token) {
         Some(activity::failure(crate::observation::live_activity::error(
-            portal_types::agents::ActivityCode::Unauthorized,
+            dogsled_contract::agents::ActivityCode::Unauthorized,
             "activity mutations require bearer authentication",
         )))
     } else {
@@ -740,7 +740,7 @@ mod tests {
     #[tokio::test]
     async fn shutdown_finishes_with_an_open_live_socket() {
         use super::live::tests as live;
-        use portal_types::live::ServerFrame;
+        use dogsled_contract::live::ServerFrame;
 
         let ledger = Ledger::temporary();
         let (_sender, receiver) = watch::channel(board_json());

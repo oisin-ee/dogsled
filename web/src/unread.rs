@@ -1,6 +1,6 @@
 //! Sidebar receipts refer to an exact rendered assistant record, never to selection alone.
 use dioxus::prelude::*;
-use portal_types::agents::{AgentView, Conversation, reply_edge};
+use dogsled_contract::agents::{AgentView, Conversation, reply_edge};
 
 fn receipt(agent: &AgentView) -> Option<String> {
     let reply = agent.reply.as_ref()?;

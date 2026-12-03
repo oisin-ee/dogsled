@@ -5,12 +5,12 @@ mod tests;
 
 use dioxus::prelude::*;
 use dioxus_primitives::scroll_area::ScrollDirection;
-use portal_types::agents::{AgentAddress, CreateLeadBody};
-use portal_types::lead_work::{
+use dogsled_contract::agents::{AgentAddress, CreateLeadBody};
+use dogsled_contract::lead_work::{
     DropBranchBody, LeadTeam, PullRequestChecks, PullRequestIndex, PullRequestRow,
     PullRequestState, RepositoryDecision,
 };
-use portal_types::{ObservationAvailability as Availability, ObservationGap, PortalSnapshot};
+use dogsled_contract::{ObservationAvailability as Availability, ObservationGap, PortalSnapshot};
 
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::scroll_area::ScrollArea;

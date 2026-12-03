@@ -13,8 +13,8 @@ fn metrics_filtered_root() -> Element {
     rsx! { crate::metrics::MetricsReportView { report: metrics_report(), now_ms: 180_000, filter: " BA" } }
 }
 
-fn metrics_report() -> portal_types::metrics::MetricsReport {
-    use portal_types::metrics::{
+fn metrics_report() -> dogsled_contract::metrics::MetricsReport {
+    use dogsled_contract::metrics::{
         CharHistogram, Histogram, HostCoverage, InjectionRow, METRICS_VERSION, MetricsReport,
         RunGroup, ToolGroup, ToolRow, Window,
     };
@@ -110,11 +110,11 @@ fn metrics_report_excludes_unknown_and_running_calls_and_renders_histogram_p95()
 }
 
 type ModelChangeHandle =
-    std::rc::Rc<std::cell::Cell<Option<Signal<Option<portal_types::models::SettingsChange>>>>>;
+    std::rc::Rc<std::cell::Cell<Option<Signal<Option<dogsled_contract::models::SettingsChange>>>>>;
 
 fn changing_model_picker_root(handle: ModelChangeHandle) -> Element {
-    use portal_types::models::{ModelChoice, ModelRef, ThinkingLevel};
-    let mut requested = use_signal(|| None::<portal_types::models::SettingsChange>);
+    use dogsled_contract::models::{ModelChoice, ModelRef, ThinkingLevel};
+    let mut requested = use_signal(|| None::<dogsled_contract::models::SettingsChange>);
     handle.set(Some(requested));
     let choices: Vec<_> = (0..1000)
         .map(|index| ModelChoice {
@@ -217,7 +217,7 @@ fn catalogue_root(props: (PortalHandle, DraftHandle)) -> Element {
     props.0.set(Some(publication));
     let catalogue = use_memo(move || publication.read().catalogue.clone());
     use_context_provider(|| crate::app::CataloguePortal(catalogue));
-    use_context_provider(|| Signal::new(None::<portal_types::agents::AgentAddress>));
+    use_context_provider(|| Signal::new(None::<dogsled_contract::agents::AgentAddress>));
     use_context_provider(|| {
         let mut conversation = crate::new_lead::NewConversation::new();
         conversation.open.set(true);
@@ -232,7 +232,7 @@ fn catalogue_root(props: (PortalHandle, DraftHandle)) -> Element {
 }
 
 fn new_model_catalogue_root(
-    model_catalogue: Result<portal_types::models::ModelCatalogue, String>,
+    model_catalogue: Result<dogsled_contract::models::ModelCatalogue, String>,
 ) -> Element {
     let publication = use_signal(|| {
         let mut state = crate::app::PortalState::default();
@@ -241,7 +241,7 @@ fn new_model_catalogue_root(
     });
     let catalogue = use_memo(move || publication.read().catalogue.clone());
     use_context_provider(|| crate::app::CataloguePortal(catalogue));
-    use_context_provider(|| Signal::new(None::<portal_types::agents::AgentAddress>));
+    use_context_provider(|| Signal::new(None::<dogsled_contract::agents::AgentAddress>));
     use_context_provider(|| {
         let mut conversation = crate::new_lead::NewConversation::new();
         conversation.open.set(true);
@@ -254,7 +254,7 @@ fn new_model_catalogue_root(
 
 #[test]
 fn new_conversation_renders_catalogue_choices_and_pi_defaults() {
-    use portal_types::models::{ModelCatalogue, ModelChoice, ModelRef, ThinkingLevel};
+    use dogsled_contract::models::{ModelCatalogue, ModelChoice, ModelRef, ThinkingLevel};
     let mut dom = VirtualDom::new_with_props(
         new_model_catalogue_root,
         Ok(ModelCatalogue {
@@ -287,7 +287,7 @@ fn new_conversation_renders_catalogue_choices_and_pi_defaults() {
 
 #[test]
 fn new_conversation_model_catalogue_failures_alert_without_disabling_send() {
-    use portal_types::models::ModelCatalogue;
+    use dogsled_contract::models::ModelCatalogue;
     for result in [
         Err("observation unavailable".into()),
         Ok(ModelCatalogue {
@@ -326,12 +326,12 @@ fn catalogue_snapshot(
     slugs: &[&str],
     error: Option<&str>,
     revision: u64,
-) -> portal_types::PortalEvent {
+) -> dogsled_contract::PortalEvent {
     let repos: Vec<_> = slugs.iter().map(|slug| serde_json::json!({
         "slug":slug,"description":format!("Description of {slug}"),"pushed_at":null,"private":false
     })).collect();
     serde_json::from_value(serde_json::json!({
-        "version":portal_types::PORTAL_VERSION,"epoch":"serve","revision":revision,
+        "version":dogsled_contract::PORTAL_VERSION,"epoch":"serve","revision":revision,
         "published_ms":revision,"board":null,"agents":null,"inbox":null,
         "repos":{"repos":repos,"error":error},"gaps":[]
     }))
@@ -814,7 +814,7 @@ fn a_failed_fetch_without_repositories_keeps_the_retained_catalogue_and_selectio
 type SocketHandle = std::rc::Rc<std::cell::Cell<Option<crate::app::LivePortal>>>;
 
 fn socket_transcript_root(handle: SocketHandle) -> Element {
-    let address = portal_types::agents::AgentAddress::local("pane");
+    let address = dogsled_contract::agents::AgentAddress::local("pane");
     let socket = use_context_provider(crate::app::LivePortal::idle);
     use_hook(|| socket.select(Some(address.clone())));
     handle.set(Some(socket));
@@ -831,8 +831,8 @@ fn socket_transcript_root(handle: SocketHandle) -> Element {
 #[test]
 fn socket_transcript_renders_before_agent_events_and_while_the_reader_is_unavailable()
 -> Result<(), String> {
-    use portal_types::agents::{AgentEvent, DetailSession, PendingParts, Role};
-    use portal_types::live::{ConversationCursor, ConversationUpdate, ServerFrame};
+    use dogsled_contract::agents::{AgentEvent, DetailSession, PendingParts, Role};
+    use dogsled_contract::live::{ConversationCursor, ConversationUpdate, ServerFrame};
 
     let handle = SocketHandle::default();
     let mut dom = VirtualDom::new_with_props(socket_transcript_root, handle.clone());
@@ -898,9 +898,9 @@ fn socket_transcript_renders_before_agent_events_and_while_the_reader_is_unavail
 
 fn unknown_session_activity_root() -> Element {
     use_context_provider(crate::app::LivePortal::idle);
-    let session = use_signal(|| None::<portal_types::agents::DetailSession>);
+    let session = use_signal(|| None::<dogsled_contract::agents::DetailSession>);
     let live = crate::activity::use_live_activity(
-        portal_types::agents::AgentAddress::local("pane"),
+        dogsled_contract::agents::AgentAddress::local("pane"),
         session,
     );
     rsx! { "{live():?}" }
@@ -915,20 +915,20 @@ fn activity_without_a_known_session_stays_pending_without_browser_requests() {
     assert_eq!(dioxus_ssr::render(&dom), "Pending");
 }
 
-fn files_root(state: Option<portal_types::files::FilesState>) -> Element {
+fn files_root(state: Option<dogsled_contract::files::FilesState>) -> Element {
     rsx! { crate::files::Files { state } }
 }
 
-fn render_files(state: Option<portal_types::files::FilesState>) -> String {
+fn render_files(state: Option<dogsled_contract::files::FilesState>) -> String {
     let mut dom = VirtualDom::new_with_props(files_root, state);
     dom.rebuild_in_place();
     dioxus_ssr::render(&dom)
 }
 
-type DecisionsFixture = (bool, portal_types::autonomy::DecisionList);
+type DecisionsFixture = (bool, dogsled_contract::autonomy::DecisionList);
 
 fn decisions_root((autonomous, list): DecisionsFixture) -> Element {
-    use portal_types::agents::AgentAddress;
+    use dogsled_contract::agents::AgentAddress;
     rsx! {
         crate::decisions::Decisions {
             address: AgentAddress { host: "local".into(), pane: "lead".into() },
@@ -939,7 +939,7 @@ fn decisions_root((autonomous, list): DecisionsFixture) -> Element {
 
 #[test]
 fn decisions_show_newest_first_with_host_qualified_authors() {
-    use portal_types::autonomy::{DecisionList, DecisionSource, DecisionView};
+    use dogsled_contract::autonomy::{DecisionList, DecisionSource, DecisionView};
     let lead = DecisionView {
         id: "d1".into(),
         host: "local".into(),
@@ -974,7 +974,7 @@ fn decisions_show_newest_first_with_host_qualified_authors() {
     };
     // A host that did not answer hides nothing that the other hosts returned.
     let partial = DecisionList {
-        gaps: vec![portal_types::inbox::HostGap {
+        gaps: vec![dogsled_contract::inbox::HostGap {
             host: "momokaya-2".into(),
             error: "timeout".into(),
         }],
@@ -1003,8 +1003,8 @@ fn decisions_show_newest_first_with_host_qualified_authors() {
 
 #[test]
 fn decisions_distinguish_empty_switch_states_and_gaps() {
-    use portal_types::autonomy::DecisionList;
-    use portal_types::inbox::HostGap;
+    use dogsled_contract::autonomy::DecisionList;
+    use dogsled_contract::inbox::HostGap;
     for (on, gaps, expected) in [
         (
             false,
@@ -1061,7 +1061,7 @@ fn decisions_distinguish_empty_switch_states_and_gaps() {
 
 #[test]
 fn autonomy_fleet_switch_names_the_hosts_that_ignore_it() {
-    use portal_types::autonomy::AutonomyView;
+    use dogsled_contract::autonomy::AutonomyView;
     fn root(view: Option<AutonomyView>) -> Element {
         rsx! { crate::decisions::FleetAutonomySwitch { view, busy: false, on_change: move |_| {} } }
     }
@@ -1087,7 +1087,7 @@ fn autonomy_fleet_switch_names_the_hosts_that_ignore_it() {
 
 #[test]
 fn decisions_switch_reports_and_locks_inherited_modes() {
-    use portal_types::autonomy::AutonomyCause;
+    use dogsled_contract::autonomy::AutonomyCause;
     fn root((cause, worker): (Option<AutonomyCause>, bool)) -> Element {
         rsx! { crate::decisions::AgentAutonomySwitch { cause, worker, disabled: false, on_change: move |_| {} } }
     }
@@ -1151,25 +1151,28 @@ fn assert_accordion_has_no_inline_width(html: &str) {
     );
 }
 
-fn checkout(entries: Vec<portal_types::files::Entry>) -> portal_types::files::Files {
-    portal_types::files::Files {
+fn checkout(entries: Vec<dogsled_contract::files::Entry>) -> dogsled_contract::files::Files {
+    dogsled_contract::files::Files {
         root: "/repo".into(),
-        head: portal_types::files::Head::Branch("feat/files".into()),
+        head: dogsled_contract::files::Head::Branch("feat/files".into()),
         entries,
         captured_ms: 1234,
     }
 }
 
-fn file_entry(path: &[u8], change: portal_types::files::Change) -> portal_types::files::Entry {
-    portal_types::files::Entry {
-        path: portal_types::files::GitPath::new(path),
+fn file_entry(
+    path: &[u8],
+    change: dogsled_contract::files::Change,
+) -> dogsled_contract::files::Entry {
+    dogsled_contract::files::Entry {
+        path: dogsled_contract::files::GitPath::new(path),
         change,
     }
 }
 
 #[test]
 fn files_render_loading_clean_and_all_unavailable_states() {
-    use portal_types::files::FilesState;
+    use dogsled_contract::files::FilesState;
     for state in [None, Some(FilesState::Pending)] {
         let html = render_files(state.clone());
         assert!(
@@ -1204,7 +1207,7 @@ fn files_render_loading_clean_and_all_unavailable_states() {
 
 #[test]
 fn files_order_nonempty_groups_and_count_shared_paths_once() {
-    use portal_types::files::{Change, FilesState};
+    use dogsled_contract::files::{Change, FilesState};
     let shared = file_entry(
         b"both.rs",
         Change::Ordinary {
@@ -1248,7 +1251,7 @@ fn files_order_nonempty_groups_and_count_shared_paths_once() {
 
 #[test]
 fn stale_files_keep_the_last_groups_count_time_and_error() {
-    use portal_types::files::{Change, FilesState};
+    use dogsled_contract::files::{Change, FilesState};
     let state = FilesState::Stale {
         files: checkout(vec![file_entry(b"last.rs", Change::Untracked)]),
         error: "Git read failed".into(),
@@ -1264,13 +1267,13 @@ fn stale_files_keep_the_last_groups_count_time_and_error() {
     assert!(!html.contains("Working tree clean"), "{html}");
 }
 
-fn file_row_root(props: (portal_types::files::Entry, usize)) -> Element {
+fn file_row_root(props: (dogsled_contract::files::Entry, usize)) -> Element {
     rsx! { crate::files::FileRow { entry: props.0, stage: props.1 } }
 }
 
 #[test]
 fn file_rows_show_stage_codes_and_rename_paths_without_actions() {
-    use portal_types::files::{Change, GitPath};
+    use dogsled_contract::files::{Change, GitPath};
     for (change, stage, code, previous) in [
         (
             Change::Renamed {
@@ -1338,7 +1341,7 @@ fn file_rows_show_stage_codes_and_rename_paths_without_actions() {
 
 #[test]
 fn files_count_exact_paths_even_when_display_text_matches() {
-    use portal_types::files::{Change, FilesState};
+    use dogsled_contract::files::{Change, FilesState};
     let state = FilesState::Current(checkout(vec![
         file_entry(b"\xff", Change::Untracked),
         file_entry(b"\xfe", Change::Untracked),
@@ -1362,27 +1365,27 @@ fn worker_lead() -> crate::board::NavigationRow {
     }
 }
 
-fn worker_context(selected: Option<portal_types::agents::AgentAddress>) {
+fn worker_context(selected: Option<dogsled_contract::agents::AgentAddress>) {
     use_context_provider(|| Signal::new(selected));
     use_context_provider(|| Signal::new(None::<crate::app::InboxSelection>));
     use_context_provider(|| Signal::new(crate::app::LeadPanel::Chat));
 }
 
 fn lead_team(
-    members: Vec<portal_types::lead_work::TeamMember>,
-) -> portal_types::lead_work::LeadTeam {
-    portal_types::lead_work::LeadTeam {
+    members: Vec<dogsled_contract::lead_work::TeamMember>,
+) -> dogsled_contract::lead_work::LeadTeam {
+    dogsled_contract::lead_work::LeadTeam {
         lead_id: "lead-id".into(),
         host: "local".into(),
         pane: Some("lead".into()),
-        address: Some(portal_types::agents::AgentAddress::local("lead")),
+        address: Some(dogsled_contract::agents::AgentAddress::local("lead")),
         members,
         receipts: vec![],
     }
 }
 
-fn workers_root(team: portal_types::lead_work::LeadTeam) -> Element {
-    worker_context(Some(portal_types::agents::AgentAddress {
+fn workers_root(team: dogsled_contract::lead_work::LeadTeam) -> Element {
+    worker_context(Some(dogsled_contract::agents::AgentAddress {
         host: "peer".into(),
         pane: "active".into(),
     }));
@@ -1431,7 +1434,7 @@ fn team_groups_workers_by_state_and_keeps_status_only_jobs() -> Result<(), serde
     let job = serde_json::from_value(
         serde_json::json!({"host":"peer","pane":"job","agent":"dogsled-job","state":"idle"}),
     )?;
-    let board = portal_types::BoardView {
+    let board = dogsled_contract::BoardView {
         hosts: vec![],
         repos: vec![],
         generated_ms: 0,
@@ -1440,7 +1443,7 @@ fn team_groups_workers_by_state_and_keeps_status_only_jobs() -> Result<(), serde
         crate::board::status_only(
             &board,
             &[job],
-            &portal_types::agents::AgentAddress {
+            &dogsled_contract::agents::AgentAddress {
                 host: "peer".into(),
                 pane: "job".into()
             }
@@ -1458,10 +1461,10 @@ fn worker_sidebar_root(group: crate::board::NavigationRepo) -> Element {
 #[test]
 fn sidebar_draws_leads_only_and_groups_repository_free_leads_under_other()
 -> Result<(), serde_json::Error> {
-    let board = portal_types::BoardView {
+    let board = dogsled_contract::BoardView {
         hosts: vec![],
         generated_ms: 0,
-        repos: vec![portal_types::RepoGroup {
+        repos: vec![dogsled_contract::RepoGroup {
             repository: None,
             todos: vec![],
             rows: serde_json::from_value(serde_json::json!([
@@ -1505,27 +1508,29 @@ fn sidebar_draws_leads_only_and_groups_repository_free_leads_under_other()
 #[test]
 fn a_lead_row_draws_its_ending_glyph_and_a_waiting_lead_one_pip_per_member()
 -> Result<(), serde_json::Error> {
-    use portal_types::agents::EndTurnKind;
-    let empty = portal_types::BoardView {
+    use dogsled_contract::agents::EndTurnKind;
+    let empty = dogsled_contract::BoardView {
         hosts: vec![],
         generated_ms: 0,
         repos: vec![],
     };
-    let agents: Vec<portal_types::agents::AgentView> = serde_json::from_value(serde_json::json!([
-        {"host":"local","pane":"ask","name":"Asking lead","state":"idle","repository":"o/r","ending":"ask"},
-        {"host":"local","pane":"wait","name":"Waiting lead","state":"idle","repository":"o/r","ending":"waiting"},
-        {"host":"local","pane":"done","name":"Done lead","state":"idle","repository":"o/r","ending":"done"},
-        {"host":"local","pane":"plain","name":"Replying lead","state":"idle","repository":"o/r","ending":"reply"},
-        {"host":"local","pane":"w1","state":"working","launch":"confirmed"},
-        {"host":"local","pane":"w2","state":"idle","launch":"confirmed"}
-    ]))?;
+    let agents: Vec<dogsled_contract::agents::AgentView> = serde_json::from_value(
+        serde_json::json!([
+            {"host":"local","pane":"ask","name":"Asking lead","state":"idle","repository":"o/r","ending":"ask"},
+            {"host":"local","pane":"wait","name":"Waiting lead","state":"idle","repository":"o/r","ending":"waiting"},
+            {"host":"local","pane":"done","name":"Done lead","state":"idle","repository":"o/r","ending":"done"},
+            {"host":"local","pane":"plain","name":"Replying lead","state":"idle","repository":"o/r","ending":"reply"},
+            {"host":"local","pane":"w1","state":"working","launch":"confirmed"},
+            {"host":"local","pane":"w2","state":"idle","launch":"confirmed"}
+        ]),
+    )?;
     let mut team = lead_team(serde_json::from_value(serde_json::json!([
         {"item_id":"1","kind":"agent","name":"Runs","state":"working","address":{"host":"local","pane":"w1"}},
         {"item_id":"2","kind":"agent","name":"Asks","state":"working","address":{"host":"local","pane":"w2"}},
         {"item_id":"3","kind":"agent","name":"Finished","state":"done"},
         {"item_id":"4","kind":"agent","name":"Dropped","state":"dropped"}
     ]))?);
-    team.address = Some(portal_types::agents::AgentAddress::local("wait"));
+    team.address = Some(dogsled_contract::agents::AgentAddress::local("wait"));
     let inbox = vec![crate::app::InboxItem {
         selection: crate::app::InboxSelection {
             host: "local".into(),
@@ -1708,7 +1713,7 @@ fn each_agent_keeps_its_draft_and_up_recalls_the_latest_message() {
 }
 
 fn unreadable_inbox_root() -> Element {
-    use_context_provider(|| Signal::new(None::<portal_types::agents::AgentAddress>));
+    use_context_provider(|| Signal::new(None::<dogsled_contract::agents::AgentAddress>));
     use_context_provider(|| Signal::new(None::<crate::app::InboxSelection>));
     use_context_provider(|| Signal::new(crate::app::LeadPanel::Chat));
     rsx! {
@@ -1837,7 +1842,7 @@ fn attached_composer_shows_preview_removal_and_disabled_controls() {
 }
 
 fn question_card_root(waiting: Vec<crate::board::WaitingAgent>) -> Element {
-    use_context_provider(|| Signal::new(None::<portal_types::agents::AgentAddress>));
+    use_context_provider(|| Signal::new(None::<dogsled_contract::agents::AgentAddress>));
     use_context_provider(|| Signal::new(None::<crate::app::InboxSelection>));
     use_context_provider(|| Signal::new(crate::app::LeadPanel::Chat));
     rsx! {
@@ -1850,14 +1855,16 @@ fn question_card_root(waiting: Vec<crate::board::WaitingAgent>) -> Element {
 /// The owner removed the Answer button on 2026-12-02: the card is the control that opens the form.
 #[test]
 fn a_question_card_opens_its_form_and_has_no_button_of_its_own() -> Result<(), serde_json::Error> {
-    let empty = portal_types::BoardView {
+    let empty = dogsled_contract::BoardView {
         hosts: vec![],
         generated_ms: 0,
         repos: vec![],
     };
-    let agents: Vec<portal_types::agents::AgentView> = serde_json::from_value(serde_json::json!([
-        {"host":"local","pane":"ask","name":"Asking lead","state":"idle","repository":"o/r","ending":"ask"}
-    ]))?;
+    let agents: Vec<dogsled_contract::agents::AgentView> = serde_json::from_value(
+        serde_json::json!([
+            {"host":"local","pane":"ask","name":"Asking lead","state":"idle","repository":"o/r","ending":"ask"}
+        ]),
+    )?;
     let inbox = vec![crate::app::InboxItem {
         selection: crate::app::InboxSelection {
             host: "local".into(),
@@ -1910,7 +1917,7 @@ fn message_keeps_text_and_appends_only_attached_references() {
 }
 
 fn review_root(props: (u32, u32, bool)) -> Element {
-    use portal_types::reviews::{Annotation, Review, Revision};
+    use dogsled_contract::reviews::{Annotation, Review, Revision};
     let width = use_signal(|| props.1);
     use_context_provider(|| crate::app::ConsoleWidth(width));
     let initial = Review {
@@ -1948,7 +1955,7 @@ fn review_root(props: (u32, u32, bool)) -> Element {
 }
 
 fn question_root() -> Element {
-    use portal_types::questions::{Pending, QuestionSet};
+    use dogsled_contract::questions::{Pending, QuestionSet};
     let questions: QuestionSet = match serde_json::from_value(serde_json::json!({
         "title": "Choose the renderer", "questions": [
             {"id": "ui", "type": "single", "question": "Which renderer?", "recommended": "Dioxus",
@@ -1976,7 +1983,7 @@ fn question_root() -> Element {
 type SignalHandle = std::rc::Rc<std::cell::Cell<Option<Signal<String>>>>;
 
 fn switching_question_root(handle: SignalHandle) -> Element {
-    use portal_types::questions::{Pending, QuestionSet};
+    use dogsled_contract::questions::{Pending, QuestionSet};
     let id = use_signal(|| "first".to_owned());
     handle.set(Some(id));
     let questions: QuestionSet = match serde_json::from_value(serde_json::json!({
@@ -2146,7 +2153,9 @@ fn assert_badge_class(html: &str, part: &str) {
 }
 
 fn todos_root() -> Element {
-    use portal_types::{TodoChildView, TodoItemView, TodoSectionView, TodoStatusView, TodoView};
+    use dogsled_contract::{
+        TodoChildView, TodoItemView, TodoSectionView, TodoStatusView, TodoView,
+    };
     let item = |status, text: &str| TodoItemView {
         status,
         text: text.to_owned(),
@@ -2224,10 +2233,10 @@ fn empty_todos_use_muted_column_copy_without_sections() {
 
 fn history_turn(
     id: &str,
-    role: portal_types::agents::Role,
+    role: dogsled_contract::agents::Role,
     text: &str,
-) -> portal_types::agents::Turn {
-    use portal_types::agents::{Source, Turn};
+) -> dogsled_contract::agents::Turn {
+    use dogsled_contract::agents::{Source, Turn};
     Turn {
         id: id.into(),
         role,
@@ -2243,8 +2252,8 @@ fn history_turn(
     }
 }
 
-fn history(turns: Vec<portal_types::agents::Turn>) -> portal_types::agents::Conversation {
-    portal_types::agents::Conversation {
+fn history(turns: Vec<dogsled_contract::agents::Turn>) -> dogsled_contract::agents::Conversation {
+    dogsled_contract::agents::Conversation {
         pane: "pane".into(),
         session: "session".into(),
         turns,
@@ -2252,13 +2261,13 @@ fn history(turns: Vec<portal_types::agents::Turn>) -> portal_types::agents::Conv
     }
 }
 
-fn timeline_root(snapshot: portal_types::agents::Conversation) -> Element {
+fn timeline_root(snapshot: dogsled_contract::agents::Conversation) -> Element {
     rsx! { crate::agent_view::Conversation { snapshot: Some(std::rc::Rc::new(snapshot)), loading: false, assistant: "Selected assistant", live: crate::activity::Live::Pending } }
 }
 
 #[test]
 fn a_long_history_opens_with_its_newest_records_and_offers_the_earlier_ones() {
-    use portal_types::agents::Role;
+    use dogsled_contract::agents::Role;
     let turns = (0..200)
         .flat_map(|index| {
             [
@@ -2284,7 +2293,7 @@ fn a_long_history_opens_with_its_newest_records_and_offers_the_earlier_ones() {
     assert!(!html.contains("Earlier history was not returned"), "{html}");
 }
 
-fn render_timeline(snapshot: portal_types::agents::Conversation) -> String {
+fn render_timeline(snapshot: dogsled_contract::agents::Conversation) -> String {
     let mut dom = VirtualDom::new_with_props(timeline_root, snapshot);
     dom.rebuild_in_place();
     dioxus_ssr::render(&dom)
@@ -2292,7 +2301,7 @@ fn render_timeline(snapshot: portal_types::agents::Conversation) -> String {
 
 #[test]
 fn timeline_attributes_native_input_assistant_deliveries_and_extension_context() {
-    use portal_types::agents::{Role, Source};
+    use dogsled_contract::agents::{Role, Source};
     let owner = history_turn("owner", Role::User, "Owner input.");
     let mut assistant = history_turn("reply", Role::Assistant, "**Actual** reply.");
     assistant.source = Source::Harness {
@@ -2334,7 +2343,7 @@ fn timeline_attributes_native_input_assistant_deliveries_and_extension_context()
 
 #[test]
 fn missing_metadata_stays_missing_and_markdown_keeps_scrollable_code_and_tables() {
-    use portal_types::agents::Role;
+    use dogsled_contract::agents::Role;
     let html = render_timeline(history(vec![history_turn(
         "missing",
         Role::Assistant,
@@ -2357,7 +2366,7 @@ fn missing_metadata_stays_missing_and_markdown_keeps_scrollable_code_and_tables(
 
 #[test]
 fn timestamp_semantics_preserve_the_platform_boundary_and_do_not_claim_response_completion() {
-    use portal_types::agents::{Role, Source, TimeMeaning, Timestamp};
+    use dogsled_contract::agents::{Role, Source, TimeMeaning, Timestamp};
     let cases = [
         (
             "request",
@@ -2422,9 +2431,9 @@ fn timestamp_semantics_preserve_the_platform_boundary_and_do_not_claim_response_
 fn tool_turn(
     id: &str,
     name: Option<&str>,
-    status: portal_types::agents::ToolStatus,
-) -> portal_types::agents::Turn {
-    use portal_types::agents::{Role, ToolSummary};
+    status: dogsled_contract::agents::ToolStatus,
+) -> dogsled_contract::agents::Turn {
+    use dogsled_contract::agents::{Role, ToolSummary};
     let mut turn = history_turn(id, Role::Tool, "Do not render raw tool text or reasoning.");
     turn.tool = Some(ToolSummary {
         call: None,
@@ -2439,7 +2448,7 @@ fn tool_turn(
 
 #[test]
 fn dogsled_job_launch_shows_argv_and_placement_without_claiming_the_job_finished() {
-    use portal_types::agents::ToolStatus;
+    use dogsled_contract::agents::ToolStatus;
     let name = "mcp__dogsled__run";
     let mut turn = tool_turn("launch", Some(name), ToolStatus::Completed);
     let tool = turn.tool.as_mut().expect("tool");
@@ -2465,7 +2474,7 @@ fn dogsled_job_launch_shows_argv_and_placement_without_claiming_the_job_finished
 
 #[test]
 fn decisions_timeline_names_the_record_and_does_not_claim_failure_was_recorded() {
-    use portal_types::agents::ToolStatus;
+    use dogsled_contract::agents::ToolStatus;
     let name = "mcp__dogsled__decide";
     for (status, recorded) in [(ToolStatus::Completed, true), (ToolStatus::Error, false)] {
         let mut turn = tool_turn("decide", Some(name), status);
@@ -2481,7 +2490,7 @@ fn decisions_timeline_names_the_record_and_does_not_claim_failure_was_recorded()
 
 #[test]
 fn dogsled_truncated_call_and_error_keep_the_recorded_evidence() {
-    use portal_types::agents::ToolStatus;
+    use dogsled_contract::agents::ToolStatus;
     let mut turn = tool_turn("launch", Some("mcp__dogsled__run"), ToolStatus::Error);
     let tool = turn.tool.as_mut().expect("tool");
     tool.call = Some("mcp__dogsled__run {truncated".into());
@@ -2495,7 +2504,7 @@ fn dogsled_truncated_call_and_error_keep_the_recorded_evidence() {
 
 #[test]
 fn tools_render_individually_in_recorded_order_with_name_fallbacks_and_outcomes() {
-    use portal_types::agents::{Role, ToolStatus};
+    use dogsled_contract::agents::{Role, ToolStatus};
     let html = render_timeline(history(vec![
         tool_turn("read", Some("read"), ToolStatus::Completed),
         tool_turn("bash", Some("bash"), ToolStatus::Error),
@@ -2534,7 +2543,7 @@ fn tools_render_individually_in_recorded_order_with_name_fallbacks_and_outcomes(
 
 #[test]
 fn thinking_and_tool_payloads_keep_markdown_calls_output_tails_and_errors() {
-    use portal_types::agents::{Role, ToolStatus, ToolSummary};
+    use dogsled_contract::agents::{Role, ToolStatus, ToolSummary};
     let mut tool = tool_turn("call", Some("bash"), ToolStatus::Error);
     tool.tool = Some(ToolSummary {
         call_id: "call".into(),
@@ -2575,8 +2584,8 @@ fn thinking_and_tool_payloads_keep_markdown_calls_output_tails_and_errors() {
     assert!(css.contains("overflow-wrap: anywhere"));
 }
 
-fn worked_history(timed: bool) -> portal_types::agents::Conversation {
-    use portal_types::agents::{Role, TimeMeaning, Timestamp, ToolStatus};
+fn worked_history(timed: bool) -> dogsled_contract::agents::Conversation {
+    use dogsled_contract::agents::{Role, TimeMeaning, Timestamp, ToolStatus};
     let mut turns = vec![
         history_turn("input", Role::User, "Please check."),
         history_turn("thought", Role::Thinking, "Checking."),
@@ -2637,7 +2646,7 @@ fn finished_turn_work_folds_between_messages_with_counts_and_only_recorded_time_
 
 #[test]
 fn worked_span_uses_the_latest_record_time_even_when_the_final_reply_time_is_earlier() {
-    use portal_types::agents::{TimeMeaning, Timestamp};
+    use dogsled_contract::agents::{TimeMeaning, Timestamp};
     let mut snapshot = worked_history(true);
     snapshot.turns[2].timestamp = Some(Timestamp {
         ms: 12_000,
@@ -2652,9 +2661,9 @@ fn worked_span_uses_the_latest_record_time_even_when_the_final_reply_time_is_ear
     assert!(!html.contains("Worked for 6s"), "{html}");
 }
 
-fn nudge(id: &str, text: &str) -> portal_types::agents::Turn {
-    let mut turn = history_turn(id, portal_types::agents::Role::Context, text);
-    turn.source = portal_types::agents::Source::Dogsled {
+fn nudge(id: &str, text: &str) -> dogsled_contract::agents::Turn {
+    let mut turn = history_turn(id, dogsled_contract::agents::Role::Context, text);
+    turn.source = dogsled_contract::agents::Source::Dogsled {
         sender: "dogsled".into(),
         delivery_kind: "check-in".into(),
     };
@@ -2663,7 +2672,7 @@ fn nudge(id: &str, text: &str) -> portal_types::agents::Turn {
 
 #[test]
 fn an_end_turn_message_stays_the_reply_and_later_check_ins_fold_without_the_answers() {
-    use portal_types::agents::{EndTurnKind, Role, ToolStatus};
+    use dogsled_contract::agents::{EndTurnKind, Role, ToolStatus};
     let mut ended = tool_turn("end", Some("end_turn"), ToolStatus::Completed);
     ended.text = "The real answer.".into();
     ended.end_turn = Some(EndTurnKind::Done);
@@ -2702,7 +2711,7 @@ fn an_end_turn_message_stays_the_reply_and_later_check_ins_fold_without_the_answ
 
 #[test]
 fn text_written_after_an_end_turn_reply_folds_instead_of_repeating_it() {
-    use portal_types::agents::{EndTurnKind, Role, ToolStatus};
+    use dogsled_contract::agents::{EndTurnKind, Role, ToolStatus};
     let mut ended = tool_turn("end", Some("end_turn"), ToolStatus::Completed);
     ended.text = "The real answer.".into();
     ended.end_turn = Some(EndTurnKind::Reply);
@@ -2729,7 +2738,7 @@ fn text_written_after_an_end_turn_reply_folds_instead_of_repeating_it() {
 
 #[test]
 fn without_end_turn_every_answer_stays_shown_and_check_ins_fold_with_work() {
-    use portal_types::agents::{Role, ToolStatus};
+    use dogsled_contract::agents::{Role, ToolStatus};
     let html = render_timeline(history(vec![
         history_turn("input", Role::User, "Please check."),
         tool_turn("call", Some("read"), ToolStatus::Completed),
@@ -2755,13 +2764,16 @@ fn without_end_turn_every_answer_stays_shown_and_check_ins_fold_with_work() {
 }
 
 fn live_timeline_root(
-    props: (portal_types::agents::Conversation, crate::activity::Live),
+    props: (
+        dogsled_contract::agents::Conversation,
+        crate::activity::Live,
+    ),
 ) -> Element {
     rsx! { crate::agent_view::Conversation { snapshot: Some(std::rc::Rc::new(props.0)), loading: false, assistant: "Assistant", live: props.1, coarse: "working" } }
 }
 
 fn render_live_timeline(
-    snapshot: portal_types::agents::Conversation,
+    snapshot: dogsled_contract::agents::Conversation,
     live: crate::activity::Live,
 ) -> String {
     let mut dom = VirtualDom::new_with_props(live_timeline_root, (snapshot, live));
@@ -2772,7 +2784,7 @@ fn render_live_timeline(
 #[test]
 fn newest_active_turn_stays_open_and_live_thought_and_calls_are_at_the_edge() {
     use crate::activity::Live;
-    use portal_types::agents::{ActiveTool, LivePhase, LiveState};
+    use dogsled_contract::agents::{ActiveTool, LivePhase, LiveState};
     let state = Live::Detail(LiveState {
         phase: LivePhase::ToolRunning,
         reasoning: Some("Newest **live** thought.".into()),
@@ -2820,12 +2832,19 @@ fn newest_active_turn_stays_open_and_live_thought_and_calls_are_at_the_edge() {
 }
 
 type StreamHandle = std::rc::Rc<
-    std::cell::Cell<Option<Signal<(portal_types::agents::Conversation, crate::activity::Live)>>>,
+    std::cell::Cell<
+        Option<
+            Signal<(
+                dogsled_contract::agents::Conversation,
+                crate::activity::Live,
+            )>,
+        >,
+    >,
 >;
 
 fn changing_stream_root(handle: StreamHandle) -> Element {
     use crate::activity::Live;
-    use portal_types::agents::{LivePhase, LiveState};
+    use dogsled_contract::agents::{LivePhase, LiveState};
     let stream = use_signal(|| {
         (
             worked_history(true),
@@ -2845,7 +2864,7 @@ fn changing_stream_root(handle: StreamHandle) -> Element {
 fn message_end_removes_live_copy_and_transcript_supplies_the_finished_thought()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::activity::Live;
-    use portal_types::agents::{LivePhase, LiveState, Role};
+    use dogsled_contract::agents::{LivePhase, LiveState, Role};
     let handle = StreamHandle::default();
     let mut dom = VirtualDom::new_with_props(changing_stream_root, handle.clone());
     dom.rebuild_in_place();
@@ -2941,7 +2960,7 @@ fn follow_root(props: (FollowProbe, FollowHandle)) -> Element {
 fn live_updates_follow_the_growing_edge_but_do_not_pull_the_owner_out_of_history()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::activity::Live;
-    use portal_types::agents::{LivePhase, LiveState};
+    use dogsled_contract::agents::{LivePhase, LiveState};
     let handle = FollowHandle::default();
     let probe = FollowProbe::default();
     probe.height.set(100.0);
@@ -3012,9 +3031,11 @@ fn loading_history_does_not_wait_for_agent_metadata_or_claim_an_empty_conversati
 }
 
 type HistoryHandle =
-    std::rc::Rc<std::cell::Cell<Option<Signal<portal_types::agents::Conversation>>>>;
+    std::rc::Rc<std::cell::Cell<Option<Signal<dogsled_contract::agents::Conversation>>>>;
 
-fn changing_history_root(props: (portal_types::agents::Conversation, HistoryHandle)) -> Element {
+fn changing_history_root(
+    props: (dogsled_contract::agents::Conversation, HistoryHandle),
+) -> Element {
     let snapshot = use_signal(|| props.0);
     props.1.set(Some(snapshot));
     rsx! { crate::agent_view::Conversation { snapshot: Some(std::rc::Rc::new(snapshot())), loading: false, assistant: "Assistant", live: crate::activity::Live::Pending } }
@@ -3052,7 +3073,7 @@ fn record_scopes(
 #[test]
 fn stable_native_and_offset_keys_preserve_mounted_records_across_history_changes()
 -> Result<(), Box<dyn std::error::Error>> {
-    use portal_types::agents::{Role, ToolStatus};
+    use dogsled_contract::agents::{Role, ToolStatus};
     let handle = HistoryHandle::default();
     let initial = history(vec![
         history_turn("native-reply", Role::Assistant, "Kept reply."),
@@ -3115,7 +3136,7 @@ fn render_activity(
 
 fn counted_activity_root() -> Element {
     use crate::activity::Live;
-    use portal_types::agents::{ActiveTool, LivePhase, LiveState};
+    use dogsled_contract::agents::{ActiveTool, LivePhase, LiveState};
     let live = Live::Detail(LiveState {
         phase: LivePhase::ToolRunning,
         reasoning: Some("Still checking.".into()),
@@ -3154,7 +3175,7 @@ fn footer_keeps_phase_elapsed_and_current_turn_counts_without_counting_a_call_tw
 #[test]
 fn every_live_phase_uses_only_actual_detail_and_names_all_active_tools() {
     use crate::activity::Live;
-    use portal_types::agents::{ActiveTool, LivePhase, LiveState};
+    use dogsled_contract::agents::{ActiveTool, LivePhase, LiveState};
     for (phase, expected) in [
         (LivePhase::Idle, "Idle"),
         (LivePhase::Working, "Working…"),
@@ -3197,7 +3218,7 @@ fn every_live_phase_uses_only_actual_detail_and_names_all_active_tools() {
 #[test]
 fn blocked_pending_requests_and_agent_disconnection_take_priority_over_live_detail() {
     use crate::activity::Live;
-    use portal_types::agents::{LivePhase, LiveState};
+    use dogsled_contract::agents::{LivePhase, LiveState};
     let live = Live::Detail(LiveState {
         reasoning: None,
         phase: LivePhase::Thinking,
@@ -3224,7 +3245,7 @@ fn blocked_pending_requests_and_agent_disconnection_take_priority_over_live_deta
 #[test]
 fn every_gap_and_pending_falls_back_to_coarse_state_without_claiming_completion() {
     use crate::activity::{Gap, Live};
-    use portal_types::agents::UnavailableReason;
+    use dogsled_contract::agents::UnavailableReason;
     let mut values = vec![
         Live::Pending,
         Live::Unavailable(Gap::Disconnected),
@@ -3272,7 +3293,7 @@ fn every_gap_and_pending_falls_back_to_coarse_state_without_claiming_completion(
 fn telemetry_loss_and_session_mismatch_remove_detail_but_keep_the_history_and_working_state()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::activity::{Gap, Live};
-    use portal_types::agents::{LivePhase, LiveState, Role};
+    use dogsled_contract::agents::{LivePhase, LiveState, Role};
     type LiveHandle = std::rc::Rc<std::cell::Cell<Option<Signal<Live>>>>;
     fn live_root(handle: LiveHandle) -> Element {
         let live = use_signal(|| {
@@ -3298,7 +3319,7 @@ fn telemetry_loss_and_session_mismatch_remove_detail_but_keep_the_history_and_wo
     for gap in [
         Gap::Disconnected,
         Gap::SessionMismatch,
-        Gap::Server(portal_types::agents::UnavailableReason::Expired),
+        Gap::Server(dogsled_contract::agents::UnavailableReason::Expired),
     ] {
         dom.in_runtime(|| signal.set(Live::Unavailable(gap)));
         dom.render_immediate_to_vec();

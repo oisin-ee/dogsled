@@ -16,6 +16,9 @@
     "directory": "packages/oisinpi"
   },
   "type": "module",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/"
+  },
   "dependencies": {
     "@oisin-ee/pi-guardrails": "workspace:*",
     "@oisin-ee/pi-prewalk": "workspace:*",

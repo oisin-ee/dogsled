@@ -189,7 +189,7 @@ pub struct EndTurnArgs {
     /// owner), `blocked` (you cannot continue), `waiting` (for your own open children), or
     /// `reply` (anything else).
     #[schemars(schema_with = "end_turn_kind")]
-    pub kind: portal_types::agents::EndTurnKind,
+    pub kind: dogsled_contract::agents::EndTurnKind,
     /// Your whole final reply, in Markdown. It is what your owner reads for this turn.
     pub message: String,
     /// `ask` only, and required there: the form your owner answers on the portal. It has
@@ -197,7 +197,7 @@ pub struct EndTurnArgs {
     /// question, options?, recommended?, media?}]}`. The answer comes to your inbox.
     #[serde(default)]
     #[schemars(schema_with = "questions_form")]
-    pub questions: Option<portal_types::questions::QuestionSet>,
+    pub questions: Option<dogsled_contract::questions::QuestionSet>,
 }
 
 /// The interview form, so a model writes the same shape for both tools.
@@ -230,7 +230,7 @@ fn questions_form(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
 }
 
 fn end_turn_kind(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-    let kinds: Vec<&str> = portal_types::agents::EndTurnKind::ALL
+    let kinds: Vec<&str> = dogsled_contract::agents::EndTurnKind::ALL
         .iter()
         .map(|kind| kind.as_str())
         .collect();
@@ -760,7 +760,7 @@ impl Server {
         description = "Record a decision you made without your owner: what you chose and why. Use it for each open question you settle yourself."
     )]
     async fn decide(&self, Parameters(args): Parameters<DecideArgs>) -> Result<String, String> {
-        use portal_types::autonomy::{DecideBody, DecisionSource};
+        use dogsled_contract::autonomy::{DecideBody, DecisionSource};
         self.call(move |fleet| {
             let body = DecideBody {
                 title: args.title,

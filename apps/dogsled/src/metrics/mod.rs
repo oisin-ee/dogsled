@@ -7,7 +7,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-use portal_types::metrics::{MetricsReport, RunGroup, ToolGroup, Window};
+use dogsled_contract::metrics::{MetricsReport, RunGroup, ToolGroup, Window};
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;

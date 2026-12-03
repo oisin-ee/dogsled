@@ -4,8 +4,8 @@ use std::io::Write as _;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use portal_types::questions::AskBody;
-use portal_types::reviews::{DecisionEvent, SubmitBody};
+use dogsled_contract::questions::AskBody;
+use dogsled_contract::reviews::{DecisionEvent, SubmitBody};
 use tokio::sync::watch;
 
 use crate::cli::Command;
@@ -238,8 +238,8 @@ mod tests {
 
     /// The serving process stamps its own release on what it streams.
     fn stamped(
-        snapshot: Option<portal_types::PortalSnapshot>,
-    ) -> Option<portal_types::PortalSnapshot> {
+        snapshot: Option<dogsled_contract::PortalSnapshot>,
+    ) -> Option<dogsled_contract::PortalSnapshot> {
         snapshot.map(|mut snapshot| {
             env!("CARGO_PKG_VERSION").clone_into(&mut snapshot.dogsled);
             snapshot
@@ -259,7 +259,7 @@ mod tests {
             &[],
             7,
         );
-        let agents: Vec<portal_types::agents::AgentView> =
+        let agents: Vec<dogsled_contract::agents::AgentView> =
             serde_json::from_value(serde_json::json!([
                 {"host": "local", "pane": "pane", "state": "idle"}
             ]))?;
@@ -295,13 +295,13 @@ mod tests {
                 .expect("port number");
             let client = tokio::spawn(async move {
                 use super::super::live::tests as live;
-                use portal_types::live::ServerFrame;
+                use dogsled_contract::live::ServerFrame;
                 let mut socket = live::connect(port, &format!("http://localhost:{port}"))
                     .await
                     .unwrap();
                 while let Some(frame) = live::read(&mut socket).await {
                     if let ServerFrame::Portal {
-                        event: portal_types::PortalEvent::Snapshot(snapshot),
+                        event: dogsled_contract::PortalEvent::Snapshot(snapshot),
                     } = frame
                     {
                         events.send(*snapshot).expect("report publication");

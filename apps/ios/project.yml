@@ -1,0 +1,88 @@
+name: Dogsled
+include:
+  - path: ../../.config/momokaya/ios/base.yml
+    relativePaths: false
+options:
+  deploymentTarget:
+    iOS: "26.0"
+packages:
+  supabase-swift:
+    url: https://github.com/supabase/supabase-swift
+    exactVersion: 2.55.3
+  DogsledCore:
+    path: Packages/DogsledCore
+  AppTypes:
+    path: Generated/types/app
+  Inject:
+    url: https://github.com/krzysztofzablocki/Inject
+    exactVersion: 1.6.0
+  InjectionLite:
+    url: https://github.com/johnno1962/InjectionLite
+    exactVersion: 3.0.2
+configFiles:
+  Debug: Config/Debug.xcconfig
+  Release: Config/Release.xcconfig
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: 1
+    CODE_SIGN_IDENTITY[sdk=iphonesimulator*]: "-"
+targetTemplates:
+  app:
+    templates: [momokaya-app]
+    sources:
+      - path: Sources
+      # Style Dictionary writes the brand colors and metrics
+      # (`moon run brand:tokens`).
+      - path: ../../brand/generated/ios
+        group: Brand
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ee.dogsled.ios
+        INFOPLIST_FILE: Info.plist
+      configs:
+        Release:
+          CODE_SIGN_ENTITLEMENTS: Config/Release.entitlements
+    dependencies:
+      - package: supabase-swift
+        product: Supabase
+      - package: DogsledCore
+      - package: AppTypes
+        product: app
+      - package: Inject
+targets:
+  Dogsled:
+    templates: [app]
+  DogsledHot:
+    templates: [app, momokaya-hot]
+    dependencies:
+      - package: InjectionLite
+  DogsledTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - package: DogsledCore
+      - package: AppTypes
+        product: app
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ee.dogsled.ios.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  DogsledTests:
+    build:
+      targets:
+        DogsledTests: [test]
+    test:
+      config: Debug
+      targets:
+        - DogsledTests
+  Dogsled:
+    build:
+      targets:
+        Dogsled: all
+  DogsledHot:
+    build:
+      targets:
+        DogsledHot: all

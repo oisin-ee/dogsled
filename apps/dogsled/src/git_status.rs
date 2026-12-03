@@ -2,7 +2,7 @@
 
 use crate::error::{Error, Result};
 use crate::shell::Shell;
-use portal_types::files::{Change, Entry, Files, FilesState, GitPath, Head};
+use dogsled_contract::files::{Change, Entry, Files, FilesState, GitPath, Head};
 use std::time::Duration;
 
 const STATUS_LIMIT: usize = 1024 * 1024;
@@ -438,7 +438,7 @@ mod tests {
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].path.text, entries[1].path.text);
         assert_ne!(entries[0].path, entries[1].path);
-        assert_eq!(portal_types::files::by_stage(&entries).paths, 2);
+        assert_eq!(dogsled_contract::files::by_stage(&entries).paths, 2);
         assert!(
             entries
                 .iter()

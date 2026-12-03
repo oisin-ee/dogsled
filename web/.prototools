@@ -1,0 +1,9 @@
+# The old portal bundles with dx 0.7.10, which must equal the `dioxus` version
+# of web/Cargo.toml. Proto merges this file over the root .prototools, so a `dx`
+# run in this folder uses 0.7.10. Unit S7 deletes web/ and this file.
+dx = "0.7.10"
+
+[settings]
+# CI installs only the root pins (`proto install`); the first `dx` in this
+# folder installs 0.7.10.
+auto-install = true
