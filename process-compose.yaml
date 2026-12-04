@@ -57,7 +57,7 @@ processes:
   # Herdr, then `dogsled serve`, then `dogsled web` with its gateway entrance.
   # Its ledger, policy, HOME and Herdr live in DOGSLED_DEV_SERVE; nothing of
   # the operator's Dogsled or Herdr is read or written. The binary embeds
-  # both portal bundles, so it builds after them.
+  # the shell bundle, so it builds after web:build.
   dogsled-build:
     command: moon run dev-dogsled
     shutdown:

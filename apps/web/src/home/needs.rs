@@ -1,5 +1,5 @@
 //! Needs you: the items that wait on the owner, one card per lead, at the top of the
-//! list (`web/src/app.rs` `NeedsYou`). A card has one primary action: it opens its first
+//! list. A card has one primary action: it opens its first
 //! item's typed destination. Each later item is its own link.
 use dioxus::prelude::*;
 

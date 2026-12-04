@@ -6,7 +6,7 @@ Keep application state, credentials, and API policy in crates/dogsled-core. Shel
 
 Use typed endpoint replies and the error model in [ADR 0001](docs/adr/0001-typed-errors-and-region-state.md). Preserve common and declared error cases through generated shell types. Match these cases exhaustively in each shell. Keep error copy and recovery actions in the core.
 
-The web shell in `apps/web` is Dioxus. It calls the core directly in Rust, without generated bindings. Read `apps/web/README.md` before you change it.
+Both portal listeners serve the Dioxus shell in `apps/web`. Before building the `dogsled` binary with Cargo, run `moon run workspace:portal-bundles`. It calls the core directly in Rust, without generated bindings. Read `apps/web/README.md` before you change it.
 
 Use `moon run dev` for the supervised development stack. Use `moon run e2e:web` for the isolated Maestro flows in `apps/e2e/src`. Stop every process and container you start. Do not stop another checkout’s stack. Use `moon run dev-reset` only when you intend to delete this checkout’s stack data.
 

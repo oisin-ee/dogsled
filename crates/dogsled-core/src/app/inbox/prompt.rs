@@ -57,8 +57,7 @@ const PANEL_KEYS: &[(&str, &str, Option<&str>)] = &[
     ("down", "↓", Some("Arrow down")),
 ];
 
-/// The agent's terminal state: the inventory's, updated by the selected agent's newest event
-/// as the console merges them (`web/src/agent_view.rs:474–488`).
+/// The agent's terminal state: the inventory's, updated by the selected agent's newest event.
 pub(super) struct Terminal {
     pub(super) blocked: bool,
     pub(super) prompt: Option<BlockedPrompt>,
@@ -175,7 +174,7 @@ pub(super) struct Prompt {
     /// Moves on each event that changes the screen of a blocked agent.
     pub(super) trigger: u64,
     /// The trigger when the agent was followed: no event has asked for its screen while they
-    /// are equal (`web/src/agent_view.rs:629–631`).
+    /// are equal.
     pub(super) followed_at: u64,
     pub(super) issued: Option<Issued>,
     pub(super) screen: Option<Shown>,

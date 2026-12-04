@@ -224,7 +224,7 @@ pub(in crate::app) fn resolve(model: &Model) -> Resolved {
                 id: Some(id.clone()),
             };
             // Settled here, or closed elsewhere as a confirmed list says: the pane's review,
-            // its next question or its prompt takes its place (`web/src/agent_view.rs:1572–1604`).
+            // its next question or its prompt takes its place.
             let settled = settled(model, host, id);
             if !settled && (pane.is_none() || !confirmed_none(model, &wanted)) {
                 return Resolved::Question(wanted);
@@ -314,7 +314,7 @@ pub(super) fn prompt_writable(model: &Model, target: &AgentKey) -> bool {
 
 /// A Home card's inline key: `item` is still the first item of a shown card, a prompt that
 /// the inbox publishes at this revision, and its agent still publishes exactly this allowed
-/// option (`web/src/app.rs:1141–1153,1187–1205`). Another prompt at that pane is not it.
+/// option. Another prompt at that pane is not it.
 pub(super) fn inline_key(model: &Model, item: &ItemKey, key: &str) -> bool {
     let target = AgentKey {
         host: item.host.clone(),

@@ -1,7 +1,5 @@
 //! The frame of the web shell: the bar, the list, the main region and the lead's
-//! panels. It moves the markup and class names of the old portal's console
-//! (`web/src/app.rs`, `agent_view.rs`, `review_view.rs`), so a wide window looks like
-//! today's portal. `assets/frame.css` adds the phone layout and the sheets.
+//! panels. `assets/frame.css` adds the phone layout and the sheets.
 //!
 //! The bar, the list and Home draw the core's `HomeView` (`crate::home`). A lead's
 //! pending question, plan review or terminal prompt takes Chat's place
@@ -41,8 +39,7 @@ pub fn FrameStyles() -> Element {
     rsx! { document::Stylesheet { href: FRAME_CSS } }
 }
 
-/// From this width the lead shows Chat in the centre and its other tabs on the right,
-/// as the old portal does.
+/// From this width the lead shows Chat in the centre and its other tabs on the right.
 const WIDE: u32 = 1400;
 /// Below this width the frame takes the phone layout (`assets/frame.css`).
 pub const PHONE: u32 = 800;

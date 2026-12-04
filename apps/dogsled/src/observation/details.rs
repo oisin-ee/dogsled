@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::watch;
 
-/// Match the open-agent refresh cadence in `web/src/agent_view.rs::POLL`.
+/// Retains the open-agent refresh cadence from `3705fa1e:web/src/agent_view.rs` (`POLL_MS`).
 const DETAIL_TICK: Duration = Duration::from_secs(5);
 
 /// A JSON control byte can become six bytes (`\\u00XX`). The envelope allowance covers

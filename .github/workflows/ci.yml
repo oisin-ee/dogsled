@@ -49,25 +49,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Format
         run: moon run dogsled:fmt-check todo-core:fmt todo-wasm:fmt prewalk-core:fmt prewalk-wasm:fmt
-      - name: Web lint
-        run: moon run :web-lint
       - name: Install dependencies
         env:
           PNPM_CONFIG__AUTH: '{"https://npm.pkg.github.com":{"@oisin-ee":{"authToken":"${{ github.token }}"}}}'
         run: moon run dogsled:install
-      # The binary embeds both bundles: web/public on the loopback entrance and
-      # the apps/web shell on the gateway entrance. WEB_API_URL, WEB_AUTH_URL
-      # and WEB_SUPABASE_PUBLISHABLE_KEY stay unset.
-      - name: Portal bundles
+      # Both listeners serve the shell at the page's origin. Leave WEB_API_URL,
+      # WEB_AUTH_URL and WEB_SUPABASE_PUBLISHABLE_KEY unset.
+      - name: Build shell bundle
         run: moon run workspace:portal-bundles
-      - name: Upload web bundle
-        uses: actions/upload-artifact@v7
-        with:
-          name: web-bundle
-          path: web/public
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
       - name: Upload shell bundle
         uses: actions/upload-artifact@v7
         with:
@@ -107,11 +96,6 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - name: Download web bundle
-        uses: actions/download-artifact@v8
-        with:
-          name: web-bundle
-          path: web/public
       # rustup installs Rust before proto runs; see the checks job.
       - run: rustup toolchain install
       - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
@@ -125,7 +109,7 @@ jobs:
           name: shell-bundle
           path: target/dx/dogsled-web/release/web/public
       # The checks job already satisfied the portal-bundles dependency. Keep the
-      # local Moon dependencies, but do not rebuild the downloaded bundles.
+      # local Moon dependencies, but do not rebuild the downloaded bundle.
       - name: Lint
         if: matrix.lint
         # Name Dogsled's crates. `:clippy` would also lint the momokaya template

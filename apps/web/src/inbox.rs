@@ -1,8 +1,6 @@
 //! The inbox detail in a lead's Chat slot: one question form or one terminal prompt, and
-//! Home's inline prompt keys. It moves the old console's form and prompt panel
-//! (`web/src/question_form.rs`, `web/src/agent_view.rs`) onto the core's `InboxView`,
-//! with their class names, words and order. The core decides what is shown, every value,
-//! and whether a write may go; these components draw it and send the owner's intents.
+//! Home's inline prompt keys. The core's `InboxView` determines the values, available
+//! actions and visible detail. These components render it and send the owner's intents.
 //! The shell never infers success from a click: it shows what the core reports.
 use dioxus::prelude::*;
 use dioxus::router::Navigator;

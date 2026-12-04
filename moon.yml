@@ -113,8 +113,7 @@ tasks:
     command: cargo test -p dogsled
     description: Run the Rust unit and integration tests.
     # Heavy: CI and `check` run it before merge and release, not the commit hook.
-    # The asset tests read the embedded web bundles, so both bundles must exist
-    # before the tests run.
+    # The asset tests serve files from the embedded shell bundle.
     deps:
       - portal-bundles
     inputs:
@@ -125,7 +124,6 @@ tasks:
       - "apps/dogsled/Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
-      - "web/public/**/*"
       - "target/dx/dogsled-web/release/web/public/**/*"
   # The two halves of `test`. A CI runner too slow for the whole suite runs one each.
   test-shard-1:
@@ -142,7 +140,6 @@ tasks:
       - "apps/dogsled/Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
-      - "web/public/**/*"
       - "target/dx/dogsled-web/release/web/public/**/*"
   test-shard-2:
     command: sh scripts/test-shard.sh 2
@@ -158,41 +155,11 @@ tasks:
       - "apps/dogsled/Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
-      - "web/public/**/*"
       - "target/dx/dogsled-web/release/web/public/**/*"
-  # The old portal is its own Cargo workspace in web/ (Dioxus 0.7.10) until
-  # apps/web replaces it, so its tasks name its manifest or run in its folder.
-  web-lint:
-    command: cargo clippy --locked --manifest-path web/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
-    description: Run Clippy on the web portal UI for the WASM target.
-    inputs:
-      - "web/**/*"
-      - "!web/target/**/*"
-      - "!web/public/**/*"
-      - "crates/dogsled-contract/**/*"
-      - "rust-toolchain.toml"
-      - "clippy.toml"
-  web-build:
-    # In web/, proto resolves dx 0.7.10 from web/.prototools.
-    script: cd web && dx bundle --web --release
-    description: Bundle the web portal UI into web/public with dx.
-    inputs:
-      - "web/**/*"
-      - "!web/target/**/*"
-      - "!web/public/**/*"
-      - "crates/dogsled-contract/**/*"
-      - "rust-toolchain.toml"
-    outputs:
-      - "web/public"
-  # The dogsled binary embeds two bundles: the old portal of web/public for the
-  # loopback entrance, and the apps/web shell for the gateway entrance
-  # (apps/dogsled/src/web/assets.rs). Every task that compiles the binary
-  # depends on this one. The release bundle leaves WEB_API_URL, WEB_AUTH_URL
-  # and WEB_SUPABASE_PUBLISHABLE_KEY unset, so the shell uses its page's origin.
+  # Both listeners serve this bundle. Distributed builds use the page's origin.
   portal-bundles:
-    description: Build both portal bundles that the dogsled binary embeds.
+    description: Build the shell bundle that the dogsled binary embeds.
     deps:
-      - web-build
       - web:build
   typecheck:
     command: pnpm --dir packages/pi-dogsled run --silent typecheck
@@ -307,7 +274,7 @@ tasks:
     deps: [brand:tokens]
     preset: server
   # The checkout's dogsled binary for the stack's own publication
-  # (process-compose.yaml), built after both bundles that it embeds.
+  # (process-compose.yaml), built after the shell bundle that it embeds.
   dev-dogsled:
     command: cargo build --locked -p dogsled
     deps: [portal-bundles]

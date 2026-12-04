@@ -27,7 +27,7 @@ const pairs = [
   { foreground: "border", background: "surface", minimum: nonText },
 ] as const;
 
-// The pairs that the Dogsled console uses (web/assets/console.css, DESIGN.md).
+// The pairs that the Dogsled console uses (apps/web/assets/console.css, DESIGN.md).
 // Its roles have one value in both themes. Text roles need 4.5:1, and the
 // indigo focus ring 3:1. Three uses do not reach their minimum, so they are
 // not here: dim text (times, faint metadata) reaches 3.0 to 3.76, and the

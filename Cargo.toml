@@ -7,10 +7,6 @@ members = [
   "apps/api/migration",
   "apps/web",
 ]
-# The old portal pins Dioxus 0.7.10, and apps/web pins Dioxus 0.8.0-alpha.3. Their
-# `const-serialize` requirements cannot resolve in one lockfile, so web/ is its own
-# workspace until apps/web replaces it.
-exclude = ["web"]
 resolver = "3"
 default-members = ["apps/dogsled"]
 

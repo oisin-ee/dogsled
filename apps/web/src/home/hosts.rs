@@ -1,6 +1,6 @@
-//! One CPU meter per host, and the open host's details with "Check now"
-//! (`web/src/host_meter.rs`). A wide window opens the details in a popover under the
-//! bar; a phone opens them inside the Hosts sheet.
+//! One CPU meter per host, and the open host's details with "Check now".
+//! A wide window opens the details in a popover under the bar. A phone opens them
+//! inside the Hosts sheet.
 use dioxus::prelude::*;
 
 use dogsled_core::app::{
