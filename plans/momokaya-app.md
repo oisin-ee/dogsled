@@ -22,8 +22,9 @@ passed (see I1).
 
 Status, 2026-12-04. On `main`: S1-B, the Home screen (#584, `6221b312`), and S2 (S2-A #583 `c502cac2`, S2-B #589
 `8ac15a3c`). The lead accepted S2-B in a browser at both sizes: a lead on another host received an answer and a
-rejection. Designed: S3 (`plans/briefs/momokaya-design-s3.md`) and S4 (`plans/briefs/momokaya-design-s4.md`, with two lead
-decisions at its end). In work: S3-A. I1 waits for the owner's mail key.
+rejection. Designed: S3 (`plans/briefs/momokaya-design-s3.md`), S4 (`plans/briefs/momokaya-design-s4.md`, with two lead
+decisions at its end), S5 (`plans/briefs/momokaya-design-s5.md`; S5-A owns the lead start that S6 reuses) and S6
+(`plans/briefs/momokaya-design-s6.md`, with three lead decisions at its end). In work: S3-A. I1 waits for the owner's mail key.
 
 Correction, 2026-12-02, from three source designs for C1, G1 and F1 (each read `main`, the template at v1.10.0 and
 rt100k): the gateway forwards a fixed list of owner routes and never Pi's producer routes; no owner route streams SSE;
