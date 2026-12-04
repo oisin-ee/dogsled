@@ -11,6 +11,7 @@ use crate::{
             },
         },
     },
+    region::{RequestError, Submission},
     test_shell::{self, Shell, reply},
 };
 use crux_core::Request;
@@ -189,6 +190,26 @@ fn host_confirmation_orders_automatic_and_explicit_targets_and_dismisses_only_on
 }
 
 #[test]
+fn diff_failures_distinguish_a_missing_diff_from_a_mismatched_revision() {
+    let (mut s, _, _) = open(2);
+    let path = format!("{PATH}/diff?from=1&to=2");
+    let mut req = get(act(&mut s, Intent::Tab(Tab::Changes)), &path);
+    none(s.answer(&mut req, reply(404, b"")));
+    assert!(matches!(
+        shown(&s).diff,
+        Some(Diff::Failed(RequestError::NotFound { .. }))
+    ));
+    assert_eq!(shown(&s).status, Status::Editable);
+    none(act(&mut s, Intent::Tab(Tab::Plan)));
+    let req = get(act(&mut s, Intent::Tab(Tab::Changes)), &path);
+    none(answer(&mut s, req, &json!({"from":2,"to":3,"changes":[]})));
+    assert!(matches!(
+        shown(&s).diff,
+        Some(Diff::Failed(RequestError::InvalidReply { .. }))
+    ));
+}
+
+#[test]
 fn note_and_diff_use_the_selected_revision_then_only_a_general_success_can_release_the_decision() {
     let (mut s, _, mut d) = open(2);
     let req = get(
@@ -215,6 +236,8 @@ fn note_and_diff_use_the_selected_revision_then_only_a_general_success_can_relea
         },
     ));
     let req = one(act(&mut s, Intent::Save { editor }));
+    assert_eq!(shown(&s).write, Submission::Pending);
+    none(act(&mut s, Intent::Save { editor }));
     let mut annotation = json!({"id":"","revision":2,"start_line":2,"end_line":3,"quote":"A passage.\nA second line.","comment":"Keep it","images":[]});
     verify(
         &req,
@@ -225,6 +248,7 @@ fn note_and_diff_use_the_selected_revision_then_only_a_general_success_can_relea
     annotation["id"] = json!("host-id");
     d["annotations"] = json!([annotation]);
     none(answer(&mut s, req, &d));
+    assert_eq!(shown(&s).write, Submission::Idle);
     assert_eq!(shown(&s).notes[0].id, "host-id");
     let req = one(act(
         &mut s,

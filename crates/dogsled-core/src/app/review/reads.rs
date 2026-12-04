@@ -7,6 +7,7 @@ use super::{
 use crate::{
     api_request::{self, Body},
     live::Freshness,
+    region::RequestError,
     request_failure::RequestFailure,
 };
 use dogsled_contract::{
@@ -17,14 +18,35 @@ use dogsled_contract::{
     inbox::InboxKind,
 };
 
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default, Debug, PartialEq)]
 pub(super) enum Phase {
     #[default]
     Waiting,
     Loading,
     Ready,
-    Failed,
-    Missing,
+    Failed(RequestError),
+}
+impl Phase {
+    pub(super) fn error(&self) -> Option<&RequestError> {
+        match self {
+            Self::Failed(error) => Some(error),
+            _ => None,
+        }
+    }
+    fn failed(title: &str, failure: RequestFailure<dogsled_contract::NoError>) -> Self {
+        Self::Failed(crate::app::owner_error(
+            failure,
+            title,
+            "Try the read again.",
+            "Try the read again.",
+            |never| match never {},
+        ))
+    }
+    fn invalid(title: &str) -> Self {
+        Self::Failed(RequestError::InvalidReply {
+            view: crate::messages::error(title, "Try the read again.", None),
+        })
+    }
 }
 pub(super) struct Read<K, V> {
     pub(super) key: Option<K>,
@@ -411,12 +433,19 @@ pub(super) fn listed(model: &mut Model, stamp: &Stamp, result: Reply<ReviewList>
             list.phase = Phase::Ready;
         }
         Err(f) => {
-            list.phase = Phase::Failed;
             if let Some(cmd) = refusal(model, stamp, &f) {
                 return cmd;
             }
+            model.review.list.phase = Phase::failed("Reviews unavailable", f);
         }
-        Ok(_) => list.phase = Phase::Failed,
+        Ok(_) => {
+            list.phase = Phase::failed(
+                "Reviews unavailable",
+                RequestFailure::Unavailable {
+                    message: String::new(),
+                },
+            );
+        }
     }
     render()
 }
@@ -475,14 +504,13 @@ pub(super) fn loaded(model: &mut Model, stamp: &Stamp, result: Reply<Review>) ->
             model.review.doc.phase = Phase::Ready;
             accept(&mut model.review, doc);
         }
-        Err(RequestFailure::NotFound) => model.review.doc.phase = Phase::Missing,
         Err(f) => {
-            model.review.doc.phase = Phase::Failed;
             if let Some(cmd) = refusal(model, stamp, &f) {
                 return cmd;
             }
+            model.review.doc.phase = Phase::failed("Plan unavailable", f);
         }
-        Ok(_) => model.review.doc.phase = Phase::Failed,
+        Ok(_) => model.review.doc.phase = Phase::invalid("Plan unavailable"),
     }
     render()
 }
@@ -501,12 +529,12 @@ pub(super) fn diffed(model: &mut Model, stamp: &Stamp, result: Reply<DiffView>) 
             diff.phase = Phase::Ready;
         }
         Err(f) => {
-            diff.phase = Phase::Failed;
             if let Some(cmd) = refusal(model, stamp, &f) {
                 return cmd;
             }
+            model.review.diff.phase = Phase::failed("Changes unavailable", f);
         }
-        Ok(_) => diff.phase = Phase::Failed,
+        Ok(_) => diff.phase = Phase::invalid("Changes unavailable"),
     }
     render()
 }

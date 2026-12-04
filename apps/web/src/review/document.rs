@@ -2,7 +2,7 @@
 use super::RetryRead;
 use crate::{
     components::button::{Button, ButtonVariant},
-    home::{Alert, Status},
+    home::{Alert, Status, error_view},
 };
 use dioxus::prelude::*;
 use dogsled_core::app::review::{Change, Diff, Intent, Note};
@@ -102,7 +102,9 @@ pub(super) fn Changes(diff: Diff, host: String, retry: bool, send: Callback<Inte
     match diff {
         Diff::Waiting => rsx! { Status { "Waiting for {host} to load these changes." } },
         Diff::Loading => rsx! { Status { "Loading changes…" } },
-        Diff::Failed => rsx! { Alert { "Changes unavailable" } if retry { RetryRead { send } } },
+        Diff::Failed(error) => {
+            rsx! { Alert { "{error_view(&error).title}" } if retry { RetryRead { send } } }
+        }
         Diff::Ready { lines, .. } => {
             let text = lines
                 .into_iter()

@@ -119,7 +119,7 @@ fn Failure(view: ViewError) -> Element {
     rsx! { Alert { "{view.title}" if let Some(text) = view.description { " {text}" } } }
 }
 
-fn phase_label(phase: StartPhase) -> &'static str {
+fn phase_label(phase: &StartPhase) -> &'static str {
     match phase {
         StartPhase::Saving => "Saving",
         StartPhase::NotConfirmed => "Start not confirmed",
@@ -127,8 +127,8 @@ fn phase_label(phase: StartPhase) -> &'static str {
         StartPhase::Accepted => "Accepted",
         StartPhase::Dispatching => "Starting",
         StartPhase::Ready => "Ready",
-        StartPhase::Failed => "Start failed",
-        StartPhase::Uncertain => "Start uncertain",
+        StartPhase::Failed(_) => "Start failed",
+        StartPhase::Uncertain(_) => "Start uncertain",
     }
 }
 
@@ -140,7 +140,7 @@ pub(crate) fn HomeProgress() -> Element {
             article { key: "{p.repository}", class: "repository-decision", h3 { "Branch drop · {p.repository}" } DropReceipt { progress: p.clone() } }
         }
         for start in team.starts.read().iter() {
-            Link { key: "{start.handle}", to: Route::Start { id: start.handle.to_string() }, "{start.title} · {phase_label(start.phase)}" }
+            Link { key: "{start.handle}", to: Route::Start { id: start.handle.to_string() }, "{start.title} · {phase_label(&start.phase)}" }
         }
     }
 }
@@ -181,14 +181,16 @@ pub(crate) fn StartView(id: String) -> Element {
                         article { class: "conversation-event conversation-owner conversation-pending", aria_label: "You",
                             span { class: "conversation-time", aria_hidden: "true" }
                             div { class: "conversation-body",
-                                div { class: "conversation-meta", strong { "You" } span { class: "conversation-delivery", "{phase_label(s.phase)}" } }
+                                div { class: "conversation-meta", strong { "You" } span { class: "conversation-delivery", "{phase_label(&s.phase)}" } }
                                 p { class: "conversation-pending-text", "{s.prompt}" }
                             }
                         }
                         Status { "{s.status}" }
                         if let Some(phase) = &s.launch_phase { p { "Launch phase: {phase}" } }
                         if let Some(pane) = &s.pane { p { "Pane: {pane}" } }
-                        if let Some(text) = &s.error { Alert { "{text}" } }
+                        if let StartPhase::Failed(e) | StartPhase::Uncertain(Some(e)) = &s.phase {
+                            Failure { view: error_view(e).clone() }
+                        }
                         if let Some(failure) = &s.failure {
                             Failure { view: match failure { StartFailure::Common(e) => error_view(e), StartFailure::KeyConflict(v) => v }.clone() }
                         }

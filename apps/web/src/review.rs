@@ -22,6 +22,7 @@ use dogsled_core::app::{
         Status as State, Tab,
     },
 };
+use dogsled_core::region::Submission;
 mod document;
 mod media;
 mod notes;
@@ -210,7 +211,7 @@ fn ReviewDocument(view: ReviewView, on_close: EventHandler<()>) -> Element {
                 footer { class: "review-decision", "data-frame-footer": "true", {errors} {notice}
                     if view.editor.is_none() {
                         FeedbackNotice { feedback: view.feedback, retry: allowed(Actions::Retry) && view.read_error.is_none(), send }
-                        if view.busy { Status { "Saving…" } }
+                        if view.write == Submission::Pending { Status { "Saving…" } }
                     }
                     div { class: "review-decision-controls",
                         Textarea { id: "review-general", aria_label: "Note for the whole plan", name: "general", rows: "1", value: view.general.clone(), disabled: !allowed(Actions::EditGeneral), oninput: move |e: FormEvent| send.call(Intent::EditGeneral { text: e.value() }), onblur: move |_| send.call(Intent::BlurGeneral) }
