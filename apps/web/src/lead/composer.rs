@@ -20,7 +20,10 @@ use dioxus::{
     prelude::*,
 };
 use dioxus_icons::lucide::{ArrowUp, Paperclip, Server, X};
-use dioxus_primitives::combobox::{Combobox, ComboboxInput, ComboboxList, ComboboxOption};
+use dioxus_primitives::{
+    ContentSide,
+    combobox::{Combobox, ComboboxInput, ComboboxList, ComboboxOption},
+};
 use dogsled_core::app::lead::{Composer, DraftIntent, RepositoryStatus};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -253,7 +256,7 @@ fn LaunchForm(identity: u64, c: Composer, focus: bool, phone: bool) -> Element {
             }
             div { class: "composer-toolbar",
                 Repository { selected: c.repository.clone(), query: c.repository_query, choices: c.repositories, edit }
-                ModelPicker { id: "launch-model-list", picker: c.picker, busy: false, default_model, browse: move |w| edit(DraftIntent::BrowseModels(w)), change: move |s| edit(DraftIntent::Select(s)) }
+                ModelPicker { id: "launch-model-list", side: ContentSide::Bottom, picker: c.picker, busy: false, default_model, browse: move |w| edit(DraftIntent::BrowseModels(w)), change: move |s| edit(DraftIntent::Select(s)) }
                 CompactSelect::<Option<String>> { label: "Location", display: c.location.clone().unwrap_or_else(|| "Auto".into()), selected, disabled: c.location_locked || files.busy,
                     on_change: move |value| edit(DraftIntent::Location(value)),
                     SelectOption::<Option<String>> { index: 0usize, value: None, text_value: "Auto", "Auto · most room" }
@@ -326,5 +329,19 @@ pub(crate) fn CatchUp() -> Element {
     else {
         return rsx! {};
     };
-    rsx! { section { class: "new-lead-running lead-catch-up", h2 { "Since you left" } ul { for r in rows { li { Link { to: Route::Lead { host: r.target.host.clone(), pane: r.target.pane.clone() }, strong { "{r.title}" } p { "{r.said}" } } } } } } }
+    rsx! {
+        section { class: "new-lead-running lead-catch-up",
+            h2 { "Since you left" }
+            ul {
+                for r in rows {
+                    li {
+                        Link { to: Route::Lead { host: r.target.host.clone(), pane: r.target.pane.clone() },
+                            span { class: "running-title", "{r.title}" }
+                            span { class: "catch-up-preview", "{r.said}" }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

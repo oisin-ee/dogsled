@@ -44,7 +44,34 @@
 .console-provider .console-shell .new-lead-body:empty {
   display: none;
 }
-.console-provider .console-shell .lead-catch-up li,
+.console-provider .console-shell .model-menu[data-side="bottom"] {
+  top: calc(100% + 6px);
+  bottom: auto;
+  max-height: min(320px, 40dvh);
+  margin-top: 0;
+}
+.console-provider .console-shell .lead-catch-up li {
+  display: block;
+  padding: 0;
+}
+.console-provider .console-shell .lead-catch-up a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 5px 8px;
+  border-radius: 6px;
+  color: var(--console-text);
+  text-decoration: none;
+}
+.console-provider .console-shell .lead-catch-up a:is(:hover, :focus-visible) {
+  background: var(--console-selected);
+}
+.console-provider .console-shell .catch-up-preview {
+  overflow: hidden;
+  color: var(--console-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .console-provider .console-shell [data-start] .conversation-pending {
   grid-template-columns: minmax(0, 1fr);
   overflow-wrap: anywhere;
@@ -397,7 +424,17 @@
     max-width: 100%;
   }
   .console-provider .console-shell .composer-toolbar .model-trigger {
-    max-width: min(12rem, 42vw);
+    max-width: min(100%, 12rem, 42vw);
+  }
+  /* Reserve the action buttons' widths before sizing the three launch pickers. */
+  .console-provider .console-shell .new-lead-composer .new-lead-repo {
+    flex-basis: 100%;
+  }
+  .console-provider
+    .console-shell
+    .new-lead-composer
+    .model-picker[data-state="closed"] {
+    flex: 1 1 0;
   }
   /* Expand pickers inside the dock rather than outside its scrolling boundary. */
   .console-provider

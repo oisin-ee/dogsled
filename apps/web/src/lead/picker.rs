@@ -39,7 +39,7 @@ pub(crate) fn SessionControls(target: AgentKey) -> Element {
     let browse_target = target.clone();
     rsx! {
         if !s.read_only && let Some(picker) = s.picker {
-            ModelPicker { id: "session-model-list", picker, busy: s.state != SettingsState::Idle,
+            ModelPicker { id: "session-model-list", side: ContentSide::Top, picker, busy: s.state != SettingsState::Idle,
                 browse: move |window| screen.send(Event::Lead(lead::Event::BrowseSettings { target: browse_target.clone(), generation: s.generation, window })),
                 change: move |change| if let Some(identity) = identity { screen.send(Event::Lead(lead::Event::Settings { identity, target: target.clone(), generation: s.generation, change })); }
             }
@@ -101,6 +101,7 @@ pub(super) fn navigate(
 #[component]
 pub(super) fn ModelPicker(
     id: &'static str,
+    side: ContentSide,
     picker: Picker,
     busy: bool,
     browse: EventHandler<Option<PickerWindow>>,
@@ -184,7 +185,7 @@ pub(super) fn ModelPicker(
         PopoverRoot { class: "model-picker", open: Some(open()), on_open_change: reset,
             PopoverTrigger { class: "model-trigger", disabled: busy || (!picker.has_options && default_model.is_none()),
                 title: "Model: {picker.label}", aria_label: "Model: {picker.label}", aria_haspopup: "dialog", aria_expanded: open(), span { "{picker.label}" } }
-            PopoverContent { class: "model-menu", side: ContentSide::Top, align: ContentAlign::Start,
+            PopoverContent { class: "model-menu", side, align: ContentAlign::Start,
                 Input { class: "repo-search", role: "combobox", name: "model", autocomplete: "off", "spellcheck": "false",
                     aria_label: "Search models", placeholder: "Search models…", aria_expanded: "true", aria_autocomplete: "list",
                     aria_controls: id, aria_activedescendant: focused.map(|i| format!("{id}-{i}")), value: query(), disabled: busy,
