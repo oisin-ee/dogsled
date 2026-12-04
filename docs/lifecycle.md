@@ -162,8 +162,8 @@ The orphan rule protects `working`, `waiting`, `asking`, `blocked`, `finishing`,
 Ordinary recorded `done` handoffs use their own closure rules.
 
 The sweep removes tagged build output from unused linked worktrees whose branches have landed, but only after 24 hours without a write.
-If free disk space is below the admission gate, the sweep also removes tagged build output from other unused linked worktrees without an age check.
-Before removal, it checks the checkout and tag again. It also checks the age again for build output from landed worktrees.
+If free disk space is below the admission gate, the sweep removes tagged build output from every unused linked worktree without an age check.
+Before removal, it checks the checkout and tag again. It also checks the age again for build output that it selected by the 24-hour rule.
 It does not remove build output from the main checkout. Doctor reports untagged `target/` directories without offering removal.
 
 Source: [`src/watchdog.rs`](../src/watchdog.rs), [`src/sweep.rs`](../src/sweep.rs), and [`src/close.rs`](../src/close.rs).

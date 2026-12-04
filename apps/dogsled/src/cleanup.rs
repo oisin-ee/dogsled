@@ -1179,6 +1179,7 @@ pub fn survey(node: &Node<'_>, scope: Scope, now: u64) -> Result<Plan> {
     survey_branches(node, &repos, &seen, ownership.as_ref(), &mut plan);
     idle(node, now, &seen, &closing, &mut plan)?;
     // An unreadable disk probe cannot authorize automatic cache removal beyond landed trees.
+    // Below the disk gate, every unused linked worktree qualifies without an age check.
     let all_targets = scope == Scope::Prune
         || crate::probe::disk_free_percent(node.shell, node.home)
             .is_ok_and(|free| free < node.thresholds.disk_free_min_percent);
@@ -1187,7 +1188,7 @@ pub fn survey(node: &Node<'_>, scope: Scope, now: u64) -> Result<Plan> {
         let eligible = trees.iter().filter_map(|tree| {
             let is_landed = landed.contains(&tree.path);
             (!removed.contains(&tree.path) && (all_targets || is_landed))
-                .then_some((tree, (scope == Scope::Sweep && is_landed).then_some(now)))
+                .then_some((tree, (!all_targets).then_some(now)))
         });
         targets(node, scope, &repos, &trees, eligible, &seen, &mut plan)?;
     }
@@ -1291,8 +1292,9 @@ fn landed_cache_idle(path: &Path, now: u64) -> std::io::Result<bool> {
 
 /// Build output: a directory tagged with `CACHEDIR.TAG` directly under a main checkout or a
 /// linked worktree, such as Rust's `target/`. Prune can remove it from either checkout.
-/// The sweep considers landed linked worktrees after 24 hours without a write, and other
-/// linked worktrees below the disk gate. Both modes require that nothing uses the checkout.
+/// Above the disk gate, the sweep considers landed linked worktrees after 24 hours without a
+/// write. Below the gate, it considers every linked worktree without an age check. Both
+/// modes require that nothing uses the checkout.
 fn targets<'a>(
     node: &Node<'_>,
     scope: Scope,
@@ -1328,11 +1330,6 @@ fn targets<'a>(
             .filter_map(|child| {
                 let path = child.path();
                 let tagged = cache_dir(&path);
-                if let Some(now) = idle_at
-                    && (!tagged || !landed_cache_idle(&path, now).unwrap_or(false))
-                {
-                    return None;
-                }
                 (tagged
                     || (scope == Scope::Prune
                         && child.file_name() == "target"
@@ -1347,6 +1344,14 @@ fn targets<'a>(
             Vec::new()
         };
         for (path, tagged) in found {
+            // The age check reads the whole cache, so it runs only when nothing uses the
+            // checkout. A cache in use is listed as refused without that read.
+            if let Some(now) = idle_at
+                && users.is_empty()
+                && !landed_cache_idle(&path, now).unwrap_or(false)
+            {
+                continue;
+            }
             let detail = if !tagged {
                 format!(
                     "untagged build output in {}: no CACHEDIR.TAG, so dogsled never removes it; Cargo writes the tag only when it creates target/ itself",
@@ -3270,7 +3275,7 @@ mod tests {
         assert!(targets(&sweep_at(&root, 0.0, cutoff - 1)).is_empty());
         assert_eq!(
             targets(&sweep_at(&root, 101.0, cutoff - 1)),
-            BTreeSet::from([target("unlanded")])
+            BTreeSet::from([target("landed"), target("unlanded")])
         );
         let plan = sweep_at(&root, 0.0, cutoff);
         let landed_only = BTreeSet::from([target("landed")]);
