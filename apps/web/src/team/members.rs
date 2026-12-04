@@ -1,0 +1,59 @@
+use crate::{
+    components::{
+        button::{Button, ButtonVariant},
+        scroll_area::ScrollArea,
+    },
+    home::{EndGlyph, ReplyDot, Status, pip_name},
+    routes::{LeadTab, Route},
+};
+use dioxus::prelude::*;
+use dioxus_primitives::scroll_area::ScrollDirection;
+use dogsled_core::app::{
+    AgentKey,
+    team::{MemberRow, Members},
+};
+
+#[component]
+pub(super) fn MembersPanel(view: Members, target: AgentKey) -> Element {
+    rsx! { section { class: "workers-panel", aria_label: "Lead team",
+        ScrollArea { class: "console-scroll workers-list", direction: ScrollDirection::Vertical,
+            if let Some(text) = view.notice { Status { "{text}" } }
+            for group in view.groups {
+                section { key: "{group.label}", class: "worker-group", aria_label: "{group.label}",
+                    h3 { class: "worker-group-heading", "{group.label}" span { "{group.rows.len()}" } }
+                    for row in group.rows {
+                        Member { key: "{row.id}", current: row.address.as_ref() == Some(&target), state: match group.label.as_str() {
+                            "Needs you" => "waiting", "Working" => "working", _ => "finished",
+                        }, row }
+                    }
+                }
+            }
+        }
+    } }
+}
+
+#[component]
+fn Member(row: MemberRow, current: bool, state: &'static str) -> Element {
+    let nav = use_navigator();
+    let body = rsx! {
+        span { class: "worker-title",
+            if let Some(kind) = row.ending { EndGlyph { kind } }
+            else { span { class: "team-pip", "data-pip": pip_name(row.pip), aria_hidden: "true" } }
+            span { class: "worker-name", "{row.name}" }
+            ReplyDot { unread: row.unread }
+        }
+        span { class: "worker-phase", "{row.kind}"
+            if let Some(s) = row.seconds {
+                if s < 60 { " · {s}s" } else { " · {s / 60}m {s % 60}s" }
+            }
+        }
+        if let Some(branch) = row.branch { code { class: "worker-activity", "{branch}" } }
+        if let Some(activity) = row.activity { span { class: "worker-activity", "{activity}" } }
+    };
+    rsx! {
+        if let Some(key) = row.address {
+            Button { class: "worker-row", variant: ButtonVariant::Ghost, r#type: "button", "data-state": state,
+                aria_current: current.then_some("true"), onclick: move |_| { nav.push(Route::LeadPanel { host: key.host.clone(), pane: key.pane.clone(), tab: LeadTab::Chat }); }, {body} }
+        } else { div { class: "worker-row", "data-state": state, {body} } }
+    }
+}

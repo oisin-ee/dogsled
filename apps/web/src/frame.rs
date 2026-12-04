@@ -5,8 +5,7 @@
 //!
 //! The bar, the list and Home draw the core's `HomeView` (`crate::home`). A lead's
 //! pending question, plan review or terminal prompt takes Chat's place
-//! (`crate::inbox`). The slots of the later units are empty, and their controls are
-//! present for the layout and disabled.
+//! (`crate::inbox`). The visible detail tab draws its projection from `crate::team`.
 use std::{cell::RefCell, rc::Rc};
 
 use dioxus::prelude::*;
@@ -112,6 +111,7 @@ pub fn Frame() -> Element {
     inbox::use_detail(route.clone());
     crate::thread::use_closed_route();
     crate::thread::use_visibility(route.clone(), width() >= WIDE);
+    crate::team::use_visibility(route.clone(), width() >= WIDE);
     // An overlay belongs to the screen that opened it.
     use_effect(use_reactive!(|route| {
         let _ = &route;
@@ -199,6 +199,7 @@ fn HomeListView(phone: bool) -> Element {
         None => kept.borrow().clone(),
     };
     let link_error = (screen.link_error)();
+    let show_cards = phone && matches!(route, Route::Home { .. } | Route::New {});
     let on_open = move |route: Route| {
         navigator.push(route);
     };
@@ -217,7 +218,7 @@ fn HomeListView(phone: bool) -> Element {
             current: Some(route.clone()), on_open }
         Leads { count: list.lead_count, state: list.state, notices: lanes, repos: list.repos,
             current: Some(route), on_open }
-        if phone {
+        if show_cards {
             div { class: "frame-decisions",
                 Decisions { cards: list.decisions, unavailable: list.decisions_unavailable }
             }
@@ -258,7 +259,7 @@ fn NewComposer(focus: bool) -> Element {
 
 /// The phone's way back to Home. The wide frame keeps the list beside every screen.
 #[component]
-fn BackLink(to: Route, label: &'static str) -> Element {
+pub(crate) fn BackLink(to: Route, label: &'static str) -> Element {
     rsx! {
         Link { class: "frame-back", to, aria_label: label, title: label,
             ChevronLeft { size: 20, "aria-hidden": "true" }
@@ -289,24 +290,6 @@ pub fn HomeView(#[props(default)] focus: bool) -> Element {
     }
 }
 
-/// A lead that the owner started and that has no pane yet: no composer, Now or menu.
-#[component]
-pub fn StartView(id: String) -> Element {
-    rsx! {
-        section { class: "lead-panel", aria_label: "Lead conversation", "data-start": id,
-            header { class: "lead-header",
-                BackLink { to: Route::home(), label: "Back to Home" }
-                div { class: "lead-heading", h1 { "New lead" } }
-            }
-            div { class: "lead-chat",
-                div { class: "conversation-scroll",
-                    div { class: "conversation-turns", div { class: "conversation-column" } }
-                }
-            }
-        }
-    }
-}
-
 /// The lead header: the heading, the narrow tab row, and the lead's actions. A phone
 /// shows Back and ··· instead of the actions; ··· opens the thread menu.
 #[component]
@@ -317,6 +300,20 @@ fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<Aside>) -> E
         host: host.clone(),
         pane: pane.clone(),
     };
+    let owner = screen
+        .team
+        .owner
+        .read()
+        .as_ref()
+        .filter(|o| !o.is_root && screen.inbox.selection.read().as_ref() == Some(&target))
+        .cloned();
+    let back = owner
+        .as_ref()
+        .and_then(|o| o.address.as_ref())
+        .map(|key| Route::Lead {
+            host: key.host.clone(),
+            pane: key.pane.clone(),
+        });
     let generation = screen.thread.generation(&target);
     let header = generation.and_then(|_| (screen.thread.header)());
     let allows = |action| header.as_ref().is_some_and(|h| h.allowed.contains(&action));
@@ -330,15 +327,23 @@ fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<Aside>) -> E
         .unwrap_or(&host);
     rsx! {
         header { class: "lead-header",
-            BackLink { to: Route::home(), label: "Back to Home" }
+            if let Some(to) = back.clone() { BackLink { to, label: "Back to lead" } }
+            else { BackLink { to: Route::home(), label: "Back to Home" } }
             div { class: "lead-heading",
                 h1 { title: "{title}", "{title}" }
-                if let Some(h) = &header { p { class: "lead-meta",
-                    if let Some(role) = &h.role { span { "{role}" } }
-                    if let Some(harness) = &h.harness { span { "{harness}" } }
-                    if let Some(branch) = &h.branch { code { "{branch}" } }
-                    if let Some(model) = &h.model { span { "{model}" } }
-                } }
+                p { class: "lead-meta",
+                    if let Some(o) = &owner {
+                        span { "Worker of "
+                            if let Some(to) = back { Link { to, "{o.title.as_deref().unwrap_or(&o.lead_id)}" } }
+                            else { "{o.title.as_deref().unwrap_or(&o.lead_id)}" }
+                        }
+                    } else if let Some(role) = header.as_ref().and_then(|h| h.role.as_ref()) { span { "{role}" } }
+                    if let Some(h) = &header {
+                        if let Some(harness) = &h.harness { span { "{harness}" } }
+                        if let Some(branch) = &h.branch { code { "{branch}" } }
+                        if let Some(model) = &h.model { span { "{model}" } }
+                    }
+                }
             }
             if tabs {
                 div { class: "lead-tabs",
@@ -406,7 +411,12 @@ fn ChatSlot(target: AgentKey, pending: bool, question: Option<String>) -> Elemen
 /// tabs in a 400 px column; a narrower one puts all six tabs in the header. A pending
 /// question or prompt takes Chat's place. A review replaces the entire thread.
 #[component]
-pub fn LeadView(host: String, pane: String, tab: LeadTab, question: Option<String>) -> Element {
+pub fn LeadView(
+    host: String,
+    pane: String,
+    #[props(default)] tab: LeadTab,
+    question: Option<String>,
+) -> Element {
     let width = use_context::<ConsoleWidth>().0;
     let wide = width() >= WIDE;
     let navigator = use_navigator();
@@ -415,10 +425,7 @@ pub fn LeadView(host: String, pane: String, tab: LeadTab, question: Option<Strin
     let view = Option::as_ref(&*detail);
     // A question link without a pane names its lead once the form is known.
     let pane = if pane.is_empty() {
-        view.and_then(|view| view.question.as_ref()?.form.as_ref())
-            .filter(|f| f.question.host == host && Some(&f.question.id) == question.as_ref())
-            .map(|form| form.pane.clone())
-            .unwrap_or_default()
+        inbox::question_pane(view, &host, question.as_deref()).unwrap_or_default()
     } else {
         pane
     };
@@ -443,11 +450,13 @@ pub fn LeadView(host: String, pane: String, tab: LeadTab, question: Option<Strin
         target: target.clone(),
         linked: question.clone(),
     });
-    let detail = if tab == LeadTab::Chat {
-        LeadTab::Todos
-    } else {
-        tab
-    };
+    let detail = crate::team::detail_tab(tab, wide);
+    let status_only = screen
+        .team
+        .status_only
+        .read()
+        .clone()
+        .filter(|_| screen.inbox.selection.read().as_ref() == Some(&target));
     let details = &LeadTab::ALL[1..];
     let header = screen
         .thread
@@ -460,7 +469,8 @@ pub fn LeadView(host: String, pane: String, tab: LeadTab, question: Option<Strin
                 if let Some(error) = header.as_ref().and_then(|h| h.feedback.clone()) { crate::thread::Failure { error } }
             }
             if wide {
-                ChatSlot { target: target.clone(), pending, question: question.clone() }
+                if let Some(text) = &status_only { div { class: "lead-chat", crate::home::Status { "{text}" } } }
+                else { ChatSlot { target: target.clone(), pending, question: question.clone() } }
                 aside { class: "console-todos",
                     section { class: "now-panel", aria_label: "Now",
                         h2 { class: "detail-heading", "Now" }
@@ -482,22 +492,30 @@ pub fn LeadView(host: String, pane: String, tab: LeadTab, question: Option<Strin
                             }
                         }
                         for (index, tab) in details.iter().enumerate() {
-                            TabContent { key: "{tab}", class: "detail-content", value: tab.value(), index }
+                            TabContent { key: "{tab}", class: "detail-content", value: tab.value(), index,
+                                if detail == *tab { crate::team::PanelBody { tab: *tab, target: target.clone() } }
+                            }
                         }
                     }
                 }
             } else {
                 TabContent { class: "chat-tab", value: "chat", index: 0usize,
-                    if tab == LeadTab::Chat { ChatSlot { target: target.clone(), pending, question } }
+                    if tab == LeadTab::Chat {
+                        if let Some(text) = &status_only { crate::home::Status { "{text}" } }
+                        else { ChatSlot { target: target.clone(), pending, question } }
+                    }
                 }
                 TabContent { class: "todos-tab", value: "todos", index: 1usize,
-                    div { class: "todo-tab-body" }
-                    if tab == LeadTab::Todos { crate::thread::composer::Dock { target, now: false } }
+                    if tab == LeadTab::Todos {
+                        div { class: "todo-tab-body", crate::team::PanelBody { tab, target: target.clone() } }
+                        if status_only.is_none() { crate::thread::composer::Dock { target: target.clone(), now: false } }
+                    }
                 }
-                TabContent { class: "team-tab", value: "team", index: 2usize }
-                TabContent { class: "prs-tab", value: "prs", index: 3usize }
-                TabContent { class: "files-tab", value: "files", index: 4usize }
-                TabContent { class: "decisions-tab", value: "decisions", index: 5usize }
+                for (index, panel) in LeadTab::ALL.into_iter().enumerate().skip(2) {
+                    TabContent { key: "{panel}", class: "{panel}-tab", value: panel.value(), index,
+                        if tab == panel { crate::team::PanelBody { tab: panel, target: target.clone() } }
+                    }
+                }
             }
         }
     }

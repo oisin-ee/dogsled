@@ -1,0 +1,142 @@
+# Fleet efficiency: Dogsled's own overhead, admission, disk, and worktrees
+
+**Plan, revision 3 · 4 December 2026.** Revision 3 records that wave 1 is merged, and splits P1 into three units.
+
+**Revision 2.** Revision 2 adds the publication design below and records two brief corrections. Revision 1 was approved by autonomous mode, not by the owner.
+
+**Revision 1.** Written by the lead from read-only measurements on local, netcup, and momokaya-2 at Dogsled 0.47.2. The owner asked for the plan and for agents on 4 December, then turned autonomous mode on. The lead's choices are recorded as decisions `r-1796399907895-98864-0` and `r-1796399907895-98864-1`. This plan is not owner-approved.
+
+## Goal
+
+1. A queued request starts within seconds of a host having room.
+2. Dogsled's own service uses a small, bounded share of each host.
+3. Disk does not reach the admission floor because of build output that nobody uses.
+4. Every worktree that an agent makes has an owner that Dogsled can clean up after.
+
+## Evidence
+
+Trailing 7 days to 4 December 2026, from `state.db`, `metrics.db`, `ps`, `du`, `dogsled doctor`, and Pi transcripts.
+
+| Measure | Mac | netcup | momokaya-2 |
+| --- | --- | --- | --- |
+| `dogsled serve` CPU, average since start | 1.57 cores | 2.04 cores | 1.03 cores |
+| `dogsled serve` resident memory | 1.1 GiB | 3.4 GiB | 1.2 GiB |
+| `dogsled observation current` | 49 MB | 49 MB | 28 MB |
+| Time between admission passes (one sample) | 298 s | 80 s | 10 s |
+| Retained tickets | 863 | 1,089 | 96 |
+| Child: request to agent start, median / p90 | 254 s / 45 min | 161 s / 32 min | none issued |
+| Job: request to command start, median / p90 | 7 s / 13 min | 59 s / 32 min | 63 s / 16 min |
+| Tickets cancelled | 22% | 14% | 37% |
+| Week share with disk under 15% | 17.7% | 11.6% | 17.7% |
+| Rust `target` output | about 100 GiB | about 162 GiB | about 55 GiB |
+| `git worktree add` by hand, in agent shells | 175 | 103 | not counted |
+
+More facts: 878 of 918 `run` calls named a host. 1,346 build or test commands ran in agent shells and 93 through `run`. Agents slept 46 hours in shell `sleep` commands of 20 s or more. `unknown host netcup` failed 35 calls on netcup. `doctor` lists 55 netcup worktrees as landed with no hold; the sweep leaves them because they have no recorded child.
+
+Limits: the lane times are single samples of 75 s to 270 s. Stage times are wall clock. Transcript counts are text matches on Pi sessions. The week spans several releases.
+
+## Wave 1: merged
+
+All three units are on `main`: unit 1 as `09d41b25` (#620), unit 3 as `a57b58bc` (#621), unit 2 as `40a76e65` (#622). They are not released. Unit 2 gained one rule in review: above the disk floor, build output of a landed worktree is removed only after 24 hours without a write (decision `r-1796403734298-98864-16`), because a worktree at `main` with no commits of its own also counts as landed. The final test run was on a tree equal to `main` at `40a76e65`: 276 unit tests passed; 332 of 333 CLI tests passed, and the one failure, `jobs::exec_waits_for_repository_gate_before_starting`, passed 6 of 6 times alone on the same commit (decision `r-1796406029976-98864-29`). That test is intermittent under load and is not fixed.
+
+The text below is the dispatch record.
+
+Three writer units at `origin/main` `980489fd`. They own different files. Each has its own tests.
+
+| Unit | Outcome | Owned paths | Brief |
+| --- | --- | --- | --- |
+| 1 | The admission pass reads only due tickets; one ticket update touches one row | `apps/dogsled/src/work.rs`, `tables.rs`, `work_tests/` | [briefs/1-admission-due-tickets.md](briefs/1-admission-due-tickets.md) |
+| 2 | The sweep reclaims build output of landed worktrees; a host resolves by its own hostname | `apps/dogsled/src/cleanup.rs`, `hosts.rs`, `docs/lifecycle.md`, `README.md` | [briefs/2-landed-cache-and-own-hostname.md](briefs/2-landed-cache-and-own-hostname.md) |
+| 3 | Preservation normalization touches only paths that differ from HEAD | `apps/dogsled/src/preservation.rs` | [briefs/3-normalize-changed-paths.md](briefs/3-normalize-changed-paths.md) |
+
+The lead runs each acceptance command at the unit's head, reviews the diff, and lands each pull request. No unit bumps a version.
+
+Two briefs were corrected after their writers replied `blocked` with evidence. Unit 1 keeps the one-time job clock bootstrap and applies a saved cancellation before a ticket notice (decision `r-1796401568382-98864-7`). Unit 3 lets a resumed normalization write back HEAD files that are absent (decision `r-1796401754996-98864-9`). The briefs in `briefs/` hold the corrected text.
+
+## Wave 2: needs a design before a writer
+
+The lead writes each design as a revision of this plan. None is dispatched.
+
+| Item | Why it needs a design |
+| --- | --- |
+| Publish open work only; serve finished tickets, items, jobs, and holds on request | Designed in revision 2: see "Publication: live work only" |
+| Hold reports do not block a fresh host sample (`collect.host.holds` averaged 1.1 s) | Part of unit P2 below: prune must check a resource exactly before the hold list gets smaller |
+| A light lane for inspections, and a wait that wakes an agent when a job or a log line finishes | New tool contract |
+| A Dogsled command for a lead's own and verification worktrees, and the matching change in the skill's `references/review.md` | New ownership record; the sweep rule stays strict |
+| Job outputs that return to the caller | New transfer contract |
+| Sweep reports keep detail for 7 days (36 MiB of the Mac's 91 MiB `state.db`) | Readers of old reports are not yet listed |
+| Worktree setup outside the repository-wide lifecycle lock | Crash recovery of a half-run setup hook |
+
+## Publication: live work only
+
+This is unit T2 and T3 of `plans/observation-transport.md` (lines 94 to 113), which was planned on 13 November and not built. T1 of that plan, the framed protocol version 2, is on `main`. This section replaces the T2 and T3 text with an order that is safe to land.
+
+### Cause
+
+`serve` loads every item and every ticket on each pass (`apps/dogsled/src/observation/collect.rs`, `status`, line 69) and every job on each sample (`apps/dogsled/src/node.rs`, lines 404 to 409). `observation/project.rs` then copies them into `jobs` (lines 820 to 841) and into one inventory and one job history for each owner (lines 873 to 928). A reader that selects fewer views gets a smaller reply, but `serve` still does all of that work.
+
+### The constraint that sets the order
+
+The same bulk lists are also evidence. Service lanes read them to decide that work ended:
+
+- An item gets its job end time from a job in a host report (`items.rs`, lines 298 to 319).
+- The sweep and the lifecycle read handoff marks from host reports (`sweep.rs`, `lifecycle.rs`).
+- Owner holds are computed from every item, closed ones included (`holds.rs`, lines 1505 to 1553).
+- A remote prune treats a resource that is absent from the reported hold list as released.
+
+If the lists get shorter first, an absent row reads as "ended" or "released". So the readers that reconcile move to exact reads first, and the lists shrink last.
+
+### Readers
+
+From the architect's inventory at `21503dc2` (request `r-1796400191389-67306-0`). The lead checked the rows marked ✓ against the source; the other rows are the architect's claim.
+
+| Reader | Needs ended work | Gets it from |
+| --- | --- | --- |
+| `status`, `status --json`, `status --all` (`main.rs` 568 to 594) | Counts; rows for `--all` | Live status with counts for each host; `--all` reads pages. The JSON shape is kept by an explicit full read or gets a version |
+| `items`, `ps --all` (`runtime.rs` 1267 to 1306) | Yes | Pages from the issuing host's items and tickets, and from each execution host's jobs |
+| Board, MCP `status` (`board.rs` 426 to 431, `mcp.rs` 545 to 562) | No. A closed branch that has not landed is live | Live board |
+| Pi work panel, `board --watch` (`packages/pi-dogsled/pi/work-panel.ts`) | Only the Completed jobs list | Live board with a count; pages when the list opens. The producer and the parser change together |
+| Sidebar, prompt context, stop gate (`sidebar/mod.rs`, `context.rs`, `gate.rs`) | No lists; a finding can need a closed item's custodian | Live board; `serve` resolves the custodian |
+| Portal board and inbox (`web/mod.rs`, `web/inbox.rs`) | No | Live portal view |
+| Portal lead team, receipts, branch decisions (`observation/project/lead_teams.rs`, `repository_decisions.rs`) | Yes | Pages from `lead_members` and `lead_receipts`, which exist. A page that is not loaded never makes a branch droppable |
+| Peer export and import (`observation/peers.rs`) | Evidence for unsettled work only | Live host summary; exact reads over the held channel. An old or unreachable peer is unavailable, not empty |
+| ✓ Watchdog and item reconciliation (`items.rs` 298 to 319, `launch.rs`) | Exact job end evidence | Exact reads by ID from the execution host |
+| Sweep, lifecycle, retained branches (`sweep.rs`, `lifecycle.rs`) | Exact handoff marks | Exact reads for outstanding items, until imported |
+| Target resolution, `read`, `logs`, `stop` (`inbox.rs` 606 to 631, `work.rs` 3959 to 3981) | Sometimes | Origin records first, then one exact lookup on the recording host |
+| ✓ Doctor, prune, holds (`holds.rs` 1505 to 1553, `cleanup.rs`) | Current claims on ended work | Current holds with a detail page; prune checks one resource exactly |
+| Placement, metrics, catalogues, todos, settings | No | Unchanged |
+
+### Units
+
+They land in this order. Each one depends on the one before it.
+
+| Unit | Outcome | Proof |
+| --- | --- | --- |
+| P1 | `serve` answers read-only pages and exact reads of items, tickets, jobs, marks, team members, and receipts, locally and over the peer channel. Nothing leaves the publication yet | Every row is returned once across pages with tied timestamps and a page limit in bytes; an unreachable peer returns unavailable |
+| P2 | The lanes that reconcile, and prune, use P1 for job ends, marks, and resource checks | An origin that was disconnected while a job ended imports the right result; a stale hold check never reports release |
+| P3 | CLI, MCP, sidebar, hooks, and the Pi panel read the live board and page history | A board watch reads no history; opening Completed jobs reads only that owner's pages |
+| P4 | The portal and the lead team views page history | A closed remote member stays readable and gets no live address |
+| P5 | `serve` stops loading ended rows, and each fact is published once | With 10,000 settled records added, the publication and the peer export grow only by the width of the counters, and the history reads still return all 10,000 |
+
+P1 is three units that land in order (decision `r-1796406655798-98864-31`): P1a reads the store in pages ([brief](briefs/p1a-history-store-reads.md)), P1b adds the operation to the local socket ([draft](briefs/p1b-history-local-socket.md)), and P1c carries it over the held peer channel ([draft](briefs/p1c-history-peer-channel.md)). The design comes from an architect brief at `40a76e65` (request `r-1796406141204-14742-0`); the lead checked 10 of its anchors. P1a is dispatched. Each pull request carries a research note. No store row is deleted by any unit, and retention does not change.
+
+### Not decided here
+
+- Whether `status --json` keeps its full shape through an explicit read or gets a new version. The lead decides in the P3 brief from the callers that parse it.
+- How long a host keeps answering exact reads for an origin that never returns. Today's 30-day retention stays.
+
+## Kept out
+
+- Raising the disk watermark. It would delete caches of lead-made worktrees between commands.
+- Removing an untagged `target` directory, and automatic removal of a worktree without a recorded child. Both are owner safety rules.
+- A shared Cargo build directory. A probe on 4 November showed that it makes incorrect binaries.
+- Everything in `docs/plans/subagent-lifecycle/PLAN.md`: close, one request ID, launch files, retry, orphans.
+
+## Proof after release
+
+Wave 1 is proven on the hosts only after a release is installed. Compare these with the table above:
+
+- The gap between `admission` rows of `service_lanes` on netcup with no pending ticket.
+- The median `normalizing` to `normalized` interval in `close_stage_times`.
+- The tagged `target` output in landed worktrees that `dogsled doctor` lists.
+- The count of `unknown host` causes in `dogsled metrics --tool mcp__dogsled__send --errors`.

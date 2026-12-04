@@ -583,6 +583,13 @@ impl<'a> Fleet<'a> {
         self.hosts
             .iter()
             .find(|h| h.id == host || h.label == host)
+            .or_else(|| {
+                if host == crate::inbox::hostname() {
+                    self.hosts.iter().find(|h| h.is_local())
+                } else {
+                    None
+                }
+            })
             .ok_or_else(|| Error::UnknownMachine(host.into()))
     }
 
@@ -1119,6 +1126,28 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["peer"]
         );
+    }
+
+    #[test]
+    fn local_hostname_is_a_fallback_after_configured_hosts() {
+        let shell = crate::shell::System::default();
+        let ledger = Ledger::temporary();
+        let policy = Policy::default();
+        let hostname = crate::inbox::hostname();
+        let local = Host::local();
+        let mut fleet = Fleet::cold(&shell, &ledger, &policy, "/".into(), vec![local.clone()]);
+        assert_eq!(fleet.find(&hostname).unwrap(), &local);
+        assert!(
+            matches!(fleet.find("no-such-host"), Err(Error::UnknownMachine(name)) if name == "no-such-host")
+        );
+
+        let peer = Host {
+            id: "peer".into(),
+            label: hostname.clone(),
+            target: Some("peer.example".into()),
+        };
+        fleet.hosts.insert(0, peer.clone());
+        assert_eq!(fleet.find(&hostname).unwrap(), &peer);
     }
 
     #[test]

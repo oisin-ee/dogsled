@@ -8,9 +8,10 @@ use dioxus::prelude::*;
 
 use dogsled_core::app::home::{HomeList, ListState, NeedKind, NeedsBadge};
 
-use crate::frame::{Frame, HomeView, LeadView, MetricsView, MissingView, StartView};
+use crate::frame::{Frame, HomeView, LeadView, MetricsView, MissingView};
 use crate::home::{needs::target, use_screen};
 use crate::review::ReviewScreen;
+use crate::team::repository::StartView;
 
 #[derive(Clone, Debug, PartialEq, Routable)]
 #[rustfmt::skip]
@@ -26,10 +27,10 @@ pub enum Route {
         #[route("/starts/:id")]
         Start { id: String },
         /// A lead's conversation.
-        #[route("/leads/:host/:pane")]
+        #[route("/leads/:host/:pane", LeadView)]
         Lead { host: String, pane: String },
         /// A lead with one of its panel tabs.
-        #[route("/leads/:host/:pane/:tab")]
+        #[route("/leads/:host/:pane/:tab", LeadView)]
         LeadPanel { host: String, pane: String, tab: LeadTab },
         /// A question form. The pane is known when the link names it.
         #[route("/questions/:host/:id?:pane")]
@@ -345,16 +346,6 @@ fn New() -> Element {
 #[component]
 fn Start(id: String) -> Element {
     rsx! { StartView { id } }
-}
-
-#[component]
-fn Lead(host: String, pane: String) -> Element {
-    rsx! { LeadView { host, pane, tab: LeadTab::Chat, question: None } }
-}
-
-#[component]
-fn LeadPanel(host: String, pane: String, tab: LeadTab) -> Element {
-    rsx! { LeadView { host, pane, tab, question: None } }
 }
 
 #[component]

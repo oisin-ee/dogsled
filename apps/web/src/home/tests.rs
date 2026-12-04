@@ -36,6 +36,7 @@ fn render(body: fn() -> Element) -> Tree {
                 InboxRegions::new(),
                 crate::ReviewRegions::new(),
                 crate::ThreadRegions::new(),
+                crate::TeamRegions::new(),
                 Callback::new(|_| {}),
             )
         });

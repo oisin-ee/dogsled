@@ -112,6 +112,16 @@ pub fn demand(route: &Route, instead: &[(AgentKey, PendingRef)]) -> Demand {
     }
 }
 
+/// A pane-less question link acquires a visible pane only from its own form.
+pub(crate) fn question_pane(
+    view: Option<&InboxView>,
+    host: &str,
+    id: Option<&str>,
+) -> Option<String> {
+    let form = view?.question.as_ref()?.form.as_ref()?;
+    (form.question.host == host && Some(form.question.id.as_str()) == id).then(|| form.pane.clone())
+}
+
 /// Resolve a pane-less link only from the same kind of document on the same host.
 /// A recorded document does not select a live conversation.
 pub fn selection(route: &Route, resolved: Option<&Route>) -> Option<AgentKey> {
