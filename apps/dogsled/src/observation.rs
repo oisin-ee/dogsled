@@ -6,6 +6,7 @@ pub(crate) mod collect;
 pub(crate) mod details;
 pub(crate) mod diagnostics;
 pub(crate) mod display;
+pub(crate) mod history;
 pub(crate) mod ipc;
 pub(crate) mod live_activity;
 pub(crate) mod owned_work;
