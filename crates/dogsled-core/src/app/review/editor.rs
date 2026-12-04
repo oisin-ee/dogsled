@@ -87,24 +87,24 @@ fn dialog(model: &Model, instance: u64) -> bool {
             .is_some_and(|e| e.instance == instance)
 }
 fn quote(model: &mut Model) -> Cmd {
-    let Some(target) = model.live.selection().map(super::AgentKey::from) else {
+    let Some(target) = model.review.target.as_ref().and_then(super::Target::agent) else {
         return Cmd::done();
     };
-    let Some(e) = model.review.editor.take() else {
+    let Some(e) = &model.review.editor else {
         return Cmd::done();
     };
-    let a = e.note;
+    let a = &e.note;
     let text = a
         .quote
         .lines()
         .map(|line| format!("> {line}"))
         .collect::<Vec<_>>()
         .join("\n");
-    draft::append(
-        model,
-        target,
-        &format!("{text}\n(plan lines {}–{})", a.start_line, a.end_line),
-    );
+    let text = format!("{text}\n(plan lines {}–{})", a.start_line, a.end_line);
+    if !draft::append(model, target, &text) {
+        return Cmd::done();
+    }
+    model.review.editor = None;
     render()
 }
 pub(super) fn act(model: &mut Model, intent: Intent) -> Cmd {

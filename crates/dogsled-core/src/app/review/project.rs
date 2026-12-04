@@ -267,7 +267,12 @@ fn actions(model: &Model, t: &Target, status: Status) -> Vec<Actions> {
         return result;
     }
     if state.editor.is_some() {
-        result.extend([Actions::Save, Actions::Upload, Actions::Quote]);
+        result.extend([Actions::Save, Actions::Upload]);
+        if t.agent()
+            .is_some_and(|agent| super::draft::writable_key(model, &agent).is_some())
+        {
+            result.push(Actions::Quote);
+        }
     } else {
         if busy.is_none() {
             result.extend([Actions::Annotate, Actions::EditGeneral]);
