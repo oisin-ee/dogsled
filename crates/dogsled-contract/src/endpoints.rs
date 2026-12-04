@@ -10,6 +10,7 @@ use crate::{
     BoardView, DecodeFailure, EndpointError, NoError,
     agents::{KeysBody, PromptBody, Screen},
     questions::{AnswerBody, Answered, PendingList, Rejected, Rejection},
+    reviews,
 };
 
 /// A projection read's header: the `version` of the publication that the body was cut from.
@@ -66,6 +67,107 @@ pub struct QuestionPath {
     pub host: String,
     pub id: String,
 }
+
+/// A review belongs to one host, even when another host uses the same ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewPath {
+    pub host: String,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffQuery {
+    pub from: u32,
+    pub to: u32,
+}
+
+crate::endpoint!(
+    ListHostReviews,
+    Get,
+    "/api/hosts/{host}/reviews",
+    HostPath,
+    (),
+    (),
+    reviews::ReviewList,
+    NoError
+);
+
+crate::endpoint!(
+    GetHostReview,
+    Get,
+    "/api/hosts/{host}/reviews/{id}",
+    ReviewPath,
+    (),
+    (),
+    reviews::Review,
+    NoError
+);
+
+crate::endpoint!(
+    GetHostReviewDiff,
+    Get,
+    "/api/hosts/{host}/reviews/{id}/diff",
+    ReviewPath,
+    DiffQuery,
+    (),
+    reviews::DiffView,
+    NoError
+);
+
+crate::endpoint!(
+    PutReviewAnnotations,
+    Put,
+    "/api/hosts/{host}/reviews/{id}/annotations",
+    ReviewPath,
+    (),
+    reviews::AnnotationsBody,
+    reviews::Review,
+    NoError
+);
+
+crate::endpoint!(
+    PutReviewGeneral,
+    Put,
+    "/api/hosts/{host}/reviews/{id}/general",
+    ReviewPath,
+    (),
+    reviews::GeneralBody,
+    reviews::Review,
+    NoError
+);
+
+crate::endpoint!(
+    ApproveReview,
+    Post,
+    "/api/hosts/{host}/reviews/{id}/approve",
+    ReviewPath,
+    (),
+    reviews::ApproveBody,
+    reviews::Review,
+    NoError
+);
+
+crate::endpoint!(
+    RequestReviewChanges,
+    Post,
+    "/api/hosts/{host}/reviews/{id}/request-changes",
+    ReviewPath,
+    (),
+    (),
+    reviews::Review,
+    NoError
+);
+
+crate::endpoint!(
+    UploadHostAttachment,
+    Post,
+    "/api/hosts/{host}/attachments",
+    HostPath,
+    (),
+    Vec<u8>,
+    reviews::Attachment,
+    NoError
+);
 
 /// The path of an agent route: the fleet host label and the pane.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -9,12 +9,12 @@
 //! of a superseded credential changes nothing: a rotation retires the read in flight and
 //! reads again with the new credential.
 
-use std::{collections::BTreeMap, sync::Arc};
-
-use crux_core::{Command, command::RequestBuilder};
-use dogsled_contract::{NoError, endpoints::GetHostAttachment};
+pub use crate::app::media::{AttachmentState, Bytes, Fetched};
+use crux_core::Command;
+use dogsled_contract::NoError;
 use facet::Facet;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 use super::{
     AttachmentKey, Effect, Event, Fence, Model, QuestionKey, render,
@@ -27,64 +27,11 @@ use crate::{
     request_failure::RequestFailure,
 };
 
-/// The image types that the shell may show from an object URL. An attachment of any other
-/// type is refused: an object URL shares the page's origin, so it must never hold a
-/// document or a script.
-const IMAGE_TYPES: &[&str] = &["image/png", "image/jpeg", "image/webp", "image/gif"];
-
-/// An attachment's bytes, shared between the model and each view without a copy.
-#[derive(Facet, Clone, PartialEq, Eq)]
-pub struct Bytes(pub Arc<Vec<u8>>);
-
-impl std::fmt::Debug for Bytes {
-    /// Image bytes are never logged: only their length.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Bytes({})", self.0.len())
-    }
-}
-
-impl Serialize for Bytes {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.0.as_slice().serialize(serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for Bytes {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Vec::<u8>::deserialize(deserializer).map(|bytes| Self(Arc::new(bytes)))
-    }
-}
-
 /// One attachment of the shown form, for the shell's object URL.
 #[derive(Facet, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AttachmentView {
     pub key: AttachmentKey,
     pub state: AttachmentState,
-}
-
-#[derive(Facet, Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[repr(C)]
-pub enum AttachmentState {
-    Loading,
-    /// An image of one of the allowed types.
-    Ready {
-        content_type: String,
-        bytes: Bytes,
-    },
-    Failed(RequestError),
-}
-
-/// A read's outcome, without the reply body of a failure.
-#[derive(Clone)]
-pub enum Fetched {
-    Image {
-        content_type: String,
-        bytes: Bytes,
-    },
-    SignedOut,
-    Denied,
-    /// Any other failure: missing, unavailable, in transport, or not an allowed image.
-    Failed,
 }
 
 /// The attachments that the shell asked for, by key.
@@ -178,68 +125,16 @@ fn read(model: &mut Model, key: AttachmentKey) -> Command<Effect, AppEvent> {
     if let Some(wanted) = model.inbox.media.wanted.get_mut(&key) {
         wanted.request = Some((request, credential));
     }
-    let url = format!(
-        "{}/api/hosts/{}/attachments/{}",
-        model.session.api_url().trim_end_matches('/'),
-        encode(&key.question.host),
-        encode(&key.name),
-    );
-    let token = model.session.token().map(str::to_owned);
-    let built = crux_http::Url::parse(&url).map(|url| {
-        let mut request = crux_http::Http::<Effect, AppEvent>::request(crux_http::Method::GET, url);
-        if let Some(token) = token {
-            request = request.header("Authorization", format!("Bearer {token}"));
-        }
-        request
-    });
-    RequestBuilder::new(move |ctx| async move {
-        let Ok(request) = built else {
-            return Fetched::Failed;
-        };
-        match request.build().into_future(ctx).await {
-            Ok(mut response) => {
-                let content_type = response
-                    .header("content-type")
-                    .and_then(|value| value.to_str().ok())
-                    .and_then(|value| value.split(';').next())
-                    .map(|value| value.trim().to_ascii_lowercase());
-                let bytes = response.take_body().unwrap_or_default();
-                match content_type {
-                    Some(content_type)
-                        if response.status().as_u16() == 200
-                            && !bytes.is_empty()
-                            && IMAGE_TYPES.contains(&content_type.as_str()) =>
-                    {
-                        Fetched::Image {
-                            content_type,
-                            bytes: Bytes(Arc::new(bytes)),
-                        }
-                    }
-                    _ => Fetched::Failed,
-                }
-            }
-            Err(error) => match error.code() {
-                Some(401) => Fetched::SignedOut,
-                Some(403) => Fetched::Denied,
-                _ => Fetched::Failed,
-            },
+    crate::app::media::get(model, &key.question.host, &key.name, {
+        let key = key.clone();
+        move |fetched| {
+            AppEvent::Inbox(Event::AttachmentRead {
+                fence,
+                key,
+                fetched: Box::new(fetched),
+            })
         }
     })
-    .then_send(move |fetched| {
-        if matches!(fetched, Fetched::Failed) {
-            // The contract's path only: never the URL, the name or the credential.
-            log::warn!(target: "core::inbox", "Get {} failed", <GetHostAttachment as dogsled_contract::Endpoint>::PATH);
-        }
-        AppEvent::Inbox(Event::AttachmentRead {
-            fence,
-            key,
-            fetched: Box::new(fetched),
-        })
-    })
-}
-
-fn encode(segment: &str) -> String {
-    percent_encoding::utf8_percent_encode(segment, percent_encoding::NON_ALPHANUMERIC).to_string()
 }
 
 /// The reply of the read in flight for `key`, for its identity. A reply of a retired read,

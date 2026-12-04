@@ -61,14 +61,21 @@ pub(super) struct Marker {
     blocked: Option<BlockedPrompt>,
 }
 
+/// Prepare the shared read window and the question list before pending selection.
+pub(crate) fn sync_reads(model: &mut Model) -> Command<Effect, AppEvent> {
+    if model.session.entrance != Entrance::Portal {
+        return Command::done();
+    }
+    sync_window(model);
+    sync_list(model)
+}
+
 /// After each event: issue the reads whose key changed, and move the generation when the
 /// detail or its writability changed.
 pub(crate) fn sync(model: &mut Model) -> Command<Effect, AppEvent> {
     if model.session.entrance != Entrance::Portal {
         return Command::done();
     }
-    sync_window(model);
-    let list = sync_list(model);
     let target = model.live.selection().map(AgentKey::from);
     let blocked = target
         .as_ref()
@@ -109,11 +116,11 @@ pub(crate) fn sync(model: &mut Model) -> Command<Effect, AppEvent> {
     };
     let inbox = &mut model.inbox;
     if inbox.marker.as_ref() == Some(&marker) {
-        return list.and(screen);
+        return screen;
     }
     inbox.marker = Some(marker);
     inbox.generation = inbox.generation.wrapping_add(1);
-    list.and(screen).and(render())
+    screen.and(render())
 }
 
 fn list_key(model: &Model, wanted: &Wanted) -> ListKey {
@@ -153,11 +160,13 @@ fn list_key(model: &Model, wanted: &Wanted) -> ListKey {
 /// The demanded host's read window: it opens again, in a new window, when the host becomes
 /// readable after it was not. Every read of the old window is retired.
 fn sync_window(model: &mut Model) {
-    let readable = model
-        .inbox
-        .demand
-        .target()
-        .is_some_and(|(host, _)| resolve::readable(model, host));
+    let readable = model.inbox.demand.target().is_some_and(|(host, _)| {
+        if matches!(model.inbox.demand, super::Demand::RecordedReview { .. }) {
+            super::super::review::recorded_readable(model, host)
+        } else {
+            resolve::readable(model, host)
+        }
+    });
     let inbox = &mut model.inbox;
     if readable && !inbox.readable {
         inbox.window = inbox.window.wrapping_add(1);

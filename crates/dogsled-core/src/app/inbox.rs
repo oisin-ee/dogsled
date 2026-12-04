@@ -60,12 +60,12 @@ mod media;
 mod project;
 mod prompt;
 mod reads;
-mod resolve;
+pub(super) mod resolve;
 mod writes;
 
 pub use media::{AttachmentState, AttachmentView, Bytes};
 pub(crate) use prompt::allowed_key;
-pub(crate) use reads::sync;
+pub(crate) use reads::{sync, sync_reads};
 
 type Closed = dogsled_contract::endpoints::QuestionClosed;
 
@@ -246,6 +246,15 @@ pub enum Demand {
         id: String,
         pane: Option<String>,
     },
+    Review {
+        host: String,
+        id: String,
+        pane: Option<String>,
+    },
+    RecordedReview {
+        host: String,
+        id: String,
+    },
     /// The lead's conversation, instead of the pending item that the view named. Another
     /// pending item still takes its place.
     Conversation {
@@ -256,13 +265,16 @@ pub enum Demand {
 
 impl Demand {
     /// The host, and the pane when it is known.
-    fn target(&self) -> Option<(&str, Option<&str>)> {
+    pub(super) fn target(&self) -> Option<(&str, Option<&str>)> {
         match self {
             Self::None => None,
             Self::Lead(target) | Self::Conversation { target, .. } => {
                 Some((&target.host, Some(&target.pane)))
             }
-            Self::Question { host, pane, .. } => Some((host, pane.as_deref())),
+            Self::RecordedReview { host, .. } => Some((host, None)),
+            Self::Question { host, pane, .. } | Self::Review { host, pane, .. } => {
+                Some((host, pane.as_deref()))
+            }
         }
     }
 }
@@ -495,10 +507,10 @@ pub(crate) struct Inbox {
     requests: u64,
     generation: u64,
     marker: Option<reads::Marker>,
-    demand: Demand,
+    pub(super) demand: Demand,
     now_ms: Option<u64>,
     /// Moves when the demand's target changes, and when its host becomes readable again.
-    window: u64,
+    pub(super) window: u64,
     readable: bool,
     retries: u64,
     /// Moves when a write settles a question.
@@ -541,7 +553,10 @@ pub(crate) fn clear(inbox: &mut Inbox) {
         identity: inbox.identity.wrapping_add(1),
         requests: inbox.requests,
         generation: inbox.generation.wrapping_add(1),
-        demand: std::mem::take(&mut inbox.demand),
+        demand: match std::mem::take(&mut inbox.demand) {
+            Demand::Conversation { target, .. } => Demand::Lead(target),
+            demand => demand,
+        },
         now_ms: inbox.now_ms,
         window: inbox.window.wrapping_add(1),
         prompt: inbox.prompt.cleared(),
@@ -662,4 +677,4 @@ pub(crate) fn update(event: Event, model: &mut Model) -> Command<Effect, AppEven
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

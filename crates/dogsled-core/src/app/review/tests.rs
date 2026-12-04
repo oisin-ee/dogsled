@@ -1,0 +1,446 @@
+//! Drive the real core and inspect the owner HTTP effects at the shell boundary.
+use super::{Actions, Control, Diff, Event, Feedback, Intent, ReviewView, Status, Tab};
+use crate::{
+    app::{
+        Effect, Event as AppEvent,
+        inbox::{
+            Demand, PendingRef,
+            tests::{
+                agent_event, agents, inbox, item, key, observe, one, portal, requests, select,
+                summary,
+            },
+        },
+    },
+    test_shell::{self, Shell, reply},
+};
+use crux_core::Request;
+use crux_http::protocol::{HttpRequest, HttpResponse, HttpResult};
+use serde_json::{Value, json};
+
+const ID: &str = "plan /é";
+const PATH: &str = "/api/hosts/peer/reviews/plan%20%2F%C3%A9";
+fn row(id: &str, n: u32) -> Value {
+    json!({"id":id,"host":"local","path":"plan.md","pane":"w1","session":"producer","annotations":0,"revisions":n})
+}
+fn list(rows: &[Value]) -> Value {
+    json!({"reviews":rows,"gaps":[]})
+}
+fn doc(id: &str, n: u32) -> Value {
+    json!({"id":id,"pane":"w1","session":"producer","cwd":"/work","path":"plan.md","revisions":(1..=n).map(|rev|json!({"n":rev,"content":format!("# Plan **{rev}**\nA passage.\nA second line."),"submitted_ms":rev})).collect::<Vec<_>>(),"general":"","annotations":[]})
+}
+fn answer(shell: &mut Shell, mut req: Request<HttpRequest>, value: &Value) -> Vec<Effect> {
+    shell.answer(&mut req, reply(200, &serde_json::to_vec(value).unwrap()))
+}
+fn shown(shell: &Shell) -> ReviewView {
+    shell.core.view().review.expect("selected review")
+}
+fn act_at(shell: &mut Shell, control: Control, intent: Intent) -> Vec<Effect> {
+    shell.event(AppEvent::Review(Event::Act { control, intent }))
+}
+fn act(shell: &mut Shell, intent: Intent) -> Vec<Effect> {
+    act_at(shell, shown(shell).control, intent)
+}
+fn approve() -> Intent {
+    Intent::Approve { notes: None }
+}
+fn none(e: Vec<Effect>) {
+    assert_eq!(test_shell::http_requests(&e), 0);
+}
+fn get(e: Vec<Effect>, path: &str) -> Request<HttpRequest> {
+    let r = one(e);
+    assert_eq!(summary(&r), ("GET".into(), path.into(), Value::Null));
+    r
+}
+fn split(e: Vec<Effect>, path: &str) -> (Request<HttpRequest>, Request<HttpRequest>) {
+    let mut rs = requests(e);
+    assert_eq!(rs.len(), 2);
+    let i = rs
+        .iter()
+        .position(|r| r.operation.url.ends_with("/reviews"))
+        .unwrap();
+    let list = rs.remove(i);
+    assert_eq!(
+        summary(&list),
+        ("GET".into(), "/api/hosts/peer/reviews".into(), Value::Null)
+    );
+    let doc = rs.remove(0);
+    assert_eq!(summary(&doc), ("GET".into(), path.into(), Value::Null));
+    (list, doc)
+}
+fn direct(host: &str, id: &str) -> Demand {
+    Demand::Review {
+        host: host.into(),
+        id: id.into(),
+        pane: Some("w1".into()),
+    }
+}
+fn open(n: u32) -> (Shell, u64, Value) {
+    let mut shell = portal(
+        &json!([item("peer", "w1", "review", ID, u64::from(n))]),
+        &agents(),
+    );
+    let selection = select(&mut shell, &key("peer", "w1"));
+    shell.text(1, agent_event(selection, "w1", "live-session", None));
+    let (list_request, mut early) = split(observe(&mut shell, direct("peer", ID)), PATH);
+    let req = get(answer(&mut shell, list_request, &list(&[row(ID, n)])), PATH);
+    let value = doc(ID, n);
+    answer(&mut shell, req, &value);
+    none(shell.answer(&mut early, reply(401, b"retired")));
+    assert_eq!(shown(&shell).status, Status::Editable);
+    (shell, selection, value)
+}
+fn begin(shell: &mut Shell) -> u64 {
+    none(act(
+        shell,
+        Intent::Begin {
+            quote: "A passage.\nA second line.".into(),
+            start_line: 2,
+            end_line: 3,
+        },
+    ));
+    shown(shell).editor.unwrap().instance
+}
+fn verify(req: &Request<HttpRequest>, method: &str, suffix: &str, body: &Value) {
+    assert_eq!(
+        summary(req),
+        (method.into(), format!("{PATH}{suffix}"), body.clone())
+    );
+}
+
+#[test]
+fn host_confirmation_orders_automatic_and_explicit_targets_and_dismisses_only_one() {
+    let mut s = portal(&json!([item("local", "w1", "review", ID, 1)]), &agents());
+    let lead = Demand::Lead(key("peer", "w1"));
+    let request = get(observe(&mut s, lead), "/api/hosts/peer/reviews");
+    assert!(s.core.view().review.is_none());
+    let rows = list(&[row("new", 1), row(ID, 1)]);
+    let request = get(
+        answer(&mut s, request, &rows),
+        "/api/hosts/peer/reviews/new",
+    );
+    answer(&mut s, request, &doc("new", 1));
+    assert_eq!(shown(&s).control.key.id, "new");
+    let explicit = get(observe(&mut s, direct("peer", ID)), PATH);
+    answer(&mut s, explicit, &doc(ID, 1));
+    let old = shown(&s).control;
+    assert_eq!(old.key.id, ID);
+    none(observe(
+        &mut s,
+        Demand::Conversation {
+            target: key("peer", "w1"),
+            instead_of: PendingRef::Review("new".into()),
+        },
+    ));
+    assert!(s.core.view().review.is_none());
+    let effects = observe(&mut s, Demand::Lead(key("local", "w1")));
+    assert!(
+        requests(effects)
+            .iter()
+            .all(|r| r.operation.url.contains("/hosts/local/"))
+    );
+    assert_eq!(shown(&s).control.key.host, "local");
+    none(act_at(&mut s, old, approve()));
+}
+
+#[test]
+fn note_and_diff_use_the_selected_revision_then_only_a_general_success_can_release_the_decision() {
+    let (mut s, _, mut d) = open(2);
+    let req = get(
+        act(&mut s, Intent::Tab(Tab::Changes)),
+        &format!("{PATH}/diff?from=1&to=2"),
+    );
+    answer(
+        &mut s,
+        req,
+        &json!({"from":1,"to":2,"changes":[{"kind":"added","new":3,"old":null,"text":"A second line."}]}),
+    );
+    assert!(matches!(
+        shown(&s).diff,
+        Some(Diff::Ready { from: 1, to: 2, .. })
+    ));
+    none(act(&mut s, Intent::Tab(Tab::Plan)));
+    let editor = begin(&mut s);
+    none(act(&mut s, approve()));
+    none(act(
+        &mut s,
+        Intent::Comment {
+            editor,
+            text: "Keep it".into(),
+        },
+    ));
+    let req = one(act(&mut s, Intent::Save { editor }));
+    let mut annotation = json!({"id":"","revision":2,"start_line":2,"end_line":3,"quote":"A passage.\nA second line.","comment":"Keep it","images":[]});
+    verify(
+        &req,
+        "PUT",
+        "/annotations",
+        &json!({"annotations":[annotation]}),
+    );
+    annotation["id"] = json!("host-id");
+    d["annotations"] = json!([annotation]);
+    none(answer(&mut s, req, &d));
+    assert_eq!(shown(&s).notes[0].id, "host-id");
+    let req = one(act(
+        &mut s,
+        Intent::Delete {
+            id: "host-id".into(),
+        },
+    ));
+    verify(&req, "PUT", "/annotations", &json!({"annotations":[]}));
+    d["annotations"] = json!([]);
+    none(answer(&mut s, req, &d));
+    none(act(&mut s, Intent::RequestChanges));
+    none(act(
+        &mut s,
+        Intent::EditGeneral {
+            text: "whole plan".into(),
+        },
+    ));
+    let put = one(act(&mut s, Intent::BlurGeneral));
+    verify(&put, "PUT", "/general", &json!({"general":"whole plan"}));
+    none(act(&mut s, Intent::RequestChanges));
+    none(act(&mut s, approve()));
+    d["general"] = json!("whole plan");
+    let post = one(answer(&mut s, put, &d));
+    verify(&post, "POST", "/request-changes", &Value::Null);
+    assert!(post.operation.body.is_empty());
+    none(act(&mut s, Intent::RequestChanges));
+    d["decision"] = json!({"kind":"changes_requested","message":"whole plan"});
+    none(answer(&mut s, post, &d));
+    assert_eq!(shown(&s).status, Status::RecordedHere);
+    none(act(&mut s, approve()));
+}
+
+#[test]
+fn revision_and_live_session_retire_the_read_editor_and_general_permit() {
+    let (mut s, selection, _) = open(1);
+    let old = shown(&s).control;
+    let editor = begin(&mut s);
+    let publication = inbox(&json!([item("peer", "w1", "review", ID, 2)]));
+    let (r, mut late) = split(s.text(1, publication), PATH);
+    assert_eq!(shown(&s).status, Status::Stale);
+    none(act_at(&mut s, old, approve()));
+    let fresh = get(answer(&mut s, r, &list(&[row(ID, 2)])), PATH);
+    let mut d = doc(ID, 2);
+    answer(&mut s, fresh, &d);
+    let replacement = begin(&mut s);
+    assert_ne!(editor, replacement);
+    none(s.answer(&mut late, reply(401, b"")));
+    none(act(&mut s, Intent::Cancel { editor }));
+    assert_eq!(shown(&s).editor.unwrap().instance, replacement);
+    none(act(
+        &mut s,
+        Intent::Cancel {
+            editor: replacement,
+        },
+    ));
+    none(act(
+        &mut s,
+        Intent::EditGeneral {
+            text: "captured".into(),
+        },
+    ));
+    let put = one(act(&mut s, approve()));
+    verify(&put, "PUT", "/general", &json!({"general":"captured"}));
+    let (r, fresh) = split(
+        s.text(1, agent_event(selection, "w1", "replacement", None)),
+        PATH,
+    );
+    answer(&mut s, r, &list(&[row(ID, 2)]));
+    answer(&mut s, fresh, &d);
+    d["general"] = json!("captured");
+    let (r, fresh) = split(answer(&mut s, put, &d), PATH);
+    answer(&mut s, r, &list(&[row(ID, 2)]));
+    answer(&mut s, fresh, &d);
+    assert_eq!(shown(&s).status, Status::Editable);
+}
+
+#[test]
+fn refused_and_unconfirmed_decisions_reconcile_by_get_only_and_closed_or_recorded_never_write() {
+    for (status, feedback) in [
+        (409, Feedback::Refused),
+        (502, Feedback::Unconfirmed),
+        (200, Feedback::Unconfirmed),
+    ] {
+        let (mut s, _, mut d) = open(1);
+        none(act(
+            &mut s,
+            Intent::EditGeneral {
+                text: "not approval notes".into(),
+            },
+        ));
+        let put = one(act(&mut s, approve()));
+        d["general"] = json!("not approval notes");
+        let mut post = one(answer(&mut s, put, &d));
+        verify(&post, "POST", "/approve", &json!({"notes":null}));
+        let (r, fresh) = split(s.answer(&mut post, reply(status, b"{}")), PATH);
+        assert_eq!(shown(&s).feedback, Some(feedback));
+        none(act(&mut s, approve()));
+        answer(&mut s, r, &list(&[row(ID, 1)]));
+        d["decision"] = json!({"kind":"approved","notes":null});
+        answer(&mut s, fresh, &d);
+        assert_eq!(shown(&s).status, Status::Closed);
+        none(act(&mut s, approve()));
+        none(observe(&mut s, Demand::None));
+        let root = serde_json::to_vec(&s.core.view().review).unwrap();
+        assert_eq!(root, b"null");
+        let req = get(
+            observe(
+                &mut s,
+                Demand::RecordedReview {
+                    host: "peer".into(),
+                    id: ID.into(),
+                },
+            ),
+            PATH,
+        );
+        d["decision"] = Value::Null;
+        d["revisions"][0]["content"] = json!("x".repeat(150_000));
+        answer(&mut s, req, &d);
+        assert_eq!(shown(&s).status, Status::Recorded);
+        assert!(shown(&s).actions.is_empty());
+        none(act(&mut s, approve()));
+        none(observe(&mut s, Demand::None));
+        assert_eq!(serde_json::to_vec(&s.core.view().review).unwrap(), root);
+    }
+}
+
+#[test]
+fn a_late_save_cannot_replace_the_new_plan_draft_or_dismiss_its_editor() {
+    let (mut shell, _, mut d) = open(1);
+    // Introduce another review on this pane. Reconfirm the list, but keep the explicit plan.
+    let list_get = get(
+        shell.text(
+            1,
+            inbox(&json!([
+                item("peer", "w1", "review", ID, 1),
+                item("peer", "w1", "review", "next", 1)
+            ])),
+        ),
+        "/api/hosts/peer/reviews",
+    );
+    none(answer(
+        &mut shell,
+        list_get,
+        &list(&[row("next", 1), row(ID, 1)]),
+    ));
+    let editor = begin(&mut shell);
+    let late = one(act(&mut shell, Intent::Save { editor }));
+    d["annotations"] = summary(&late).2["annotations"].clone();
+    d["annotations"][0]["id"] = json!("host-id");
+    let next = get(
+        observe(&mut shell, direct("peer", "next")),
+        "/api/hosts/peer/reviews/next",
+    );
+    answer(&mut shell, next, &doc("next", 1));
+    none(act(
+        &mut shell,
+        Intent::EditGeneral {
+            text: "new draft".into(),
+        },
+    ));
+    let replacement = begin(&mut shell);
+    none(answer(&mut shell, late, &d));
+    assert_eq!(shown(&shell).editor.unwrap().instance, replacement);
+    assert_eq!(shown(&shell).general.as_deref(), Some("new draft"));
+}
+
+#[test]
+fn list_retry_without_a_card_never_claims_absence_and_local_gaps_do_not_freeze_a_peer() {
+    let mut shell = portal(&json!([]), &agents());
+    let selection = select(&mut shell, &key("peer", "w1"));
+    shell.text(1, agent_event(selection, "w1", "live", None));
+    let req = get(
+        observe(&mut shell, Demand::Lead(key("peer", "w1"))),
+        "/api/hosts/peer/reviews",
+    );
+    answer(
+        &mut shell,
+        req,
+        &json!({"reviews":[],"gaps":[{"host":"peer","error":"private diagnostic"}]}),
+    );
+    let error = shell.core.view().review_list_error.unwrap();
+    assert!(shell.core.view().review.is_none());
+    let req = get(
+        shell.event(AppEvent::Review(Event::RetryList {
+            host: error.host,
+            request: error.request,
+        })),
+        "/api/hosts/peer/reviews",
+    );
+    let mut rows = list(&[row(ID, 1)]);
+    rows["gaps"] = json!([{"host":"local","error":"delayed"}]);
+    let req = get(answer(&mut shell, req, &rows), PATH);
+    answer(&mut shell, req, &doc(ID, 1));
+    assert_eq!(shown(&shell).status, Status::Editable);
+    let mut put = one(act(&mut shell, approve()));
+    let (list_get, doc_get) = split(shell.answer(&mut put, reply(503, b"")), PATH);
+    assert_eq!(shown(&shell).feedback, Some(Feedback::Unconfirmed));
+    answer(&mut shell, list_get, &rows);
+    none(answer(&mut shell, doc_get, &doc(ID, 1)));
+    assert_eq!(shown(&shell).status, Status::Editable);
+}
+
+#[test]
+fn images_belong_to_one_editor_quote_appends_only_to_the_selected_draft() {
+    let (mut s, _, _) = open(1);
+    let editor = begin(&mut s);
+    let image = b"\x89PNG\r\n\x1a\n".to_vec();
+    let req = one(act(
+        &mut s,
+        Intent::Upload {
+            editor,
+            files: vec![image.clone(), b"invalid".to_vec()],
+        },
+    ));
+    assert_eq!(
+        req.operation.url,
+        format!("{}/api/hosts/peer/attachments", test_shell::ORIGIN)
+    );
+    assert_eq!(req.operation.method, "POST");
+    assert_eq!(req.operation.body, image);
+    none(act(&mut s, Intent::Cancel { editor }));
+    none(answer(&mut s, req, &json!({"path":"/store/p 1.png"})));
+    assert_eq!(shown(&s).feedback, Some(Feedback::InvalidImage));
+    none(act(
+        &mut s,
+        Intent::ShowImage {
+            name: "another.png".into(),
+        },
+    ));
+    let mut req = get(
+        act(
+            &mut s,
+            Intent::ShowImage {
+                name: "p 1.png".into(),
+            },
+        ),
+        "/api/hosts/peer/attachments/p%201%2Epng",
+    );
+    none(
+        s.answer(
+            &mut req,
+            HttpResult::Ok(
+                HttpResponse::status(200)
+                    .header("Content-Type", "image/png")
+                    .body(image)
+                    .build(),
+            ),
+        ),
+    );
+    assert_eq!(shown(&s).images.len(), 1);
+    let draft = s.core.view().message_draft.unwrap();
+    none(s.event(AppEvent::EditMessageDraft {
+        target: draft.target,
+        generation: draft.generation,
+        text: "Existing".into(),
+    }));
+    none(act(&mut s, Intent::Quote { editor }));
+    assert_eq!(
+        s.core.view().message_draft.unwrap().text,
+        "Existing\n\n> A passage.\n> A second line.\n(plan lines 2–3)"
+    );
+    assert!(shown(&s).notes.is_empty());
+    assert!(shown(&s).images.is_empty());
+    assert!(shown(&s).actions.contains(&Actions::Annotate));
+}

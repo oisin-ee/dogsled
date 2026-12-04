@@ -33,7 +33,7 @@ where
         token,
         path,
         query,
-        body,
+        Body::Json(body),
         RequestFailure::from,
         |_| Ok(()),
         move |result| receive(result.map(|(response, ())| response)),
@@ -70,7 +70,7 @@ where
         token,
         &(),
         &(),
-        &(),
+        Body::Json(&()),
         portal_failure,
         stamp,
         receive,
@@ -100,7 +100,7 @@ where
         token,
         path,
         &(),
-        body,
+        Body::Json(body),
         portal_failure,
         |_| Ok(()),
         move |result| receive(result.map(|(response, ())| response)),
@@ -147,11 +147,37 @@ where
     Ef: Send + From<crux_core::Request<HttpRequest>> + Unpin + 'static,
     Ev: Send + Unpin + 'static,
 {
+    portal_request::<E, Ef, Ev>(origin, token, path, &(), Body::Json(body), receive)
+}
+
+pub(crate) enum Body<'a, B> {
+    Json(&'a B),
+    Raw(&'a [u8]),
+}
+
+pub(crate) fn portal_request<E, Ef, Ev>(
+    origin: &str,
+    token: Option<&str>,
+    path: &E::Path,
+    query: &E::Query,
+    body: Body<'_, E::Body>,
+    receive: impl FnOnce(ResultFor<E>) -> Ev + Send + 'static,
+) -> Command<Ef, Ev>
+where
+    E: Endpoint + 'static,
+    E::Path: Serialize,
+    E::Query: Serialize,
+    E::Body: Serialize,
+    E::Response: DeserializeOwned + Send + 'static,
+    E::Error: StatusDeclared + std::fmt::Debug + Send + 'static,
+    Ef: Send + From<crux_core::Request<HttpRequest>> + Unpin + 'static,
+    Ev: Send + Unpin + 'static,
+{
     send::<E, (), Ef, Ev>(
         origin,
         token,
         path,
-        &(),
+        query,
         body,
         write_failure::<E::Error>,
         |_| Ok(()),
@@ -220,7 +246,7 @@ fn send<E, S, Ef, Ev>(
     token: Option<&str>,
     path: &E::Path,
     query: &E::Query,
-    body: &E::Body,
+    body: Body<'_, E::Body>,
     rejected: fn(crux_http::HttpError) -> RequestFailure<E::Error>,
     headers: fn(&crux_http::Response<Vec<u8>>) -> Result<S, MalformedCause>,
     receive: impl FnOnce(Result<(E::Response, S), RequestFailure<E::Error>>) -> Ev + Send + 'static,
@@ -253,8 +279,12 @@ where
         if !serde_json::to_value(query)?.is_null() {
             request = request.query(query)?;
         }
-        if !serde_json::to_value(body)?.is_null() {
-            request = request.body_json(body)?;
+        match body {
+            Body::Raw(bytes) => request = request.body_bytes(bytes),
+            Body::Json(body) if !serde_json::to_value(body)?.is_null() => {
+                request = request.body_json(body)?
+            }
+            Body::Json(_) => {}
         }
         Ok(request)
     })();
@@ -292,7 +322,7 @@ where
     })
 }
 
-fn render_path(template: &str, params: &impl Serialize) -> crux_http::Result<String> {
+pub(crate) fn render_path(template: &str, params: &impl Serialize) -> crux_http::Result<String> {
     let params = serde_json::to_value(params)?;
     let mut path = String::new();
     let mut rest = template;
@@ -304,6 +334,9 @@ fn render_path(template: &str, params: &impl Serialize) -> crux_http::Result<Str
             .get(name)
             .and_then(serde_json::Value::as_str)
             .ok_or_else(|| crux_http::HttpError::Url(format!("Missing path parameter {name}")))?;
+        if matches!(value, "" | "." | "..") {
+            return Err(crux_http::HttpError::Url("Invalid path segment".into()));
+        }
         path.push_str(before);
         path.push_str(
             &percent_encoding::utf8_percent_encode(value, percent_encoding::NON_ALPHANUMERIC)

@@ -18,7 +18,7 @@ use crate::{
     test_shell::{self, ORIGIN, Shell, TOKEN, http_requests, reply, writes},
 };
 
-fn key(host: &str, pane: &str) -> AgentKey {
+pub(in crate::app) fn key(host: &str, pane: &str) -> AgentKey {
     AgentKey {
         host: host.into(),
         pane: pane.into(),
@@ -50,7 +50,7 @@ fn agent(host: &str, pane: &str, extra: &Value) -> Value {
 }
 
 /// `w1` on both hosts.
-fn agents() -> Value {
+pub(in crate::app) fn agents() -> Value {
     json!([
         agent("local", "w1", &json!({})),
         agent("peer", "w1", &json!({}))
@@ -67,12 +67,12 @@ fn snapshot(revision: u64, agents: &Value) -> String {
     test_shell::portal_snapshot(snapshot)
 }
 
-fn item(host: &str, pane: &str, kind: &str, id: &str, revision: u64) -> Value {
+pub(in crate::app) fn item(host: &str, pane: &str, kind: &str, id: &str, revision: u64) -> Value {
     json!({"host": host, "pane": pane, "kind": kind, "id": id, "revision": revision,
            "title": id, "agent_title": null, "repository": null, "age_ms": 0})
 }
 
-fn inbox(items: &Value) -> String {
+pub(in crate::app) fn inbox(items: &Value) -> String {
     let count = items.as_array().map_or(0, Vec::len);
     test_shell::text(&ServerFrame::Inbox {
         result: Ok(
@@ -98,7 +98,7 @@ fn text_field() -> Value {
 }
 
 /// An admitted portal on socket 1, with `items` in the inbox and `agents` published.
-fn portal(items: &Value, agents: &Value) -> Shell {
+pub(in crate::app) fn portal(items: &Value, agents: &Value) -> Shell {
     let mut shell = Shell::new();
     shell.admit(Some(TOKEN));
     shell.opened(1);
@@ -122,11 +122,11 @@ fn inbox_event(shell: &mut Shell, event: Event) -> Vec<Effect> {
     shell.event(AppEvent::Inbox(event))
 }
 
-fn observe(shell: &mut Shell, demand: Demand) -> Vec<Effect> {
+pub(in crate::app) fn observe(shell: &mut Shell, demand: Demand) -> Vec<Effect> {
     inbox_event(shell, Event::Observe { demand })
 }
 
-fn requests(effects: Vec<Effect>) -> Vec<Request<HttpRequest>> {
+pub(in crate::app) fn requests(effects: Vec<Effect>) -> Vec<Request<HttpRequest>> {
     effects
         .into_iter()
         .filter_map(|effect| match effect {
@@ -137,14 +137,32 @@ fn requests(effects: Vec<Effect>) -> Vec<Request<HttpRequest>> {
 }
 
 #[track_caller]
-fn one(effects: Vec<Effect>) -> Request<HttpRequest> {
+pub(in crate::app) fn one(effects: Vec<Effect>) -> Request<HttpRequest> {
     let mut all = requests(effects);
     assert_eq!(all.len(), 1, "exactly one HTTP request");
     all.remove(0)
 }
 
+/// A lead reads its reviews alongside the question list or terminal screen. Check that
+/// additional GET and resolve it with the host's confirmed empty list.
+fn confirm_no_reviews(shell: &mut Shell, mut effects: Vec<Effect>) -> Vec<Effect> {
+    let at = effects
+        .iter()
+        .position(|e| matches!(e, Effect::Http(r) if r.operation.url.ends_with("/reviews")))
+        .expect("host review list");
+    let Effect::Http(mut list) = effects.remove(at) else {
+        unreachable!()
+    };
+    assert_eq!(
+        summary(&list),
+        ("GET".into(), "/api/hosts/peer/reviews".into(), Value::Null)
+    );
+    effects.extend(shell.answer(&mut list, reply(200, br#"{"reviews":[],"gaps":[]}"#)));
+    effects
+}
+
 /// Method, path and JSON body of a request.
-fn summary(request: &Request<HttpRequest>) -> (String, String, Value) {
+pub(in crate::app) fn summary(request: &Request<HttpRequest>) -> (String, String, Value) {
     let operation = &request.operation;
     let path = operation
         .url
@@ -160,7 +178,7 @@ fn summary(request: &Request<HttpRequest>) -> (String, String, Value) {
 }
 
 /// Select `target`; returns the selection ID that its `Open` frame carries.
-fn select(shell: &mut Shell, target: &AgentKey) -> u64 {
+pub(in crate::app) fn select(shell: &mut Shell, target: &AgentKey) -> u64 {
     let effects = shell.event(AppEvent::Select(Some(target.clone())));
     let written = writes(&effects);
     assert_eq!(written.len(), 1, "one selection frame");
@@ -193,7 +211,12 @@ fn detail_event(
     })
 }
 
-fn agent_event(id: u64, pane: &str, session: &str, blocked: Option<Value>) -> String {
+pub(in crate::app) fn agent_event(
+    id: u64,
+    pane: &str,
+    session: &str,
+    blocked: Option<Value>,
+) -> String {
     detail_event(id, pane, Some(session), blocked, false)
 }
 
@@ -398,7 +421,8 @@ fn the_same_pane_on_two_hosts_reads_and_answers_only_its_own_host() {
         ]),
         &agents(),
     );
-    let mut read = one(observe(&mut shell, Demand::Lead(key("peer", "w1"))));
+    let effects = observe(&mut shell, Demand::Lead(key("peer", "w1")));
+    let mut read = one(confirm_no_reviews(&mut shell, effects));
     assert_eq!(summary(&read).1, "/api/hosts/peer/questions");
     // The reply names another host: the host read wins.
     shell.answer(
@@ -406,8 +430,9 @@ fn the_same_pane_on_two_hosts_reads_and_answers_only_its_own_host() {
         list(&[pending("local", "qpeer", "w1", &text_field())]),
     );
     let selection = select(&mut shell, &key("peer", "w1"));
-    // The detail session arrives: its own read confirms the list.
-    let mut read = one(shell.text(1, agent_event(selection, "w1", "detail-1", None)));
+    // The detail session arrives: its own read confirms both lists.
+    let effects = shell.text(1, agent_event(selection, "w1", "detail-1", None));
+    let mut read = one(confirm_no_reviews(&mut shell, effects));
     assert_eq!(summary(&read).1, "/api/hosts/peer/questions");
     assert!(
         !form(&shell).writable,
@@ -842,7 +867,8 @@ fn a_blocked_prompt_reads_its_screen_and_sends_a_reply_once() {
     let mut shell = portal(&json!([item("peer", "w1", "prompt", "w1", 0)]), &agents);
     observe(&mut shell, Demand::Lead(key("peer", "w1")));
     let selection = select(&mut shell, &key("peer", "w1"));
-    let mut read = one(shell.text(1, agent_event(selection, "w1", "detail-1", Some(blocked))));
+    let effects = shell.text(1, agent_event(selection, "w1", "detail-1", Some(blocked)));
+    let mut read = one(confirm_no_reviews(&mut shell, effects));
     assert_eq!(
         summary(&read),
         (
@@ -956,7 +982,11 @@ fn an_unavailable_detail_session_sends_no_answer_and_no_key() {
     let (mut shell, blocked) = blocked_prompt();
     let selection = select(&mut shell, &key("peer", "w1"));
     let effects = shell.text(1, detail_event(selection, "w1", None, Some(blocked), false));
-    assert_eq!(http_requests(&effects), 0, "no screen without a session");
+    assert_eq!(
+        http_requests(&confirm_no_reviews(&mut shell, effects)),
+        0,
+        "no screen without a session"
+    );
     let prompt = view(&shell).prompt.expect("the prompt");
     assert!(!prompt.writable && prompt.keys.iter().all(|key| !key.allowed));
     let generation = view(&shell).generation;
@@ -1028,7 +1058,7 @@ fn a_screen_read_retired_by_a_loss_does_not_end_the_session() {
         ),
     );
     assert_eq!(
-        http_requests(&effects),
+        http_requests(&confirm_no_reviews(&mut shell, effects)),
         0,
         "a pending screen is not read yet"
     );

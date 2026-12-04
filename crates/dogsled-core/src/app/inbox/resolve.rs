@@ -11,7 +11,7 @@ use crate::live::Freshness;
 
 /// The detail that the demand resolves to now.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Resolved {
+pub(in crate::app) enum Resolved {
     None,
     Question(Wanted),
     Review(AgentKey, String),
@@ -20,13 +20,13 @@ pub(super) enum Resolved {
 
 /// The question that a detail wants: one ID, or the first of a pane.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Wanted {
+pub(in crate::app) struct Wanted {
     pub(super) host: String,
     pub(super) pane: Option<String>,
-    pub(super) id: Option<String>,
+    pub(in crate::app) id: Option<String>,
 }
 
-pub(super) fn items(model: &Model) -> &[InboxItem] {
+pub(in crate::app) fn items(model: &Model) -> &[InboxItem] {
     published(&model.live)
 }
 
@@ -50,7 +50,7 @@ pub(super) fn settled(model: &Model, host: &str, id: &str) -> bool {
         .any(|key| key.host == host && key.id == id)
 }
 
-pub(super) fn inventory<'a>(model: &'a Model, target: &AgentKey) -> Option<&'a AgentView> {
+pub(in crate::app) fn inventory<'a>(model: &'a Model, target: &AgentKey) -> Option<&'a AgentView> {
     model
         .live
         .publications
@@ -70,14 +70,14 @@ fn selected(model: &Model, target: &AgentKey) -> bool {
 /// The selected agent's newest event, if the selection is `target`.
 pub(super) fn selected_event<'a>(model: &'a Model, target: &AgentKey) -> Option<&'a AgentEvent> {
     match &model.live.selection.agent {
-        Some(Ok(event)) if selected(model, target) => Some(event),
+        Some(Ok(event)) if selected(model, target) && event.pane == target.pane => Some(event),
         _ => None,
     }
 }
 
 /// The detail session that the selection holds for `target`, available or not. Unknown is
 /// `None`.
-pub(super) fn selected_detail<'a>(
+pub(in crate::app) fn selected_detail<'a>(
     model: &'a Model,
     target: &AgentKey,
 ) -> Option<&'a DetailSession> {
@@ -100,7 +100,7 @@ pub(super) fn selected_session<'a>(model: &'a Model, target: &AgentKey) -> Optio
 /// The current detail session of `target`, which alone authorizes a write: `target` is
 /// selected, its newest event names an available session, and the selection holds that same
 /// session (`web/src/agent_view.rs:747–761`). An unavailable session authorizes nothing.
-pub(super) fn detail_session<'a>(model: &'a Model, target: &AgentKey) -> Option<&'a str> {
+pub(in crate::app) fn detail_session<'a>(model: &'a Model, target: &AgentKey) -> Option<&'a str> {
     let DetailSession::Available(session) = &selected_event(model, target)?.session else {
         return None;
     };
@@ -111,7 +111,7 @@ pub(super) fn terminal(model: &Model, target: &AgentKey) -> prompt::Terminal {
     prompt::terminal(inventory(model, target), selected_event(model, target))
 }
 
-pub(super) fn reachable(model: &Model, host: &str) -> bool {
+pub(in crate::app) fn reachable(model: &Model, host: &str) -> bool {
     model
         .live
         .publications
@@ -119,7 +119,7 @@ pub(super) fn reachable(model: &Model, host: &str) -> bool {
         .is_some_and(|board| board.hosts.iter().any(|h| h.label == host && h.reachable))
 }
 
-fn host_gap(model: &Model, host: &str) -> bool {
+pub(in crate::app) fn host_gap(model: &Model, host: &str) -> bool {
     model
         .live
         .publications
@@ -130,19 +130,19 @@ fn host_gap(model: &Model, host: &str) -> bool {
 }
 
 /// The portal shows the admitted identity, and its portal and inventory are current.
-pub(super) fn admitted(model: &Model) -> bool {
+pub(in crate::app) fn admitted(model: &Model) -> bool {
     let lanes = &model.live.publications.lanes;
     model.session.entrance == Entrance::Portal
         && lanes.portal == Freshness::Current
         && lanes.agents == Freshness::Current
 }
 
-pub(super) fn inbox_current(model: &Model) -> bool {
+pub(in crate::app) fn inbox_current(model: &Model) -> bool {
     model.live.publications.lanes.inbox == Freshness::Current
 }
 
 /// The host's question list may be read now.
-pub(super) fn readable(model: &Model, host: &str) -> bool {
+pub(in crate::app) fn readable(model: &Model, host: &str) -> bool {
     model.session.entrance == Entrance::Portal
         && model.live.publications.lanes.portal == Freshness::Current
         && inbox_current(model)
@@ -183,7 +183,15 @@ pub(super) fn reading(model: &Model) -> Option<Wanted> {
         id: None,
     };
     match &model.inbox.demand {
-        Demand::None => None,
+        Demand::None | Demand::RecordedReview { .. } => None,
+        Demand::Review { host, id, pane } => {
+            let pane = super::super::review::pane(model, host, id, pane.as_deref())?;
+            let target = AgentKey {
+                host: host.clone(),
+                pane,
+            };
+            asked(model, &target).then(|| pane_of(&target))
+        }
         Demand::Lead(target) | Demand::Conversation { target, .. } => {
             asked(model, target).then(|| pane_of(target))
         }
@@ -236,11 +244,8 @@ fn confirmed_none(model: &Model, wanted: &Wanted) -> bool {
 /// A lead's own pending work, in main's order: a review, its first question, its terminal
 /// prompt. A blocked *ending* is not a prompt.
 fn automatic(model: &Model, target: &AgentKey) -> Resolved {
-    if let Some(item) = items(model)
-        .iter()
-        .find(|item| item.kind == InboxKind::Review && at(item, target))
-    {
-        return Resolved::Review(target.clone(), item.id.clone());
+    if let Some(id) = super::super::review::first_open(model, target) {
+        return Resolved::Review(target.clone(), id);
     }
     let wanted = Wanted {
         host: target.host.clone(),
@@ -257,9 +262,23 @@ fn automatic(model: &Model, target: &AgentKey) -> Resolved {
     }
 }
 
-pub(super) fn resolve(model: &Model) -> Resolved {
+pub(in crate::app) fn resolve(model: &Model) -> Resolved {
     match &model.inbox.demand {
-        Demand::None => Resolved::None,
+        Demand::None | Demand::RecordedReview { .. } => Resolved::None,
+        Demand::Review { host, id, pane } => {
+            let Some(pane) = super::super::review::pane(model, host, id, pane.as_deref()) else {
+                return Resolved::None;
+            };
+            let target = AgentKey {
+                host: host.clone(),
+                pane,
+            };
+            if super::super::review::eligible(model, &target, id) {
+                Resolved::Review(target, id.clone())
+            } else {
+                automatic(model, &target)
+            }
+        }
         Demand::Lead(target) => automatic(model, target),
         Demand::Question { host, id, pane } => {
             let pane = pane.clone().or_else(|| known_pane(model, host, id));
