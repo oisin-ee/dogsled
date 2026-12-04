@@ -11,8 +11,9 @@ use crate::components::button::{Button, ButtonVariant};
 use crate::components::popover::{PopoverContent, PopoverRoot, PopoverTrigger};
 use crate::components::separator::Separator;
 use crate::components::sheet::{Sheet, SheetContentClose, SheetHeader, SheetTitle};
-use crate::home::{FleetSwitch, hosts::SheetHosts, use_screen};
+use crate::home::{hosts::SheetHosts, use_screen};
 use crate::inbox::{Aside, show_conversation};
+use crate::lead::switches::Autonomy;
 use crate::routes::Route;
 
 /// An overlay of the phone frame.
@@ -219,7 +220,7 @@ pub fn BarControls() -> Element {
     }
 }
 
-/// The bar menu: Metrics and the fleet switch, read-only until the fleet unit.
+/// The bar menu: Metrics and the published fleet switch.
 #[component]
 pub fn BarMenu() -> Element {
     let overlays = use_overlays();
@@ -242,7 +243,7 @@ pub fn BarMenu() -> Element {
                     "Metrics"
                 }
                 Separator { decorative: true }
-                FleetSwitch { id: "fleet-autonomy-menu" }
+                if open { Autonomy { id: "fleet-autonomy-menu" } }
             }
         }
     }
@@ -294,6 +295,7 @@ pub fn ThreadMenuButton() -> Element {
 /// The phone shares the wide header’s action permits. On pending work it also leads back to Chat.
 #[component]
 pub fn ThreadMenu(
+    target: dogsled_core::app::AgentKey,
     title: String,
     host: String,
     header: Option<Header>,
@@ -318,7 +320,7 @@ pub fn ThreadMenu(
                 SheetContentClose { aria_label: "Close lead actions", title: "Close lead actions" }
             }
             div { class: "frame-sheet-body frame-thread-actions",
-                crate::thread::Autonomy { id: "agent-autonomy-menu", cause: header.as_ref().and_then(|h| h.autonomy.clone()) }
+                if overlays.is_open(Overlay::ThreadMenu) { Autonomy { id: "agent-autonomy-menu", target } }
                 Button { class: "frame-menu-item", variant: ButtonVariant::Ghost, r#type: "button", disabled: !allows(Action::Interrupt), onclick: move |_| run(Action::Interrupt),
                     Square { size: 16, "aria-hidden": "true" }
                     "Interrupt"

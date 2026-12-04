@@ -80,6 +80,7 @@ fn pending_file_state_survives_an_input_remount_but_not_a_binding_change() {
                 ReviewRegions::new(),
                 thread,
                 crate::TeamRegions::new(),
+                crate::LeadRegions::default(),
                 Callback::new(|_| {}),
             )
         });

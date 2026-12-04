@@ -46,7 +46,7 @@ fn RepoGroup(repo: RepoSection, current: Option<Route>, on_open: EventHandler<Ro
         .repository
         .clone()
         .unwrap_or_else(|| "Leads without a repository".to_owned());
-    let count = repo.rows.len();
+    let count = repo.starts.len() + repo.rows.len();
     let shown = current
         .as_ref()
         .and_then(route_agent)
@@ -56,6 +56,17 @@ fn RepoGroup(repo: RepoSection, current: Option<Route>, on_open: EventHandler<Ro
             SidebarGroupLabel { title: "{title}", span { "{repo.label}" } span { "{count}" } }
             SidebarGroupContent {
                 SidebarMenu {
+                    for start in repo.starts {
+                        { let route = Route::Start { id: start.handle.to_string() };
+                          let active = current.as_ref() == Some(&route);
+                          rsx! { SidebarMenuItem { key: "{start.handle}",
+                            SidebarMenuButton { is_active: active, title: start.title.clone(), aria_current: active.then_some("page"),
+                                onclick: move |_| on_open.call(route.clone()),
+                                span { class: "agent-title", "{start.title}" }
+                                span { class: "agent-now", "{crate::lead::opening::phase_label(&start.phase)}" }
+                            }
+                          } } }
+                    }
                     for row in repo.rows {
                         SidebarMenuItem { key: "{row.key.host}:{row.key.pane}",
                             LeadRowButton {
