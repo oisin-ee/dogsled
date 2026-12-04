@@ -84,6 +84,8 @@ pub struct Tool {
 }
 #[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Field {
+    /// A later slice of this same value, not another argument with the same label.
+    pub continued: bool,
     pub label: String,
     pub value: String,
 }
@@ -341,8 +343,10 @@ fn tool(t: Option<&ToolSummary>, chunk: &mut Chunk) -> Tool {
     let operation = op.and_then(|s| chunk.take(s));
     let mut fields = Vec::new();
     let mut add = |label: &str, value: &str| {
+        let continued = chunk.skip != 0;
         if let Some(value) = chunk.take(value) {
             fields.push(Field {
+                continued,
                 label: label.into(),
                 value,
             })
