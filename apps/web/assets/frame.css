@@ -365,9 +365,43 @@
   }
 
   /* A review: Back closes it, as the X does on a wide window. */
+  .console-provider .console-shell .review-editor {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
   .console-provider .console-shell .review-header {
-    gap: 8px;
-    padding: 0 8px 0 12px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px 8px;
+    padding: 8px 12px;
+  }
+  .console-provider .console-shell .review-header [role="tablist"] {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  .console-provider .console-shell .review-heading p {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+  .console-provider .console-shell .review-heading p > span {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .console-provider .console-shell .review-decision {
+    padding: 8px 12px max(12px, env(safe-area-inset-bottom));
+  }
+  .console-provider .console-shell .review-decision-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .console-provider
+    .console-shell
+    .review-decision-controls
+    [data-slot="item-actions"] {
+    justify-content: flex-end;
+  }
+  .console-provider .console-shell .review-decision textarea {
+    flex: none;
+    max-height: min(20dvh, calc(8lh + 18px));
   }
   .console-provider .console-shell .review-header > .frame-review-close {
     display: none;

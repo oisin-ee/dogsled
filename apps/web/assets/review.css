@@ -87,6 +87,10 @@
 .console-provider .console-shell .recorded-review {
   height: 100%;
 }
+.console-provider .console-shell .review-outcome-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .console-provider .console-shell .recorded-review-body {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -188,6 +192,18 @@
   font: inherit;
   text-align: left;
   box-shadow: none;
+}
+.console-provider .console-shell .review-dialog-content {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.console-provider .console-shell .review-selection-action {
+  position: sticky;
+  bottom: 0;
+  display: block;
+  margin-inline: auto;
 }
 .console-provider .console-shell .review-dialog [data-slot="item-description"] {
   display: block;

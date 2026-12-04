@@ -9,9 +9,11 @@ pub mod home;
 pub mod inbox;
 pub mod markdown;
 pub mod menus;
+pub mod review;
 pub mod routes;
 #[cfg(test)]
 mod test_tree;
 
 pub use home::{HomeRegions, Screen};
 pub use inbox::InboxRegions;
+pub use review::ReviewRegions;
