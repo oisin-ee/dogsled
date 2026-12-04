@@ -14,6 +14,7 @@ use crate::shell::Shell;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::time::{Duration, UNIX_EPOCH};
 
 const DAY: u64 = 86_400_000;
 
@@ -1183,9 +1184,11 @@ pub fn survey(node: &Node<'_>, scope: Scope, now: u64) -> Result<Plan> {
             .is_ok_and(|free| free < node.thresholds.disk_free_min_percent);
     if all_targets || !landed.is_empty() {
         // A worktree that this plan removes takes its build output with it.
-        let eligible = trees
-            .iter()
-            .filter(|t| !removed.contains(&t.path) && (all_targets || landed.contains(&t.path)));
+        let eligible = trees.iter().filter_map(|tree| {
+            let is_landed = landed.contains(&tree.path);
+            (!removed.contains(&tree.path) && (all_targets || is_landed))
+                .then_some((tree, (scope == Scope::Sweep && is_landed).then_some(now)))
+        });
         targets(node, scope, &repos, &trees, eligible, &seen, &mut plan)?;
     }
     if scope == Scope::Prune {
@@ -1259,33 +1262,64 @@ fn cache_dir(path: &Path) -> bool {
             .is_ok_and(|tag| tag.starts_with(CACHEDIR_SIGNATURE))
 }
 
+// This kind marks sweep candidates whose age must still hold at removal.
+const LANDED_CACHE: &str = "landed_cache";
+
+fn landed_cache_idle(path: &Path, now: u64) -> std::io::Result<bool> {
+    let cutoff = UNIX_EPOCH + Duration::from_millis(now) - Duration::from_millis(DAY);
+    let root = std::fs::symlink_metadata(path)?;
+    if !root.is_dir() || root.modified()? > cutoff {
+        return Ok(false);
+    }
+    let mut dirs = vec![path.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for child in std::fs::read_dir(dir)? {
+            // DirEntry::metadata does not follow symlinks. A cache entry cannot authorize
+            // scanning files outside the cache.
+            let child = child?;
+            let metadata = child.metadata()?;
+            if metadata.modified()? > cutoff {
+                return Ok(false);
+            }
+            if metadata.is_dir() {
+                dirs.push(child.path());
+            }
+        }
+    }
+    Ok(true)
+}
+
 /// Build output: a directory tagged with `CACHEDIR.TAG` directly under a main checkout or a
-/// linked worktree, such as Rust's `target/`. Removal loses only what a build makes again, so it
-/// is removable when no pane, workspace, or process uses the checkout. Prune can remove it
-/// from either checkout. The sweep considers landed linked worktrees at any disk level,
-/// and all linked worktrees below the disk gate.
+/// linked worktree, such as Rust's `target/`. Prune can remove it from either checkout.
+/// The sweep considers landed linked worktrees after 24 hours without a write, and other
+/// linked worktrees below the disk gate. Both modes require that nothing uses the checkout.
 fn targets<'a>(
     node: &Node<'_>,
     scope: Scope,
     repos: &BTreeSet<String>,
     trees: &[Tree],
-    eligible: impl Iterator<Item = &'a Tree>,
+    eligible: impl Iterator<Item = (&'a Tree, Option<u64>)>,
     seen: &Seen,
     plan: &mut Plan,
 ) -> Result<()> {
     let mut checkouts = Vec::new();
     if scope == Scope::Prune {
         for repo in repos {
-            checkouts.extend(listed(node.shell, repo)?.into_iter().take(1));
+            checkouts.extend(
+                listed(node.shell, repo)?
+                    .into_iter()
+                    .take(1)
+                    .map(|tree| (tree, None)),
+            );
         }
     }
-    checkouts.extend(eligible.cloned());
+    checkouts.extend(eligible.map(|(tree, idle_at)| (tree.clone(), idle_at)));
     // Work in a linked worktree uses that worktree, even when it sits inside the main checkout.
     let linked: Vec<std::path::PathBuf> = trees
         .iter()
         .map(|t| crate::worktree::resolved(Path::new(&t.path)))
         .collect();
-    for checkout in checkouts {
+    for (checkout, idle_at) in checkouts {
         let Ok(children) = std::fs::read_dir(&checkout.path) else {
             continue;
         };
@@ -1294,6 +1328,11 @@ fn targets<'a>(
             .filter_map(|child| {
                 let path = child.path();
                 let tagged = cache_dir(&path);
+                if let Some(now) = idle_at
+                    && (!tagged || !landed_cache_idle(&path, now).unwrap_or(false))
+                {
+                    return None;
+                }
                 (tagged
                     || (scope == Scope::Prune
                         && child.file_name() == "target"
@@ -1329,6 +1368,9 @@ fn targets<'a>(
                 tagged && users.is_empty(),
             );
             e.tree = Some(checkout.clone());
+            if idle_at.is_some() {
+                e.kind = Some(LANDED_CACHE.into());
+            }
             plan.entries.push(e);
         }
     }
@@ -1380,7 +1422,7 @@ fn checkout_users(
     Ok(users)
 }
 
-fn remove_target(node: &Node<'_>, candidate: &Entry, scope: Scope) -> Result<Outcome> {
+fn remove_target(node: &Node<'_>, candidate: &Entry, scope: Scope, now: u64) -> Result<Outcome> {
     let path = &candidate.id;
     if scope == Scope::Sweep {
         // Unlike prune, the sweep applies its own survey without taking a second one.
@@ -1406,6 +1448,14 @@ fn remove_target(node: &Node<'_>, candidate: &Entry, scope: Scope) -> Result<Out
     if !cache_dir(Path::new(path)) {
         return Err(Error::Invalid(format!(
             "refuse {path}: no longer a tagged cache directory"
+        )));
+    }
+    if scope == Scope::Sweep
+        && candidate.kind.as_deref() == Some(LANDED_CACHE)
+        && !landed_cache_idle(Path::new(path), now).unwrap_or(false)
+    {
+        return Ok(Outcome::Skipped(format!(
+            "refuse {path}: cannot verify 24 hours without a write"
         )));
     }
     std::fs::remove_dir_all(path)?;
@@ -2795,7 +2845,7 @@ fn apply_scoped(
         "panes" => close_pane(node, &candidate.id, now),
         "repositories" => drop_repository(node, &candidate.id).map(Outcome::Done),
         "jobs" => remove_job(node, &candidate.id, now).map(Outcome::Done),
-        "targets" => remove_target(node, candidate, scope),
+        "targets" => remove_target(node, candidate, scope, now),
         _ => Err(Error::Invalid("unknown cleanup class".into())),
     }
 }
@@ -3107,10 +3157,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn sweep_plans_tagged_build_output_by_landing_and_disk() {
-        let ledger = Ledger::temporary();
-        let root = ledger.dir.parent().unwrap().canonicalize().unwrap();
+    fn cache_survey_repo(root: &Path) -> std::path::PathBuf {
         let repo = root.join("repo");
         std::fs::create_dir(&repo).unwrap();
         let run_git = |cwd: &Path, args: &[&str]| {
@@ -3160,6 +3207,32 @@ mod tests {
         let main_target = repo.join("target");
         std::fs::create_dir(&main_target).unwrap();
         std::fs::write(main_target.join("CACHEDIR.TAG"), CACHEDIR_SIGNATURE).unwrap();
+        repo
+    }
+
+    #[test]
+    fn sweep_plans_tagged_build_output_by_landing_disk_and_last_write() {
+        let ledger = Ledger::temporary();
+        let root = ledger.dir.parent().unwrap().canonicalize().unwrap();
+        let repo = cache_survey_repo(&root);
+        let landed = root.join("landed/target");
+        let nested = landed.join("debug/deps");
+        std::fs::create_dir_all(&nested).unwrap();
+        let artifact = nested.join("output");
+        std::fs::write(&artifact, "first build").unwrap();
+        let written_at = DAY;
+        for path in [
+            landed.clone(),
+            landed.join("CACHEDIR.TAG"),
+            landed.join("debug"),
+            nested,
+            artifact.clone(),
+        ] {
+            std::fs::File::open(path)
+                .unwrap()
+                .set_modified(UNIX_EPOCH + Duration::from_millis(written_at))
+                .unwrap();
+        }
 
         let shell = CacheSurveyShell {
             herdr: Fake::new(),
@@ -3177,27 +3250,49 @@ mod tests {
             );
         crate::host_store::put_repositories(&ledger, &BTreeSet::from([repo])).unwrap();
         let policy = crate::config::Policy::default();
-        let targets_at = |home: &Path, floor| {
+        let sweep_at = |home: &Path, floor, now| {
             let mut node = Node::new(&shell, &ledger, &policy, home.to_str().unwrap());
             node.thresholds.disk_free_min_percent = floor;
-            let plan = survey(&node, Scope::Sweep, 100).unwrap();
+            survey(&node, Scope::Sweep, now).unwrap()
+        };
+        let targets = |plan: &Plan| {
             plan.entries
-                .into_iter()
+                .iter()
                 .filter(|e| e.class == "targets")
                 .map(|e| {
                     assert!(e.removable, "{}", e.detail);
-                    e.id
+                    e.id.clone()
                 })
                 .collect::<BTreeSet<_>>()
         };
         let target = |branch| root.join(branch).join("target").display().to_string();
-        let landed_only = BTreeSet::from([target("landed")]);
-        assert_eq!(targets_at(&root, 0.0), landed_only);
-        assert_eq!(targets_at(&root.join("missing"), 101.0), landed_only);
+        let cutoff = written_at + DAY;
+        assert!(targets(&sweep_at(&root, 0.0, cutoff - 1)).is_empty());
         assert_eq!(
-            targets_at(&root, 101.0),
+            targets(&sweep_at(&root, 101.0, cutoff - 1)),
+            BTreeSet::from([target("unlanded")])
+        );
+        let plan = sweep_at(&root, 0.0, cutoff);
+        let landed_only = BTreeSet::from([target("landed")]);
+        assert_eq!(targets(&plan), landed_only);
+        assert_eq!(
+            targets(&sweep_at(&root.join("missing"), 101.0, cutoff)),
+            landed_only
+        );
+        assert_eq!(
+            targets(&sweep_at(&root, 101.0, cutoff)),
             BTreeSet::from([target("landed"), target("unlanded")])
         );
+
+        std::fs::write(&artifact, "next build").unwrap();
+        let node = Node::new(&shell, &ledger, &policy, root.to_str().unwrap());
+        let candidate = plan.entries.iter().find(|e| e.class == "targets").unwrap();
+        assert!(matches!(
+            apply_scoped(&node, &plan, candidate, cutoff, Scope::Sweep).unwrap(),
+            Outcome::Skipped(reason) if reason.contains("24 hours without a write")
+        ));
+        assert!(artifact.exists());
+        assert!(targets(&sweep_at(&root, 0.0, cutoff)).is_empty());
     }
 
     #[test]

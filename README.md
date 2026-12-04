@@ -689,7 +689,7 @@ Each requested pass builds the doctor plan in sweep scope. It applies only entri
 
 - `panes` and `workspaces`: the shared pane rule above. A workspace closes whole only when every pane qualifies. Final launch panes close separately under their launch locks.
 - `worktrees` and `branches`: the shared loss rule and holds described above, identical to prune.
-- `targets`: remove tagged build output from unused linked worktrees whose branches have landed. If free disk space is below the admission gate, also remove tagged build output from other unused linked worktrees.
+- `targets`: remove tagged build output from unused linked worktrees whose branches have landed, but only after 24 hours without a write. If free disk space is below the admission gate, also remove tagged build output from other unused linked worktrees without an age check.
 - Stale repository and worktree registrations: remove only records whose paths are absent, with the same locked recheck as prune.
 - Orphaned children: a child that called `done`, whose owner is gone, and whose checkout passes the shared loss rule. Close runs teardown and removes its workspace, checkout, and item.
 
