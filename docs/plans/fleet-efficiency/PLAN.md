@@ -1,6 +1,8 @@
 # Fleet efficiency: Dogsled's own overhead, admission, disk, and worktrees
 
-**Plan, revision 2 · 4 December 2026.** Revision 2 adds the publication design below and records two brief corrections. Revision 1 was approved by autonomous mode, not by the owner.
+**Plan, revision 3 · 4 December 2026.** Revision 3 records that wave 1 is merged, and splits P1 into three units.
+
+**Revision 2.** Revision 2 adds the publication design below and records two brief corrections. Revision 1 was approved by autonomous mode, not by the owner.
 
 **Revision 1.** Written by the lead from read-only measurements on local, netcup, and momokaya-2 at Dogsled 0.47.2. The owner asked for the plan and for agents on 4 December, then turned autonomous mode on. The lead's choices are recorded as decisions `r-1796399907895-98864-0` and `r-1796399907895-98864-1`. This plan is not owner-approved.
 
@@ -33,7 +35,11 @@ More facts: 878 of 918 `run` calls named a host. 1,346 build or test commands ra
 
 Limits: the lane times are single samples of 75 s to 270 s. Stage times are wall clock. Transcript counts are text matches on Pi sessions. The week spans several releases.
 
-## Wave 1: dispatched
+## Wave 1: merged
+
+All three units are on `main`: unit 1 as `09d41b25` (#620), unit 3 as `a57b58bc` (#621), unit 2 as `40a76e65` (#622). They are not released. Unit 2 gained one rule in review: above the disk floor, build output of a landed worktree is removed only after 24 hours without a write (decision `r-1796403734298-98864-16`), because a worktree at `main` with no commits of its own also counts as landed. The final test run was on a tree equal to `main` at `40a76e65`: 276 unit tests passed; 332 of 333 CLI tests passed, and the one failure, `jobs::exec_waits_for_repository_gate_before_starting`, passed 6 of 6 times alone on the same commit (decision `r-1796406029976-98864-29`). That test is intermittent under load and is not fixed.
+
+The text below is the dispatch record.
 
 Three writer units at `origin/main` `980489fd`. They own different files. Each has its own tests.
 
@@ -112,7 +118,7 @@ They land in this order. Each one depends on the one before it.
 | P4 | The portal and the lead team views page history | A closed remote member stays readable and gets no live address |
 | P5 | `serve` stops loading ended rows, and each fact is published once | With 10,000 settled records added, the publication and the peer export grow only by the width of the counters, and the history reads still return all 10,000 |
 
-P1 changes `tables.rs`, which wave 1 unit 1 also changes. The lead writes the P1 brief at the commit where unit 1 has landed. P1 adds an operation to the observation protocol, so its pull request carries a research note. No store row is deleted by any unit, and retention does not change.
+P1 is three units that land in order (decision `r-1796406655798-98864-31`): P1a reads the store in pages ([brief](briefs/p1a-history-store-reads.md)), P1b adds the operation to the local socket ([draft](briefs/p1b-history-local-socket.md)), and P1c carries it over the held peer channel ([draft](briefs/p1c-history-peer-channel.md)). The design comes from an architect brief at `40a76e65` (request `r-1796406141204-14742-0`); the lead checked 10 of its anchors. P1a is dispatched. Each pull request carries a research note. No store row is deleted by any unit, and retention does not change.
 
 ### Not decided here
 
