@@ -11,7 +11,7 @@ use crate::{
         scroll_area::ScrollArea,
     },
     frame::ConsoleWidth,
-    home::{Screen, Status, use_screen},
+    home::{Alert, Screen, Status, use_screen},
 };
 use dioxus::prelude::*;
 use dioxus_primitives::scroll_area::ScrollDirection;
@@ -187,7 +187,8 @@ fn Timeline(target: AgentKey) -> Element {
                 Status { "Waiting for {target.host} to load this conversation." }
             },
             Availability::HistoryUnavailable => rsx! {
-                Status { "Conversation unavailable." }
+                Alert { "{dogsled_core::app::thread::HISTORY_READ_FAILURE}" }
+                if page.is_some() { Status { "Last known conversation" } }
             },
             Availability::LastKnown => rsx! {
                 Status { "Last known conversation" }

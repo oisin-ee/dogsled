@@ -20,6 +20,7 @@ use crate::{
 use crux_core::Command;
 use dogsled_contract::{
     NoError,
+    agents::DetailSession,
     endpoints::{AgentPath, BlockedNonReply},
 };
 use facet::Facet;
@@ -135,6 +136,10 @@ pub struct ThreadView {
     pub now: Option<Now>,
     pub composer: Option<Composer>,
 }
+/// The live reader reports only that the read failed. Its next update recovers the history.
+pub const HISTORY_READ_FAILURE: &str =
+    "The live reader could not read this conversation. Waiting for the next history update.";
+
 #[derive(Facet, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
 pub enum Availability {
@@ -155,6 +160,33 @@ struct Binding {
     credential: u64,
 }
 
+/// A reader gap is reported for a live subscription, not a native session. Bind it at
+/// receipt so a replacement occupant at the same pane never inherits its notice.
+#[derive(Default)]
+struct HistoryReader {
+    frame: u64,
+    failed_for: Option<(u64, Option<DetailSession>)>,
+}
+
+impl HistoryReader {
+    fn observe(&mut self, frame: u64, selection: &crate::live::Selection) -> bool {
+        let was_failed = self.failed_for.is_some();
+        if self.frame != frame {
+            self.frame = frame;
+            self.failed_for = selection
+                .transcript_unavailable
+                .then(|| (selection.id, selection.session.clone()));
+        } else if let Some((id, session)) = &mut self.failed_for {
+            if *id != selection.id || (session.is_some() && *session != selection.session) {
+                self.failed_for = None;
+            } else if session.is_none() {
+                session.clone_from(&selection.session);
+            }
+        }
+        was_failed != self.failed_for.is_some()
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct State {
     target: Option<AgentKey>,
@@ -164,6 +196,7 @@ pub(crate) struct State {
     serial: u64,
     identity: u64,
     history: history::State,
+    reader: HistoryReader,
     activity: activity::State,
     composer: composer::State,
     actions: actions::State,
@@ -289,6 +322,13 @@ fn refusal<D>(model: &mut Model, stamp: &Stamp, failure: &RequestFailure<D>) -> 
 }
 
 pub(crate) fn sync(model: &mut Model) -> Cmd {
+    let thread = &mut model.thread;
+    if thread
+        .reader
+        .observe(thread.history_frame, &model.live.selection)
+    {
+        thread.generation = thread.generation.wrapping_add(1);
+    }
     let selected = model.live.selection().map(AgentKey::from);
     actions::observe_inventory(model, selected.as_ref());
     let bound = selected.as_ref().and_then(|target| {
@@ -377,7 +417,9 @@ pub(crate) fn update(model: &mut Model, event: Event) -> Cmd {
                 {
                     actions::issue(model, key, action)
                 }
-                intent if model.thread.wants(Region::Composer) && healthy(model, &key) => {
+                intent
+                    if model.thread.wants(Region::Composer) && composer::writable(model, &key) =>
+                {
                     composer::act(model, key, intent)
                 }
                 _ => Cmd::done(),
@@ -408,14 +450,10 @@ pub(crate) fn view(model: &Model) -> Option<ThreadView> {
         }
     } else if super::inventory(model, target).is_none() {
         Availability::Missing
-    } else if model.live.selection.transcript_unavailable
-        || (retained && !model.live.selection.transcript_current)
-    {
-        if retained {
-            Availability::LastKnown
-        } else {
-            Availability::HistoryUnavailable
-        }
+    } else if s.reader.failed_for.is_some() {
+        Availability::HistoryUnavailable
+    } else if retained && !model.live.selection.transcript_current {
+        Availability::LastKnown
     } else if retained {
         Availability::Current
     } else {

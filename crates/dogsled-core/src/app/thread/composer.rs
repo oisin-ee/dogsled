@@ -87,11 +87,18 @@ struct Preview {
     state: media::AttachmentState,
 }
 
+/// A reader failure makes Chat read-only, not the independent files or activity lanes.
+pub(super) fn writable(model: &Model, key: &Key) -> bool {
+    healthy(model, key)
+        && model.thread.reader.failed_for.is_none()
+        && (model.live.selection.transcript_current || model.live.selected_history().is_none())
+}
+
 pub(super) fn view(model: &Model) -> Composer {
     let key = model.thread.key();
     let state = &model.thread.composer;
     let draft = key.and_then(|k| model.drafts.get(k));
-    let writable = key.is_some_and(|k| healthy(model, k));
+    let writable = key.is_some_and(|k| writable(model, k));
     let uploading = state.upload.is_some();
     let can_send = writable
         && !uploading
@@ -230,7 +237,7 @@ fn send(model: &mut Model, key: Key, revision: u64) -> Cmd {
     dispatch(model, &key).and(render())
 }
 fn dispatch(model: &mut Model, key: &Key) -> Cmd {
-    if !healthy(model, key) || blocked(model, &key.target) {
+    if !writable(model, key) || blocked(model, &key.target) {
         return Cmd::done();
     }
     let credential = model.session.credential();
@@ -365,7 +372,7 @@ pub(super) fn invalidate(model: &mut Model) {
     let credential = model.session.credential();
     let safe = key
         .as_ref()
-        .is_some_and(|k| healthy(model, k) && !blocked(model, &k.target))
+        .is_some_and(|k| writable(model, k) && !blocked(model, &k.target))
         && model.thread.wants(Region::Composer);
     let invalid = model
         .thread

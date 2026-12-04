@@ -123,6 +123,52 @@ fn page(s: &Shell) -> HistoryPage {
     shown(s).history.unwrap()
 }
 #[test]
+fn read_recovery_keeps_confirmed_history_until_the_live_reader_recovers() {
+    let (mut shell, id) = open();
+    reset(
+        &mut shell,
+        id,
+        "native",
+        vec![turn("one", "Original history.")],
+    );
+    let rows = page(&shell).rows;
+    edit(&mut shell, "not sent");
+    none(shell.text(
+        1,
+        test_shell::conversation(
+            id,
+            ConversationUpdate::Unavailable {
+                error: "private reader path".into(),
+            },
+        ),
+    ));
+    assert_eq!(shown(&shell).availability, Availability::HistoryUnavailable);
+    assert_eq!(page(&shell).rows, rows);
+    assert!(!composer(&shell).writable);
+    none(send(&mut shell));
+    assert_eq!(draft(&shell).text, "not sent");
+    splice(&mut shell, id, 1, 1, vec![turn("two", "Recovered.")]);
+    assert_eq!(shown(&shell).availability, Availability::Current);
+    assert!(composer(&shell).writable);
+    assert_eq!(page(&shell).rows.len(), 2);
+    none(shell.text(
+        1,
+        test_shell::conversation(
+            id,
+            ConversationUpdate::Unavailable {
+                error: "private".into(),
+            },
+        ),
+    ));
+    none(shell.text(1, agent_event(id, "w1", "replacement", None)));
+    assert_eq!(shown(&shell).availability, Availability::Loading);
+    assert!(
+        shown(&shell).history.is_none(),
+        "the replacement inherits neither history nor failure"
+    );
+}
+
+#[test]
 fn a_page_tracks_accepted_splices_and_not_off_page_history_or_another_session() {
     let (mut s, id) = open();
     let suffix = (1..=151)

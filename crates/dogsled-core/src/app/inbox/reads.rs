@@ -18,7 +18,7 @@ use crate::{
     api_request,
     app::{Event as AppEvent, session},
     messages,
-    region::{RequestError, Submission},
+    region::{Refresh, RequestError, Submission},
     request_failure::RequestFailure,
 };
 
@@ -27,6 +27,7 @@ use crate::{
 pub(super) struct ListKey {
     pub(super) host: String,
     pub(super) pane: Option<String>,
+    question: Option<String>,
     pub(super) window: u64,
     /// The detail session of the pane, as the selection holds it. Unknown is `None`; it is
     /// part of the key, so a confirmation of one session is not another's.
@@ -59,6 +60,8 @@ pub(super) struct Marker {
     form: bool,
     prompt: bool,
     blocked: Option<BlockedPrompt>,
+    /// A retry belongs to exactly one failed attempt. Issuing its replacement retires it.
+    failed_read: bool,
 }
 
 /// Prepare the shared read window and the question list before pending selection.
@@ -107,7 +110,8 @@ pub(crate) fn sync(model: &mut Model) -> Command<Effect, AppEvent> {
         }),
         form: pending.is_some_and(|pending| resolve::form_writable(model, pending)),
         prompt: matches!(&resolved, Resolved::Prompt(target)
-            if resolve::prompt_writable(model, target)),
+            if model.inbox.screen_writable() && resolve::prompt_writable(model, target)),
+        failed_read: failed_read(model, &resolved),
         blocked: match &resolved {
             Resolved::Prompt(target) => resolve::terminal(model, target).prompt,
             _ => None,
@@ -149,6 +153,7 @@ fn list_key(model: &Model, wanted: &Wanted) -> ListKey {
     ListKey {
         host: wanted.host.clone(),
         pane: wanted.pane.clone(),
+        question: wanted.id.clone(),
         window: inbox.window,
         session,
         items,
@@ -198,6 +203,7 @@ fn sync_list(model: &mut Model) -> Command<Effect, AppEvent> {
         if let Some(list) = &mut inbox.list {
             list.request = None;
             list.confirmed = false;
+            list.error = None;
         }
         return Command::done();
     }
@@ -256,9 +262,8 @@ pub(super) fn list_read(
     let identity = inbox.identity;
     let Some(list) = inbox.list.as_mut().filter(|list| {
         fence.identity == identity
-            && list
-                .request
-                .is_some_and(|(request, _)| request == fence.request)
+            && fence.credential == current
+            && list.request == Some((fence.request, current))
             && list.key.window == window
     }) else {
         return Command::done();
@@ -281,13 +286,11 @@ pub(super) fn list_read(
             forget_closed(model, &host);
         }
         Err(failure) => {
-            if let Some(refused) = refusal(&failure)
-                && fence.credential == current
-            {
+            if let Some(refused) = refusal(&failure) {
                 return session::refused(model, refused);
             }
             list.confirmed = false;
-            list.error = Some(read_failed(&host));
+            list.error = Some(read_error(failure, "Could not load the question list"));
         }
     }
     render()
@@ -329,17 +332,46 @@ fn read_failed(host: &str) -> RequestError {
     }
 }
 
-/// "Try again" on a failed list: one more read, never a write.
+fn read_error(failure: RequestFailure<NoError>, title: &str) -> RequestError {
+    let reason = match &failure {
+        RequestFailure::Malformed { .. } => "The host returned an unreadable response.",
+        RequestFailure::Transport {
+            cause: crate::request_failure::TransportCause::Timeout,
+        } => "The host did not respond in time.",
+        RequestFailure::Transport { .. } => "The connection to the host failed.",
+        RequestFailure::NotFound => "The host could not find the requested item.",
+        RequestFailure::Unavailable { .. } => "The host could not complete the read.",
+        RequestFailure::RateLimited { .. } => "Wait before you try again.",
+        _ => "The host refused the read.",
+    };
+    super::super::owner_error(failure, title, reason, reason, |never| match never {})
+}
+
+fn failed_read(model: &Model, resolved: &Resolved) -> bool {
+    let inbox = &model.inbox;
+    inbox.readable
+        && match resolved {
+            Resolved::Question(_) => inbox.list.as_ref().is_some_and(|list| {
+                list.key.window == inbox.window && list.error.is_some() && list.request.is_none()
+            }),
+            Resolved::Prompt(_) => matches!(inbox.screen_refresh, Refresh::Failed(_)),
+            _ => false,
+        }
+}
+
+/// The detail generation includes entry to and exit from each failed read. An old
+/// control cannot retry a newer attempt, even if it failed on the same target.
 pub(super) fn retry(model: &mut Model, generation: u64) -> Command<Effect, AppEvent> {
-    let inbox = &mut model.inbox;
-    let failed = inbox
-        .list
-        .as_ref()
-        .is_some_and(|list| list.error.is_some() && list.request.is_none());
-    if generation != inbox.generation || !failed {
+    let resolved = resolve::resolve(model);
+    if generation != model.inbox.generation || !failed_read(model, &resolved) {
         return Command::done();
     }
-    inbox.retries = inbox.retries.wrapping_add(1);
+    let inbox = &mut model.inbox;
+    match resolved {
+        Resolved::Question(_) => inbox.retries = inbox.retries.wrapping_add(1),
+        Resolved::Prompt(_) => inbox.prompt.trigger = inbox.prompt.trigger.wrapping_add(1),
+        _ => return Command::done(),
+    }
     render()
 }
 
@@ -371,6 +403,7 @@ fn screen_key(model: &Model, resolved: &Resolved) -> Option<prompt::ScreenKey> {
 fn sync_screen(model: &mut Model, resolved: &Resolved) -> Command<Effect, AppEvent> {
     let Some(key) = screen_key(model, resolved) else {
         model.inbox.prompt.issued = None;
+        model.inbox.screen_refresh = Refresh::Idle;
         return Command::done();
     };
     let credential = model.session.credential();
@@ -391,6 +424,22 @@ fn sync_screen(model: &mut Model, resolved: &Resolved) -> Command<Effect, AppEve
     };
     let window = key.window;
     let target = key.target.clone();
+    let refresh = inbox
+        .prompt
+        .screen
+        .as_ref()
+        .is_some_and(|s| s.target == target && s.session == key.session)
+        || (inbox.screen_refresh != Refresh::Idle
+            && inbox
+                .prompt
+                .issued
+                .as_ref()
+                .is_some_and(|i| i.key.target == target && i.key.session == key.session));
+    inbox.screen_refresh = if refresh {
+        Refresh::Refreshing
+    } else {
+        Refresh::Idle
+    };
     inbox.prompt.issued = Some(prompt::Issued {
         key,
         request: Some((request, credential)),
@@ -445,17 +494,28 @@ pub(super) fn screen_read(
     let session = issued.key.session.clone();
     match result {
         Ok(screen) if screen.pane == target.pane && screen.session == session => {
+            inbox.screen_refresh = Refresh::Idle;
             inbox.prompt.screen = Some(prompt::Shown {
                 target: target.clone(),
                 session,
                 text: screen.text,
             });
         }
-        Ok(_) => {}
+        Ok(_) => {
+            inbox.screen_refresh = Refresh::Failed(RequestError::InvalidReply {
+                view: messages::error(
+                    "Could not load the agent screen",
+                    "The screen did not match this agent session.",
+                    None,
+                ),
+            });
+        }
         Err(failure) => {
             if let Some(refused) = refusal(&failure) {
                 return session::refused(model, refused);
             }
+            inbox.screen_refresh =
+                Refresh::Failed(read_error(failure, "Could not load the agent screen"));
         }
     }
     render()

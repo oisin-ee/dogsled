@@ -1044,6 +1044,145 @@ fn reply_failure() -> HttpResult {
 }
 
 #[test]
+fn read_recovery_screen_failure_retries_only_the_screen_and_ignores_a_departed_pane() {
+    let (mut shell, blocked) = blocked_prompt();
+    let selection = select(&mut shell, &key("peer", "w1"));
+    let event = agent_event(selection, "w1", "native", Some(blocked));
+    let effects = shell.text(1, event.clone());
+    let mut read = one(confirm_no_reviews(&mut shell, effects));
+    shell.answer(&mut read, reply_failure());
+    let prompt = view(&shell).prompt.unwrap();
+    assert!(matches!(
+        prompt.screen_refresh,
+        crate::region::Refresh::Failed(_)
+    ));
+    assert_eq!(prompt.screen_note, None, "failure is not an absent screen");
+    assert!(!prompt.writable);
+    let generation = view(&shell).generation;
+    assert_eq!(http_requests(&send_key(&mut shell, "enter", generation)), 0);
+    let mut retry = one(inbox_event(&mut shell, Event::Retry { generation }));
+    assert_eq!(
+        summary(&retry),
+        (
+            "GET".into(),
+            "/api/agents/peer/w1/screen".into(),
+            Value::Null
+        )
+    );
+    assert!(!view(&shell).prompt.unwrap().writable);
+    let screen = br#"{"pane":"w1","session":"native","text":"Current screen","revision":4}"#;
+    shell.answer(&mut retry, reply(200, screen));
+    let current = view(&shell).prompt.unwrap();
+    assert!(current.writable);
+    assert_eq!(current.screen.as_deref(), Some("Current screen"));
+    let mut refresh = one(shell.text(1, event));
+    shell.answer(&mut refresh, reply_failure());
+    let stale = view(&shell).prompt.unwrap();
+    assert_eq!(stale.screen, current.screen);
+    assert!(!stale.writable);
+    assert_eq!(
+        http_requests(&inbox_event(&mut shell, Event::Retry { generation })),
+        0
+    );
+    let generation = view(&shell).generation;
+    let mut retry = one(inbox_event(&mut shell, Event::Retry { generation }));
+    observe(&mut shell, Demand::Lead(key("peer", "w2")));
+    select(&mut shell, &key("peer", "w2"));
+    let effects = shell.answer(&mut retry, reply(401, b""));
+    assert_eq!(http_requests(&effects), 0);
+    assert_eq!(shell.core.view().entrance, Entrance::Portal);
+    assert!(view(&shell).prompt.is_none());
+    assert_eq!(
+        http_requests(&inbox_event(&mut shell, Event::Retry { generation })),
+        0
+    );
+}
+
+#[test]
+fn read_recovery_question_list_retries_only_the_current_failure_and_keeps_the_draft() {
+    let mut shell = peer_question();
+    let target = key("peer", "w1");
+    let selection = select(&mut shell, &target);
+    shell.text(1, agent_event(selection, "w1", "native", None));
+    let effects = observe(&mut shell, Demand::Lead(target.clone()));
+    let mut read = one(confirm_no_reviews(&mut shell, effects));
+    shell.answer(&mut read, reply_failure());
+    let first = view(&shell).question.unwrap();
+    assert_eq!((first.host, first.pane), (target.host, Some(target.pane)));
+    assert!(first.form.is_none() && matches!(first.status, QuestionStatus::Failed(_)));
+    let generation = view(&shell).generation;
+    let mut read = one(inbox_event(&mut shell, Event::Retry { generation }));
+    let confirmed = || list(&[pending("peer", "q1", "w1", &text_field())]);
+    assert_eq!(
+        summary(&read),
+        (
+            "GET".into(),
+            "/api/hosts/peer/questions".into(),
+            Value::Null
+        )
+    );
+    shell.answer(&mut read, confirmed());
+    inbox_event(
+        &mut shell,
+        Event::EditText {
+            question: question("peer", "q1"),
+            field: "t".into(),
+            text: "my draft".into(),
+        },
+    );
+    let mut refresh = one(shell.text(1, inbox(&json!([item("peer", "w1", "question", "q1", 2)]))));
+    shell.answer(&mut refresh, reply_failure());
+    let retained = view(&shell).question.unwrap();
+    assert!(matches!(retained.status, QuestionStatus::Failed(_)));
+    let form = retained.form.unwrap();
+    assert!(!form.writable && form.stale.is_some());
+    assert_eq!(form.fields[0].input, FieldInput::Text("my draft".into()));
+    assert_eq!(http_requests(&submit(&mut shell, "peer", "q1")), 0);
+    assert_eq!(
+        http_requests(&inbox_event(&mut shell, Event::Retry { generation })),
+        0
+    );
+    let generation = view(&shell).generation;
+    let mut read = one(inbox_event(&mut shell, Event::Retry { generation }));
+    assert_eq!(summary(&read), summary(&refresh));
+    shell.answer(&mut read, confirmed());
+    let recovered = view(&shell).question.unwrap();
+    assert_eq!(recovered.status, QuestionStatus::Ready);
+    let recovered = recovered.form.unwrap();
+    assert!(recovered.writable && recovered.stale.is_none());
+    assert_eq!(recovered.fields[0].input, form.fields[0].input);
+}
+
+#[test]
+fn read_recovery_direct_question_distinguishes_delay_and_confirmed_absence() {
+    let mut shell = peer_question();
+    let demand = Demand::Question {
+        host: "peer".into(),
+        pane: Some("w1".into()),
+        id: "q1".into(),
+    };
+    let mut first = one(observe(&mut shell, demand));
+    shell.answer(&mut first, reply_failure());
+    let generation = view(&shell).generation;
+    let effects = shell.lost(1, None);
+    shell.acknowledge(effects);
+    assert!(matches!(
+        view(&shell).question.unwrap().status,
+        QuestionStatus::Delayed(_)
+    ));
+    assert_eq!(
+        http_requests(&inbox_event(&mut shell, Event::Retry { generation })),
+        0
+    );
+    shell.opened(2);
+    shell.text(2, snapshot(2, &agents()));
+    let mut read = one(shell.text(2, inbox(&json!([]))));
+    shell.answer(&mut read, list(&[]));
+    let question = view(&shell).question.unwrap();
+    assert!(matches!(question.status, QuestionStatus::Absent(_)) && question.form.is_none());
+}
+
+#[test]
 fn a_screen_read_retired_by_a_loss_does_not_end_the_session() {
     let (mut shell, blocked) = blocked_prompt();
     let selection = select(&mut shell, &key("peer", "w1"));
