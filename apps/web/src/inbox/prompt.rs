@@ -10,7 +10,7 @@ use dogsled_core::{
         Event,
         inbox::{Event as InboxEvent, PromptView},
     },
-    region::Submission,
+    region::{Refresh, Submission},
 };
 
 use super::form::failure_text;
@@ -52,15 +52,19 @@ pub fn PromptPanel(prompt: PromptView, generation: u64) -> Element {
     let edit_target = target.clone();
     let send_target = target.clone();
     let blank = prompt.reply.trim().is_empty();
-    let note = prompt.screen_note.clone().unwrap_or_else(|| "—".to_owned());
     let error = failure_text(&prompt.key_write).or_else(|| failure_text(&prompt.reply_write));
     rsx! {
         section { class: "prompt-panel", aria_label: "Blocked agent",
             div { class: "prompt-body console-scroll",
                 div { class: "prompt-measure",
                     h2 { "{prompt.title}" }
-                    match prompt.screen.clone() {
-                        Some(text) => rsx! {
+                    match prompt.screen_refresh {
+                        Refresh::Failed(error) => rsx! { super::ReadFailure { error, generation } },
+                        Refresh::Refreshing => rsx! { Status { "Loading agent screen…" } },
+                        Refresh::Idle => rsx! {},
+                    }
+                    if let Some(note) = prompt.screen_note { Status { "{note}" } }
+                    if let Some(text) = prompt.screen {
                             pre { tabindex: "0", aria_label: "Agent screen",
                                 onkeydown: move |event: KeyboardEvent| {
                                     if disabled || event.is_composing() { return; }
@@ -70,10 +74,6 @@ pub fn PromptPanel(prompt: PromptView, generation: u64) -> Element {
                                 },
                                 "{text}"
                             }
-                        },
-                        None => rsx! {
-                            Status { "{note}" }
-                        },
                     }
                     div { class: "prompt-keys", role: "group", aria_label: "Prompt options and terminal keys",
                         for (index, key) in prompt.keys.iter().cloned().enumerate() {

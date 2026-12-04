@@ -9,7 +9,7 @@ use dioxus::router::Navigator;
 
 use dogsled_core::app::{
     AgentKey, Event,
-    inbox::{Demand, Event as InboxEvent, InboxView, KeyFeedback, PendingRef},
+    inbox::{Demand, Event as InboxEvent, InboxView, KeyFeedback, PendingRef, QuestionDetail},
 };
 
 use crate::home::{Alert, Screen, Status, error_view, use_screen};
@@ -160,14 +160,18 @@ pub fn selection(route: &Route, resolved: Option<&Route>) -> Option<AgentKey> {
 
 /// The pending item that the detail shows, as the core names it when the owner sets it
 /// aside. A question that has not loaded is named by its link, or by the inbox.
-pub fn shown(view: &InboxView, linked: Option<&str>) -> Option<PendingRef> {
-    if let Some(review) = &view.review {
+pub fn shown(view: &InboxView, target: &AgentKey, linked: Option<&str>) -> Option<PendingRef> {
+    if let Some(review) = view
+        .review
+        .as_ref()
+        .filter(|r| r.target == *target && linked.is_none())
+    {
         return Some(PendingRef::Review(review.id.clone()));
     }
-    if view.prompt.is_some() {
+    if linked.is_none() && view.prompt.as_ref().is_some_and(|p| p.target == *target) {
         return Some(PendingRef::Prompt);
     }
-    let detail = view.question.as_ref()?;
+    let detail = question_at(view, target, linked)?;
     detail
         .form
         .as_ref()
@@ -189,12 +193,7 @@ fn use_request_arrival(
         let target = selected.as_ref()?;
         let detail = inbox.detail.read();
         let view = detail.as_ref()?;
-        if !view.review.as_ref().is_some_and(|r| &r.target == target)
-            && !takes_chat(Some(view), target, false)
-        {
-            return None;
-        }
-        Some((target.clone(), shown(view, None)?))
+        Some((target.clone(), shown(view, target, None)?))
     });
     use_effect(move || {
         let Some(request) = pending() else { return };
@@ -332,7 +331,7 @@ pub fn show_conversation(
         .detail
         .peek()
         .as_ref()
-        .and_then(|view| shown(view, linked));
+        .and_then(|view| shown(view, target, linked));
     open_chat(screen, navigator, target, pending, replace);
 }
 
@@ -363,48 +362,63 @@ pub(crate) fn open_chat(
 }
 
 /// Whether the detail takes Chat's place for `target`: the core shows a form, a prompt or
-/// the shown question link's status. A review replaces the whole lead instead.
+/// the status of a question read for this pane. A status does not identify a form.
 pub fn takes_chat(view: Option<&InboxView>, target: &AgentKey, question: bool) -> bool {
     let Some(view) = view else {
         return question;
     };
-    let ours = |agent: &AgentKey| agent == target;
     question
-        || view
-            .question
-            .as_ref()
-            .and_then(|detail| detail.form.as_ref())
-            .is_some_and(|form| form.question.host == target.host && form.pane == target.pane)
+        || question_at(view, target, None).is_some()
         || view
             .prompt
             .as_ref()
-            .is_some_and(|prompt| ours(&prompt.target))
+            .is_some_and(|prompt| &prompt.target == target)
+}
+
+/// The target of a read is known even if there is no form. During a route change the
+/// previous projection must not supply the new pane's notice or retry control.
+fn question_at<'a>(
+    view: &'a InboxView,
+    target: &AgentKey,
+    linked: Option<&str>,
+) -> Option<&'a QuestionDetail> {
+    view.question.as_ref().filter(|detail| {
+        detail.host == target.host
+            && (target.pane.is_empty() || detail.pane.as_ref() == Some(&target.pane))
+            && linked.is_none_or(|id| {
+                detail.id.as_deref() == Some(id)
+                    || detail.form.as_ref().is_some_and(|f| f.question.id == id)
+            })
+    })
 }
 
 /// The detail in Chat's place: the form, its status, or the prompt.
 #[component]
-pub fn Detail() -> Element {
+pub fn Detail(target: AgentKey, linked: Option<String>) -> Element {
     let screen = use_screen();
-    let view = screen.inbox.detail.read().clone();
-    let Some(view) = view else {
+    let detail = screen.inbox.detail.read();
+    let Some(view) = detail.as_ref() else {
         return rsx! {};
     };
-    if let Some(prompt) = view.prompt {
-        return rsx! { prompt::PromptPanel { prompt, generation: view.generation } };
+    if let Some(prompt) = view
+        .prompt
+        .as_ref()
+        .filter(|p| p.target == target && linked.is_none())
+    {
+        return rsx! { prompt::PromptPanel { prompt: prompt.clone(), generation: view.generation } };
     }
-    let Some(detail) = view.question else {
-        return rsx! {};
+    let Some(detail) = question_at(view, &target, linked.as_deref()) else {
+        return rsx! { Status { "Loading question…" } };
     };
-    if let Some(form) = detail.form {
-        let attachments = view.attachments;
+    if let Some(form) = &detail.form {
         return rsx! {
-            form::QuestionForm { key: "{form.question.host}:{form.question.id}", form, attachments, generation: view.generation }
+            form::QuestionForm { key: "{form.question.host}:{form.question.id}", form: form.clone(), attachments: view.attachments.clone(), status: detail.status.clone(), generation: view.generation }
         };
     }
     rsx! {
         div { class: "question-body console-scroll",
             div { class: "question-measure",
-                QuestionStatus { status: detail.status, generation: view.generation }
+                QuestionStatus { status: detail.status.clone(), generation: view.generation }
             }
         }
     }
@@ -414,20 +428,24 @@ pub fn Detail() -> Element {
 #[component]
 fn QuestionStatus(status: dogsled_core::app::inbox::QuestionStatus, generation: u64) -> Element {
     use dogsled_core::app::inbox::QuestionStatus as Shown;
-    let screen = use_screen();
     match status {
         Shown::Loading | Shown::Ready => rsx! { Status { "Loading question…" } },
         Shown::Delayed(text) | Shown::Absent(text) => rsx! { Status { "{text}" } },
-        Shown::Failed(error) => {
-            let view = error_view(&error).clone();
-            rsx! {
-                Alert { "{view.title}" if let Some(description) = view.description { " {description}" } }
-                crate::components::button::Button {
-                    variant: crate::components::button::ButtonVariant::Outline, r#type: "button",
-                    onclick: move |_| screen.send(Event::Inbox(InboxEvent::Retry { generation })),
-                    "Try again"
-                }
-            }
+        Shown::Failed(error) => rsx! { ReadFailure { error, generation } },
+    }
+}
+
+/// Retry only the failed read of the detail that produced this control.
+#[component]
+fn ReadFailure(error: dogsled_core::region::RequestError, generation: u64) -> Element {
+    let screen = use_screen();
+    let view = error_view(&error);
+    rsx! {
+        Alert { "{view.title}" if let Some(description) = &view.description { " {description}" } }
+        crate::components::button::Button {
+            variant: crate::components::button::ButtonVariant::Outline, r#type: "button",
+            onclick: move |_| screen.send(Event::Inbox(InboxEvent::Retry { generation })),
+            "Try again"
         }
     }
 }

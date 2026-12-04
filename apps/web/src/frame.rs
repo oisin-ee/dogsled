@@ -381,7 +381,7 @@ fn tab_name(tab: LeadTab, h: Option<&Header>) -> String {
 fn ChatSlot(target: AgentKey, pending: bool, question: Option<String>) -> Element {
     rsx! {
         if pending {
-            div { class: "lead-chat", "data-question": question, inbox::Detail {} }
+            div { class: "lead-chat", "data-question": question, inbox::Detail { target, linked: question.clone() } }
         } else {
             crate::thread::timeline::Chat { key: "{target.host}:{target.pane}", target }
         }
@@ -426,8 +426,11 @@ pub fn LeadView(
         return rsx! { crate::review::ReviewScreen { host, pane, id, recorded: false } };
     }
     let pending = inbox::takes_chat(view, &target, question.is_some());
+    let can_set_aside = view
+        .and_then(|v| inbox::shown(v, &target, question.as_deref()))
+        .is_some();
     drop(detail);
-    let aside = (pending && !pane.is_empty()).then(|| Aside {
+    let aside = (pending && can_set_aside && !pane.is_empty()).then(|| Aside {
         target: target.clone(),
         linked: question.clone(),
     });
