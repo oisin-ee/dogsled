@@ -1,6 +1,11 @@
 use super::composer::{Shortcut, UploadResult, shortcut};
-use dioxus::prelude::{Key, Modifiers, NamedKey};
-use dogsled_core::app::thread::{Composer, Image};
+use dioxus::prelude::*;
+use dogsled_core::app::{
+    AgentKey,
+    thread::{Availability, Composer, Image, ThreadView},
+};
+
+use crate::{HomeRegions, InboxRegions, ReviewRegions, Screen, ThreadRegions, test_tree::Tree};
 
 #[test]
 fn first_upload_waits_for_its_image_id() {
@@ -26,6 +31,90 @@ fn first_upload_waits_for_its_image_id() {
     assert_eq!(
         UploadResult::observe(&composer, previous),
         UploadResult::Attached(1)
+    );
+}
+
+#[test]
+fn pending_file_state_survives_an_input_remount_but_not_a_binding_change() {
+    use super::composer::Dock;
+    use std::rc::{Rc, Weak};
+
+    fn view(generation: u64) -> ThreadView {
+        ThreadView {
+            target: AgentKey {
+                host: "host".into(),
+                pane: "pane".into(),
+            },
+            generation,
+            availability: Availability::Current,
+            header: None,
+            history: None,
+            history_detail: None,
+            live_edge: None,
+            now: None,
+            composer: None,
+        }
+    }
+
+    #[component]
+    fn FirstLayout(target: AgentKey) -> Element {
+        let screen = crate::home::use_screen();
+        use_hook(move || {
+            let handle = consume_context::<Weak<()>>().upgrade().unwrap();
+            screen.thread.files.start_read(async move {
+                std::future::pending::<()>().await;
+                drop(handle);
+            });
+        });
+        rsx! { Dock { target, now: false } }
+    }
+
+    let handle = Rc::new(());
+    let mut dom = VirtualDom::new(|| {
+        use_context_provider(|| {
+            let thread = ThreadRegions::new();
+            thread.update(Some(view(1)), None, true);
+            Screen::new(
+                HomeRegions::new(),
+                InboxRegions::new(),
+                ReviewRegions::new(),
+                thread,
+                Callback::new(|_| {}),
+            )
+        });
+        let resized = use_context_provider(|| Signal::new(false));
+        let target = view(1).target;
+        rsx! {
+            if resized() { Dock { target, now: false } }
+            else { FirstLayout { target } }
+        }
+    })
+    .with_root_context(Rc::downgrade(&handle));
+    let mut tree = Tree::new();
+    let busy = |tree: &Tree| tree.attribute(tree.tagged(0, "form")[0], "aria-busy") == Some("true");
+    dom.rebuild(&mut tree);
+    assert!(busy(&tree));
+
+    dom.in_scope(ScopeId::APP, || consume_context::<Signal<bool>>().set(true));
+    dom.render_immediate(&mut tree);
+    assert!(busy(&tree), "the new input must still see the pending read");
+    assert_eq!(
+        Rc::strong_count(&handle),
+        2,
+        "unmount must not cancel the read"
+    );
+
+    dom.in_scope(ScopeId::APP, || {
+        consume_context::<Screen>()
+            .thread
+            .update(Some(view(2)), None, true)
+    });
+    dom.render_immediate(&mut tree);
+    assert!(!busy(&tree));
+    assert_eq!(
+        Rc::strong_count(&handle),
+        1,
+        "rebinding must cancel the read"
     );
 }
 

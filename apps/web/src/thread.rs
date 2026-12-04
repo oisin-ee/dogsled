@@ -29,6 +29,7 @@ pub struct ThreadRegions {
     edge: Signal<Option<LiveEdge>>,
     now: Signal<Option<Now>>,
     composer: Signal<Option<Composer>>,
+    files: composer::DraftFiles,
     outbox: Signal<Vec<Outgoing>>,
     closed: Signal<Option<AgentKey>>,
 }
@@ -48,6 +49,7 @@ impl ThreadRegions {
             edge: Signal::new(None),
             now: Signal::new(None),
             composer: Signal::new(None),
+            files: composer::DraftFiles::new(),
             outbox: Signal::new(Vec::new()),
             closed: Signal::new(None),
         }
@@ -72,10 +74,11 @@ impl ThreadRegions {
             let closed = self.binding.peek().as_ref().map(|(key, _)| key.clone());
             set(&mut self.closed, closed);
         }
-        set(
-            &mut self.binding,
-            view.as_ref().map(|v| (v.target.clone(), v.generation)),
-        );
+        let binding = view.as_ref().map(|v| (v.target.clone(), v.generation));
+        if *self.binding.peek() != binding {
+            self.files.clear();
+            self.binding.set(binding);
+        }
         set(
             &mut self.availability,
             view.as_ref().map(|v| v.availability),

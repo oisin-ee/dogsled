@@ -10,6 +10,7 @@ use crate::{
     inbox::media::AttachmentImage,
 };
 use dioxus::{
+    core::{Runtime, Task},
     html::{FileData, HasFileData},
     prelude::*,
     web::WebEventExt,
@@ -31,7 +32,6 @@ pub(crate) fn Dock(target: AgentKey, now: bool) -> Element {
             if now {
                 Activity { target: target.clone() }
             }
-            // Drop browser file handles and cancel pending reads on a change of binding.
             InputForm { key: "{g:?}", target, generation: g }
         }
     }
@@ -80,14 +80,45 @@ impl UploadResult {
 struct Batch {
     generation: Option<u64>,
     remaining: VecDeque<FileData>,
-    reading: bool,
+    reading: Option<Task>,
     awaiting: Option<(FileData, Option<u64>)>,
 }
 impl Batch {
     fn busy(&self) -> bool {
-        self.reading || self.awaiting.is_some() || !self.remaining.is_empty()
+        self.reading.is_some() || self.awaiting.is_some() || !self.remaining.is_empty()
     }
 }
+
+/// The binding owns the file handles and reads, not the current layout's input.
+#[derive(Clone, Copy)]
+pub(super) struct DraftFiles {
+    batch: Signal<Batch>,
+    local: Signal<BTreeMap<u64, FileData>>,
+    error: Signal<Option<String>>,
+}
+impl DraftFiles {
+    pub(super) fn new() -> Self {
+        Self {
+            batch: Signal::new(Batch::default()),
+            local: Signal::new(BTreeMap::new()),
+            error: Signal::new(None),
+        }
+    }
+
+    pub(super) fn start_read(mut self, read: impl Future<Output = ()> + 'static) {
+        let task = Runtime::current().in_scope(self.batch.origin_scope(), || spawn(read));
+        self.batch.write().reading = Some(task);
+    }
+
+    pub(super) fn clear(mut self) {
+        if let Some(task) = self.batch.take().reading {
+            task.cancel();
+        }
+        self.local.write().clear();
+        self.error.set(None);
+    }
+}
+
 struct Files {
     pick: Callback<Vec<FileData>>,
     busy: bool,
@@ -95,14 +126,20 @@ struct Files {
     error: Signal<Option<String>>,
 }
 fn use_files(screen: Screen, generation: Option<u64>, composer: Option<&Composer>) -> Files {
-    let mut batch = use_signal(Batch::default);
-    let mut error = use_signal(|| None);
-    let mut local = use_signal(BTreeMap::new);
+    let t = screen.thread;
+    let DraftFiles {
+        mut batch,
+        mut local,
+        mut error,
+    } = t.files;
     let pick = use_callback(move |files: Vec<FileData>| {
         if files.is_empty()
+            || t.binding
+                .peek()
+                .as_ref()
+                .is_none_or(|(_, g)| Some(*g) != generation)
             || batch.peek().busy()
-            || !screen
-                .thread
+            || !t
                 .composer
                 .peek()
                 .as_ref()
@@ -116,10 +153,6 @@ fn use_files(screen: Screen, generation: Option<u64>, composer: Option<&Composer
         batch.remaining.extend(files);
     });
     // Match the file before Images renders, using the very view that added the chip.
-    let t = screen.thread;
-    if batch.read().busy() && batch.peek().generation != generation {
-        batch.set(Batch::default());
-    }
     if let Some(c) = composer {
         if local
             .peek()
@@ -153,15 +186,17 @@ fn use_files(screen: Screen, generation: Option<u64>, composer: Option<&Composer
         };
         let ready = {
             let b = batch.read();
-            b.generation == Some(g) && !b.reading && b.awaiting.is_none() && !b.remaining.is_empty()
+            b.generation == Some(g)
+                && b.reading.is_none()
+                && b.awaiting.is_none()
+                && !b.remaining.is_empty()
         };
         if !ready {
             return;
         }
         let next = batch.write().remaining.pop_front();
         if let Some(file) = next {
-            batch.write().reading = true;
-            spawn(async move {
+            t.files.start_read(async move {
                 let content_type = file.content_type().unwrap_or_default();
                 let bytes = if file.size() > 10 * 1024 * 1024 {
                     Err("Use a PNG, JPEG or WebP image of at most 10 MiB.")
@@ -183,7 +218,7 @@ fn use_files(screen: Screen, generation: Option<u64>, composer: Option<&Composer
                     batch.set(Batch::default());
                     return;
                 }
-                batch.write().reading = false;
+                batch.write().reading = None;
                 match bytes {
                     Ok(bytes) => {
                         // Compare against the draft at dispatch, not at the start of the read.
@@ -197,6 +232,7 @@ fn use_files(screen: Screen, generation: Option<u64>, composer: Option<&Composer
                             batch.set(Batch::default());
                             return;
                         };
+                        batch.write().awaiting = Some((file, previous));
                         act(
                             screen,
                             g,
@@ -205,7 +241,6 @@ fn use_files(screen: Screen, generation: Option<u64>, composer: Option<&Composer
                                 bytes: bytes.to_vec(),
                             },
                         );
-                        batch.write().awaiting = Some((file, previous));
                     }
                     Err(text) => {
                         batch.write().remaining.clear();
@@ -217,7 +252,7 @@ fn use_files(screen: Screen, generation: Option<u64>, composer: Option<&Composer
     }));
     Files {
         pick,
-        busy: batch.read().busy(),
+        busy: generation.is_some() && batch.read().busy(),
         local,
         error,
     }
@@ -396,7 +431,7 @@ fn InputForm(target: AgentKey, generation: Option<u64>) -> Element {
             if uploading {
                 Status { "Uploading image…" }
             }
-            if let Some(message) = (files.error)() {
+            if let Some(message) = generation.and_then(|_| (files.error)()) {
                 Alert { "{message}" }
             }
             if let Some(error) = c.and_then(|c| c.error) {
