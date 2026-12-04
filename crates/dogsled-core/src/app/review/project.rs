@@ -182,18 +182,21 @@ fn read_error(model: &Model, t: &Target) -> Option<crate::region::RequestError> 
         None
     }
 }
-fn status(model: &Model, t: &Target, doc: Option<&Review>) -> Status {
+pub(super) fn closed(model: &Model, t: &Target) -> bool {
     let state = &model.review;
-    if !t.recorded && state.recorded_here.as_ref() == Some(&t.key) {
-        Status::RecordedHere
-    } else if state.doc.phase == Phase::Missing
+    state.doc.phase == Phase::Missing
         || (!t.recorded
             && (state.settled.contains(&t.key)
                 || state.list.confirmed_for(&t.key.host)
                     && summary(model, &t.key).is_none_or(|r| {
                         r.decision.is_some() || t.pane.as_ref().is_some_and(|p| p != &r.pane)
                     })))
-    {
+}
+fn status(model: &Model, t: &Target, doc: Option<&Review>) -> Status {
+    let state = &model.review;
+    if !t.recorded && state.recorded_here.as_ref() == Some(&t.key) {
+        Status::RecordedHere
+    } else if closed(model, t) {
         Status::Closed
     } else if t.recorded && doc.is_some() {
         Status::Recorded
@@ -406,10 +409,12 @@ pub(in crate::app) fn view(model: &Model) -> Option<ReviewView> {
         revision: latest.map(|r| r.n),
         has_previous: !t.recorded && doc.is_some_and(|d| d.revisions.len() > 1),
         source: latest
-            .filter(|_| s.tab == Tab::Plan)
+            .filter(|_| {
+                s.tab == Tab::Plan && !matches!(status, Status::Closed | Status::RecordedHere)
+            })
             .map(|r| r.content.clone()),
         tab: s.tab,
-        diff: (s.tab == Tab::Changes).then(|| diff(model)),
+        diff: (s.tab == Tab::Changes && draft.is_some()).then(|| diff(model)),
         notes: draft
             .into_iter()
             .flat_map(|d| &d.annotations)

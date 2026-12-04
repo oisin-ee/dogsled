@@ -216,6 +216,13 @@ fn revision_and_live_session_retire_the_read_editor_and_general_permit() {
     let (mut s, selection, _) = open(1);
     let old = shown(&s).control;
     let editor = begin(&mut s);
+    let upload = one(act(
+        &mut s,
+        Intent::Upload {
+            editor,
+            files: vec![vec![0xff, 0xd8, 0xff]; 2],
+        },
+    ));
     let publication = inbox(&json!([item("peer", "w1", "review", ID, 2)]));
     let (r, mut late) = split(s.text(1, publication), PATH);
     assert_eq!(shown(&s).status, Status::Stale);
@@ -225,6 +232,8 @@ fn revision_and_live_session_retire_the_read_editor_and_general_permit() {
     answer(&mut s, fresh, &d);
     let replacement = begin(&mut s);
     assert_ne!(editor, replacement);
+    none(answer(&mut s, upload, &json!({"path":"/store/old.jpg"})));
+    assert!(shown(&s).editor.unwrap().note.images.is_empty());
     none(s.answer(&mut late, reply(401, b"")));
     none(act(&mut s, Intent::Cancel { editor }));
     assert_eq!(shown(&s).editor.unwrap().instance, replacement);

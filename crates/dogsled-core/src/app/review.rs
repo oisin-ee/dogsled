@@ -204,7 +204,8 @@ impl State {
     const fn bump(&mut self) {
         self.generation = self.generation.wrapping_add(1);
     }
-    fn leave(&mut self) {
+    fn dismiss_editor(&mut self) {
+        self.editor = None;
         // Leaving the editor cancels unsent files. A file already sent may exist on the host,
         // but its late reply cannot attach to a replacement editor or keep it locked.
         if let Some(t) = &self.target
@@ -215,10 +216,13 @@ impl State {
         {
             self.writes.remove(&t.key);
         }
+    }
+
+    fn leave(&mut self) {
+        self.dismiss_editor();
         self.doc = reads::Document::default();
         self.diff = reads::Changes::default();
         self.general.clear();
-        self.editor = None;
         self.tab = Tab::Plan;
         self.images.clear();
         self.feedback = None;

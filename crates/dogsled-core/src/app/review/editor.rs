@@ -111,7 +111,9 @@ pub(super) fn act(model: &mut Model, intent: Intent) -> Cmd {
     let s = &model.review;
     match intent {
         Intent::Tab(tab)
-            if s.target.as_ref().is_some_and(|t| !t.recorded)
+            if s.target
+                .as_ref()
+                .is_some_and(|t| !t.recorded && !super::project::closed(model, t))
                 && (tab != Tab::Changes
                     || s.doc.value.as_ref().is_some_and(|d| d.revisions.len() > 1)) =>
         {
@@ -208,7 +210,11 @@ pub(super) fn act(model: &mut Model, intent: Intent) -> Cmd {
 fn named(model: &Model, name: &str) -> bool {
     !matches!(name, "" | "." | "..")
         && !name.contains(['/', '\\'])
-        && model.review.target.as_ref().is_some_and(|t| !t.recorded)
+        && model
+            .review
+            .target
+            .as_ref()
+            .is_some_and(|t| !t.recorded && !super::project::closed(model, t))
         && model
             .review
             .doc

@@ -284,8 +284,13 @@ pub(in crate::app) fn sync(model: &mut Model) -> Cmd {
         model.review.marker = None;
         return cmd;
     };
+    cmd = cmd.and(sync_doc(model, &target));
+    if super::project::closed(model, &target) {
+        model.review.dismiss_editor();
+        model.review.images.clear();
+        model.review.tab = Tab::Plan;
+    }
     cmd = cmd
-        .and(sync_doc(model, &target))
         .and(sync_diff(model, &target))
         .and(editor::sync_images(model));
     let marker = Marker {
@@ -366,7 +371,7 @@ pub(super) fn accept(state: &mut State, doc: Review) {
         state.general.clone_from(&doc.general);
     }
     if replaced || doc.decision.is_some() {
-        state.editor = None;
+        state.dismiss_editor();
         state.images.clear();
         state.tab = Tab::Plan;
         state.diff = Changes::default();
@@ -385,10 +390,10 @@ pub(super) fn loaded(model: &mut Model, stamp: &Stamp, result: Reply<Review>) ->
             if doc.id == key.target.key.id
                 && key.target.pane.as_ref().is_none_or(|p| p == &doc.pane)
                 && (key.target.recorded
-                    || (key
-                        .listed
-                        .as_ref()
-                        .is_none_or(|(s, n)| s == &doc.session && *n == doc.revisions.len())
+                    || (summary(model, &key.target.key).is_none_or(|row| matches(row, &doc))
+                        && key.listed.as_ref().is_none_or(|(s, n)| {
+                            s == &doc.session && *n == doc.revisions.len()
+                        })
                         && key.published.is_none_or(|n| {
                             doc.revisions.last().is_some_and(|r| u64::from(r.n) >= n)
                         }))) =>
