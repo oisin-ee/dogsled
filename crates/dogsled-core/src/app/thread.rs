@@ -14,7 +14,6 @@ use super::{
 };
 use crate::{
     live::Freshness,
-    messages,
     region::{RequestError, ViewError},
     request_failure::RequestFailure,
 };
@@ -26,7 +25,7 @@ use dogsled_contract::{
 use facet::Facet;
 use serde::{Deserialize, Serialize};
 
-use actions::FileCount;
+pub(super) use actions::file_capture;
 pub use actions::{Action, Header};
 pub use activity::{LiveEdge, Now, RunningCall};
 pub use composer::{Composer, Delivery, Outgoing};
@@ -113,7 +112,7 @@ pub enum Completion {
     Uploaded(Result<String, RequestFailure<NoError>>),
     Preview(media::Fetched),
     Action(Action, Result<(), RequestFailure<NoError>>),
-    Files(Result<FileCount, RequestFailure<NoError>>),
+    Files(Result<dogsled_contract::files::FilesState, RequestFailure<NoError>>),
 }
 fn completed(stamp: Stamp, result: Completion) -> AppEvent {
     AppEvent::Thread(Event::Completed {
@@ -218,13 +217,14 @@ fn path(key: &Key) -> AgentPath {
         pane: key.target.pane.clone(),
     }
 }
-fn connected(model: &Model, target: &AgentKey) -> bool {
+pub(super) fn connected(model: &Model, target: &AgentKey) -> bool {
     super::admitted(model)
         && model.live.publications.lanes.board == Freshness::Current
         && super::reachable(model, &target.host)
 }
 pub(super) fn healthy(model: &Model, key: &Key) -> bool {
     connected(model, &key.target)
+        && super::team::status_only(model, &key.target).is_none()
         && super::inventory(model, &key.target).is_some()
         && super::detail_session(model, &key.target) == Some(&key.session)
         // If a conversation reset identifies a different occupant before the next agent
@@ -264,60 +264,25 @@ fn write_error<D>(
     unknown: &str,
     declared: impl FnOnce(D) -> ThreadError,
 ) -> ThreadError {
-    let refused = || {
-        messages::error(
-            title,
-            "The service refused the request. Nothing was sent.",
-            None,
-        )
-    };
-    let unconfirmed = || messages::error(title, unknown, None);
-    let common = match failure {
-        RequestFailure::Declared(d) => return declared(d),
-        RequestFailure::NotFound => RequestError::NotFound { view: refused() },
-        RequestFailure::SignedOut { message } => RequestError::SignedOut {
-            view: refused(),
-            message,
-        },
-        RequestFailure::Denied { message } => RequestError::Denied {
-            view: refused(),
-            message,
-        },
-        RequestFailure::BadInput { message } => RequestError::BadInput {
-            view: refused(),
-            message,
-        },
-        RequestFailure::RateLimited { message } => RequestError::RateLimited {
-            view: refused(),
-            message,
-        },
-        RequestFailure::Unavailable { message } => RequestError::Unavailable {
-            view: unconfirmed(),
-            message,
-        },
-        RequestFailure::Transport { .. } => RequestError::Offline {
-            view: unconfirmed(),
-        },
-        RequestFailure::Malformed { .. } => RequestError::InvalidReply {
-            view: unconfirmed(),
-        },
-    };
-    ThreadError::Common(common)
+    super::owner_error(
+        failure,
+        title,
+        "The service refused the request. Nothing was sent.",
+        unknown,
+        declared,
+    )
+}
+impl From<RequestError> for ThreadError {
+    fn from(error: RequestError) -> Self {
+        Self::Common(error)
+    }
 }
 fn refusal<D>(model: &mut Model, stamp: &Stamp, failure: &RequestFailure<D>) -> Option<Cmd> {
-    if stamp.identity != model.thread.identity || stamp.credential != model.session.credential() {
+    if stamp.identity != model.thread.identity {
         return None;
     }
-    let failure = match failure {
-        RequestFailure::SignedOut { .. } => RequestFailure::SignedOut {
-            message: String::new(),
-        },
-        RequestFailure::Denied { .. } => RequestFailure::Denied {
-            message: String::new(),
-        },
-        _ => return None,
-    };
-    Some(super::session::refused(model, failure))
+    super::session::auth_refusal(&model.session, stamp.credential, failure)
+        .map(|f| super::session::refused(model, f))
 }
 
 pub(crate) fn sync(model: &mut Model) -> Cmd {

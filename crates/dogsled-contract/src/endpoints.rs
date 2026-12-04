@@ -364,6 +364,44 @@ impl EndpointError for BlockedNonReply {
     }
 }
 
+crate::endpoint!(
+    GetAgentDecisions,
+    Get,
+    "/api/agents/{host}/{pane}/decisions",
+    AgentPath,
+    (),
+    (),
+    crate::autonomy::DecisionList,
+    NoError
+);
+// These owner routes return untagged error prose. The typed client classifies 409 by route.
+crate::error_body!(LeadKeyConflict, status: 409, {});
+impl Default for LeadKeyConflict {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+crate::endpoint_errors!(LeadStartError { LeadKeyConflict });
+crate::error_body!(BranchDropRefused, status: 409, {});
+impl Default for BranchDropRefused {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+crate::endpoint_errors!(RecordedDropError { BranchDropRefused });
+
+crate::endpoint!(CreateLead, Post, "/api/leads", (), (), crate::agents::CreateLeadBody, crate::agents::LeadStartView, LeadStartError, success: 202);
+crate::endpoint!(
+    DropRecordedBranch,
+    Post,
+    "/api/branches/drop",
+    (),
+    (),
+    crate::lead_work::DropBranchBody,
+    crate::lead_work::DropBranchReply,
+    RecordedDropError
+);
+
 crate::endpoint!(FocusAgent, Post, "/api/agents/{host}/{pane}/focus", AgentPath, (), (), (), NoError, success: 202);
 crate::endpoint!(CloseAgent, Post, "/api/agents/{host}/{pane}/close", AgentPath, (), (), (), NoError, success: 202);
 crate::endpoint!(

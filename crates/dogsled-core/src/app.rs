@@ -23,9 +23,11 @@ use crate::{
 mod draft;
 pub mod home;
 pub mod inbox;
+mod lead_start;
 mod media;
 pub mod review;
 mod session;
+pub mod team;
 pub mod thread;
 
 pub use draft::MessageDraft;
@@ -80,6 +82,16 @@ pub enum Event {
     },
 
     Thread(thread::Event),
+    Team(team::Event),
+
+    #[serde(skip)]
+    #[facet(skip)]
+    LeadAccepted {
+        #[facet(opaque)]
+        stamp: lead_start::Stamp,
+        #[facet(opaque)]
+        result: Box<lead_start::Result>,
+    },
 
     // Slices: each adds `X(x::Event)` here, after its `mod x;` below.
     #[serde(skip)]
@@ -211,6 +223,7 @@ pub struct ViewModel {
     pub review_list_error: Option<review::ListError>,
     pub message_draft: Option<MessageDraft>,
     pub thread: Option<thread::ThreadView>,
+    pub team: Option<team::TeamView>,
 }
 
 /// Private state. Slices read `session` and `live`; neither leaves the core.
@@ -223,6 +236,8 @@ pub struct Model {
     pub(crate) inbox: inbox::Inbox,
     pub(crate) review: review::State,
     drafts: draft::Drafts,
+    team: team::State,
+    starts: lead_start::State,
     pub(crate) thread: thread::State,
 }
 
@@ -238,9 +253,9 @@ impl App for Dogsled {
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
         // The shell's one clock also ages the shown form.
         let clock = match &event {
-            Event::Home(home::Event::Clock { now_ms }) => {
-                inbox::clock(model, *now_ms).and(thread::clock(model, *now_ms))
-            }
+            Event::Home(home::Event::Clock { now_ms }) => inbox::clock(model, *now_ms)
+                .and(thread::clock(model, *now_ms))
+                .and(team::clock(model, *now_ms)),
             _ => Command::done(),
         };
         let command = match event {
@@ -258,6 +273,8 @@ impl App for Dogsled {
             Event::Home(event) => home::update(event, model),
             Event::Inbox(event) => inbox::update(event, model),
             Event::Thread(event) => thread::update(model, event),
+            Event::Team(event) => team::update(model, event),
+            Event::LeadAccepted { stamp, result } => lead_start::accepted(model, stamp, *result),
             Event::Review(event) => review::update(event, model),
             Event::EditMessageDraft {
                 target,
@@ -278,6 +295,7 @@ impl App for Dogsled {
             .and(review::sync(model))
             .and(inbox::sync(model))
             .and(thread::sync(model))
+            .and(team::sync(model))
     }
 
     fn view(&self, model: &Model) -> ViewModel {
@@ -298,10 +316,54 @@ impl App for Dogsled {
             review_list_error: review::list_error(model),
             message_draft: draft::view(model),
             thread: thread::view(model),
+            team: team::view(model),
         }
     }
 }
 
+/// Preserve the HTTP failure case without showing wire prose or inventing a retry.
+fn owner_error<D, F: From<crate::region::RequestError>>(
+    failure: RequestFailure<D>,
+    title: &str,
+    refused: &str,
+    unavailable: &str,
+    declared: impl FnOnce(D) -> F,
+) -> F {
+    use crate::{messages, region::RequestError};
+    let refused = || messages::error(title, refused, None);
+    let unconfirmed = || messages::error(title, unavailable, None);
+    let common = match failure {
+        RequestFailure::Declared(d) => return declared(d),
+        RequestFailure::NotFound => RequestError::NotFound { view: refused() },
+        RequestFailure::SignedOut { message } => RequestError::SignedOut {
+            view: refused(),
+            message,
+        },
+        RequestFailure::Denied { message } => RequestError::Denied {
+            view: refused(),
+            message,
+        },
+        RequestFailure::BadInput { message } => RequestError::BadInput {
+            view: refused(),
+            message,
+        },
+        RequestFailure::RateLimited { message } => RequestError::RateLimited {
+            view: refused(),
+            message,
+        },
+        RequestFailure::Unavailable { message } => RequestError::Unavailable {
+            view: unconfirmed(),
+            message,
+        },
+        RequestFailure::Transport { .. } => RequestError::Offline {
+            view: unconfirmed(),
+        },
+        RequestFailure::Malformed { .. } => RequestError::InvalidReply {
+            view: unconfirmed(),
+        },
+    };
+    F::from(common)
+}
 pub(crate) fn inventory<'a>(
     model: &'a Model,
     target: &AgentKey,

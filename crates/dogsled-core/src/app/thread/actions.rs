@@ -1,4 +1,4 @@
-//! Header controls and the independent files-count read. Only an explicit action writes.
+//! Header controls and the selected checkout’s shared files read. Only an explicit action writes.
 use super::{
     AgentKey, Cmd, Completion, Key, Model, Region, Stamp, completed, healthy, path, refusal, render,
 };
@@ -8,12 +8,11 @@ use crate::{
     request_failure::RequestFailure,
 };
 use dogsled_contract::{
-    NoError, RowView, TodoStatusView, TodoView,
+    NoError, RowView,
     agents::KeysBody,
     autonomy::AutonomyCause,
     endpoints::{CloseAgent, FocusAgent, GetAgentFiles, SendAgentKeys},
-    files::{FilesState, by_stage},
-    lead_work::LeadTeam,
+    files::FilesState,
 };
 use facet::Facet;
 use serde::{Deserialize, Serialize};
@@ -49,14 +48,12 @@ pub struct Header {
 pub(super) struct State {
     pending: BTreeMap<Key, (Stamp, Action)>,
     feedback: BTreeMap<Key, super::ThreadError>,
-    counts: BTreeMap<Key, u64>,
+    capture: Option<(Key, crate::app::team::FileCapture)>,
     read: Option<FileRead>,
 }
-#[derive(Clone, Copy)]
-pub enum FileCount {
-    Known(u64),
-    Unknown,
-    Retain,
+pub(in crate::app) fn file_capture(model: &Model) -> Option<&crate::app::team::FileCapture> {
+    let (key, capture) = model.thread.actions.capture.as_ref()?;
+    (model.thread.key() == Some(key)).then_some(capture)
 }
 struct FileRead {
     stamp: Stamp,
@@ -74,48 +71,7 @@ fn row<'a>(model: &'a Model, target: &AgentKey) -> Option<&'a RowView> {
             r.host == target.host && r.pane.as_ref() == Some(&target.pane) && !r.ownership_stale
         })
 }
-pub(super) fn team<'a>(model: &'a Model, target: &AgentKey) -> Option<&'a LeadTeam> {
-    let teams = model
-        .live
-        .publications
-        .snapshot
-        .as_ref()?
-        .lead_teams
-        .as_ref()?;
-    let address = model.live.selection()?;
-    teams
-        .iter()
-        .find(|t| t.address.as_ref() == Some(address))
-        .or_else(|| {
-            let owner = row(model, target).and_then(|r| r.lead_id.as_deref());
-            teams.iter().find(|t| {
-                Some(t.lead_id.as_str()) == owner
-                    || t.members
-                        .iter()
-                        .any(|m| m.address.as_ref() == Some(address))
-            })
-        })
-}
-pub(super) fn todos<'a>(
-    model: &'a Model,
-    target: &'a AgentKey,
-) -> impl Iterator<Item = &'a TodoView> {
-    let row = row(model, target);
-    let host = row
-        .and_then(|r| r.owner_host.as_deref())
-        .unwrap_or(&target.host);
-    let pane = row
-        .and_then(|r| r.owner_pane.as_deref())
-        .unwrap_or(&target.pane);
-    model
-        .live
-        .publications
-        .board()
-        .into_iter()
-        .flat_map(|b| &b.repos)
-        .flat_map(|r| &r.todos)
-        .filter(move |t| host == "local" && t.pane == pane)
-}
+pub(super) use crate::app::team::{team, todos};
 pub(super) fn header(model: &Model, target: &AgentKey) -> Header {
     let s = &model.thread;
     let action = &s.actions;
@@ -127,49 +83,14 @@ pub(super) fn header(model: &Model, target: &AgentKey) -> Header {
     let root = team.is_some_and(|t| t.address.as_ref() == model.live.selection());
     let todo = todos(model, target)
         .find_map(|t| (!t.current.trim().is_empty()).then_some(t.current.as_str()));
-    let (done, total) =
-        todos(model, target)
-            .flat_map(|t| &t.sections)
-            .fold((0, 0), |(done, total), s| {
-                (
-                    done + if s.status == TodoStatusView::Completed {
-                        s.count as u64
-                    } else {
-                        0
-                    },
-                    total + s.count as u64,
-                )
-            });
+    let counts = crate::app::team::todo_counts(model, target);
     let pending = key.and_then(|k| action.pending.get(k)).map(|(_, a)| *a);
     let allowed = if key.is_some_and(|k| healthy(model, k)) && pending.is_none() {
         vec![Action::Interrupt, Action::Focus, Action::Close]
     } else {
         Vec::new()
     };
-    let snapshot = model.live.publications.snapshot.as_ref();
-    let pulls = snapshot
-        .and_then(|s| s.pull_requests.as_ref())
-        .zip(team)
-        .and_then(|(index, team)| {
-            let mut count = 0;
-            let mut known = false;
-            for r in &index.repositories {
-                let n = r
-                    .pulls
-                    .iter()
-                    .filter(|p| p.lead_id.as_ref() == Some(&team.lead_id))
-                    .count();
-                if n > 0
-                    || a.and_then(|a| a.repository.as_deref())
-                        .and_then(|r| r.strip_prefix("github.com/"))
-                        .is_some_and(|s| s.eq_ignore_ascii_case(&r.repository))
-                {
-                    known |= r.fetched_ms.is_some() || n > 0;
-                    count += n as u64;
-                }
-            }
-            known.then_some(count)
-        });
+    let pulls = crate::app::team::pull_count(model, target, team);
     Header {
         title: row
             .and_then(|r| {
@@ -223,12 +144,12 @@ pub(super) fn header(model: &Model, target: &AgentKey) -> Header {
             }
             .into()
         }),
-        todos: board.map(|_| total),
-        completed: board.map(|_| done),
+        todos: counts.map(|(_, total)| total),
+        completed: counts.map(|(done, _)| done),
         team: team.map(|t| t.members.len() as u64),
         pulls,
-        decisions: a.and_then(|a| a.decisions).map(|d| d.count),
-        files: key.and_then(|k| action.counts.get(k)).copied(),
+        decisions: a.map(|a| a.decisions.map_or(0, |d| d.count)),
+        files: file_capture(model).and_then(|c| c.count),
         allowed,
         pending,
         feedback: key.and_then(|k| action.feedback.get(k)).cloned(),
@@ -303,10 +224,22 @@ pub(super) fn finished(
     render()
 }
 pub(super) fn sync_files(model: &mut Model) -> Cmd {
+    if model
+        .thread
+        .actions
+        .capture
+        .as_ref()
+        .is_some_and(|(key, _)| Some(key) != model.thread.key())
+    {
+        model.thread.actions.capture = None;
+    }
     let wanted = model
         .thread
         .key()
-        .filter(|k| model.thread.wants(Region::Header) && healthy(model, k))
+        .filter(|k| {
+            (model.thread.wants(Region::Header) || crate::app::team::wants_files(model, &k.target))
+                && healthy(model, k)
+        })
         .and_then(|k| {
             let event = selected_event(model, &k.target)?;
             if event.pending.as_ref().is_some_and(|p| p.files) {
@@ -343,24 +276,13 @@ pub(super) fn sync_files(model: &mut Model) -> Cmd {
         model.session.token(),
         &path(&key),
         &(),
-        move |r| {
-            completed(
-                stamp,
-                Completion::Files(r.map(|s| match s {
-                    FilesState::Current(f) | FilesState::Stale { files: f, .. } => {
-                        FileCount::Known(by_stage(&f.entries).paths as u64)
-                    }
-                    FilesState::TooMany | FilesState::NotRepository => FileCount::Unknown,
-                    FilesState::Unavailable(_) | FilesState::Pending => FileCount::Retain,
-                })),
-            )
-        },
+        move |r| completed(stamp, Completion::Files(r)),
     )
 }
 pub(super) fn files(
     model: &mut Model,
     stamp: &Stamp,
-    result: Result<FileCount, RequestFailure<NoError>>,
+    result: Result<FilesState, RequestFailure<NoError>>,
 ) -> Cmd {
     if !model
         .thread
@@ -371,19 +293,18 @@ pub(super) fn files(
     {
         return Cmd::done();
     }
-    match result {
-        Ok(FileCount::Known(n)) => {
-            model.thread.actions.counts.insert(stamp.key.clone(), n);
-        }
-        Ok(FileCount::Unknown) => {
-            model.thread.actions.counts.remove(&stamp.key);
-        }
-        Ok(FileCount::Retain) => {}
-        Err(f) => {
-            if let Some(c) = refusal(model, stamp, &f) {
-                return c;
-            }
-        }
+    if let Err(f) = &result
+        && let Some(c) = refusal(model, stamp, f)
+    {
+        return c;
     }
+    let previous = model
+        .thread
+        .actions
+        .capture
+        .take()
+        .map(|(_, capture)| capture);
+    let capture = crate::app::team::FileCapture::settle(previous, result);
+    model.thread.actions.capture = Some((stamp.key.clone(), capture));
     render()
 }
