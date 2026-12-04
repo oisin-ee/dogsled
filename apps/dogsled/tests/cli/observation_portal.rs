@@ -1011,24 +1011,21 @@ fn gateway_requires_the_portal_token_for_http_and_upgrades() {
     assert_eq!(upgrade(None), 401);
     assert_eq!(upgrade(Some(&token)), 101);
 
-    // Each entrance serves its own bundle, byte for byte as the build wrote it:
-    // the page, and the hashed script the page loads.
-    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let loopback = workspace.join("web/public");
-    let shell = workspace.join("target/dx/dogsled-web/release/web/public");
-    let index = |bundle: &Path| fs::read(bundle.join("index.html")).unwrap();
-    assert_ne!(index(&loopback), index(&shell));
-    for (port, token, bundle) in [
-        (portal.port, None, &loopback),
-        (gateway, Some(token.as_str()), &shell),
-    ] {
-        let script = page_script(&index(bundle));
-        assert!(script.contains("-dxh"), "{script} carries a content hash");
-        let file = bundle.join(script.trim_start_matches('/').trim_start_matches("./"));
-        for (path, file) in [("/", bundle.join("index.html")), (script.as_str(), file)] {
+    let shell = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/dx/dogsled-web/release/web/public");
+    let index = fs::read(shell.join("index.html")).unwrap();
+    let script = page_script(&index);
+    assert!(script.contains("-dxh"), "{script} carries a content hash");
+    let loader = fs::read(shell.join(script.trim_start_matches('/'))).unwrap();
+    for (port, token) in [(portal.port, None), (gateway, Some(token.as_str()))] {
+        for (path, expected) in [
+            ("/", &index),
+            ("/leads/local/w1:p1", &index),
+            (&script, &loader),
+        ] {
             let (http, status, headers) = Http::request_with_token(port, "GET", path, token);
             assert_eq!(status, 200, "{path} on port {port}");
-            assert_eq!(http.body(&headers), fs::read(&file).unwrap(), "{path}");
+            assert_eq!(&http.body(&headers), expected, "{path} on port {port}");
         }
     }
 }
