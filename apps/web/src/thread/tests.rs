@@ -8,6 +8,70 @@ use dogsled_core::app::{
 use crate::{HomeRegions, InboxRegions, ReviewRegions, Screen, ThreadRegions, test_tree::Tree};
 
 #[test]
+fn record_time_preserves_the_meaning_of_unformattable_timestamps() {
+    use super::events::Message;
+    use dogsled_core::app::thread::Record;
+
+    // Message consumes the core's projected records, not the original transcript turns.
+    for (role, source, meaning) in [
+        ("user", "pi", None),
+        (
+            "assistant",
+            "pi",
+            Some("Request started (not response completion)"),
+        ),
+        ("assistant", "claude", Some("Harness message time")),
+        ("context", "pi", Some("Transcript entry recorded")),
+        (
+            "context",
+            "Dogsled · message",
+            Some("Dogsled delivery created"),
+        ),
+    ] {
+        let record = Record {
+            id: "turn".into(),
+            group: "group".into(),
+            role: role.into(),
+            author: "Author".into(),
+            source: source.into(),
+            delivery: None,
+            time_ms: meaning.map(|_| 1_799_999_999_123),
+            time_meaning: meaning.map(str::to_owned),
+            text: "Message".into(),
+            tool: None,
+            ending: None,
+            read_edge: None,
+            continuation: None,
+        };
+        let mut dom = VirtualDom::new_with_props(|record| rsx! { Message { record } }, record);
+        let mut tree = Tree::new();
+        dom.rebuild(&mut tree);
+        let [stamp] = tree.with_class(0, "conversation-time")[..] else {
+            panic!("expected one timestamp for {source} {role}");
+        };
+        assert_eq!(tree.text(stamp), "—");
+        assert_eq!(tree.attribute(stamp, "datetime"), None);
+        if let Some(meaning) = meaning {
+            assert_eq!(tree.tagged(0, "time"), [stamp]);
+            assert_eq!(
+                tree.attribute(stamp, "data-timestamp-ms"),
+                Some("1799999999123")
+            );
+            let label = format!("{meaning}; date and time formatting unavailable");
+            assert_eq!(tree.attribute(stamp, "aria-label"), Some(label.as_str()));
+            assert_eq!(tree.attribute(stamp, "title"), Some(label.as_str()));
+        } else {
+            assert!(tree.tagged(0, "span").contains(&stamp));
+            assert_eq!(
+                tree.attribute(stamp, "aria-label"),
+                Some("Time unavailable")
+            );
+            assert_eq!(tree.attribute(stamp, "data-timestamp-ms"), None);
+        }
+    }
+}
+
+#[test]
 fn first_upload_waits_for_its_image_id() {
     let mut composer = Composer {
         writable: true,

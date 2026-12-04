@@ -316,16 +316,33 @@ fn ToolPanel(tool: Tool) -> Element {
 }
 #[component]
 pub(super) fn RecordTime(ms: Option<u64>, meaning: Option<String>) -> Element {
-    let Some((short, full, iso)) = ms.and_then(platform_time) else {
+    let Some(ms) = ms else {
         return rsx! {
             span { class: "conversation-time", aria_label: "Time unavailable", "—" }
         };
     };
-    let label = meaning.map_or_else(|| full.clone(), |m| format!("{m}: {full}"));
+    let (short, label, datetime) = match platform_time(ms) {
+        Some((short, full, iso)) => {
+            let label = match meaning {
+                Some(m) => format!("{m}: {full}"),
+                None => full,
+            };
+            (short, label, Some(iso))
+        }
+        None => {
+            let unavailable = "date and time formatting unavailable";
+            let label = match meaning {
+                Some(m) => format!("{m}; {unavailable}"),
+                None => unavailable.into(),
+            };
+            ("—".into(), label, None)
+        }
+    };
     rsx! {
         time {
             class: "conversation-time",
-            datetime: iso,
+            datetime,
+            "data-timestamp-ms": "{ms}",
             title: label.clone(),
             aria_label: label,
             "{short}"
