@@ -32,8 +32,8 @@
 //! 5. Put [`HomeView::identity`], as read when the task started, in each `StoredReceipts` and
 //!    `VisibleReply`. The core drops one of another identity: a queued event of an old
 //!    identity marks nothing.
-//! 6. A question card's one action opens its item's typed destination. Home writes nothing
-//!    but `RetryHost`. A repository decision is read-only here.
+//! 6. A question card opens its item's typed destination. Repository buttons send a team
+//!    intent with the displayed card instance. The shell never constructs a branch request.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -46,7 +46,7 @@ use super::{AgentKey, Effect, Entrance, Event as AppEvent, Model, render};
 use crate::{live::Freshness, region::RequestError, request_failure::RequestFailure};
 
 mod hosts;
-mod navigation;
+pub(super) mod navigation;
 
 /// Home's events. Every public variant stays before the skipped one.
 #[derive(Facet, Clone, Serialize, Deserialize)]
@@ -187,16 +187,15 @@ pub struct HomeList {
     /// Lead rows; `None` until the board and the inventory arrive.
     pub lead_count: Option<u32>,
     pub repos: Vec<RepoSection>,
-    /// Repositories with branches that have commits and no lead, read-only. Empty until the
+    /// Repositories with branches that have commits and no lead. Empty until the
     /// portal publishes the list, and for an observed empty list.
     pub decisions: Vec<DecisionCard>,
     /// "Repository decisions unavailable: …", when the portal published a gap and no list.
     pub decisions_unavailable: Option<String>,
 }
 
-/// One repository decision: its branches that have commits and no lead. Landing and
-/// dropping them are not Home's.
-#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// One repository decision and its exact observed controls. Neither action confirms landing.
+#[derive(Facet, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DecisionCard {
     /// The full repository name, for a tooltip.
     pub repository: String,
@@ -206,6 +205,7 @@ pub struct DecisionCard {
     /// "1 branch has commits and no lead" or "n branches have commits and no lead".
     pub caption: String,
     pub branches: Vec<DecisionBranch>,
+    pub actions: Option<super::team::CardActions>,
 }
 
 #[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -456,16 +456,16 @@ pub enum CheckState {
 pub(crate) struct Home {
     /// Moves on each identity teardown: it fences check results.
     identity: u64,
-    list_visible: bool,
+    pub(super) list_visible: bool,
     detail_host: Option<String>,
-    now_ms: Option<u64>,
+    pub(super) now_ms: Option<u64>,
     /// The clock when the core accepted the shown inbox.
     inbox_received_ms: Option<u64>,
     /// The last generation of stored receipts. It survives teardown, as a fence.
     receipts: u64,
     /// `None` until the stored receipts arrive. Once the inventory is known, only the current
     /// reply of each inventory agent is kept, so the set stays bounded.
-    seen: Option<BTreeSet<ReceiptKey>>,
+    pub(super) seen: Option<BTreeSet<ReceiptKey>>,
     accepted: Option<ReceiptKey>,
     checks: BTreeMap<String, Check>,
     /// Counts check requests. It survives teardown, as a fence.
@@ -524,7 +524,15 @@ pub(crate) fn clear(home: &mut Home) {
 
 /// The view, only at the portal.
 pub(crate) fn view(model: &Model) -> Option<HomeView> {
-    (model.session.entrance == Entrance::Portal).then(|| model.home.view())
+    (model.session.entrance == Entrance::Portal).then(|| {
+        let mut home = model.home.view();
+        if let Some(list) = &mut home.list {
+            for card in &mut list.decisions {
+                card.actions = super::team::actions(model, &card.repository);
+            }
+        }
+        home
+    })
 }
 
 pub(crate) fn update(event: Event, model: &mut Model) -> Command<Effect, AppEvent> {

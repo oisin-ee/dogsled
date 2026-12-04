@@ -189,6 +189,10 @@ impl Session {
         self.credential
     }
 
+    pub(super) const fn identity(&self) -> u64 {
+        self.epoch
+    }
+
     /// The start generation that waits for its restored session.
     pub(crate) const fn restore(&self) -> Option<u64> {
         self.restoring
@@ -217,7 +221,7 @@ impl Session {
     }
 
     /// The core's own sign-out is pending.
-    fn signing_out(&self) -> bool {
+    pub(super) fn signing_out(&self) -> bool {
         matches!(self.sign_out, Submission::Pending)
     }
 }
@@ -233,6 +237,7 @@ fn clear(model: &mut Model) -> Command<Effect, Event> {
     super::review::clear(&mut model.review);
     model.drafts.clear();
     model.thread.clear();
+    super::team::clear(model);
     home::project(model);
     command
 }
@@ -262,6 +267,27 @@ pub(crate) fn refused(
         }
         RequestFailure::Denied { .. } => deny(model),
         _ => Command::done(),
+    }
+}
+
+/// Only a refusal of the current credential can end this identity. Callers first match
+/// the operation, including its identity. Never interpret an older bearer as the new one.
+pub(super) fn auth_refusal<D>(
+    session: &Session,
+    credential: u64,
+    failure: &RequestFailure<D>,
+) -> Option<RequestFailure<NoError>> {
+    if credential != session.credential() {
+        return None;
+    }
+    match failure {
+        RequestFailure::SignedOut { .. } => Some(RequestFailure::SignedOut {
+            message: String::new(),
+        }),
+        RequestFailure::Denied { .. } => Some(RequestFailure::Denied {
+            message: String::new(),
+        }),
+        _ => None,
     }
 }
 

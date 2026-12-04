@@ -97,18 +97,7 @@ impl<'a> Join<'a> {
             .rows
             .get(&address)
             .and_then(|row| row.lead_id.as_deref());
-        self.teams
-            .iter()
-            .find(|team| {
-                row_lead == Some(team.lead_id.as_str())
-                    || team.members.iter().any(|member| {
-                        member.kind == TeamMemberKind::Agent
-                            && member.address.as_ref().is_some_and(|member| {
-                                (member.host.as_str(), member.pane.as_str()) == address
-                            })
-                    })
-            })
-            .map(|team| team.lead_id.as_str())
+        owner(self.teams, row_lead, address).map(|team| team.lead_id.as_str())
     }
 
     /// Whether an inventory agent is a lead row: a verified team root, or none of a worker,
@@ -123,10 +112,52 @@ impl<'a> Join<'a> {
     }
 }
 
+pub(in crate::app) fn owner<'a>(
+    teams: &'a [LeadTeam],
+    row_lead: Option<&str>,
+    address: Address<'_>,
+) -> Option<&'a LeadTeam> {
+    teams.iter().find(|team| {
+        row_lead == Some(team.lead_id.as_str())
+            || team.members.iter().any(|member| {
+                member.kind == TeamMemberKind::Agent
+                    && member.address.as_ref().is_some_and(|member| {
+                        (member.host.as_str(), member.pane.as_str()) == address
+                    })
+            })
+    })
+}
+
 /// An inbox item and its target host. An idle worker's item takes its board row's host.
 struct Item<'a> {
     item: &'a InboxItem,
     host: &'a str,
+}
+
+fn item_host<'a>(item: &'a InboxItem, board: &'a BoardView) -> &'a str {
+    (item.kind == InboxKind::UnseenWorker)
+        .then(|| {
+            board
+                .repos
+                .iter()
+                .flat_map(|repo| &repo.rows)
+                .find(|row| row.id == item.id)
+        })
+        .flatten()
+        .map_or(item.host.as_str(), |row| row.host.as_str())
+}
+
+pub(in crate::app) fn waiting(model: &Model, target: &AgentKey) -> bool {
+    let Some(board) = model.live.publications.board() else {
+        return false;
+    };
+    model
+        .live
+        .publications
+        .inbox
+        .iter()
+        .flat_map(|i| &i.items)
+        .any(|i| i.pane == target.pane && item_host(i, board) == target.host)
 }
 
 fn items<'a>(inbox: Option<&'a InboxView>, board: &'a BoardView) -> Vec<Item<'a>> {
@@ -134,16 +165,7 @@ fn items<'a>(inbox: Option<&'a InboxView>, board: &'a BoardView) -> Vec<Item<'a>
         .iter()
         .flat_map(|inbox| &inbox.items)
         .map(|item| {
-            let host = (item.kind == InboxKind::UnseenWorker)
-                .then(|| {
-                    board
-                        .repos
-                        .iter()
-                        .flat_map(|repo| &repo.rows)
-                        .find(|row| row.id == item.id)
-                })
-                .flatten()
-                .map_or(item.host.as_str(), |row| row.host.as_str());
+            let host = item_host(item, board);
             Item { item, host }
         })
         .collect();
@@ -258,6 +280,7 @@ fn decisions(snapshot: Option<&PortalSnapshot>) -> (Vec<DecisionCard>, Option<St
         .map(|decision| {
             let branch_count = decision.branches.len();
             DecisionCard {
+                actions: None,
                 repository: decision.repository.clone(),
                 label: repository_name(&decision.repository).to_owned(),
                 branch_count: u32::try_from(branch_count).unwrap_or(u32::MAX),
@@ -272,15 +295,7 @@ fn decisions(snapshot: Option<&PortalSnapshot>) -> (Vec<DecisionCard>, Option<St
                     .map(|branch| DecisionBranch {
                         host: branch.host.clone(),
                         name: branch.name.clone(),
-                        commits: format!(
-                            "{} {}",
-                            branch.ahead,
-                            if branch.ahead == 1 {
-                                "commit"
-                            } else {
-                                "commits"
-                            }
-                        ),
+                        commits: commits(branch.ahead),
                         pull_request: branch.pull_request.map_or_else(
                             || "PR not observed".to_owned(),
                             |(number, state)| format!("PR #{number} {}", pull_state(state)),
@@ -293,7 +308,11 @@ fn decisions(snapshot: Option<&PortalSnapshot>) -> (Vec<DecisionCard>, Option<St
     (cards, None)
 }
 
-const fn pull_state(state: PullRequestState) -> &'static str {
+pub(in crate::app) fn commits(ahead: u64) -> String {
+    format!("{ahead} {}", if ahead == 1 { "commit" } else { "commits" })
+}
+
+pub(in crate::app) const fn pull_state(state: PullRequestState) -> &'static str {
     match state {
         PullRequestState::Draft => "Draft",
         PullRequestState::Open => "Open",
@@ -449,30 +468,8 @@ impl<'a> Context<'a> {
             ending,
             pips,
             progress: todo.map(progress),
-            reply: self.reply(agent),
+            reply: reply(self.seen, agent),
         }
-    }
-
-    fn reply(&self, agent: &AgentView) -> Option<Reply> {
-        let stamp = agent.reply.as_ref()?;
-        let unread = self.seen.map_or(Unread::Unknown, |seen| {
-            let key = ReceiptKey {
-                host: agent.host.clone(),
-                pane: agent.pane.clone(),
-                session: stamp.session.clone(),
-                id: stamp.id.clone(),
-            };
-            if seen.contains(&key) {
-                Unread::Read
-            } else {
-                Unread::Unread
-            }
-        });
-        Some(Reply {
-            session: stamp.session.clone(),
-            id: stamp.id.clone(),
-            unread,
-        })
     }
 
     /// A member's pip, or none for a member that was dropped or ended.
@@ -544,7 +541,7 @@ impl<'a> Context<'a> {
             worker: (row.key.host.as_str(), row.key.pane.as_str()) != address,
             auto: row.auto,
             items: vec![need],
-            reply: target.and_then(|agent| self.reply(agent)),
+            reply: target.and_then(|agent| reply(self.seen, agent)),
             keys,
         }
     }
@@ -625,7 +622,36 @@ fn agent_title(todo: Option<&str>, agent: &AgentView) -> String {
         )
 }
 
-fn member_pip(member: &TeamMember, asks: bool, agent: Option<&AgentView>) -> Option<Pip> {
+pub(in crate::app) fn reply(
+    seen: Option<&BTreeSet<ReceiptKey>>,
+    agent: &AgentView,
+) -> Option<Reply> {
+    let stamp = agent.reply.as_ref()?;
+    let unread = seen.map_or(Unread::Unknown, |seen| {
+        let key = ReceiptKey {
+            host: agent.host.clone(),
+            pane: agent.pane.clone(),
+            session: stamp.session.clone(),
+            id: stamp.id.clone(),
+        };
+        if seen.contains(&key) {
+            Unread::Read
+        } else {
+            Unread::Unread
+        }
+    });
+    Some(Reply {
+        session: stamp.session.clone(),
+        id: stamp.id.clone(),
+        unread,
+    })
+}
+
+pub(in crate::app) fn member_pip(
+    member: &TeamMember,
+    asks: bool,
+    agent: Option<&AgentView>,
+) -> Option<Pip> {
     match member.state {
         TeamMemberState::Dropped | TeamMemberState::Ended => None,
         TeamMemberState::Done | TeamMemberState::Closed => Some(Pip::Done),
