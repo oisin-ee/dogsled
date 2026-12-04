@@ -307,6 +307,30 @@
     min-height: calc(2lh + 8px);
   }
 
+  /* The visual viewport contracts for the soft keyboard on browsers where dvh does not. */
+  .console-provider[data-slot="sidebar-wrapper"] {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--frame-visible-top, 0px);
+    height: var(--frame-visible-height, 100dvh);
+  }
+  .console-provider .console-shell {
+    height: 100%;
+  }
+  .console-provider .console-shell .conversation-footer {
+    max-height: 48%;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .console-provider .console-shell .composer-images {
+    max-height: 15dvh;
+    overflow: auto;
+  }
+  .console-provider .console-shell .activity-detail {
+    white-space: normal;
+  }
+
   /* A lead: Back, the title and ···, then the six tabs in one row. */
   .console-provider .console-shell .lead-header {
     display: grid;
