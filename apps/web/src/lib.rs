@@ -11,6 +11,7 @@ pub mod markdown;
 pub mod menus;
 pub mod review;
 pub mod routes;
+pub mod team;
 #[cfg(test)]
 mod test_tree;
 pub mod thread;
@@ -18,4 +19,5 @@ pub mod thread;
 pub use home::{HomeRegions, Screen};
 pub use inbox::InboxRegions;
 pub use review::ReviewRegions;
+pub use team::TeamRegions;
 pub use thread::ThreadRegions;

@@ -9,6 +9,32 @@
   display: none;
 }
 
+/* Workers also have a return path in the wide header. */
+.console-provider .console-shell .frame-back[aria-label="Back to lead"] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--console-muted);
+}
+.console-provider
+  .console-shell
+  :is(.detail-content, .team-tab, .prs-tab, .files-tab, .decisions-tab) {
+  min-height: 0;
+  min-width: 0;
+}
+.console-provider
+  .console-shell
+  :is(.detail-content, .prs-tab)
+  > .console-scroll {
+  height: 100%;
+}
+.console-provider
+  .console-shell
+  :is(.todo-list, .drop-receipt, [data-start] .conversation-column) {
+  overflow-wrap: anywhere;
+}
+
 /* The sheets and the bar menu. */
 .console-provider .console-shell .frame-sheet[data-side="bottom"] {
   max-height: calc(100dvh - 48px - var(--frame-footer-height, 0px));
@@ -223,6 +249,17 @@
   }
   .console-provider .console-shell .console-topbar > .frame-live-notice {
     flex: 1 1 0;
+  }
+  .console-provider .console-shell .lead-heading .lead-meta {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .console-provider
+    .console-shell
+    :is(.repository-decision, .lead-pulls, .frame-decisions) {
+    grid-template-columns: minmax(0, 1fr);
   }
   /* The repository decisions end the list. */
   .console-provider .console-shell .frame-decisions {

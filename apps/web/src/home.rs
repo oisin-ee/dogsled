@@ -87,6 +87,7 @@ pub struct Screen {
     pub inbox: crate::inbox::InboxRegions,
     pub review: crate::ReviewRegions,
     pub thread: crate::ThreadRegions,
+    pub team: crate::TeamRegions,
     /// The host whose details are open, by its meter ID: a meter's popover or the Hosts
     /// sheet. The frame reports it to the core with `Observe`.
     pub open_host: Signal<Option<String>>,
@@ -102,6 +103,7 @@ impl Screen {
         inbox: crate::inbox::InboxRegions,
         review: crate::ReviewRegions,
         thread: crate::ThreadRegions,
+        team: crate::TeamRegions,
         send: Callback<Event>,
     ) -> Self {
         Self {
@@ -109,6 +111,7 @@ impl Screen {
             inbox,
             review,
             thread,
+            team,
             open_host: Signal::new(None),
             link_error: Signal::new(None),
             send,
@@ -295,11 +298,13 @@ pub fn Version() -> Element {
     }
 }
 
-/// The repository decisions, read-only: each repository's branches that have commits
-/// and no lead, as `web/src/lead_work.rs` words them. Landing and dropping them come
-/// later.
+/// Home's recorded branches and the commands authorized for each displayed card.
 #[component]
 pub fn Decisions(cards: Vec<DecisionCard>, unavailable: Option<String>) -> Element {
+    let home = matches!(
+        use_route::<crate::routes::Route>(),
+        crate::routes::Route::Home { .. }
+    );
     rsx! {
         for card in cards {
             article { key: "{card.repository}", class: "repository-decision", title: "{card.repository}",
@@ -313,8 +318,12 @@ pub fn Decisions(cards: Vec<DecisionCard>, unavailable: Option<String>) -> Eleme
                         }
                     }
                 }
+                if home && let Some(actions) = card.actions {
+                    crate::team::repository::Actions { repository: card.repository.clone(), actions }
+                }
             }
         }
+        if home { crate::team::repository::HomeProgress {} }
         if let Some(text) = unavailable {
             Status { "{text}" }
         }
@@ -401,9 +410,13 @@ pub fn AutoBadge() -> Element {
 /// receipts arrive the core says `Unknown`, and no dot shows.
 #[component]
 pub fn UnreadDot(reply: Option<Reply>) -> Element {
-    let unread = reply.is_some_and(|reply| reply.unread == Unread::Unread);
+    rsx! { ReplyDot { unread: reply.map(|r| r.unread) } }
+}
+
+#[component]
+pub(crate) fn ReplyDot(unread: Option<Unread>) -> Element {
     rsx! {
-        if unread {
+        if unread == Some(Unread::Unread) {
             dogsled-unread-dot { "data-unread": "true", role: "img", aria_label: "Unread reply", title: "Unread reply" }
         }
     }
