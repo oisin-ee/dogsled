@@ -4,6 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod placement;
 
+#[cfg(test)]
+#[path = "work_tests/ticket_update.rs"]
+mod ticket_update_tests;
+
 fn placement(
     fleet: &ActionFleet,
     request: &Request,
@@ -578,7 +582,22 @@ fn ticket_terminal(ledger: &Ledger, ticket: &Ticket) -> Result<bool> {
 }
 
 pub fn queue(ledger: &Ledger) -> Result<Vec<Ticket>> {
-    let mut tickets = crate::store::read(ledger, crate::tables::tickets)?;
+    read_tickets(ledger, crate::tables::tickets)
+}
+
+fn tickets_in_states(ledger: &Ledger, states: &[&str]) -> Result<Vec<Ticket>> {
+    read_tickets(ledger, |tx| crate::tables::tickets_in_states(tx, states))
+}
+
+fn unnotified_tickets(ledger: &Ledger) -> Result<Vec<Ticket>> {
+    read_tickets(ledger, crate::tables::unnotified_tickets)
+}
+
+fn read_tickets(
+    ledger: &Ledger,
+    read: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<Vec<Ticket>>,
+) -> Result<Vec<Ticket>> {
+    let mut tickets = crate::store::read(ledger, read)?;
     for ticket in &mut tickets {
         end_expired_wait(ticket);
     }
@@ -3214,21 +3233,24 @@ fn queued_ticket(ledger: &Ledger, id: &str) -> Result<Ticket> {
 
 fn update_ticket(ledger: &Ledger, id: &str, update: impl FnOnce(&mut Ticket)) -> Result<Ticket> {
     let floor = jobs::clock_floor(ledger)?;
-    change_queue(ledger, |tx, tickets| {
-        let ticket = tickets
-            .iter_mut()
-            .find(|t| t.id == id)
+    crate::store::write(ledger, |tx| {
+        let mut ticket = crate::tables::ticket(tx, id)?
             .ok_or_else(|| Error::Invalid(format!("unknown ticket {id}")))?;
-        let before = ticket.state.clone();
-        update(ticket);
-        if before != ticket.state
+        let before = serde_json::to_vec(&ticket)?;
+        end_expired_wait(&mut ticket);
+        let state = ticket.state.clone();
+        update(&mut ticket);
+        if state != ticket.state
             && matches!(ticket.state.as_str(), "admitted" | "failed" | "cancelled")
             && cancellation(ledger, &ticket.request)?.is_none_or(|saved| saved.release != "pending")
         {
             jobs::finish_once_in(tx, floor, &mut ticket.finished_ms, Some(ticket.created_ms))?;
-            ticket_completion_in(ledger, tx, ticket)?;
+            ticket_completion_in(ledger, tx, &ticket)?;
         }
-        Ok((ticket.clone(), true))
+        if serde_json::to_vec(&ticket)? != before {
+            crate::tables::put_ticket(tx, &ticket)?;
+        }
+        Ok(ticket)
     })
 }
 
@@ -3274,11 +3296,11 @@ fn admit(fleet: &ActionFleet, now: u64) -> Result<()> {
     // Hosts that had no room for an earlier ticket in this pass. A later ticket that can use
     // only these hosts waits, so it cannot pass an earlier one; any other ticket is still served.
     let mut full: Vec<String> = Vec::new();
-    for ticket in queue(fleet.ledger)? {
+    // Finished tickets that were already notified are projected by repair_cancellations.
+    for ticket in tickets_in_states(fleet.ledger, &["pending", "admitting"])? {
         let expected_request = serde_json::to_value(&ticket.request)?;
         let result = crate::admissions::lock(fleet.ledger, &ticket.request.id, || {
-            let Some(mut ticket) = queue(fleet.ledger)?.into_iter().find(|t| t.id == ticket.id)
-            else {
+            let Some(mut ticket) = queued(fleet.ledger, &ticket.id)? else {
                 return Ok(());
             };
             if serde_json::to_value(&ticket.request)? != expected_request {
@@ -3428,8 +3450,8 @@ fn reconcile_finished(ledger: &Ledger) -> Result<()> {
 /// Failed ordinary jobs with a saved pre-dispatch witness use the same durable
 /// prohibition and preparation-release protocol as cancelled requests.
 pub(crate) fn settle_failed_jobs(ledger: &Ledger) -> Result<()> {
-    for ticket in queue(ledger)? {
-        if ticket.state != "failed" || !matches!(ticket.request.action, Action::Job { .. }) {
+    for ticket in tickets_in_states(ledger, &["failed"])? {
+        if !matches!(ticket.request.action, Action::Job { .. }) {
             continue;
         }
         crate::admissions::lock(ledger, &ticket.request.id, || {
@@ -3885,7 +3907,20 @@ pub fn tick(
         crate::preparation_retirement::recover(fleet)?;
         crate::unit_request::recover(fleet.ledger, now)?;
         admit(fleet, now)?;
-        for ticket in queue(fleet.ledger)? {
+        for ticket in unnotified_tickets(fleet.ledger)? {
+            let projected = crate::admissions::lock(fleet.ledger, &ticket.request.id, || {
+                if let Some(saved) = cancellation(fleet.ledger, &ticket.request)? {
+                    project_cancellation(fleet.ledger, &saved)?;
+                }
+                Ok(())
+            });
+            if let Err(error) = projected {
+                report_admission_failure(fleet.ledger, &ticket, &error)?;
+                continue;
+            }
+            let Some(ticket) = queued(fleet.ledger, &ticket.id)? else {
+                continue;
+            };
             if ticket.waiting
                 || ticket.notified
                 || !matches!(ticket.state.as_str(), "admitted" | "failed")
