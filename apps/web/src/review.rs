@@ -226,7 +226,7 @@ fn ReviewDocument(view: ReviewView, on_close: EventHandler<()>) -> Element {
                         if let Some(source) = &view.source { div { class: "review-prose markdown-body", dangerous_inner_html: crate::markdown::render(source) } }
                         else { Status { "No plan text was recorded." } }
                     }
-                    if let Some((_, Some(note))) = outcome { Status { "{note}" } }
+                    if let Some((_, Some(note))) = outcome { Status { class: "review-outcome-note", "{note}" } }
                 } }
             }
         }

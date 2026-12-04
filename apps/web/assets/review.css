@@ -87,6 +87,10 @@
 .console-provider .console-shell .recorded-review {
   height: 100%;
 }
+.console-provider .console-shell .review-outcome-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .console-provider .console-shell .recorded-review-body {
   grid-template-columns: minmax(0, 1fr);
 }
