@@ -189,6 +189,9 @@ pub(super) fn sync(m: &mut Model) -> Cmd {
         c = render()
     }
     if !m.lead.demand.composer {
+        if d.model_error.is_some() {
+            d.models_credential = None;
+        }
         d.started = None;
         d.query = None;
         d.window = None;
@@ -219,6 +222,7 @@ pub(super) fn sync(m: &mut Model) -> Cmd {
         return c;
     }
     d.models_credential = Some(cred);
+    d.model_error = None;
     let s = stamp(m);
     m.lead.draft.models_read = Some(s);
     api_request::portal_write::<GetModels, _, _>(

@@ -203,7 +203,7 @@ fn actions_for(model: &Model, card: &Card) -> CardActions {
         facts == &card.facts
             && matches!(
                 phase,
-                Some(StartPhase::NotConfirmed | StartPhase::Ready | StartPhase::Uncertain)
+                Some(StartPhase::NotConfirmed | StartPhase::Ready | StartPhase::Uncertain(_))
             )
     });
     let blocked_drop = drop.is_some_and(|d| {
@@ -222,7 +222,7 @@ fn actions_for(model: &Model, card: &Card) -> CardActions {
     let status = card.error.clone().or_else(|| {
         if !card.eligible { Some("Repository actions are unavailable until the recording hosts are current.".into()) }
         else if blocked_drop { Some(if drop.is_some_and(|d|d.pending.is_some()) {"Dropping…"} else {"Inspect the recorded branches before taking another action."}.into()) }
-        else if let Some(phase) = phase.filter(|p| same_card && *p != StartPhase::Ready) { Some(phase.status().into()) }
+        else if let Some(phase) = phase && same_card && *phase != StartPhase::Ready { Some(phase.status().into()) }
         else if slug(repo).is_none() { Some("The GitHub repository is unavailable. Dogsled cannot start a lead for these branches.".into()) }
         else { None }
     });
@@ -422,7 +422,7 @@ pub(super) fn finished(
                 |RecordedDropError::BranchDropRefused(_)| {
                     DropFailure::Conflict(crate::messages::error(
                         "Drop refused",
-                        "The recording host did not authorize this drop.",
+                        "The recording host refused this drop. A running owner may still hold the branch, or the branch changed since it was recorded.",
                         None,
                     ))
                 },

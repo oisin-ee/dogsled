@@ -3,6 +3,7 @@
 use super::{AgentKey, Effect, Event, Model, render, session};
 use crate::{
     api_request::{self, Body},
+    region::{RequestError, ViewError},
     request_failure::RequestFailure,
 };
 use crux_core::Command;
@@ -16,7 +17,7 @@ use std::collections::BTreeMap;
 
 type Cmd = Command<Effect, Event>;
 pub type Result = std::result::Result<LeadStartView, RequestFailure<LeadStartError>>;
-#[derive(Facet, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Facet, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[repr(C)]
 pub enum StartPhase {
     Saving,
@@ -25,8 +26,8 @@ pub enum StartPhase {
     Accepted,
     Dispatching,
     Ready,
-    Failed,
-    Uncertain,
+    Failed(RequestError),
+    Uncertain(Option<RequestError>),
 }
 #[derive(Facet, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[repr(C)]
@@ -49,7 +50,6 @@ pub struct StartView {
     pub status: String,
     pub launch_phase: Option<String>,
     pub pane: Option<String>,
-    pub error: Option<String>,
     pub failure: Option<StartFailure>,
     pub bound: Option<AgentKey>,
 }
@@ -91,7 +91,7 @@ impl State {
         let Some(o) = self.openings.get(&h) else {
             return false;
         };
-        if matches!(o.phase, StartPhase::Failed | StartPhase::Uncertain) {
+        if matches!(o.phase, StartPhase::Failed(_) | StartPhase::Uncertain(_)) {
             return false;
         }
         o.receipt.as_ref().is_some_and(|r| {
@@ -105,8 +105,8 @@ impl State {
             )
         })
     }
-    pub(super) fn phase(&self, handle: u64) -> Option<StartPhase> {
-        Some(self.openings.get(&handle)?.phase)
+    pub(super) fn phase(&self, handle: u64) -> Option<&StartPhase> {
+        Some(&self.openings.get(&handle)?.phase)
     }
     pub(super) fn view(&self, handle: u64) -> Option<StartView> {
         let o = self.openings.get(&handle)?;
@@ -116,18 +116,17 @@ impl State {
             prompt: o.body.prompt.clone(),
             repo: o.body.repo.clone(),
             title: o.title(),
-            phase: o.phase,
+            phase: o.phase.clone(),
             failure: o.failure.clone(),
             status: o.phase.status().into(),
             launch_phase: r.and_then(|r| safe(r.phase.as_deref())),
             pane: r.and_then(|r| r.address.as_ref()).map(|a| a.pane.clone()),
-            error: r.and_then(|r| safe(r.error.as_deref())),
             bound: o.bound.clone(),
         })
     }
 }
 impl StartPhase {
-    pub(super) const fn status(self) -> &'static str {
+    pub(super) const fn status(&self) -> &'static str {
         match self {
             Self::Saving => "Saving the lead request.",
             Self::NotConfirmed => {
@@ -136,15 +135,29 @@ impl StartPhase {
             Self::Refused => "The service refused the lead request.",
             Self::Accepted | Self::Dispatching => "The service will start the lead.",
             Self::Ready => "Opening the lead's transcript.",
-            Self::Failed => "The service could not start the lead.",
-            Self::Uncertain => "The lead may have started. Dogsled did not retry it.",
+            Self::Failed(_) => "The service could not start the lead.",
+            Self::Uncertain(_) => "The lead may have started. Dogsled did not retry it.",
         }
     }
 }
 fn safe(value: Option<&str>) -> Option<String> {
-    Some(value?.trim())
-        .filter(|s| !s.is_empty())
-        .map(|s| s.chars().filter(|c| !c.is_control()).take(200).collect())
+    let text: String = value?
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(200)
+        .collect();
+    (!text.trim().is_empty()).then_some(text)
+}
+fn launch_error(title: &str, description: Option<String>) -> RequestError {
+    RequestError::Unavailable {
+        view: ViewError {
+            title: title.into(),
+            description,
+            actions: Vec::new(),
+        },
+        message: String::new(),
+    }
 }
 /// A caller owns its admission and latch. This boundary owns key validation and reuse.
 pub(super) fn submit(model: &mut Model, nonce: &[u8], body: CreateLeadBody) -> Option<(u64, Cmd)> {
@@ -189,7 +202,7 @@ pub(super) fn submit(model: &mut Model, nonce: &[u8], body: CreateLeadBody) -> O
     Some((handle, command.and(render())))
 }
 /// An opening remains navigable if its repository card goes away before inventory arrives.
-#[derive(Facet, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Facet, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StartProxy {
     pub repo: String,
     pub handle: u64,
@@ -207,7 +220,7 @@ pub(super) fn proxies(model: &Model) -> Vec<StartProxy> {
             repo: o.body.repo.clone(),
             handle: o.stamp.handle,
             title: o.title(),
-            phase: o.phase,
+            phase: o.phase.clone(),
         })
         .collect()
 }
@@ -233,8 +246,13 @@ impl Opening {
             LeadStartState::Accepted => StartPhase::Accepted,
             LeadStartState::Dispatching => StartPhase::Dispatching,
             LeadStartState::Ready => StartPhase::Ready,
-            LeadStartState::Failed => StartPhase::Failed,
-            LeadStartState::Uncertain => StartPhase::Uncertain,
+            LeadStartState::Failed => {
+                StartPhase::Failed(launch_error("Start failed", safe(r.error.as_deref())))
+            }
+            LeadStartState::Uncertain => StartPhase::Uncertain(
+                safe(r.error.as_deref())
+                    .map(|detail| launch_error("Start uncertain", Some(detail))),
+            ),
         };
         if r.state == LeadStartState::Ready && self.bound.is_none() {
             self.bound = r

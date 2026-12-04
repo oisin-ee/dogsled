@@ -131,6 +131,38 @@ fn one_explicit_start_survives_back_and_unknown_delivery() {
     }
 }
 #[test]
+fn failed_and_uncertain_receipts_show_only_the_bounded_service_detail() {
+    let detail = "界".repeat(200);
+    for (state, title) in [("failed", "Start failed"), ("uncertain", "Start uncertain")] {
+        let (mut s, _) = open();
+        composer(&mut s);
+        none(draft(&mut s, DraftIntent::Text("Start".into())));
+        let mut post = one(draft(&mut s, start()));
+        let handle = view(&s).composer.unwrap().started.unwrap();
+        opening(&mut s, handle);
+        let receipt = json!({"id":"service","revision":1,"state":state,"created_ms":0,
+            "error":format!(" \u{0}{detail}extra")});
+        none(s.answer(&mut post, reply(202, receipt.to_string().as_bytes())));
+        let opening = view(&s).opening.unwrap();
+        let failure = match (state, opening.phase) {
+            ("failed", StartPhase::Failed(failure)) => failure,
+            ("uncertain", StartPhase::Uncertain(Some(failure))) => {
+                assert_eq!(
+                    opening.status,
+                    "The lead may have started. Dogsled did not retry it."
+                );
+                failure
+            }
+            _ => panic!("expected a {state} receipt"),
+        };
+        let RequestError::Unavailable { view, .. } = failure else {
+            panic!("expected launch failure details")
+        };
+        assert_eq!(view.title, title);
+        assert_eq!(view.description.as_deref(), Some(detail.as_str()));
+    }
+}
+#[test]
 fn a_card_uses_the_same_opening_and_only_its_ready_address_can_seed_history() {
     let (mut s, mut f) = open();
     f.repository_decisions=Some(serde_json::from_value(json!([{"repository":"github.com/owner/repo","branches":[{"name":"work","host":"local","item":"i","ahead":1}]}])).unwrap());
@@ -254,13 +286,19 @@ fn healthy_removal_and_upload_host_change_invalidate_send_without_losing_text() 
 #[test]
 fn home_uses_the_exact_reply_and_launch_choices_belong_only_to_the_new_draft() {
     let (mut s, mut f) = open();
-    let mut models = one(observe(
-        &mut s,
-        Demand {
-            composer: true,
-            ..Demand::default()
-        },
-    ));
+    let demand = Demand {
+        composer: true,
+        ..Demand::default()
+    };
+    let mut models = one(observe(&mut s, demand.clone()));
+    none(s.answer(&mut models, reply(503, b"")));
+    none(publish(&mut s, &mut f));
+    none(observe(&mut s, Demand::default()));
+    let mut models = one(observe(&mut s, demand));
+    assert_eq!(
+        summary(&models),
+        ("GET".into(), "/api/models".into(), Value::Null)
+    );
     let catalog = json!({"models":[{"model":{"provider":"p","id":"a"},"thinking":["high"],"name":"Fast","scoped":true},{"model":{"provider":"p","id":"b"},"thinking":["low"]}]});
     none(s.answer(&mut models, reply(200, catalog.to_string().as_bytes())));
     let home = |s: &Shell| s.core.view().home.unwrap();
