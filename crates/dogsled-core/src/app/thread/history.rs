@@ -84,12 +84,33 @@ pub struct Tool {
 }
 #[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Field {
+    /// A later slice of this same value, not another argument with the same label.
+    pub continued: bool,
     pub label: String,
     pub value: String,
 }
 
+/// A bounded secondary read. The transcript page stays mounted while its owner reads
+/// folded work or assembles a long record from consecutive byte slices.
+#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryDetail {
+    pub anchor: Anchor,
+    pub page: HistoryPage,
+}
+impl HistoryPage {
+    fn offers(&self, a: &Anchor) -> bool {
+        a.generation == self.generation
+            && (self.earlier.as_ref() == Some(a)
+                || self.newer.as_ref() == Some(a)
+                || self.rows.iter().any(|r| match r {
+                    HistoryRow::Work(f) => f.expand == *a,
+                    HistoryRow::Message(r) => r.continuation.as_ref() == Some(a),
+                }))
+    }
+}
 #[derive(Default)]
 pub(super) struct State {
+    pub(super) detail: Option<HistoryDetail>,
     pub(super) page: Option<HistoryPage>,
     inputs: Option<Inputs>,
     generation: u64,
@@ -110,6 +131,7 @@ impl State {
         self.inputs = None;
         self.anchor = None;
         self.page = None;
+        self.detail = None;
         self.reconciled = None;
     }
 }
@@ -321,8 +343,10 @@ fn tool(t: Option<&ToolSummary>, chunk: &mut Chunk) -> Tool {
     let operation = op.and_then(|s| chunk.take(s));
     let mut fields = Vec::new();
     let mut add = |label: &str, value: &str| {
+        let continued = chunk.skip != 0;
         if let Some(value) = chunk.take(value) {
             fields.push(Field {
+                continued,
                 label: label.into(),
                 value,
             })
@@ -558,7 +582,11 @@ fn project(
             });
             return page;
         }
-        Some((Window::Earlier, end)) => (end.saturating_sub(WINDOW), end),
+        Some((Window::Earlier, at)) => {
+            // Keep the visible boundary in both windows so the shell can anchor it.
+            let start = at.saturating_sub(WINDOW / 2);
+            (start, (start + WINDOW).min(spans.len()))
+        }
         Some((Window::From, start)) => (start, (start + WINDOW).min(spans.len())),
         _ => {
             let i = turns.len().saturating_sub(WINDOW);
@@ -582,7 +610,9 @@ fn project(
     if end < spans.len() {
         page.newer = Some(anchor(
             generation,
-            &turns[spans[end].range.start],
+            &turns[spans[end.saturating_sub(WINDOW / 2).max(start + 1)]
+                .range
+                .start],
             Window::From,
         ))
     }
@@ -609,20 +639,42 @@ pub(super) fn navigate(model: &mut Model, intent: Intent) -> Cmd {
     match intent {
         Intent::Latest => s.anchor = None,
         Intent::Page(a)
-            if s.page.as_ref().is_some_and(|p| {
-                p.generation == a.generation
-                    && (p.earlier.as_ref() == Some(&a)
-                        || p.newer.as_ref() == Some(&a)
-                        || p.rows.iter().any(|r| match r {
-                            HistoryRow::Work(f) => f.expand == a,
-                            HistoryRow::Message(r) => r.continuation.as_ref() == Some(&a),
-                        }))
-            }) =>
+            if s.page.as_ref().is_some_and(|p| p.offers(&a))
+                || s.detail.as_ref().is_some_and(|d| d.page.offers(&a)) =>
         {
-            s.anchor = Some(a)
+            match a.window {
+                Window::Earlier | Window::From => s.anchor = Some(a),
+                Window::Part { .. } | Window::Work { .. } => {
+                    let (Some(h), Some(inputs)) =
+                        (model.live.selected_history(), s.inputs.as_ref())
+                    else {
+                        return Cmd::done();
+                    };
+                    let mut page = checked_page(h, inputs, s.generation, Some(&a));
+                    // A long record inside an expanded fold must not retire the other
+                    // children or either paging control of this work window.
+                    if matches!(a.window, Window::Part { .. })
+                        && let Some(d) = &mut s.detail
+                        && d.page.offers(&a)
+                        && let Some(row) = d
+                            .page
+                            .rows
+                            .iter_mut()
+                            .find(|r| matches!(r, HistoryRow::Message(r) if r.id == a.id))
+                        && let Some(part) = page.rows.pop()
+                    {
+                        *row = part;
+                        d.anchor = a;
+                    } else {
+                        s.detail = Some(HistoryDetail { anchor: a, page });
+                    }
+                    return render();
+                }
+            }
         }
         _ => return Cmd::done(),
     }
+    s.detail = None;
     s.page = None;
     render()
 }
@@ -657,6 +709,7 @@ pub(super) fn sync(model: &mut Model) {
     }
     if !model.thread.wants(Region::History) {
         model.thread.history.page = None;
+        model.thread.history.detail = None;
         model.thread.history.anchor = None;
         return;
     }
@@ -674,17 +727,7 @@ pub(super) fn sync(model: &mut Model) {
     };
     let s = &mut model.thread.history;
     if s.inputs.as_ref() != Some(&inputs) {
-        // Body byte offsets and expanded-fold offsets are valid only for the original
-        // transcript generation. A replacement can change UTF-8 boundaries or a fold.
-        if s.inputs
-            .as_ref()
-            .is_some_and(|old| old.frame != inputs.frame)
-            && s.anchor
-                .as_ref()
-                .is_some_and(|a| matches!(a.window, Window::Part { .. } | Window::Work { .. }))
-        {
-            s.anchor = None;
-        }
+        s.detail = None;
         s.generation = s.generation.wrapping_add(1);
         s.page = None;
         s.inputs = Some(inputs);
@@ -692,18 +735,26 @@ pub(super) fn sync(model: &mut Model) {
     if s.page.is_none()
         && let Some(inputs) = s.inputs.as_ref()
     {
-        let mut page = project(h, inputs, s.generation, s.anchor.as_ref());
-        if let Some(expected) = &inputs.edge
-            && !reply_edge(&h.turns).is_some_and(|t| t.id == expected.id)
-        {
-            for row in &mut page.rows {
-                if let HistoryRow::Message(r) = row {
-                    r.read_edge = None;
-                }
+        s.page = Some(checked_page(h, inputs, s.generation, s.anchor.as_ref()));
+    }
+}
+fn checked_page(
+    h: &crate::live::History,
+    inputs: &Inputs,
+    generation: u64,
+    anchor: Option<&Anchor>,
+) -> HistoryPage {
+    let mut page = project(h, inputs, generation, anchor);
+    if let Some(expected) = &inputs.edge
+        && !reply_edge(&h.turns).is_some_and(|t| t.id == expected.id)
+    {
+        for row in &mut page.rows {
+            if let HistoryRow::Message(r) = row {
+                r.read_edge = None;
             }
         }
-        s.page = Some(page);
     }
+    page
 }
 fn assistant(model: &Model, target: &AgentKey) -> String {
     crate::app::inventory(model, target)

@@ -30,7 +30,9 @@ pub use actions::{Action, Header};
 pub use activity::{LiveEdge, Now, RunningCall};
 pub use composer::{Composer, Delivery, Outgoing};
 pub use draft::Image;
-pub use history::{Anchor, Field, Fold, HistoryPage, HistoryRow, Record, Tool, Window};
+pub use history::{
+    Anchor, Field, Fold, HistoryDetail, HistoryPage, HistoryRow, Record, Tool, Window,
+};
 
 type Cmd = Command<Effect, AppEvent>;
 #[derive(Facet, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,6 +130,7 @@ pub struct ThreadView {
     pub availability: Availability,
     pub header: Option<Header>,
     pub history: Option<HistoryPage>,
+    pub history_detail: Option<HistoryDetail>,
     pub live_edge: Option<LiveEdge>,
     pub now: Option<Now>,
     pub composer: Option<Composer>,
@@ -425,6 +428,7 @@ pub(crate) fn view(model: &Model) -> Option<ThreadView> {
             .wants(Region::Header)
             .then(|| actions::header(model, target)),
         history: s.history.page.clone(),
+        history_detail: s.history.detail.clone(),
         live_edge: s
             .wants(Region::History)
             .then(|| activity::edge(model))

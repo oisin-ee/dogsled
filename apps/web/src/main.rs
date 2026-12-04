@@ -63,6 +63,7 @@ fn Portal() -> Element {
             shell.regions().home,
             shell.regions().inbox,
             shell.regions().review,
+            shell.regions().thread,
             Callback::new(move |event| send.dispatch(event)),
         )
     });

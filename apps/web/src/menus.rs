@@ -5,12 +5,12 @@
 use dioxus::prelude::*;
 use dioxus_icons::lucide::{Ellipsis, Menu, Square, X};
 use dioxus_primitives::ContentAlign;
+use dogsled_core::app::thread::{Action, Header};
 
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::popover::{PopoverContent, PopoverRoot, PopoverTrigger};
 use crate::components::separator::Separator;
 use crate::components::sheet::{Sheet, SheetContentClose, SheetHeader, SheetTitle};
-use crate::components::switch::Switch;
 use crate::home::{FleetSwitch, hosts::SheetHosts, use_screen};
 use crate::inbox::{Aside, show_conversation};
 use crate::routes::Route;
@@ -143,14 +143,48 @@ pub fn use_overlays() -> Overlays {
     use_context()
 }
 
-/// Measures the footer that the Hosts sheet must stay above.
-fn measure_footer() {
-    document::eval(
-        "const footer = [...document.querySelectorAll('[data-frame-footer]')]
-            .find((element) => element.offsetParent !== null);
-        const height = footer ? Math.max(0, window.innerHeight - footer.getBoundingClientRect().top) : 0;
-        document.documentElement.style.setProperty('--frame-footer-height', `${height}px`);",
-    );
+/// Keep the dock above the visible keyboard. ResizeObserver also catches draft,
+/// preview and error changes while Hosts covers the thread.
+fn use_footer_measurement() {
+    let eval = use_hook(|| {
+        document::eval(
+            r#"
+        const root = document.documentElement;
+        let footer;
+        const measure = () => {
+            const vv = window.visualViewport;
+            const height = vv ? vv.height : window.innerHeight;
+            const top = vv ? vv.offsetTop : 0;
+            root.style.setProperty('--frame-visible-height', height + 'px');
+            root.style.setProperty('--frame-visible-top', top + 'px');
+            const next = Array.from(document.querySelectorAll('[data-frame-footer]')).find(e => e.getClientRects().length);
+            if (next !== footer) {
+                if (footer) observer.unobserve(footer);
+                footer = next;
+                if (footer) observer.observe(footer);
+            }
+            const dock = footer ? Math.max(0, top + height - footer.getBoundingClientRect().top) : 0;
+            root.style.setProperty('--frame-footer-height', dock + 'px');
+        };
+        const observer = new ResizeObserver(measure);
+        const changes = new MutationObserver(measure);
+        changes.observe(document.body, {subtree:true, childList:true});
+        window.addEventListener('resize',measure);
+        window.visualViewport?.addEventListener('resize',measure);
+        window.visualViewport?.addEventListener('scroll',measure);
+        measure();
+        await dioxus.recv();
+        observer.disconnect(); changes.disconnect();
+        window.removeEventListener('resize',measure);
+        window.visualViewport?.removeEventListener('resize',measure);
+        window.visualViewport?.removeEventListener('scroll',measure);
+        for (const prop of ['--frame-visible-height','--frame-visible-top','--frame-footer-height']) root.style.removeProperty(prop);
+    "#,
+        )
+    });
+    use_drop(move || {
+        let _ = eval.send(true);
+    });
 }
 
 /// The phone bar's need count, Hosts button and menu, in the order of the wireframe.
@@ -176,7 +210,6 @@ pub fn BarControls() -> Element {
             Button { class: "frame-hosts-button", variant: ButtonVariant::Ghost, r#type: "button",
                 aria_haspopup: "dialog", aria_expanded: hosts_open,
                 onclick: move |_| {
-                    measure_footer();
                     overlays.open(Overlay::Hosts);
                 },
                 "Hosts"
@@ -218,6 +251,7 @@ pub fn BarMenu() -> Element {
 /// The Hosts sheet: one meter per host, and the selected host's details.
 #[component]
 pub fn HostsSheet() -> Element {
+    use_footer_measurement();
     let overlays = use_overlays();
     let mut open_host = use_screen().open_host;
     let open = overlays.is_open(Overlay::Hosts);
@@ -257,13 +291,24 @@ pub fn ThreadMenuButton() -> Element {
     }
 }
 
-/// The thread menu: the lead's actions of the wide header, disabled until a later
-/// unit reads the lead and wires them. On a pending item it also leads back to Chat.
+/// The phone shares the wide header’s action permits. On pending work it also leads back to Chat.
 #[component]
-pub fn ThreadMenu(title: String, host: String, conversation: Option<Aside>) -> Element {
+pub fn ThreadMenu(
+    title: String,
+    host: String,
+    header: Option<Header>,
+    generation: Option<u64>,
+    conversation: Option<Aside>,
+) -> Element {
     let overlays = use_overlays();
     let navigator = use_navigator();
     let screen = use_screen();
+    let allows = |action| header.as_ref().is_some_and(|h| h.allowed.contains(&action));
+    let run = move |action| {
+        if let Some(g) = generation {
+            crate::thread::action(screen, g, action);
+        }
+    };
     rsx! {
         Sheet { class: "frame-sheet frame-thread-menu", "data-side": "bottom",
             open: overlays.is_open(Overlay::ThreadMenu),
@@ -273,18 +318,15 @@ pub fn ThreadMenu(title: String, host: String, conversation: Option<Aside>) -> E
                 SheetContentClose { aria_label: "Close lead actions", title: "Close lead actions" }
             }
             div { class: "frame-sheet-body frame-thread-actions",
-                div { class: "autonomy-switch",
-                    Switch { id: "agent-autonomy-menu", checked: Some(false), disabled: true }
-                    label { r#for: "agent-autonomy-menu", "Autonomous" }
-                }
-                Button { class: "frame-menu-item", variant: ButtonVariant::Ghost, r#type: "button", disabled: true,
+                crate::thread::Autonomy { id: "agent-autonomy-menu", cause: header.as_ref().and_then(|h| h.autonomy.clone()) }
+                Button { class: "frame-menu-item", variant: ButtonVariant::Ghost, r#type: "button", disabled: !allows(Action::Interrupt), onclick: move |_| run(Action::Interrupt),
                     Square { size: 16, "aria-hidden": "true" }
                     "Interrupt"
                 }
-                Button { class: "frame-menu-item herdr-control", variant: ButtonVariant::Ghost, r#type: "button", disabled: true,
+                Button { class: "frame-menu-item herdr-control", variant: ButtonVariant::Ghost, r#type: "button", disabled: !allows(Action::Focus), onclick: move |_| run(Action::Focus),
                     "Herdr · {host} ↗"
                 }
-                Button { class: "frame-menu-item", variant: ButtonVariant::Ghost, r#type: "button", disabled: true,
+                Button { class: "frame-menu-item", variant: ButtonVariant::Ghost, r#type: "button", disabled: !allows(Action::Close), onclick: move |_| run(Action::Close),
                     X { size: 16, "aria-hidden": "true" }
                     "Close session"
                 }
