@@ -405,7 +405,8 @@ fn run(cli: Cli, budget: budget::Budget) -> Result<ExitCode> {
             return web::oneshot::command(&shell, &ledger, command);
         }
         Command::Unit(command) => return unit_request::run(&fleet, command),
-        Command::Mcp => mcp::serve(policy, ledger, home, config_path)?,
+        Command::Mcp { worker: true } => mcp::serve(policy, ledger, home, config_path)?,
+        Command::Mcp { worker: false } => mcp::supervise()?,
 
         Command::Transfer(command) => transfer_command(&fleet, command, cli.json)?,
         Command::Drop { id, host } => {

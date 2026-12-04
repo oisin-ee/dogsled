@@ -5,6 +5,9 @@
 //! pane in `HERDR_PANE_ID`, which the harness passes to this server. Tokio stays in this file;
 //! each call runs the synchronous code on a blocking thread.
 
+mod supervise;
+pub(crate) use supervise::run as supervise;
+
 use crate::cli::WorkArgs;
 use crate::config::Policy;
 use crate::error::Error;
