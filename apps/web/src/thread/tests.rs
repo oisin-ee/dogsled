@@ -79,6 +79,7 @@ fn pending_file_state_survives_an_input_remount_but_not_a_binding_change() {
                 InboxRegions::new(),
                 ReviewRegions::new(),
                 thread,
+                crate::TeamRegions::new(),
                 Callback::new(|_| {}),
             )
         });
