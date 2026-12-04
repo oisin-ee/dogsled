@@ -11,8 +11,8 @@ use dogsled_core::{
     app::{
         Event,
         home::{
-            Bar, DecisionCard, Ending, HomeList, HomeView, HostDetails, HostMeter, LiveStatus, Pip,
-            Reply, Unread,
+            Bar, DecisionCard, Ending, HomeList, HomeView, HostDetails, HostMeter, LegacyLookup,
+            LiveStatus, Pip, Reply, Unread,
         },
     },
     live::{LiveConnection, LiveView},
@@ -36,6 +36,7 @@ pub struct HomeRegions {
     pub bar: Signal<Option<Bar>>,
     pub hosts: Signal<Vec<HostMeter>>,
     pub list: Signal<Option<HomeList>>,
+    pub legacy_lookup: Signal<Option<LegacyLookup>>,
     pub details: Signal<Option<HostDetails>>,
     pub live: Signal<LiveView>,
 }
@@ -47,6 +48,7 @@ impl HomeRegions {
             bar: Signal::new(None),
             hosts: Signal::new(Vec::new()),
             list: Signal::new(None),
+            legacy_lookup: Signal::new(None),
             details: Signal::new(None),
             live: Signal::new(LiveView::default()),
         }
@@ -54,10 +56,17 @@ impl HomeRegions {
 
     /// Copies the sections of one view that changed.
     pub fn update(mut self, home: Option<HomeView>, live: LiveView) {
-        let (bar, hosts, list, details) = match home {
-            Some(home) => (Some(home.bar), home.hosts, home.list, home.host_details),
-            None => (None, Vec::new(), None, None),
+        let (bar, hosts, list, details, lookup) = match home {
+            Some(home) => (
+                Some(home.bar),
+                home.hosts,
+                home.list,
+                home.host_details,
+                home.legacy_lookup,
+            ),
+            None => (None, Vec::new(), None, None, None),
         };
+        set(&mut self.legacy_lookup, lookup);
         set(&mut self.bar, bar);
         set(&mut self.hosts, hosts);
         set(&mut self.list, list);
