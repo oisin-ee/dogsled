@@ -270,10 +270,48 @@ fn back_refresh_reconnect_and_late_completions_never_replay_owner_sends() {
 }
 
 #[test]
+fn header_state_follows_published_changes_without_reading_files() {
+    let mut s = Shell::new();
+    s.admit(None);
+    s.opened(1);
+    let mut snapshot = test_shell::snapshot("serve", 1);
+    snapshot.agents = Some(serde_json::from_value(agents()).unwrap());
+    s.text(1, test_shell::portal_snapshot(snapshot.clone()));
+    let target = key("local", "w1");
+    let id = select(&mut s, &target);
+    none(s.event(AppEvent::Thread(Event::Observe {
+        target: Some(target),
+        regions: vec![Region::Header],
+    })));
+    let state = |s: &Shell| shown(s).header.unwrap().state;
+    assert_eq!(state(&s).as_deref(), Some("idle"));
+    let detail = |state: &str| {
+        json!({"type":"agent","id":id,"event":{"kind":"pane.agent_status_changed","pane":"w1",
+            "state":state,"session":{"availability":"unavailable"}}})
+        .to_string()
+    };
+    let publish = |s: &mut Shell, frame| {
+        let effects = s.text(1, frame);
+        assert!(effects.iter().any(|e| matches!(e, Effect::Render(_))));
+        none(effects);
+    };
+    publish(&mut s, detail(" "));
+    assert_eq!(state(&s).as_deref(), Some("idle"));
+    publish(&mut s, detail("working"));
+    assert_eq!(state(&s).as_deref(), Some("working"));
+    snapshot.revision += 1;
+    snapshot.agents.as_mut().unwrap()[0].state = "waiting".into();
+    publish(&mut s, test_shell::portal_snapshot(snapshot));
+    assert_eq!(state(&s).as_deref(), Some("waiting"));
+    publish(&mut s, detail("done"));
+    assert_eq!(state(&s).as_deref(), Some("done"));
+}
+
+#[test]
 fn a_header_reads_only_the_files_part_and_actions_stay_with_their_native_session() {
     let (mut s, id) = open();
     let event = |session: &str, conversation: u64, files: u64| {
-        json!({"type":"agent","id":id,"event":{"kind":"pane.agent_status_changed","pane":"w1","session":{"availability":"available","key":session},"revisions":{"conversation":conversation,"screen":1,"files":files}}}).to_string()
+        json!({"type":"agent","id":id,"event":{"kind":"pane.agent_status_changed","pane":"w1","state":"working","session":{"availability":"available","key":session},"revisions":{"conversation":conversation,"screen":1,"files":files}}}).to_string()
     };
     none(s.text(1, event("native", 1, 1)));
     let mut read = one(observe(&mut s, vec![Region::Header]));
@@ -286,6 +324,8 @@ fn a_header_reads_only_the_files_part_and_actions_stay_with_their_native_session
         )
     );
     assert!(shown(&s).history.is_none());
+    assert!(shown(&s).composer.is_none());
+    assert_eq!(shown(&s).header.unwrap().state.as_deref(), Some("working"));
     none(s.answer(&mut read,reply(200,br#"{"current":{"root":"/checkout","head":{"branch":"main"},"entries":[{"path":{"text":"dog"},"change":{"ordinary":{"index":"M","worktree":"M"}}}],"captured_ms":500}}"#)));
     assert_eq!(shown(&s).header.unwrap().files, Some(1));
     none(s.text(1, event("native", 2, 1)));
