@@ -274,7 +274,6 @@ thread_local! {
     static OBSERVING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-#[cfg(debug_assertions)]
 fn open_read_only(ledger: &Ledger) -> Result<Connection> {
     let connection = Connection::open_with_flags(
         database(ledger)?,
@@ -295,6 +294,35 @@ fn open_read_only(ledger: &Ledger) -> Result<Connection> {
     }
     connection.execute_batch("PRAGMA query_only=ON;")?;
     Ok(connection)
+}
+
+/// Read retained history without initializing, upgrading or writing to the store.
+pub(crate) fn history<T>(
+    ledger: &Ledger,
+    f: impl FnOnce(&Transaction<'_>) -> Result<T>,
+) -> Result<T> {
+    let mut connection = open_read_only(ledger)?;
+    let tx = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
+    let result = f(&tx);
+    tx.rollback()?;
+    result
+}
+
+/// Visit decoded rows until the page is full. Look ahead without decoding the later row.
+pub(crate) fn history_rows<T>(
+    mut rows: rusqlite::Rows<'_>,
+    decode: impl Fn(&rusqlite::Row<'_>) -> Result<T>,
+    mut visit: impl FnMut(T, bool) -> Result<bool>,
+) -> Result<()> {
+    let mut row = rows.next()?;
+    while let Some(current) = row {
+        let value = decode(current)?;
+        row = rows.next()?;
+        if !visit(value, row.is_some())? {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// The debug fixture projector cannot initialize, repair or modify a store.
