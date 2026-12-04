@@ -20,10 +20,14 @@ use crate::{
     request_failure::RequestFailure,
 };
 
+mod draft;
 pub mod home;
 pub mod inbox;
+mod media;
+pub mod review;
 mod session;
 
+pub use draft::MessageDraft;
 pub use session::{Credentials, Entrance};
 pub(crate) use session::{deny, read_board};
 
@@ -67,6 +71,12 @@ pub enum Event {
     /// The inbox detail: a question form or a terminal prompt, and the owner's writes on
     /// them. See the module docs of `inbox`.
     Inbox(inbox::Event),
+    Review(review::Event),
+    EditMessageDraft {
+        target: AgentKey,
+        generation: u64,
+        text: String,
+    },
 
     // Slices: each adds `X(x::Event)` here, after its `mod x;` below.
     #[serde(skip)]
@@ -194,6 +204,9 @@ pub struct ViewModel {
     /// The inbox detail, at the portal only. Its form or prompt is present only while the
     /// shell's demand resolves to one.
     pub inbox: Option<inbox::InboxView>,
+    pub review: Option<review::ReviewView>,
+    pub review_list_error: Option<review::ListError>,
+    pub message_draft: Option<MessageDraft>,
 }
 
 /// Private state. Slices read `session` and `live`; neither leaves the core.
@@ -204,7 +217,8 @@ pub struct Model {
     pub(crate) live: live::State,
     pub(crate) home: home::Home,
     pub(crate) inbox: inbox::Inbox,
-    // Slices: each adds its own model here.
+    pub(crate) review: review::State,
+    drafts: draft::Drafts,
 }
 
 #[derive(Default)]
@@ -236,6 +250,12 @@ impl App for Dogsled {
             Event::Recover(recovery) => session::recover(model, recovery),
             Event::Home(event) => home::update(event, model),
             Event::Inbox(event) => inbox::update(event, model),
+            Event::Review(event) => review::update(event, model),
+            Event::EditMessageDraft {
+                target,
+                generation,
+                text,
+            } => draft::edit(model, &target, generation, text),
             Event::AuthDone { action, result } => session::auth_done(model, action, result),
             Event::BoardRead { read, result } => session::board_read(model, read, *result),
             Event::LiveDone { stream, result } => live::receive(model, stream, result),
@@ -243,8 +263,12 @@ impl App for Dogsled {
             Event::LiveAck => Command::done(),
             // Slices: each adds `Event::X(event) => x::update(event, model)` here.
         };
-        // The inbox reads what its demand needs from the data that the event accepted.
-        clock.and(command).and(inbox::sync(model))
+        // Refresh both host lists before the inbox resolves its screen and write generation.
+        clock
+            .and(command)
+            .and(inbox::sync_reads(model))
+            .and(review::sync(model))
+            .and(inbox::sync(model))
     }
 
     fn view(&self, model: &Model) -> ViewModel {
@@ -261,6 +285,9 @@ impl App for Dogsled {
             conversation: model.live.conversation_view(),
             home: home::view(model),
             inbox: inbox::view(model),
+            review: review::view(model),
+            review_list_error: review::list_error(model),
+            message_draft: draft::view(model),
         }
     }
 }
