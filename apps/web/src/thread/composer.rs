@@ -54,8 +54,31 @@ pub(super) fn shortcut(key: &Key, modifiers: Modifiers, composing: bool) -> Opti
     }
 }
 
+/// An idle view can precede the upload result. Only an appended ID or an error
+/// settles the file; neither requires seeing the intermediate uploading view.
+#[derive(Debug, PartialEq)]
+pub(super) enum UploadResult {
+    Pending,
+    Attached(u64),
+    Failed,
+}
+impl UploadResult {
+    pub(super) fn observe(c: &Composer, previous: Option<u64>) -> Self {
+        if c.uploading {
+            Self::Pending
+        } else if let Some(image) = c.images.last().filter(|i| Some(i.id) != previous) {
+            Self::Attached(image.id)
+        } else if c.error.is_some() {
+            Self::Failed
+        } else {
+            Self::Pending
+        }
+    }
+}
+
 #[derive(Default)]
 struct Batch {
+    generation: Option<u64>,
     remaining: VecDeque<FileData>,
     reading: bool,
     awaiting: Option<(FileData, Option<u64>)>,
@@ -71,7 +94,7 @@ struct Files {
     local: Signal<BTreeMap<u64, FileData>>,
     error: Signal<Option<String>>,
 }
-fn use_files(screen: Screen, generation: Option<u64>) -> Files {
+fn use_files(screen: Screen, generation: Option<u64>, composer: Option<&Composer>) -> Files {
     let mut batch = use_signal(Batch::default);
     let mut error = use_signal(|| None);
     let mut local = use_signal(BTreeMap::new);
@@ -88,20 +111,16 @@ fn use_files(screen: Screen, generation: Option<u64>) -> Files {
             return;
         }
         error.set(None);
-        batch.write().remaining.extend(files);
+        let mut batch = batch.write();
+        batch.generation = generation;
+        batch.remaining.extend(files);
     });
-    use_effect(use_reactive!(|generation| {
-        let t = screen.thread;
-        let c = t.composer.read().clone();
-        let Some((g, c)) = generation.zip(c).filter(|(g, c)| {
-            c.writable
-                && t.binding
-                    .peek()
-                    .as_ref()
-                    .is_some_and(|(_, current)| current == g)
-        }) else {
-            return;
-        };
+    // Match the file before Images renders, using the very view that added the chip.
+    let t = screen.thread;
+    if batch.read().busy() && batch.peek().generation != generation {
+        batch.set(Batch::default());
+    }
+    if let Some(c) = composer {
         if local
             .peek()
             .keys()
@@ -111,17 +130,33 @@ fn use_files(screen: Screen, generation: Option<u64>) -> Files {
                 .write()
                 .retain(|id, _| c.images.iter().any(|i| i.id == *id));
         }
-        if !batch.read().busy() || c.uploading || batch.peek().reading {
-            return;
-        }
-        let uploaded = batch.write().awaiting.take();
-        if let Some((file, previous)) = uploaded {
-            if let Some(image) = c.images.last().filter(|i| Some(i.id) != previous) {
-                local.write().insert(image.id, file);
-            } else {
-                batch.write().remaining.clear();
-                return;
+        let result = batch
+            .peek()
+            .awaiting
+            .as_ref()
+            .map(|(_, previous)| UploadResult::observe(c, *previous));
+        match result {
+            Some(UploadResult::Failed) => batch.set(Batch::default()),
+            Some(UploadResult::Attached(id)) => {
+                if let Some((file, _)) = batch.write().awaiting.take() {
+                    local.write().insert(id, file);
+                }
             }
+            Some(UploadResult::Pending) | None => {}
+        }
+    }
+    use_effect(use_reactive!(|generation| {
+        let Some(g) = generation else { return };
+        let writable = |c: &Composer| c.writable && !c.uploading;
+        if !t.composer.read().as_ref().is_some_and(writable) {
+            return;
+        };
+        let ready = {
+            let b = batch.read();
+            b.generation == Some(g) && !b.reading && b.awaiting.is_none() && !b.remaining.is_empty()
+        };
+        if !ready {
+            return;
         }
         let next = batch.write().remaining.pop_front();
         if let Some(file) = next {
@@ -135,18 +170,33 @@ fn use_files(screen: Screen, generation: Option<u64>) -> Files {
                         .await
                         .map_err(|_| "Could not read the selected image.")
                 };
+                // A new binding may already have started its own batch.
+                if batch.peek().generation != Some(g) {
+                    return;
+                }
                 if !t
                     .binding
                     .peek()
                     .as_ref()
                     .is_some_and(|(_, current)| *current == g)
                 {
+                    batch.set(Batch::default());
                     return;
                 }
                 batch.write().reading = false;
                 match bytes {
                     Ok(bytes) => {
-                        batch.write().awaiting = Some((file, c.images.last().map(|i| i.id)));
+                        // Compare against the draft at dispatch, not at the start of the read.
+                        let Some(previous) = t
+                            .composer
+                            .peek()
+                            .as_ref()
+                            .filter(|c| writable(c))
+                            .map(|c| c.images.last().map(|i| i.id))
+                        else {
+                            batch.set(Batch::default());
+                            return;
+                        };
                         act(
                             screen,
                             g,
@@ -155,6 +205,7 @@ fn use_files(screen: Screen, generation: Option<u64>) -> Files {
                                 bytes: bytes.to_vec(),
                             },
                         );
+                        batch.write().awaiting = Some((file, previous));
                     }
                     Err(text) => {
                         batch.write().remaining.clear();
@@ -191,7 +242,7 @@ fn InputForm(target: AgentKey, generation: Option<u64>) -> Element {
         .as_ref()
         .filter(|d| d.target == target && Some(d.generation) == generation)
         .cloned();
-    let files = use_files(screen, generation);
+    let files = use_files(screen, generation, c.as_ref());
     let mut chooser = use_signal(|| 0u64);
     let mut over = use_signal(|| false);
     let writable = d.is_some() && c.as_ref().is_some_and(|c| c.writable);
@@ -381,6 +432,7 @@ fn Images(
                     } else {
                         Button {
                             class: "attachment-preview",
+                            title: image.name.clone(),
                             variant: ButtonVariant::Ghost,
                             r#type: "button",
                             disabled: !composer.writable,

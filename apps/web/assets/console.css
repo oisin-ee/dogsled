@@ -1160,6 +1160,8 @@ dogsled-read-edge { display: block; height: 1px; }
   border-radius: 6px;
 }
 .console-provider .console-shell .composer-image .attachment-preview {
+  display: block;
+  text-align: start;
   max-width: 20ch;
   margin-right: 30px;
   overflow: hidden;
