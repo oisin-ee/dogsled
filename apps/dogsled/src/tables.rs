@@ -212,6 +212,24 @@ pub(crate) fn tickets(tx: &Transaction<'_>) -> Result<Vec<Ticket>> {
     select_tickets(tx, "SELECT * FROM tickets ORDER BY seq", [])
 }
 
+pub(crate) fn history_tickets(
+    tx: &Transaction<'_>,
+    after: Option<&str>,
+    limit: i64,
+    visit: impl FnMut(Ticket, bool) -> Result<bool>,
+) -> Result<()> {
+    let mut statement = tx.prepare_cached(if after.is_some() {
+        "SELECT * FROM tickets WHERE id > ?1 ORDER BY id LIMIT ?2"
+    } else {
+        "SELECT * FROM tickets ORDER BY id LIMIT ?1"
+    })?;
+    let rows = match after {
+        Some(id) => statement.query(rusqlite::params![id, limit])?,
+        None => statement.query([limit])?,
+    };
+    crate::store::history_rows(rows, |row| ticket_row(tx, row), visit)
+}
+
 /// Only tickets in these states, in insertion order.
 pub(crate) fn tickets_in_states(tx: &Transaction<'_>, states: &[&str]) -> Result<Vec<Ticket>> {
     if states.is_empty() {
@@ -296,6 +314,24 @@ pub(crate) fn items(tx: &Transaction<'_>) -> Result<Vec<Item>> {
         items.push(item_row(tx, row)?);
     }
     Ok(items)
+}
+
+pub(crate) fn history_items(
+    tx: &Transaction<'_>,
+    after: Option<&str>,
+    limit: i64,
+    visit: impl FnMut(Item, bool) -> Result<bool>,
+) -> Result<()> {
+    let mut statement = tx.prepare_cached(if after.is_some() {
+        "SELECT * FROM items WHERE id > ?1 ORDER BY id LIMIT ?2"
+    } else {
+        "SELECT * FROM items ORDER BY id LIMIT ?1"
+    })?;
+    let rows = match after {
+        Some(id) => statement.query(rusqlite::params![id, limit])?,
+        None => statement.query([limit])?,
+    };
+    crate::store::history_rows(rows, |row| item_row(tx, row), visit)
 }
 
 /// One item by its id, using the same decoder as the full list.
