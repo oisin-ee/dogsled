@@ -1123,6 +1123,7 @@ pub fn survey(node: &Node<'_>, scope: Scope, now: u64) -> Result<Plan> {
         Ok(found)
     });
     let mut removed = BTreeSet::new();
+    let mut landed = BTreeSet::new();
     for (tree, found) in trees.iter().zip(found) {
         let found = match found {
             Ok(found) => found,
@@ -1150,6 +1151,9 @@ pub fn survey(node: &Node<'_>, scope: Scope, now: u64) -> Result<Plan> {
                 continue;
             }
         };
+        if found.loss.landed() {
+            landed.insert(tree.path.clone());
+        }
         if found.removable {
             removed.insert(tree.path.clone());
             closing.workspaces.extend(found.usage.workspace.clone());
@@ -1171,8 +1175,34 @@ pub fn survey(node: &Node<'_>, scope: Scope, now: u64) -> Result<Plan> {
         e.tree = Some(tree.clone());
         plan.entries.push(e);
     }
-    for repo in &repos {
-        if let Err(error) = branches(node, repo, &seen.evidence[repo], &seen.launches, &mut plan) {
+    survey_branches(node, &repos, &seen, ownership.as_ref(), &mut plan);
+    idle(node, now, &seen, &closing, &mut plan)?;
+    // An unreadable disk probe cannot authorize automatic cache removal beyond landed trees.
+    let all_targets = scope == Scope::Prune
+        || crate::probe::disk_free_percent(node.shell, node.home)
+            .is_ok_and(|free| free < node.thresholds.disk_free_min_percent);
+    if all_targets || !landed.is_empty() {
+        // A worktree that this plan removes takes its build output with it.
+        let eligible = trees
+            .iter()
+            .filter(|t| !removed.contains(&t.path) && (all_targets || landed.contains(&t.path)));
+        targets(node, scope, &repos, &trees, eligible, &seen, &mut plan)?;
+    }
+    if scope == Scope::Prune {
+        prune_only(node, &seen, now, &mut plan)?;
+    }
+    Ok(plan)
+}
+
+fn survey_branches(
+    node: &Node<'_>,
+    repos: &BTreeSet<String>,
+    seen: &Seen,
+    ownership: Option<&Ownership>,
+    plan: &mut Plan,
+) {
+    for repo in repos {
+        if let Err(error) = branches(node, repo, &seen.evidence[repo], &seen.launches, plan) {
             plan.entries.push(entry(
                 "repositories",
                 repo.clone(),
@@ -1181,7 +1211,7 @@ pub fn survey(node: &Node<'_>, scope: Scope, now: u64) -> Result<Plan> {
             ));
         }
     }
-    if let Some(ownership) = &ownership {
+    if let Some(ownership) = ownership {
         for candidate in plan.entries.iter_mut().filter(|e| e.class == "branches") {
             if let Some(tree) = &candidate.tree
                 && let Some(reason) = ownership.sweep_hold(tree)
@@ -1192,18 +1222,6 @@ pub fn survey(node: &Node<'_>, scope: Scope, now: u64) -> Result<Plan> {
             }
         }
     }
-    idle(node, now, &seen, &closing, &mut plan)?;
-    // An unreadable disk probe cannot authorize automatic cache removal.
-    if scope == Scope::Prune
-        || crate::probe::disk_free_percent(node.shell, node.home)
-            .is_ok_and(|free| free < node.thresholds.disk_free_min_percent)
-    {
-        targets(node, scope, &repos, &trees, &removed, &seen, &mut plan)?;
-    }
-    if scope == Scope::Prune {
-        prune_only(node, &seen, now, &mut plan)?;
-    }
-    Ok(plan)
 }
 
 /// The classes the sweep never applies: expired jobs, disk, and processes.
@@ -1244,13 +1262,14 @@ fn cache_dir(path: &Path) -> bool {
 /// Build output: a directory tagged with `CACHEDIR.TAG` directly under a main checkout or a
 /// linked worktree, such as Rust's `target/`. Removal loses only what a build makes again, so it
 /// is removable when no pane, workspace, or process uses the checkout. Prune can remove it
-/// from either checkout; the sweep considers only linked worktrees below the disk gate.
-fn targets(
+/// from either checkout. The sweep considers landed linked worktrees at any disk level,
+/// and all linked worktrees below the disk gate.
+fn targets<'a>(
     node: &Node<'_>,
     scope: Scope,
     repos: &BTreeSet<String>,
     trees: &[Tree],
-    removed: &BTreeSet<String>,
+    eligible: impl Iterator<Item = &'a Tree>,
     seen: &Seen,
     plan: &mut Plan,
 ) -> Result<()> {
@@ -1260,8 +1279,7 @@ fn targets(
             checkouts.extend(listed(node.shell, repo)?.into_iter().take(1));
         }
     }
-    // A worktree that this plan removes takes its build output with it.
-    checkouts.extend(trees.iter().filter(|t| !removed.contains(&t.path)).cloned());
+    checkouts.extend(eligible.cloned());
     // Work in a linked worktree uses that worktree, even when it sits inside the main checkout.
     let linked: Vec<std::path::PathBuf> = trees
         .iter()
@@ -3063,6 +3081,123 @@ mod tests {
         ));
         assert!(!target.exists());
         assert!(repo.exists());
+    }
+
+    /// Keep a survey inside its disposable repositories and supply an empty Herdr view.
+    #[derive(Debug)]
+    struct CacheSurveyShell {
+        herdr: Fake,
+        root: std::path::PathBuf,
+    }
+
+    impl Shell for CacheSurveyShell {
+        fn run(&self, program: &str, args: &[String]) -> Result<crate::shell::Output> {
+            match program {
+                "herdr" => self.herdr.run(program, args),
+                // The survey discovers the test runner's cwd as well as the saved repository.
+                "git"
+                    if !args
+                        .get(1)
+                        .is_some_and(|p| Path::new(p).starts_with(&self.root)) =>
+                {
+                    Err(Error::Invalid("outside the disposable repository".into()))
+                }
+                _ => crate::shell::System::default().run(program, args),
+            }
+        }
+    }
+
+    #[test]
+    fn sweep_plans_tagged_build_output_by_landing_and_disk() {
+        let ledger = Ledger::temporary();
+        let root = ledger.dir.parent().unwrap().canonicalize().unwrap();
+        let repo = root.join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        let run_git = |cwd: &Path, args: &[&str]| {
+            let out = crate::shell::command("git")
+                .current_dir(cwd)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .args([
+                    "-c",
+                    "user.name=Dogsled",
+                    "-c",
+                    "user.email=test@example.com",
+                ])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        run_git(&repo, &["init", "-q", "-b", "main", "--template="]);
+        run_git(&repo, &["commit", "-qm", "initial", "--allow-empty"]);
+        std::fs::create_dir_all(repo.join(".git/info")).unwrap();
+        std::fs::write(repo.join(".git/info/exclude"), "/target/\n").unwrap();
+        for branch in ["landed", "unlanded", "untagged"] {
+            let tree = root.join(branch);
+            run_git(
+                &repo,
+                &["worktree", "add", "-qb", branch, tree.to_str().unwrap()],
+            );
+            if branch != "untagged" {
+                std::fs::write(tree.join(branch), branch).unwrap();
+                run_git(&tree, &["add", "--", branch]);
+                run_git(&tree, &["commit", "-qm", branch]);
+            }
+            if branch == "landed" {
+                run_git(&repo, &["merge", "--ff-only", "--quiet", branch]);
+            }
+            let target = tree.join("target");
+            std::fs::create_dir(&target).unwrap();
+            if branch != "untagged" {
+                std::fs::write(target.join("CACHEDIR.TAG"), CACHEDIR_SIGNATURE).unwrap();
+            }
+        }
+        let main_target = repo.join("target");
+        std::fs::create_dir(&main_target).unwrap();
+        std::fs::write(main_target.join("CACHEDIR.TAG"), CACHEDIR_SIGNATURE).unwrap();
+
+        let shell = CacheSurveyShell {
+            herdr: Fake::new(),
+            root: root.clone(),
+        };
+        let repo = repo.display().to_string();
+        shell
+            .herdr
+            .on("herdr pane list", r#"{"result":{"panes":[]}}"#)
+            .on("herdr agent list", r#"{"result":{"agents":[]}}"#)
+            .on("herdr workspace list", r#"{"result":{"workspaces":[]}}"#)
+            .on(
+                &format!("herdr worktree list --cwd {repo}"),
+                r#"{"result":{"worktrees":[]}}"#,
+            );
+        crate::host_store::put_repositories(&ledger, &BTreeSet::from([repo])).unwrap();
+        let policy = crate::config::Policy::default();
+        let targets_at = |home: &Path, floor| {
+            let mut node = Node::new(&shell, &ledger, &policy, home.to_str().unwrap());
+            node.thresholds.disk_free_min_percent = floor;
+            let plan = survey(&node, Scope::Sweep, 100).unwrap();
+            plan.entries
+                .into_iter()
+                .filter(|e| e.class == "targets")
+                .map(|e| {
+                    assert!(e.removable, "{}", e.detail);
+                    e.id
+                })
+                .collect::<BTreeSet<_>>()
+        };
+        let target = |branch| root.join(branch).join("target").display().to_string();
+        let landed_only = BTreeSet::from([target("landed")]);
+        assert_eq!(targets_at(&root, 0.0), landed_only);
+        assert_eq!(targets_at(&root.join("missing"), 101.0), landed_only);
+        assert_eq!(
+            targets_at(&root, 101.0),
+            BTreeSet::from([target("landed"), target("unlanded")])
+        );
     }
 
     #[test]
