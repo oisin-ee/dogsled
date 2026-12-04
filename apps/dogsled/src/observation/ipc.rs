@@ -5,9 +5,10 @@
 #[cfg(test)]
 mod tests;
 
-use super::{Frame, Published, VERSION, peer_channel};
+use super::{Frame, Published, VERSION, history, peer_channel};
 use crate::error::{Error, Result};
 use crate::fd_budget::FdBudget;
+use crate::ledger::Ledger;
 use crate::service::{Event, accept};
 use crate::web::agents::{PeerOperation, PeerReply};
 use serde::{Deserialize, Serialize};
@@ -48,6 +49,7 @@ enum Operation {
     ActivityCommand,
     Settings,
     Interactive,
+    History,
 }
 
 impl Operation {
@@ -67,6 +69,7 @@ impl Operation {
             Self::ActivityCommand => "activity_command",
             Self::Settings => "settings",
             Self::Interactive => "interactive",
+            Self::History => "history",
         }
     }
 }
@@ -90,6 +93,8 @@ struct Request {
     interactive: Option<crate::web::producer::Interactive>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     routed: Option<peer_channel::Route>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    history: Option<history::Query>,
     /// Absent: the whole publication.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     select: Option<Chosen>,
@@ -157,6 +162,13 @@ struct FailureDetail {
 enum Reply<T> {
     Publication(T),
     Failure(Failure),
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum HistoryReply {
+    Reply(history::Reply),
+    Failure(history::Failure),
 }
 
 /// Owns both local endpoints and joins their transport tasks before releasing the lifetime lock.
@@ -306,6 +318,7 @@ impl Server {
             settings: super::settings::Authority::default(),
             interactive: interactive.clone(),
             channels: self.channels.clone(),
+            ledger: Ledger::new(self.state.clone()),
         };
         let events = self.events.clone();
         let observation = serve(
@@ -409,6 +422,7 @@ struct Services {
     settings: super::settings::Authority,
     interactive: crate::web::AppState,
     channels: peer_channel::Registry,
+    ledger: Ledger,
 }
 
 async fn transports(
@@ -624,6 +638,9 @@ async fn respond(
         )
         .await;
     }
+    if matches!(request.operation, Operation::History) {
+        return history_connection(&socket, services.ledger, request.history).await;
+    }
     if matches!(
         request.operation,
         Operation::PeerRead | Operation::PeerFollow
@@ -707,6 +724,32 @@ async fn respond(
         return peer_connection(&socket, &mut receiver, exchange, peer).await;
     }
     respond_publication(&socket, &mut receiver, request).await
+}
+
+async fn history_connection(
+    socket: &tokio::net::UnixStream,
+    ledger: Ledger,
+    query: Option<history::Query>,
+) -> Result<()> {
+    let Some(query) = query else {
+        return failure(socket, "invalid", "missing history query").await;
+    };
+    // Neither SQLite nor encoding a large exact record should block the socket runtime.
+    let frames = tokio::task::spawn_blocking(move || {
+        let reply = match history::read(&ledger, &query) {
+            Ok(reply) => HistoryReply::Reply(reply),
+            Err(failure) => HistoryReply::Failure(failure),
+        };
+        super::pages::frames(&serde_json::to_value(reply)?, MAX_FRAME_BYTES)
+    })
+    .await
+    .map_err(|error| Error::Invalid(format!("history reader failed: {error}")))
+    .flatten()
+    .or_else(|error| {
+        let reply = HistoryReply::Failure(history::Failure::Unavailable(error.to_string()));
+        super::pages::frames(&serde_json::to_value(reply)?, MAX_FRAME_BYTES)
+    })?;
+    write_frames(socket, &frames).await
 }
 
 async fn respond_publication(
@@ -1246,6 +1289,7 @@ impl Client {
                 settings: None,
                 interactive: None,
                 routed: None,
+                history: None,
                 select,
             },
         )?;
@@ -1279,6 +1323,7 @@ impl Client {
                 settings: None,
                 interactive: None,
                 routed: None,
+                history: None,
                 select: None,
             },
         )?;
@@ -1298,6 +1343,48 @@ impl Client {
             Error::Invalid("observation unavailable: invalid retry acknowledgment".into())
         })?;
         Ok(ack.retry_token)
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the first caller is added in P1c")
+    )]
+    pub fn history(
+        &self,
+        query: &history::Query,
+    ) -> std::result::Result<history::Reply, history::Failure> {
+        let exchange = || -> Result<Reply<HistoryReply>> {
+            let socket = self.send(&Request {
+                version: VERSION,
+                operation: Operation::History,
+                peer: None,
+                host: None,
+                pane: None,
+                activity: None,
+                settings: None,
+                interactive: None,
+                routed: None,
+                history: Some(query.clone()),
+                select: None,
+            })?;
+            let mut reader = BufReader::new(socket).take(peer_channel::MESSAGE_LIMIT as u64);
+            let value = super::pages::read(&mut reader, MAX_FRAME_BYTES)?;
+            Ok(serde_json::from_value(value)?)
+        };
+        match exchange().map_err(|error| history::Failure::Unavailable(error.to_string()))? {
+            Reply::Publication(HistoryReply::Reply(reply)) => Ok(reply),
+            Reply::Publication(HistoryReply::Failure(failure)) => Err(failure),
+            Reply::Failure(failure) => Err(history::Failure::Unavailable(
+                if failure.error.code == "invalid" {
+                    "this dogsled serve does not support history; upgrade it".into()
+                } else {
+                    format!(
+                        "observation {}: {}",
+                        failure.error.code, failure.error.message
+                    )
+                },
+            )),
+        }
     }
 
     pub fn peer(&self, request: super::peers::Request) -> Result<super::peers::Export> {
@@ -1324,6 +1411,7 @@ impl Client {
             settings: None,
             interactive: None,
             routed: None,
+            history: None,
             select: None,
         })
     }
@@ -1386,6 +1474,7 @@ impl Client {
             settings: None,
             interactive: None,
             routed: Some(routed),
+            history: None,
             select: None,
         })
     }
@@ -1418,6 +1507,7 @@ impl Client {
                 settings: Some(command),
                 interactive: None,
                 routed: None,
+                history: None,
                 select: None,
             },
         )?;
@@ -1445,6 +1535,7 @@ impl Client {
                 settings: None,
                 interactive: Some(command),
                 routed: None,
+                history: None,
                 select: None,
             },
         )?;
@@ -1540,6 +1631,7 @@ impl Client {
                     settings: None,
                     interactive: None,
                     routed: None,
+                    history: None,
                     select: None,
                 },
             )?;

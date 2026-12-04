@@ -1,5 +1,145 @@
 use super::*;
 
+fn history_server(ledger: &Ledger) -> (super::super::Publisher, Server) {
+    let publisher = super::super::Publisher::new().unwrap();
+    let mut server = Server::new(&ledger.dir).unwrap();
+    server.bind(publisher.subscribe()).unwrap();
+    (publisher, server)
+}
+
+fn seed_history_tickets(ledger: &Ledger, ids: &[&str], body: &str) {
+    crate::store::write(ledger, |tx| {
+        for &id in ids {
+            let ticket = serde_json::from_value(serde_json::json!({
+                "id": id, "created_ms": 10,
+                "request": {"id": format!("request-{id}"), "cwd": "/", "owner": "owner",
+                            "action": {"type": "job", "cmd": ["echo", body]}},
+                "state": "pending", "waiting": false, "notified": false
+            }))?;
+            crate::tables::put_ticket(tx, &ticket)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn history_ticket_page(after: Option<history::Cursor>) -> history::Query {
+    history::Query::Page {
+        kind: history::Kind::Ticket,
+        scope: history::Scope::All,
+        after,
+        max_bytes: 1200,
+    }
+}
+
+fn history_exact_ticket(id: &str) -> history::Query {
+    history::Query::Exact {
+        kind: history::Kind::Ticket,
+        key: history::Key::Id(id.into()),
+    }
+}
+
+#[test]
+fn history_ticket_pages_match_direct_reads_before_publication() {
+    let ledger = Ledger::temporary();
+    seed_history_tickets(&ledger, &["c", "a", "b"], &"x".repeat(540));
+    let (_publisher, _server) = history_server(&ledger);
+    let client = Client::at(&ledger.dir);
+    assert!(client.current(&Select::All).is_err());
+
+    let mut after = None;
+    for id in ["a", "b", "c"] {
+        let query = history_ticket_page(after);
+        let reply = client.history(&query).unwrap();
+        assert_eq!(Ok(&reply), history::read(&ledger, &query).as_ref());
+        let history::Reply::Page { rows, next } = reply else {
+            panic!("expected a page")
+        };
+        let [row] = rows.as_slice() else {
+            panic!("expected one ticket per page")
+        };
+        assert_eq!(row.key, history::Key::Id(id.into()));
+        assert_eq!(next.is_none(), id == "c");
+        after = next;
+    }
+}
+
+#[test]
+fn history_socket_preserves_exact_replies_and_typed_failures() {
+    use history::{Failure, Kind, Query, Reply, Scope};
+
+    let ledger = Ledger::temporary();
+    seed_history_tickets(&ledger, &["a", "b"], &"x".repeat(540));
+    let (_publisher, _server) = history_server(&ledger);
+    let client = Client::at(&ledger.dir);
+    let found = history_exact_ticket("a");
+    let direct = history::read(&ledger, &found);
+    assert!(matches!(direct, Ok(Reply::Found(_))));
+    assert_eq!(client.history(&found), direct);
+    assert_eq!(
+        client.history(&history_exact_ticket("missing")),
+        Ok(Reply::NotFound)
+    );
+
+    let Reply::Page {
+        next: Some(after), ..
+    } = client.history(&history_ticket_page(None)).unwrap()
+    else {
+        panic!("expected a ticket cursor")
+    };
+    let wrong_cursor = Query::Page {
+        kind: Kind::Item,
+        scope: Scope::All,
+        after: Some(after),
+        max_bytes: 1200,
+    };
+    assert_eq!(client.history(&wrong_cursor), Err(Failure::InvalidCursor));
+    let unsupported_scope = Query::Page {
+        kind: Kind::Ticket,
+        scope: Scope::Lead("lead".into()),
+        after: None,
+        max_bytes: 1200,
+    };
+    assert_eq!(
+        client.history(&unsupported_scope),
+        Err(Failure::InvalidQuery)
+    );
+}
+
+#[test]
+fn history_socket_missing_store_is_unavailable_without_creation() {
+    let ledger = Ledger::temporary();
+    let (_publisher, _server) = history_server(&ledger);
+    let db = ledger.dir.join("state.db");
+    assert!(!db.exists());
+    let query = history_ticket_page(None);
+    let direct = history::read(&ledger, &query);
+    assert!(matches!(direct, Err(history::Failure::Unavailable(_))));
+    assert_eq!(Client::at(&ledger.dir).history(&query), direct);
+    assert!(!db.exists());
+}
+
+#[test]
+fn history_exact_record_arrives_whole_across_frames() {
+    let ledger = Ledger::temporary();
+    seed_history_tickets(&ledger, &["large"], &"x".repeat(MAX_FRAME_BYTES));
+    let (_publisher, _server) = history_server(&ledger);
+    let query = history_exact_ticket("large");
+    let direct = history::read(&ledger, &query).unwrap();
+    assert!(matches!(direct, history::Reply::Found(_)));
+    assert!(serde_json::to_vec(&direct).unwrap().len() > MAX_FRAME_BYTES);
+    assert_eq!(Client::at(&ledger.dir).history(&query), Ok(direct));
+}
+
+#[test]
+fn history_socket_without_serve_is_unavailable() {
+    let ledger = Ledger::temporary();
+    assert_eq!(
+        Client::at(&ledger.dir).history(&history_ticket_page(None)),
+        Err(history::Failure::Unavailable(NOT_RUNNING.into()))
+    );
+}
+
 #[test]
 fn service_fd_supervision_fails_when_a_server_exits_or_cannot_bind() {
     let ledger = crate::ledger::Ledger::temporary();

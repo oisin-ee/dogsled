@@ -105,11 +105,10 @@ pub(crate) enum Reply {
 pub(crate) enum Failure {
     Unavailable(String),
     InvalidCursor,
+    InvalidQuery,
     TooLarge,
 }
 
-// P1b wires the reader to the local observation socket.
-#[cfg_attr(not(test), expect(dead_code, reason = "wired by P1b"))]
 pub(crate) fn read(ledger: &Ledger, query: &Query) -> Result<Reply> {
     store::history(ledger, |tx| match query {
         Query::Page {
@@ -154,7 +153,7 @@ fn exact(tx: &Transaction<'_>, kind: Kind, key: &Key) -> StoreResult<Result<Repl
             lead_receipts::history_receipt(tx, lead_id, repository, *number)?
                 .map(|value| row(key.clone(), value))
         }
-        _ => return Ok(Err(Failure::InvalidCursor)),
+        _ => return Ok(Err(Failure::InvalidQuery)),
     };
     let Some(found) = found.transpose()? else {
         return Ok(Ok(Reply::NotFound));
@@ -243,27 +242,15 @@ fn page(
         (Kind::Member, Scope::Unattributed, None | Some(Key::Member { .. })) => {
             page_members(tx, lead_history::HistoryScope::Team(None), after, &mut page)?;
         }
-        (Kind::Receipt, Scope::All, None | Some(Key::Receipt { .. })) => {
-            let after = if let Some(Key::Receipt {
-                lead_id,
-                repository,
-                number,
-            }) = key
-            {
-                Some((lead_id.as_str(), repository.as_str(), *number))
+        (Kind::Receipt, Scope::All | Scope::Lead(_), None | Some(Key::Receipt { .. })) => {
+            let lead_filter = if let Scope::Lead(lead) = scope {
+                Some(lead.as_str())
             } else {
                 None
             };
-            lead_receipts::history_receipts(tx, after, ROW_LIMIT, |lead_id, value, more| {
-                let key = Key::Receipt {
-                    lead_id,
-                    repository: value.repository.clone(),
-                    number: value.number,
-                };
-                page.push(key, value, None, more)
-            })?;
+            page_receipts(tx, lead_filter, key, &mut page)?;
         }
-        _ => return Ok(Err(Failure::InvalidCursor)),
+        _ => return Ok(Err(Failure::InvalidQuery)),
     }
     Ok(page.finish())
 }
@@ -304,19 +291,54 @@ fn page_members(
     })
 }
 
+fn page_receipts(
+    tx: &Transaction<'_>,
+    lead: Option<&str>,
+    key: Option<&Key>,
+    page: &mut Page<'_>,
+) -> StoreResult<()> {
+    let after = if let Some(Key::Receipt {
+        lead_id,
+        repository,
+        number,
+    }) = key
+    {
+        Some((lead_id.as_str(), repository.as_str(), *number))
+    } else {
+        None
+    };
+    lead_receipts::history_receipts(tx, lead, after, ROW_LIMIT, |lead_id, value, more| {
+        let key = Key::Receipt {
+            lead_id,
+            repository: value.repository.clone(),
+            number: value.number,
+        };
+        page.push(key, value, None, more)
+    })
+}
+
 impl Cursor {
     fn matches(&self, kind: Kind, scope: &Scope) -> bool {
         if self.version != CURSOR_VERSION || self.kind != kind || &self.scope != scope {
             return false;
         }
-        match (scope, &self.key, self.created_ms) {
-            (Scope::Lead(_) | Scope::Unattributed, Key::Member { .. }, Some(created)) => {
-                i64::try_from(created).is_ok()
+        match (scope, &self.key) {
+            (Scope::Lead(_) | Scope::Unattributed, Key::Member { .. }) => self
+                .created_ms
+                .is_some_and(|created| i64::try_from(created).is_ok()),
+            (Scope::Pane(expected), Key::Mark { pane, .. }) => {
+                expected == pane && self.created_ms.is_none()
             }
-            (Scope::Pane(expected), Key::Mark { pane, .. }, None) => expected == pane,
-            (Scope::All, Key::Receipt { number, .. }, None) => valid_number(*number),
-            (Scope::All, Key::Id(_) | Key::Mark { .. } | Key::Member { .. }, None) => true,
-            _ => false,
+            (
+                Scope::Lead(expected),
+                Key::Receipt {
+                    lead_id, number, ..
+                },
+            ) => expected == lead_id && valid_number(*number) && self.created_ms.is_none(),
+            (Scope::All, Key::Receipt { number, .. }) => {
+                valid_number(*number) && self.created_ms.is_none()
+            }
+            _ => self.created_ms.is_none(),
         }
     }
 }
@@ -690,6 +712,22 @@ mod tests {
     }
 
     #[test]
+    fn history_receipts_page_within_one_lead() {
+        let ledger = Ledger::temporary();
+        seed_receipts(&ledger).unwrap();
+        walk(
+            &ledger,
+            Kind::Receipt,
+            &Scope::Lead("a".into()),
+            &[
+                receipt("a", "org/a", 1),
+                receipt("a", "org/a", 2),
+                receipt("a", "org/b", 1),
+            ],
+        );
+    }
+
+    #[test]
     fn history_oversized_row_emits_a_key_and_advances() {
         let ledger = Ledger::temporary();
         seed_items(&ledger, Some(&"\"".repeat(PAGE_LIMIT_BYTES))).unwrap();
@@ -856,6 +894,34 @@ mod tests {
             ),
             Err(Failure::InvalidCursor)
         );
+    }
+
+    #[test]
+    fn history_unsupported_combinations_are_invalid_queries() {
+        let ledger = Ledger::temporary();
+        seed_items(&ledger, None).unwrap();
+        let wrong_key = Query::Exact {
+            kind: Kind::Item,
+            key: Key::Request("a".into()),
+        };
+        let scope = Scope::Lead("lead".into());
+        for query in [
+            wrong_key,
+            query(Kind::Item, scope, None),
+            query(
+                Kind::Item,
+                Scope::All,
+                Some(Cursor {
+                    version: CURSOR_VERSION,
+                    kind: Kind::Item,
+                    scope: Scope::All,
+                    key: mark("pane", None, None),
+                    created_ms: None,
+                }),
+            ),
+        ] {
+            assert_eq!(read(&ledger, &query), Err(Failure::InvalidQuery));
+        }
     }
 
     #[test]
