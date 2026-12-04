@@ -22,7 +22,7 @@ use crate::{
     region::{RequestError, ViewError},
     request_failure::RequestFailure,
 };
-pub use autonomy::Switch;
+pub use autonomy::{Switch, SwitchState};
 use crux_core::Command;
 use dogsled_contract::{
     NoError,
@@ -38,10 +38,12 @@ pub use launch::{
 pub(super) use lead_start::submit;
 pub use lead_start::{StartPhase, StartProxy, StartView};
 pub use metrics::{
-    Column, Coverage, Injection, MetricsIntent, MetricsView, Percentiles, Query, ReportState, Run,
-    RunGroup, Tables, Tool, ToolGroup, Wait, Window,
+    Column, Coverage, ErrorRate, Injection, MetricsIntent, MetricsView, Percentiles, Query,
+    ReportState, Run, RunGroup, Tables, Tool, ToolGroup, Wait, Window,
 };
-pub use picker::{Choice, ModelId, Picker, PickerWindow, Selection, SessionSettings};
+pub use picker::{
+    Choice, ModelId, Picker, PickerWindow, Selection, SessionSettings, SettingsState,
+};
 use serde::{Deserialize, Serialize};
 
 type Cmd = Command<Effect, AppEvent>;
@@ -157,7 +159,7 @@ impl From<RequestError> for Failure {
         Self::Common(v)
     }
 }
-fn common(f: RequestFailure<NoError>, title: &str) -> Failure {
+fn common<F: From<RequestError>>(f: RequestFailure<NoError>, title: &str) -> F {
     super::owner_error(
         f,
         title,

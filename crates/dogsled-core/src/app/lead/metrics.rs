@@ -46,7 +46,7 @@ pub struct MetricsView {
 #[repr(C)]
 pub enum ReportState {
     Loading,
-    Failed(Failure),
+    Failed(RequestError),
     Ready(Tables),
 }
 #[derive(Facet, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -67,12 +67,18 @@ pub struct Coverage {
     pub transcripts: Option<u64>,
 }
 #[derive(Facet, Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ErrorRate {
+    pub errors: u64,
+    pub known_calls: u64,
+    pub percent: String,
+    pub highlight: bool,
+}
+#[derive(Facet, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Tool {
     pub tool: String,
     pub group: Option<String>,
     pub calls: u64,
-    pub error_percent: Option<String>,
-    pub highlight: bool,
+    pub error_rate: Option<ErrorRate>,
     pub durations: Percentiles,
     pub max: Option<String>,
     pub result_p50: Option<u64>,
@@ -199,7 +205,7 @@ pub(super) struct State {
     sort: Option<(Column, bool)>,
     credential: Option<u64>,
     read: Option<Stamp>,
-    result: Option<Result<MetricsReport, Failure>>,
+    result: Option<Result<MetricsReport, RequestError>>,
 }
 pub(super) fn act(m: &mut Model, i: MetricsIntent) -> Cmd {
     let s = &mut m.lead.metrics;
@@ -268,13 +274,13 @@ pub(super) fn received(m: &mut Model, s: Stamp, q: Query, r: Reply<MetricsReport
         {
             Ok(r)
         }
-        Ok(_) => Err(Failure::Common(RequestError::InvalidReply {
+        Ok(_) => Err(RequestError::InvalidReply {
             view: crate::messages::error(
                 "Metrics unavailable",
                 "The report does not match the request.",
                 None,
             ),
-        })),
+        }),
         Err(f) => Err(common(f, "Metrics unavailable")),
     });
     render()
@@ -323,11 +329,15 @@ pub(super) fn view(m: &Model) -> MetricsView {
                             group: (r.tool_group != wire::ToolGroup::Tool)
                                 .then(|| t.group.as_deref().unwrap_or(wire::UNATTRIBUTED).into()),
                             calls: t.calls,
-                            error_percent: rate.map(|(a, b)| {
+                            error_rate: rate.map(|(a, b)| {
                                 let pct = (a * 1000 + b / 2) / b;
-                                format!("{}.{:01}%", pct / 10, pct % 10)
+                                ErrorRate {
+                                    errors: t.errors,
+                                    known_calls: known_calls(t),
+                                    percent: format!("{}.{:01}%", pct / 10, pct % 10),
+                                    highlight: a * 100 >= b * 15,
+                                }
                             }),
-                            highlight: rate.is_some_and(|(a, b)| a * 100 >= b * 15),
                             durations: percentiles(Some(&t.duration)),
                             max: t.duration.quantile(1.0).map(duration),
                             result_p50: t.result_p50,

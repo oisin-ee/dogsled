@@ -426,7 +426,7 @@ fn settings_show_applied_effort_and_switches_wait_for_publication() {
     none(event(&mut s, e));
     none(s.answer(&mut post, reply(200, br#"{"on":true}"#)));
     let fleet = view(&s).fleet_switch.unwrap();
-    assert!(fleet.busy);
+    assert_eq!(fleet.state, SwitchState::AwaitingPublication);
     assert_eq!(fleet.on, Some(false));
     f.autonomy.as_mut().unwrap().fleet.push("local".into());
     none(publish(&mut s, &mut f));
@@ -503,7 +503,7 @@ fn metrics_keeps_only_the_requested_report_and_filters_without_http() {
         ReportState::Ready(t) => t,
         _ => panic!("requested report"),
     };
-    assert_eq!(tables(&s).tools[0].error_percent, None);
+    assert_eq!(tables(&s).tools[0].error_rate, None);
     assert_eq!(tables(&s).waits[0].durations.p50, None);
     none(event(
         &mut s,

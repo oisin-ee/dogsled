@@ -5,13 +5,20 @@ use dogsled_contract::{
 };
 use std::collections::BTreeMap;
 #[derive(Facet, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[repr(C)]
+pub enum SwitchState {
+    Idle,
+    Applying,
+    AwaitingPublication,
+}
+#[derive(Facet, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Switch {
     pub generation: u64,
     pub target: Option<AgentKey>,
     pub label: String,
     pub on: Option<bool>,
     pub enabled: bool,
-    pub busy: bool,
+    pub state: SwitchState,
     pub lock_reason: Option<String>,
     pub unsupported: Vec<String>,
     pub failure: Option<Failure>,
@@ -171,7 +178,11 @@ pub(super) fn view(m: &Model, agent: bool) -> Switch {
         label: label.into(),
         on: f.and_then(|f| f.on),
         enabled: !busy && f.is_some_and(|f| f.on.is_some() && f.locked.is_none()),
-        busy,
+        state: match op {
+            None => SwitchState::Idle,
+            Some(op) if op.pending => SwitchState::Applying,
+            Some(_) => SwitchState::AwaitingPublication,
+        },
         lock_reason: f.and_then(|f| f.locked.map(str::to_owned)),
         unsupported: f.map(|f| f.unsupported.clone()).unwrap_or_default(),
         failure: op.and_then(|op| op.failure.clone()),

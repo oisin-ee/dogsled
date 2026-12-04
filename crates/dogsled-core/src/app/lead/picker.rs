@@ -117,14 +117,20 @@ pub(super) fn validate(
     Some(SettingsChange { model, thinking })
 }
 #[derive(Facet, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[repr(C)]
+pub enum SettingsState {
+    Idle,
+    Reading,
+    Applying,
+}
+#[derive(Facet, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SessionSettings {
     pub target: AgentKey,
     pub generation: u64,
     pub picker: Option<Picker>,
     pub recorded_model: Option<String>,
     pub read_only: bool,
-    pub loading: bool,
-    pub busy: bool,
+    pub state: SettingsState,
     pub error: Option<Failure>,
 }
 #[derive(PartialEq, Eq)]
@@ -363,11 +369,17 @@ pub(super) fn view(m: &Model) -> Option<SessionSettings> {
             })
             .flatten(),
         read_only: readonly,
-        loading: s.read.is_some(),
-        busy: s
+        state: if s
             .trigger
             .as_ref()
-            .is_some_and(|t| s.writes.contains_key(&t.key)),
+            .is_some_and(|t| s.writes.contains_key(&t.key))
+        {
+            SettingsState::Applying
+        } else if s.read.is_some() {
+            SettingsState::Reading
+        } else {
+            SettingsState::Idle
+        },
         error: s.change_error.clone().or_else(|| s.read_error.clone()),
     })
 }
