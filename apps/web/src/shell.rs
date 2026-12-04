@@ -33,7 +33,7 @@ use dogsled_core::{
     },
     region::Submission,
 };
-use dogsled_web::{HomeRegions, InboxRegions, ReviewRegions};
+use dogsled_web::{HomeRegions, InboxRegions, ReviewRegions, ThreadRegions};
 
 use crate::{
     auth::{self, Auth, Redirect, Refreshed},
@@ -64,6 +64,7 @@ pub struct Regions {
     pub home: HomeRegions,
     pub inbox: InboxRegions,
     pub review: ReviewRegions,
+    pub thread: ThreadRegions,
 }
 
 impl Regions {
@@ -77,6 +78,7 @@ impl Regions {
             home: HomeRegions::new(),
             inbox: InboxRegions::new(),
             review: ReviewRegions::new(),
+            thread: ThreadRegions::new(),
         }
     }
 
@@ -87,6 +89,11 @@ impl Regions {
         set(&mut self.sign_out, view.sign_out);
         set(&mut self.board, view.board);
         self.home.update(view.home, view.live);
+        self.thread.update(
+            view.thread,
+            view.selection.as_ref(),
+            view.entrance == Entrance::Portal,
+        );
         self.inbox.update(view.inbox, view.selection);
         set(&mut self.review.detail, view.review);
         set(&mut self.review.list_error, view.review_list_error);

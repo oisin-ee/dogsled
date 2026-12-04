@@ -16,12 +16,12 @@ use dioxus_primitives::scroll_area::ScrollDirection;
 use dogsled_core::app::{
     AgentKey, Event,
     home::{Event as HomeEvent, HomeList, ListState, NeedsBadge, NoticeKind},
+    thread::{Action, Header},
 };
 
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::scroll_area::ScrollArea;
 use crate::components::sidebar::{Sidebar, SidebarCollapsible, SidebarProvider};
-use crate::components::switch::Switch;
 use crate::components::tabs::{TabContent, TabList, TabTrigger, Tabs};
 use crate::components::textarea::Textarea;
 use crate::home::{
@@ -110,6 +110,8 @@ pub fn Frame() -> Element {
     let mut open_host = screen.open_host;
     // The route's inbox detail and selection, reported while the frame stays mounted.
     inbox::use_detail(route.clone());
+    crate::thread::use_closed_route();
+    crate::thread::use_visibility(route.clone(), width() >= WIDE);
     // An overlay belongs to the screen that opened it.
     use_effect(use_reactive!(|route| {
         let _ = &route;
@@ -223,37 +225,14 @@ fn HomeListView(phone: bool) -> Element {
     }
 }
 
-/// Home takes local input. A selected agent uses its core-owned unsent draft.
-/// Sending and attachments remain disabled until the conversation unit.
+/// Unbound launch input; S6 owns launch and its controls.
 #[component]
-fn Composer(
-    label: &'static str,
-    placeholder: Option<&'static str>,
-    #[props(default)] draft: bool,
-    #[props(default)] focus: bool,
-    agent: Option<AgentKey>,
-) -> Element {
-    let screen = use_screen();
-    let message = agent.as_ref().and_then(|agent| {
-        screen
-            .review
-            .draft
-            .read()
-            .as_ref()
-            .filter(|d| d.target == *agent)
-            .cloned()
-    });
-    let text = message.as_ref().map(|d| d.text.clone());
+fn NewComposer(focus: bool) -> Element {
     rsx! {
         form { class: "console-composer message-composer", aria_label: "Message composer",
             onsubmit: move |event| event.prevent_default(),
             div { class: "composer-field",
-                Textarea { name: "message", aria_label: label, placeholder, rows: "1", value: text, disabled: !draft && message.is_none(),
-                    oninput: move |event: FormEvent| {
-                        if let Some(message) = &message {
-                            screen.send(Event::EditMessageDraft { target: message.target.clone(), generation: message.generation, text: event.value() });
-                        }
-                    },
+                Textarea { name: "message", aria_label: "Message", placeholder: "Send a message or start a task…", rows: "1",
                     onmounted: move |event: MountedEvent| {
                         if focus {
                             spawn(async move {
@@ -300,7 +279,7 @@ pub fn HomeView(#[props(default)] focus: bool) -> Element {
                 h1 { class: "new-lead-title", "New conversation" }
                 p { class: "new-lead-lede", "Describe the task. Choose a host or let Dogsled pick one." }
                 div { class: "new-lead-composer", "data-frame-footer": "true",
-                    Composer { label: "Message", placeholder: Some("Send a message or start a task…"), draft: true, focus }
+                    NewComposer { focus }
                 }
                 if !phone {
                     HomeDecisions {}
@@ -334,26 +313,43 @@ pub fn StartView(id: String) -> Element {
 fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<Aside>) -> Element {
     let navigator = use_navigator();
     let screen = use_screen();
+    let target = AgentKey {
+        host: host.clone(),
+        pane: pane.clone(),
+    };
+    let generation = screen.thread.generation(&target);
+    let header = generation.and_then(|_| (screen.thread.header)());
+    let allows = |action| header.as_ref().is_some_and(|h| h.allowed.contains(&action));
+    let title = header
+        .as_ref()
+        .and_then(|h| h.title.as_deref())
+        .unwrap_or("—");
+    let machine = header
+        .as_ref()
+        .and_then(|h| h.machine.as_deref())
+        .unwrap_or(&host);
     rsx! {
         header { class: "lead-header",
             BackLink { to: Route::home(), label: "Back to Home" }
             div { class: "lead-heading",
-                h1 { "{pane}" }
-                p { class: "lead-meta", span { "{host}" } }
+                h1 { title: "{title}", "{title}" }
+                if let Some(h) = &header { p { class: "lead-meta",
+                    if let Some(role) = &h.role { span { "{role}" } }
+                    if let Some(harness) = &h.harness { span { "{harness}" } }
+                    if let Some(branch) = &h.branch { code { "{branch}" } }
+                    if let Some(model) = &h.model { span { "{model}" } }
+                } }
             }
             if tabs {
                 div { class: "lead-tabs",
                     TabList { aria_label: "Lead view",
                         for (index, tab) in LeadTab::ALL.into_iter().enumerate() {
-                            TabTrigger { key: "{tab}", value: tab.value(), index, "{tab.label()}" }
+                            TabTrigger { key: "{tab}", value: tab.value(), index, "{tab_name(tab, header.as_ref())}" }
                         }
                     }
                 }
             }
-            div { class: "autonomy-switch",
-                Switch { id: "agent-autonomy", checked: Some(false), disabled: true }
-                label { r#for: "agent-autonomy", "Autonomous" }
-            }
+            crate::thread::Autonomy { id: "agent-autonomy", cause: header.as_ref().and_then(|h| h.autonomy.clone()) }
             div { class: "lead-actions",
                 if let Some(aside) = aside.clone() {
                     Button { class: "icon-button", variant: ButtonVariant::Ghost, r#type: "button",
@@ -364,38 +360,34 @@ fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<Aside>) -> E
                         X { size: 16, "aria-hidden": "true" }
                     }
                 }
-                Button { class: "icon-button", variant: ButtonVariant::Outline, r#type: "button", disabled: true,
+                Button { class: "icon-button", variant: ButtonVariant::Outline, r#type: "button", disabled: !allows(Action::Interrupt), onclick: move |_| if let Some(g) = generation { crate::thread::action(screen, g, Action::Interrupt) },
                     aria_label: "Interrupt", title: "Interrupt",
                     Square { size: 16, "aria-hidden": "true" }
                 }
-                Button { class: "herdr-control", variant: ButtonVariant::Outline, r#type: "button", disabled: true,
-                    "Herdr · {host} ↗"
+                Button { class: "herdr-control", variant: ButtonVariant::Outline, r#type: "button", disabled: !allows(Action::Focus), onclick: move |_| if let Some(g) = generation { crate::thread::action(screen, g, Action::Focus) },
+                    "Herdr · {machine} ↗"
                 }
-                Button { class: "icon-button", variant: ButtonVariant::Outline, r#type: "button", disabled: true,
+                Button { class: "icon-button", variant: ButtonVariant::Outline, r#type: "button", disabled: !allows(Action::Close), onclick: move |_| if let Some(g) = generation { crate::thread::action(screen, g, Action::Close) },
                     aria_label: "Close session", title: "Close session",
                     X { size: 16, "aria-hidden": "true" }
                 }
             }
             ThreadMenuButton {}
         }
-        ThreadMenu { title: pane, host, conversation: aside }
+        ThreadMenu { title: title.to_owned(), host: machine.to_owned(), header: header.clone(), generation, conversation: aside }
     }
 }
 
-/// The lead's conversation and its pinned composer.
-#[component]
-fn Chat(target: AgentKey) -> Element {
-    rsx! {
-        div { class: "lead-chat",
-            ScrollArea { class: "conversation-scroll", direction: ScrollDirection::Vertical,
-                aria_label: "Conversation",
-                div { class: "conversation-turns" }
-            }
-            footer { class: "conversation-footer", "data-frame-footer": "true",
-                Composer { label: "Message this agent", placeholder: None, agent: target }
-            }
-        }
-    }
+fn tab_name(tab: LeadTab, h: Option<&Header>) -> String {
+    let count = h.and_then(|h| match tab {
+        LeadTab::Chat => None,
+        LeadTab::Todos => h.completed.zip(h.todos).map(|(d, n)| format!("{d}/{n}")),
+        LeadTab::Team => h.team.map(|n| n.to_string()),
+        LeadTab::Prs => h.pulls.map(|n| n.to_string()),
+        LeadTab::Files => h.files.map(|n| n.to_string()),
+        LeadTab::Decisions => h.decisions.map(|n| n.to_string()),
+    });
+    count.map_or_else(|| tab.label().into(), |n| format!("{} {n}", tab.label()))
 }
 
 /// Chat, or its pending form or prompt with its pinned answer bar or reply dock.
@@ -405,7 +397,7 @@ fn ChatSlot(target: AgentKey, pending: bool, question: Option<String>) -> Elemen
         if pending {
             div { class: "lead-chat", "data-question": question, inbox::Detail {} }
         } else {
-            Chat { target }
+            crate::thread::timeline::Chat { key: "{target.host}:{target.pane}", target }
         }
     }
 }
@@ -457,15 +449,22 @@ pub fn LeadView(host: String, pane: String, tab: LeadTab, question: Option<Strin
         tab
     };
     let details = &LeadTab::ALL[1..];
+    let header = screen
+        .thread
+        .generation(&target)
+        .and_then(|_| (screen.thread.header)());
     rsx! {
         section { class: "lead-panel", aria_label: "Lead conversation",
             LeadHeader { host: host.clone(), pane: pane.clone(), tabs: !wide, aside }
-            div { class: "lead-notices", crate::review::ListFailure { host: host.clone() } }
+            div { class: "lead-notices", crate::review::ListFailure { host: host.clone() }
+                if let Some(error) = header.as_ref().and_then(|h| h.feedback.clone()) { crate::thread::Failure { error } }
+            }
             if wide {
                 ChatSlot { target: target.clone(), pending, question: question.clone() }
                 aside { class: "console-todos",
                     section { class: "now-panel", aria_label: "Now",
                         h2 { class: "detail-heading", "Now" }
+                        crate::thread::activity::Activity { target: target.clone() }
                     }
                     Tabs { class: "lead-detail", horizontal: true, value: Some(detail.value().to_owned()),
                         on_value_change: move |value: String| {
@@ -477,7 +476,7 @@ pub fn LeadView(host: String, pane: String, tab: LeadTab, question: Option<Strin
                             div { class: "lead-tabs detail-tabs",
                                 TabList { aria_label: "Lead detail",
                                     for (index, tab) in details.iter().enumerate() {
-                                        TabTrigger { key: "{tab}", value: tab.value(), index, "{tab.label()}" }
+                                        TabTrigger { key: "{tab}", value: tab.value(), index, "{tab_name(*tab, header.as_ref())}" }
                                     }
                                 }
                             }
@@ -489,13 +488,11 @@ pub fn LeadView(host: String, pane: String, tab: LeadTab, question: Option<Strin
                 }
             } else {
                 TabContent { class: "chat-tab", value: "chat", index: 0usize,
-                    ChatSlot { target: target.clone(), pending, question }
+                    if tab == LeadTab::Chat { ChatSlot { target: target.clone(), pending, question } }
                 }
                 TabContent { class: "todos-tab", value: "todos", index: 1usize,
                     div { class: "todo-tab-body" }
-                    div { class: "conversation-footer", "data-frame-footer": "true",
-                        Composer { label: "Message this agent", placeholder: None, agent: target }
-                    }
+                    if tab == LeadTab::Todos { crate::thread::composer::Dock { target, now: false } }
                 }
                 TabContent { class: "team-tab", value: "team", index: 2usize }
                 TabContent { class: "prs-tab", value: "prs", index: 3usize }

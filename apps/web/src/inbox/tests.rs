@@ -49,6 +49,7 @@ fn render(view: InboxView) -> (Tree, Sent) {
                 HomeRegions::new(),
                 inbox,
                 crate::ReviewRegions::new(),
+                crate::ThreadRegions::new(),
                 Callback::new(move |event| sent.borrow_mut().push(event)),
             )
         });

@@ -13,7 +13,9 @@ pub mod review;
 pub mod routes;
 #[cfg(test)]
 mod test_tree;
+pub mod thread;
 
 pub use home::{HomeRegions, Screen};
 pub use inbox::InboxRegions;
 pub use review::ReviewRegions;
+pub use thread::ThreadRegions;

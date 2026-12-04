@@ -72,7 +72,7 @@ impl Default for HomeRegions {
     }
 }
 
-fn set<T: PartialEq + 'static>(signal: &mut Signal<T>, value: T) {
+pub(crate) fn set<T: PartialEq + 'static>(signal: &mut Signal<T>, value: T) {
     if *signal.peek() != value {
         signal.set(value);
     }
@@ -86,6 +86,7 @@ pub struct Screen {
     /// The inbox detail, Home's inline key feedback and the core's selection.
     pub inbox: crate::inbox::InboxRegions,
     pub review: crate::ReviewRegions,
+    pub thread: crate::ThreadRegions,
     /// The host whose details are open, by its meter ID: a meter's popover or the Hosts
     /// sheet. The frame reports it to the core with `Observe`.
     pub open_host: Signal<Option<String>>,
@@ -100,12 +101,14 @@ impl Screen {
         regions: HomeRegions,
         inbox: crate::inbox::InboxRegions,
         review: crate::ReviewRegions,
+        thread: crate::ThreadRegions,
         send: Callback<Event>,
     ) -> Self {
         Self {
             regions,
             inbox,
             review,
+            thread,
             open_host: Signal::new(None),
             link_error: Signal::new(None),
             send,

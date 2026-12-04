@@ -1159,7 +1159,13 @@ dogsled-read-edge { display: block; height: 1px; }
   object-fit: cover;
   border-radius: 6px;
 }
-.console-provider .console-shell .composer-image button {
+.console-provider .console-shell .composer-image .attachment-preview {
+  max-width: 20ch;
+  margin-right: 30px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.console-provider .console-shell .composer-image .icon-button {
   position: absolute;
   right: 0;
   top: 0;

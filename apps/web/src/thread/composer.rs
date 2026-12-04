@@ -1,0 +1,432 @@
+//! File selection and keyboard handling only. The core owns drafts, upload references and sends.
+use super::{Failure, act, activity::Activity};
+use crate::{
+    components::{
+        button::{Button, ButtonVariant},
+        input::Input,
+        textarea::Textarea,
+    },
+    home::{Alert, Screen, Status, use_screen},
+    inbox::media::AttachmentImage,
+};
+use dioxus::{
+    html::{FileData, HasFileData},
+    prelude::*,
+    web::WebEventExt,
+};
+use dioxus_icons::lucide::{ArrowUp, Paperclip, X};
+use dogsled_core::app::{
+    AgentKey,
+    thread::{Composer, Intent},
+};
+use std::collections::{BTreeMap, VecDeque};
+use web_sys::wasm_bindgen::JsCast;
+
+#[component]
+pub(crate) fn Dock(target: AgentKey, now: bool) -> Element {
+    let t = use_screen().thread;
+    let g = t.generation(&target);
+    rsx! {
+        footer { class: "conversation-footer", "data-frame-footer": "true",
+            if now {
+                Activity { target: target.clone() }
+            }
+            // Drop browser file handles and cancel pending reads on a change of binding.
+            InputForm { key: "{g:?}", target, generation: g }
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Shortcut {
+    Send,
+    Recall(bool),
+}
+pub(super) fn shortcut(key: &Key, modifiers: Modifiers, composing: bool) -> Option<Shortcut> {
+    if composing {
+        return None;
+    }
+    match key {
+        Key::Named(NamedKey::Enter) if !modifiers.shift() => Some(Shortcut::Send),
+        Key::Named(NamedKey::ArrowUp) if modifiers.is_empty() => Some(Shortcut::Recall(true)),
+        Key::Named(NamedKey::ArrowDown) if modifiers.is_empty() => Some(Shortcut::Recall(false)),
+        _ => None,
+    }
+}
+
+#[derive(Default)]
+struct Batch {
+    remaining: VecDeque<FileData>,
+    reading: bool,
+    awaiting: Option<(FileData, Option<u64>)>,
+}
+impl Batch {
+    fn busy(&self) -> bool {
+        self.reading || self.awaiting.is_some() || !self.remaining.is_empty()
+    }
+}
+struct Files {
+    pick: Callback<Vec<FileData>>,
+    busy: bool,
+    local: Signal<BTreeMap<u64, FileData>>,
+    error: Signal<Option<String>>,
+}
+fn use_files(screen: Screen, generation: Option<u64>) -> Files {
+    let mut batch = use_signal(Batch::default);
+    let mut error = use_signal(|| None);
+    let mut local = use_signal(BTreeMap::new);
+    let pick = use_callback(move |files: Vec<FileData>| {
+        if files.is_empty()
+            || batch.peek().busy()
+            || !screen
+                .thread
+                .composer
+                .peek()
+                .as_ref()
+                .is_some_and(|c| c.writable && !c.uploading)
+        {
+            return;
+        }
+        error.set(None);
+        batch.write().remaining.extend(files);
+    });
+    use_effect(use_reactive!(|generation| {
+        let t = screen.thread;
+        let c = t.composer.read().clone();
+        let Some((g, c)) = generation.zip(c).filter(|(g, c)| {
+            c.writable
+                && t.binding
+                    .peek()
+                    .as_ref()
+                    .is_some_and(|(_, current)| current == g)
+        }) else {
+            return;
+        };
+        if local
+            .peek()
+            .keys()
+            .any(|id| !c.images.iter().any(|i| i.id == *id))
+        {
+            local
+                .write()
+                .retain(|id, _| c.images.iter().any(|i| i.id == *id));
+        }
+        if !batch.read().busy() || c.uploading || batch.peek().reading {
+            return;
+        }
+        let uploaded = batch.write().awaiting.take();
+        if let Some((file, previous)) = uploaded {
+            if let Some(image) = c.images.last().filter(|i| Some(i.id) != previous) {
+                local.write().insert(image.id, file);
+            } else {
+                batch.write().remaining.clear();
+                return;
+            }
+        }
+        let next = batch.write().remaining.pop_front();
+        if let Some(file) = next {
+            batch.write().reading = true;
+            spawn(async move {
+                let content_type = file.content_type().unwrap_or_default();
+                let bytes = if file.size() > 10 * 1024 * 1024 {
+                    Err("Use a PNG, JPEG or WebP image of at most 10 MiB.")
+                } else {
+                    file.read_bytes()
+                        .await
+                        .map_err(|_| "Could not read the selected image.")
+                };
+                if !t
+                    .binding
+                    .peek()
+                    .as_ref()
+                    .is_some_and(|(_, current)| *current == g)
+                {
+                    return;
+                }
+                batch.write().reading = false;
+                match bytes {
+                    Ok(bytes) => {
+                        batch.write().awaiting = Some((file, c.images.last().map(|i| i.id)));
+                        act(
+                            screen,
+                            g,
+                            Intent::AttachImage {
+                                content_type,
+                                bytes: bytes.to_vec(),
+                            },
+                        );
+                    }
+                    Err(text) => {
+                        batch.write().remaining.clear();
+                        error.set(Some(text.to_owned()));
+                    }
+                }
+            });
+        }
+    }));
+    Files {
+        pick,
+        busy: batch.read().busy(),
+        local,
+        error,
+    }
+}
+
+fn file_drag(event: &DragEvent) -> Option<web_sys::DataTransfer> {
+    event
+        .data()
+        .try_as_web_event()?
+        .data_transfer()
+        .filter(|d| d.types().includes(&"Files".into(), 0))
+}
+#[component]
+fn InputForm(target: AgentKey, generation: Option<u64>) -> Element {
+    let screen = use_screen();
+    let t = screen.thread;
+    let c = generation.and_then(|_| (t.composer)());
+    let d = screen
+        .review
+        .draft
+        .read()
+        .as_ref()
+        .filter(|d| d.target == target && Some(d.generation) == generation)
+        .cloned();
+    let files = use_files(screen, generation);
+    let mut chooser = use_signal(|| 0u64);
+    let mut over = use_signal(|| false);
+    let writable = d.is_some() && c.as_ref().is_some_and(|c| c.writable);
+    let uploading = c.as_ref().is_some_and(|c| c.uploading);
+    let attach = writable && !uploading && !files.busy;
+    let revision = d
+        .as_ref()
+        .filter(|_| !files.busy && c.as_ref().is_some_and(|c| c.can_send))
+        .map(|d| d.revision);
+    let send = move |intent| {
+        if let Some(g) = generation {
+            act(screen, g, intent)
+        }
+    };
+    let submit = move || {
+        if let Some(revision) = revision {
+            send(Intent::Send { revision })
+        }
+    };
+    let worker = t
+        .header
+        .read()
+        .as_ref()
+        .is_some_and(|h| h.role.as_deref() == Some("worker"));
+    rsx! {
+        form {
+            class: "console-composer message-composer",
+            aria_label: "Message composer",
+            aria_busy: files.busy || uploading,
+            "data-drop-target": over() && attach,
+            // Enter in a picker is never a Send. Only the message key or the Send button sends.
+            onsubmit: move |e| e.prevent_default(),
+            ondragover: move |e| {
+                if let Some(data) = file_drag(&e) {
+                    e.prevent_default();
+                    data.set_drop_effect(if attach { "copy" } else { "none" });
+                    if *over.peek() != attach {
+                        over.set(attach);
+                    }
+                }
+            },
+            ondragleave: move |e| {
+                let inside = e
+                    .data()
+                    .try_as_web_event()
+                    .and_then(|e| e.related_target())
+                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                    .is_some_and(|e| e.closest(".message-composer").ok().flatten().is_some());
+                if !inside {
+                    over.set(false);
+                }
+            },
+            ondrop: move |e| {
+                let list = e.data_transfer().files();
+                if !list.is_empty() || file_drag(&e).is_some() {
+                    e.prevent_default();
+                    over.set(false);
+                    if attach {
+                        files.pick.call(list);
+                    }
+                }
+            },
+            if let Some(c) = &c {
+                Images {
+                    composer: c.clone(),
+                    local: files.local,
+                    attach,
+                    send,
+                }
+            }
+            div { class: "composer-field",
+                Textarea {
+                    name: "message",
+                    aria_label: "Message this agent",
+                    rows: "1",
+                    placeholder: worker.then_some("Message the worker…"),
+                    disabled: !writable,
+                    value: d.map(|d| d.text).unwrap_or_default(),
+                    oninput: move |e: FormEvent| send(Intent::EditDraft(e.value())),
+                    onpaste: move |e: ClipboardEvent| {
+                        let list = e.files();
+                        if !list.is_empty() {
+                            e.prevent_default();
+                            if attach {
+                                files.pick.call(list);
+                            }
+                        }
+                    },
+                    onkeydown: move |e: KeyboardEvent| {
+                        match shortcut(&e.key(), e.modifiers(), e.is_composing()) {
+                            Some(Shortcut::Send) => {
+                                e.prevent_default();
+                                submit();
+                            }
+                            Some(Shortcut::Recall(earlier)) if writable => {
+                                let rev = || screen.review.draft.peek().as_ref().map(|d| d.revision);
+                                let before = rev();
+                                send(Intent::Recall { earlier });
+                                if rev() != before {
+                                    e.prevent_default();
+                                }
+                            }
+                            _ => {}
+                        }
+                    },
+                }
+            }
+            div { class: "composer-toolbar",
+                Button {
+                    class: "icon-button attach-button",
+                    variant: ButtonVariant::Ghost,
+                    r#type: "button",
+                    aria_label: "Attach images",
+                    title: "Attach images",
+                    disabled: !attach,
+                    onclick: move |_| {
+                        document::eval("document.getElementById('composer-images')?.click()");
+                    },
+                    Paperclip { size: 16, "aria-hidden": "true" }
+                }
+                Button {
+                    class: "icon-button send-button",
+                    r#type: "button",
+                    aria_label: "Send message",
+                    title: "Send message",
+                    tabindex: "-1",
+                    disabled: revision.is_none(),
+                    onclick: move |_| submit(),
+                    ArrowUp { size: 16, "aria-hidden": "true" }
+                }
+                for round in [chooser()] {
+                    Input {
+                        key: "{round}",
+                        id: "composer-images",
+                        name: "images",
+                        r#type: "file",
+                        hidden: true,
+                        multiple: true,
+                        accept: "image/png,image/jpeg,image/webp",
+                        disabled: !attach,
+                        onchange: move |e: FormEvent| {
+                            files.pick.call(e.files());
+                            chooser += 1;
+                        },
+                    }
+                }
+            }
+            if over() && attach {
+                div { class: "composer-drop-label", "Drop images here" }
+            }
+            if uploading {
+                Status { "Uploading image…" }
+            }
+            if let Some(message) = (files.error)() {
+                Alert { "{message}" }
+            }
+            if let Some(error) = c.and_then(|c| c.error) {
+                Failure { error }
+            }
+        }
+    }
+}
+#[component]
+fn Images(
+    composer: Composer,
+    local: Signal<BTreeMap<u64, FileData>>,
+    attach: bool,
+    send: Callback<Intent>,
+) -> Element {
+    if composer.images.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        div { class: "composer-images",
+            for (i, image) in composer.images.iter().enumerate() {
+                div { class: "composer-image", key: "{image.id}",
+                    if let Some(file) = local.read().get(&image.id) {
+                        Thumbnail {
+                            file: file.clone(),
+                            alt: format!("Attached image {}", i + 1),
+                        }
+                    } else if composer.preview_id == Some(image.id) {
+                        AttachmentImage {
+                            state: composer.preview.clone(),
+                            alt: format!("Attached image {}", i + 1),
+                        }
+                    } else {
+                        Button {
+                            class: "attachment-preview",
+                            variant: ButtonVariant::Ghost,
+                            r#type: "button",
+                            disabled: !composer.writable,
+                            onclick: {
+                                let id = image.id;
+                                move |_| send.call(Intent::Preview { id: Some(id) })
+                            },
+                            "Preview {image.name}"
+                        }
+                    }
+                    Button {
+                        class: "icon-button",
+                        variant: ButtonVariant::Secondary,
+                        r#type: "button",
+                        aria_label: "Remove image {i+1}",
+                        title: "Remove image {i+1}",
+                        disabled: !attach,
+                        onclick: {
+                            let id = image.id;
+                            move |_| send.call(Intent::RemoveImage { id })
+                        },
+                        X { size: 16, "aria-hidden": "true" }
+                    }
+                }
+            }
+        }
+    }
+}
+#[component]
+fn Thumbnail(file: FileData, alt: String) -> Element {
+    let url = use_hook(|| {
+        file.inner()
+            .downcast_ref::<web_sys::File>()
+            .and_then(|f| web_sys::Url::create_object_url_with_blob(f).ok())
+    });
+    let release = url.clone();
+    use_drop(move || {
+        if let Some(url) = release {
+            let _ = web_sys::Url::revoke_object_url(&url);
+        }
+    });
+    rsx! {
+        if let Some(url) = url {
+            img { src: url, alt }
+        } else {
+            span { "{alt}" }
+        }
+    }
+}
