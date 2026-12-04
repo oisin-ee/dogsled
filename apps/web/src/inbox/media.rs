@@ -154,6 +154,12 @@ fn HostImage(attachment: AttachmentKey, state: Option<AttachmentState>, alt: Str
             attachment: asked.clone(),
         }));
     });
+    rsx! { AttachmentImage { state, alt } }
+}
+
+/// Create and revoke one authenticated attachment's browser URL while it is displayed.
+#[component]
+pub(crate) fn AttachmentImage(state: Option<AttachmentState>, alt: String) -> Element {
     let ready = match &state {
         Some(AttachmentState::Ready {
             content_type,

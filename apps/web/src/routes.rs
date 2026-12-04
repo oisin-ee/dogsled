@@ -8,8 +8,9 @@ use dioxus::prelude::*;
 
 use dogsled_core::app::home::{HomeList, ListState, NeedKind, NeedsBadge};
 
-use crate::frame::{Frame, HomeView, LeadView, MetricsView, MissingView, ReviewView, StartView};
+use crate::frame::{Frame, HomeView, LeadView, MetricsView, MissingView, StartView};
 use crate::home::{needs::target, use_screen};
+use crate::review::ReviewScreen;
 
 #[derive(Clone, Debug, PartialEq, Routable)]
 #[rustfmt::skip]
@@ -363,12 +364,12 @@ fn Question(host: String, id: String, pane: String) -> Element {
 
 #[component]
 fn Review(host: String, id: String, pane: String) -> Element {
-    rsx! { ReviewView { host, id, pane, recorded: false } }
+    rsx! { ReviewScreen { host, id, pane, recorded: false } }
 }
 
 #[component]
 fn RecordedReview(host: String, id: String) -> Element {
-    rsx! { ReviewView { host, id, pane: String::new(), recorded: true } }
+    rsx! { ReviewScreen { host, id, pane: String::new(), recorded: true } }
 }
 
 #[component]

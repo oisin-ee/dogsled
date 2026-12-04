@@ -48,6 +48,7 @@ fn render(view: InboxView) -> (Tree, Sent) {
             Screen::new(
                 HomeRegions::new(),
                 inbox,
+                crate::ReviewRegions::new(),
                 Callback::new(move |event| sent.borrow_mut().push(event)),
             )
         });
@@ -332,6 +333,16 @@ fn routes_report_the_detail_and_show_conversation_sets_one_item_aside() {
     );
     // A link without a pane selects its form's pane once the core knows it.
     assert_eq!(selection(&link, None), None);
-    assert_eq!(selection(&link, Some("w1:p2")), Some(agent()));
+    assert_eq!(
+        selection(
+            &link,
+            Some(&Route::Question {
+                host: "netcup".into(),
+                id: "q1".into(),
+                pane: "w1:p2".into()
+            })
+        ),
+        Some(agent())
+    );
     assert_eq!(demand(&Route::home(), &aside), Demand::None);
 }

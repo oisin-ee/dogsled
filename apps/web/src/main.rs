@@ -62,6 +62,7 @@ fn Portal() -> Element {
         Screen::new(
             shell.regions().home,
             shell.regions().inbox,
+            shell.regions().review,
             Callback::new(move |event| send.dispatch(event)),
         )
     });

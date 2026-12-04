@@ -99,27 +99,53 @@ pub fn demand(route: &Route, instead: &[(AgentKey, PendingRef)]) -> Demand {
             id: id.clone(),
             pane: (!pane.is_empty()).then(|| pane.clone()),
         },
+        Route::Review { host, id, pane } => Demand::Review {
+            host: host.clone(),
+            id: id.clone(),
+            pane: (!pane.is_empty()).then(|| pane.clone()),
+        },
+        Route::RecordedReview { host, id } => Demand::RecordedReview {
+            host: host.clone(),
+            id: id.clone(),
+        },
         _ => Demand::None,
     }
 }
 
-/// The agent that a route selects: the lead's pane, or the shown question's. A question
-/// link without a pane selects the pane of its form once the core knows it. An empty
-/// pane is never selected.
-pub fn selection(route: &Route, form_pane: Option<&str>) -> Option<AgentKey> {
+/// Resolve a pane-less link only from the same kind of document on the same host.
+/// A recorded document does not select a live conversation.
+pub fn selection(route: &Route, resolved: Option<&Route>) -> Option<AgentKey> {
     let (host, pane) = match route {
-        Route::Lead { host, pane } | Route::LeadPanel { host, pane, .. } => {
-            (host, Some(pane.as_str()))
+        Route::Lead { host, pane } | Route::LeadPanel { host, pane, .. } => (host, pane),
+        Route::Question { host, pane, .. } | Route::Review { host, pane, .. }
+            if !pane.is_empty() =>
+        {
+            (host, pane)
         }
-        Route::Question { host, pane, .. } => (host, Some(pane.as_str())),
-        _ => return None,
+        _ => match (route, resolved?) {
+            (
+                Route::Question { host, id, .. },
+                Route::Question {
+                    host: other,
+                    id: doc,
+                    pane,
+                },
+            )
+            | (
+                Route::Review { host, id, .. },
+                Route::Review {
+                    host: other,
+                    id: doc,
+                    pane,
+                },
+            ) if host == other && id == doc => (host, pane),
+            _ => return None,
+        },
     };
-    pane.filter(|pane| !pane.is_empty())
-        .or(form_pane.filter(|pane| !pane.is_empty()))
-        .map(|pane| AgentKey {
-            host: host.clone(),
-            pane: pane.to_owned(),
-        })
+    (!pane.is_empty()).then(|| AgentKey {
+        host: host.clone(),
+        pane: pane.clone(),
+    })
 }
 
 /// The pending item that the detail shows, as the core names it when the owner sets it
@@ -149,17 +175,84 @@ pub fn use_detail(route: Route) {
     let detail = screen.inbox.detail;
     let instead = screen.inbox.instead;
     let selected = screen.inbox.selection;
-    let form_pane = use_memo(move || {
+    let review = screen.review.detail;
+    let router = router();
+    let mut previous = use_signal(|| None::<(Route, AgentKey)>);
+    // Observe only the address, not every edit or image in the document.
+    let resolved = use_memo(move || {
+        if let Some(v) = review.read().as_ref() {
+            let key = &v.control.key;
+            return Some(if v.recorded {
+                Route::RecordedReview {
+                    host: key.host.clone(),
+                    id: key.id.clone(),
+                }
+            } else {
+                Route::Review {
+                    host: key.host.clone(),
+                    id: key.id.clone(),
+                    pane: v.pane.clone().unwrap_or_default(),
+                }
+            });
+        }
         detail
             .read()
+            .as_ref()?
+            .question
+            .as_ref()?
+            .form
             .as_ref()
-            .and_then(|view| view.question.as_ref()?.form.as_ref())
-            .map(|form| form.pane.clone())
+            .map(|f| Route::Question {
+                host: f.question.host.clone(),
+                id: f.question.id.clone(),
+                pane: f.pane.clone(),
+            })
     });
     use_effect(use_reactive!(|route| {
+        if router.current::<Route>() != route {
+            return;
+        }
         let demand = demand(&route, &instead.read());
-        let target = selection(&route, form_pane.read().as_deref());
         screen.send(Event::Inbox(InboxEvent::Observe { demand }));
+        let doc = resolved();
+        let target = selection(&route, doc.as_ref());
+        if matches!(route, Route::Question { .. } | Route::Review { .. }) {
+            // Only a matching document can supply the missing pane. Keep that address
+            // while this link is displayed, in case the resolver moves to another item.
+            let known = previous
+                .peek()
+                .clone()
+                .filter(|(link, _)| *link == route)
+                .map(|(_, t)| t);
+            let matching = match (&route, &doc) {
+                (
+                    Route::Question { host, id, .. },
+                    Some(Route::Question { host: h, id: i, .. }),
+                )
+                | (Route::Review { host, id, .. }, Some(Route::Review { host: h, id: i, .. })) => {
+                    host == h && id == i
+                }
+                _ => false,
+            };
+            if matching {
+                if let Some(t) = &target
+                    && known.as_ref() != Some(t)
+                {
+                    previous.set(Some((route.clone(), t.clone())));
+                }
+            } else if screen.inbox.detail.peek().is_some()
+                && (matches!(route, Route::Review { .. }) || known.is_some() || doc.is_some())
+            {
+                // The core no longer resolves the link. Do not select the next form's pane.
+                router.replace(target.or(known).map_or_else(Route::home, |t| Route::Lead {
+                    host: t.host,
+                    pane: t.pane,
+                }));
+                return;
+            }
+        } else if previous.peek().is_some() {
+            previous.set(None);
+        }
         if *selected.peek() != target {
             screen.send(Event::Select(target));
         }
@@ -190,6 +283,17 @@ pub fn show_conversation(
         .peek()
         .as_ref()
         .and_then(|view| shown(view, linked));
+    open_chat(screen, navigator, target, pending, replace);
+}
+
+/// Set aside the displayed identity, including a direct review without an inbox card.
+pub(crate) fn open_chat(
+    screen: Screen,
+    navigator: Navigator,
+    target: &AgentKey,
+    pending: Option<PendingRef>,
+    replace: bool,
+) {
     let mut instead = screen.inbox.instead;
     if let Some(pending) = pending {
         let mut list = instead.write();
@@ -208,47 +312,8 @@ pub fn show_conversation(
     }
 }
 
-/// A question link whose form was shown and then left, answered here or closed
-/// elsewhere, gives way to its lead's address, so the pane's next pending item or its
-/// conversation takes its place. The link is replaced only while it is still shown.
-pub fn use_settled_link(host: String, id: Option<String>) {
-    let screen = use_screen();
-    let detail = screen.inbox.detail;
-    let navigator = use_navigator();
-    // The question and the pane of the form while it is shown.
-    let mut seen = use_signal(|| None::<(String, String, String)>);
-    use_effect(use_reactive!(|host, id| {
-        let Some(id) = id else {
-            return;
-        };
-        let current = detail.read().as_ref().and_then(|view| {
-            view.question
-                .as_ref()
-                .and_then(|detail| detail.form.as_ref())
-                .filter(|form| form.question.host == host && form.question.id == id)
-                .map(|form| form.pane.clone())
-        });
-        let shown = current.map(|pane| (host.clone(), id.clone(), pane));
-        let before = seen.peek().clone();
-        match (shown, before) {
-            (Some(shown), before) => {
-                if before.as_ref() != Some(&shown) {
-                    seen.set(Some(shown));
-                }
-            }
-            (None, Some((seen_host, seen_id, pane))) => {
-                seen.set(None);
-                if seen_host == host && seen_id == id {
-                    navigator.replace(Route::Lead { host, pane });
-                }
-            }
-            (None, None) => {}
-        }
-    }));
-}
-
 /// Whether the detail takes Chat's place for `target`: the core shows a form, a prompt or
-/// a review of this agent, or the shown question link's status.
+/// the shown question link's status. A review replaces the whole lead instead.
 pub fn takes_chat(view: Option<&InboxView>, target: &AgentKey, question: bool) -> bool {
     let Some(view) = view else {
         return question;
@@ -264,13 +329,9 @@ pub fn takes_chat(view: Option<&InboxView>, target: &AgentKey, question: bool) -
             .prompt
             .as_ref()
             .is_some_and(|prompt| ours(&prompt.target))
-        || view
-            .review
-            .as_ref()
-            .is_some_and(|review| ours(&review.target))
 }
 
-/// The detail in Chat's place: the form, its status, the prompt, or a link to the plan.
+/// The detail in Chat's place: the form, its status, or the prompt.
 #[component]
 pub fn Detail() -> Element {
     let screen = use_screen();
@@ -280,21 +341,6 @@ pub fn Detail() -> Element {
     };
     if let Some(prompt) = view.prompt {
         return rsx! { prompt::PromptPanel { prompt, generation: view.generation } };
-    }
-    if let Some(review) = view.review {
-        let route = Route::Review {
-            host: review.target.host.clone(),
-            id: review.id.clone(),
-            pane: review.target.pane.clone(),
-        };
-        return rsx! {
-            div { class: "question-body console-scroll",
-                div { class: "question-measure",
-                    Status { "Waiting for your plan review" }
-                    Link { to: route, "Open the plan review" }
-                }
-            }
-        };
     }
     let Some(detail) = view.question else {
         return rsx! {};

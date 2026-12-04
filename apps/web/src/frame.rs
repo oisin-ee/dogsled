@@ -223,20 +223,37 @@ fn HomeListView(phone: bool) -> Element {
     }
 }
 
-/// A message box and its send controls. Home's box takes a draft; sending, and the
-/// other screens' boxes, wait for the units that wire them.
+/// Home takes local input. A selected agent uses its core-owned unsent draft.
+/// Sending and attachments remain disabled until the conversation unit.
 #[component]
 fn Composer(
     label: &'static str,
     placeholder: Option<&'static str>,
     #[props(default)] draft: bool,
     #[props(default)] focus: bool,
+    agent: Option<AgentKey>,
 ) -> Element {
+    let screen = use_screen();
+    let message = agent.as_ref().and_then(|agent| {
+        screen
+            .review
+            .draft
+            .read()
+            .as_ref()
+            .filter(|d| d.target == *agent)
+            .cloned()
+    });
+    let text = message.as_ref().map(|d| d.text.clone());
     rsx! {
         form { class: "console-composer message-composer", aria_label: "Message composer",
             onsubmit: move |event| event.prevent_default(),
             div { class: "composer-field",
-                Textarea { name: "message", aria_label: label, placeholder, rows: "1", disabled: !draft,
+                Textarea { name: "message", aria_label: label, placeholder, rows: "1", value: text, disabled: !draft && message.is_none(),
+                    oninput: move |event: FormEvent| {
+                        if let Some(message) = &message {
+                            screen.send(Event::EditMessageDraft { target: message.target.clone(), generation: message.generation, text: event.value() });
+                        }
+                    },
                     onmounted: move |event: MountedEvent| {
                         if focus {
                             spawn(async move {
@@ -367,7 +384,7 @@ fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<Aside>) -> E
 
 /// The lead's conversation and its pinned composer.
 #[component]
-fn Chat() -> Element {
+fn Chat(target: AgentKey) -> Element {
     rsx! {
         div { class: "lead-chat",
             ScrollArea { class: "conversation-scroll", direction: ScrollDirection::Vertical,
@@ -375,40 +392,39 @@ fn Chat() -> Element {
                 div { class: "conversation-turns" }
             }
             footer { class: "conversation-footer", "data-frame-footer": "true",
-                Composer { label: "Message this agent", placeholder: None }
+                Composer { label: "Message this agent", placeholder: None, agent: target }
             }
         }
     }
 }
 
-/// Chat, or the pending item that takes its place: the core's form, prompt or plan
-/// link, with its pinned answer bar or reply dock.
+/// Chat, or its pending form or prompt with its pinned answer bar or reply dock.
 #[component]
-fn ChatSlot(pending: bool, question: Option<String>) -> Element {
+fn ChatSlot(target: AgentKey, pending: bool, question: Option<String>) -> Element {
     rsx! {
         if pending {
             div { class: "lead-chat", "data-question": question, inbox::Detail {} }
         } else {
-            Chat {}
+            Chat { target }
         }
     }
 }
 
 /// A lead's thread. A wide window shows Chat in the centre and Now with the other
 /// tabs in a 400 px column; a narrower one puts all six tabs in the header. A pending
-/// question, plan review or prompt takes Chat's place, inside the same six tabs.
+/// question or prompt takes Chat's place. A review replaces the entire thread.
 #[component]
 pub fn LeadView(host: String, pane: String, tab: LeadTab, question: Option<String>) -> Element {
     let width = use_context::<ConsoleWidth>().0;
     let wide = width() >= WIDE;
     let navigator = use_navigator();
     let screen = use_screen();
-    inbox::use_settled_link(host.clone(), question.clone());
     let detail = screen.inbox.detail.read();
     let view = Option::as_ref(&*detail);
     // A question link without a pane names its lead once the form is known.
     let pane = if pane.is_empty() {
         view.and_then(|view| view.question.as_ref()?.form.as_ref())
+            .filter(|f| f.question.host == host && Some(&f.question.id) == question.as_ref())
             .map(|form| form.pane.clone())
             .unwrap_or_default()
     } else {
@@ -418,10 +434,21 @@ pub fn LeadView(host: String, pane: String, tab: LeadTab, question: Option<Strin
         host: host.clone(),
         pane: pane.clone(),
     };
+    if question.is_none()
+        && let Some(id) = screen
+            .review
+            .detail
+            .read()
+            .as_ref()
+            .filter(|r| !r.recorded && r.control.key.host == host && r.pane.as_ref() == Some(&pane))
+            .map(|r| r.control.key.id.clone())
+    {
+        return rsx! { crate::review::ReviewScreen { host, pane, id, recorded: false } };
+    }
     let pending = inbox::takes_chat(view, &target, question.is_some());
     drop(detail);
     let aside = (pending && !pane.is_empty()).then(|| Aside {
-        target,
+        target: target.clone(),
         linked: question.clone(),
     });
     let detail = if tab == LeadTab::Chat {
@@ -433,9 +460,9 @@ pub fn LeadView(host: String, pane: String, tab: LeadTab, question: Option<Strin
     rsx! {
         section { class: "lead-panel", aria_label: "Lead conversation",
             LeadHeader { host: host.clone(), pane: pane.clone(), tabs: !wide, aside }
-            div { class: "lead-notices" }
+            div { class: "lead-notices", crate::review::ListFailure { host: host.clone() } }
             if wide {
-                ChatSlot { pending, question: question.clone() }
+                ChatSlot { target: target.clone(), pending, question: question.clone() }
                 aside { class: "console-todos",
                     section { class: "now-panel", aria_label: "Now",
                         h2 { class: "detail-heading", "Now" }
@@ -462,12 +489,12 @@ pub fn LeadView(host: String, pane: String, tab: LeadTab, question: Option<Strin
                 }
             } else {
                 TabContent { class: "chat-tab", value: "chat", index: 0usize,
-                    ChatSlot { pending, question }
+                    ChatSlot { target: target.clone(), pending, question }
                 }
                 TabContent { class: "todos-tab", value: "todos", index: 1usize,
                     div { class: "todo-tab-body" }
                     div { class: "conversation-footer", "data-frame-footer": "true",
-                        Composer { label: "Message this agent", placeholder: None }
+                        Composer { label: "Message this agent", placeholder: None, agent: target }
                     }
                 }
                 TabContent { class: "team-tab", value: "team", index: 2usize }
@@ -475,43 +502,6 @@ pub fn LeadView(host: String, pane: String, tab: LeadTab, question: Option<Strin
                 TabContent { class: "files-tab", value: "files", index: 4usize }
                 TabContent { class: "decisions-tab", value: "decisions", index: 5usize }
             }
-        }
-    }
-}
-
-/// A plan review, right of the list. It has its own header and no lead menu.
-#[component]
-pub fn ReviewView(host: String, id: String, pane: String, recorded: bool) -> Element {
-    let back = if pane.is_empty() {
-        Route::home()
-    } else {
-        Route::lead(host.clone(), pane, LeadTab::Chat)
-    };
-    let navigator = use_navigator();
-    rsx! {
-        section { class: "lead-panel", "data-review-open": "true", aria_label: "Plan review",
-        div { class: "pending-review", "data-review": id, "data-recorded": recorded,
-            Tabs { class: "review-editor", horizontal: true, value: Some("plan".to_owned()),
-                header { class: "review-header",
-                    BackLink { to: back.clone(), label: "Close plan review" }
-                    div { class: "review-heading",
-                        h1 { "Plan review" }
-                        p { span { "{host}" } }
-                    }
-                    TabList { aria_label: "Review view",
-                        TabTrigger { value: "plan", index: 0usize, "Plan" }
-                    }
-                    Button { class: "icon-button frame-review-close", variant: ButtonVariant::Outline, r#type: "button",
-                        aria_label: "Close plan review", title: "Close plan review",
-                        onclick: move |_| { navigator.push(back.clone()); },
-                        X { size: 16, "aria-hidden": "true" }
-                    }
-                }
-                div { class: "review-body",
-                    TabContent { class: "review-document console-scroll", value: "plan", index: 0usize }
-                }
-            }
-        }
         }
     }
 }
