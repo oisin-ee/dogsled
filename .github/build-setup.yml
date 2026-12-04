@@ -1,12 +1,6 @@
 # dist copies these steps into the build-local-artifacts job of release.yml. The
 # plan job custom-build-portal-bundles (.github/workflows/build-portal-bundles.yml)
-# builds both portal bundles once, and dist starts this job after it. The binary
-# embeds each bundle from its folder (apps/dogsled/src/web/assets.rs).
-- name: Download the web portal bundle
-  uses: actions/download-artifact@v8
-  with:
-    name: portal-web-bundle
-    path: web/public
+# builds the shell once for every binary target.
 - name: Download the shell bundle
   uses: actions/download-artifact@v8
   with:

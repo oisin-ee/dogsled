@@ -15,12 +15,9 @@ export default defineConfig({
     "**/test-results/**",
     // dx writes the compiled Tailwind CSS on each build.
     "apps/web/assets/tailwind.css",
-    // Copies of the old portal's web/assets, kept byte for byte (console.css
-    // differs only in its token references) until web/ retires.
+    // These console assets retain their source formatting. Other shell assets use Oxfmt.
     "apps/web/assets/console.css",
-    "apps/web/assets/dx-components-theme.css",
     "apps/web/assets/markdown.css",
-    "apps/web/assets/metrics.css",
     "apps/web/assets/review.css",
     "apps/web/assets/unread.js",
   ],

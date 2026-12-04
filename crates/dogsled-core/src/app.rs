@@ -426,7 +426,7 @@ pub(crate) fn selected_session<'a>(model: &'a Model, target: &AgentKey) -> Optio
 
 /// The current detail session of `target`, which alone authorizes a write: `target` is
 /// selected, its newest event names an available session, and the selection holds that same
-/// session (`web/src/agent_view.rs:747–761`). An unavailable session authorizes nothing.
+/// session. An unavailable session authorizes nothing.
 pub(crate) fn detail_session<'a>(model: &'a Model, target: &AgentKey) -> Option<&'a str> {
     let dogsled_contract::agents::DetailSession::Available(session) =
         &selected_event(model, target)?.session

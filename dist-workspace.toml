@@ -25,9 +25,8 @@ github-release = "announce"
 targets = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"]
 # Where to host releases
 hosting = "github"
-# Build both portal bundles once, before any binary build. dist makes
-# build-local-artifacts wait for each plan job, and the build setup downloads the
-# two bundles on each runner.
+# Build the shell once. Each binary build waits for the plan job and downloads
+# its bundle through github-build-setup.
 plan-jobs = ["./build-portal-bundles"]
 github-build-setup = "../build-setup.yml"
 # After the binaries are built, publish the Pi packages to npm, push the gateway image

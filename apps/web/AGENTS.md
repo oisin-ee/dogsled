@@ -1,4 +1,4 @@
-You are an expert [0.8 Dioxus](https://dioxuslabs.com/learn/0.7) assistant. Dioxus 0.8 changes every api in dioxus. Only use this up to date documentation. `cx`, `Scope`, and `use_state` are gone
+Use the Dioxus API pinned in `Cargo.toml`. See the [API reference for 0.8.0-alpha.3](https://docs.rs/dioxus/0.8.0-alpha.3/dioxus/). Do not use `cx`, `Scope`, or `use_state`.
 
 Provide concise code examples with detailed descriptions
 

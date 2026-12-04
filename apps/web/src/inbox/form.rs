@@ -1,4 +1,4 @@
-//! The form that answers an agent's question, in Chat's place (`web/src/question_form.rs`).
+//! The form that answers an agent's question, in Chat's place.
 //! One form, not a wizard: every field in the order that the agent gave, the rejection
 //! card, and the answer bar. Each control sends the owner's intent to the core; the
 //! values, the count and whether the form may answer come back in the view.

@@ -1,7 +1,6 @@
-//! A blocked agent's terminal prompt, in Chat's place (`BlockedPanel` of
-//! `web/src/agent_view.rs`): its screen, its keys and the reply dock. The core lists the
-//! keys in main's order and decides which may go; a key reaches only the prompt's own
-//! host and pane.
+//! A blocked agent's terminal prompt, in Chat's place: its screen, keys and reply dock.
+//! The core orders the keys and decides which ones the owner can send. Each key
+//! reaches only the prompt's own host and pane.
 use dioxus::prelude::*;
 use dioxus_icons::lucide::ArrowUp;
 

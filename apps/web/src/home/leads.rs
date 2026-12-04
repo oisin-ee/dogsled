@@ -1,5 +1,5 @@
-//! The leads, grouped by repository, each with what it said last (`web/src/board.rs`
-//! `RepoGroup` and `NavigationAgent`). A row opens the lead's conversation.
+//! The leads, grouped by repository, each with what it said last.
+//! A row opens the lead's conversation.
 use dioxus::prelude::*;
 
 use dogsled_core::app::{

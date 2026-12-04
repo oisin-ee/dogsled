@@ -1,5 +1,5 @@
 //! One question form: its values, their defaults, the Submit check and the wire answers.
-//! Ported from `web/src/question_form.rs`; one form, not a wizard.
+//! The shell renders the form in `apps/web/src/inbox/form.rs`.
 
 use std::collections::BTreeMap;
 

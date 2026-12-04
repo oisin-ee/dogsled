@@ -1,13 +1,10 @@
 # Dogsled worktree setup for this repository. The Pi shim checks (`moon run :typecheck`)
 # and the pre-commit hook need the locked TypeScript toolchain in each new worktree.
-# Proto applies the plugins of .prototools and the settings of web/.prototools only
-# in a trusted config. Hosts that install Proto through mise have no Proto shims on
-# PATH, so a bare `moon` or `pnpm` does not run there.
+# Trust the root config so Proto can load its tool plugins.
 [worktree]
 dir = ".worktrees"
 setup = [
   "proto trust .prototools",
-  "proto trust web/.prototools",
   "proto run pnpm -- install --frozen-lockfile",
   # The momokaya template's bootstrap: development credentials (written once)
   # and the environment files of the dev and e2e stacks. It starts no service.

@@ -53,7 +53,7 @@ herdr plugin install oisin-ee/dogsled --ref release --yes
 
 The `release` branch points at the newest published release. The release workflow moves it forward before it announces each release. Tags never move.
 
-The Claude and Codex plugins use the binary on `PATH`. The Herdr plugin's build step (`plugin/fetch.sh`) installs its own binary at `bin/dogsled`: the release archive for the manifest version, checked against its published SHA-256. When that release has no archive for the platform, it builds from source instead. It runs `proto run moon -- run workspace:portal-bundles` and then `cargo build --release --locked`. That needs Rust at the crate's `rust-version` or newer, [proto](https://moonrepo.dev/docs/proto/install), and a GitHub token that can read packages, because pnpm installs the `@oisin-ee` brand packages from GitHub Packages. A checksum mismatch stops the install. `DOGSLED_RELEASES` replaces the download base, such as a mirror. `herdr plugin link` skips build steps, so run `sh plugin/fetch.sh` in a linked checkout. No plugin starts host services.
+The Claude and Codex plugins use the binary on `PATH`. The Herdr plugin's build step (`plugin/fetch.sh`) installs its own binary at `bin/dogsled`: the release archive for the manifest version, checked against its published SHA-256. When that release has no archive for the platform, it builds from source instead. It builds the shell bundle before running `cargo build --release --locked`. That needs Rust at the crate's `rust-version` or newer, [proto](https://moonrepo.dev/docs/proto/install), and a GitHub token that can read packages, because pnpm installs the `@oisin-ee` brand packages from GitHub Packages. A checksum mismatch stops the install. `DOGSLED_RELEASES` replaces the download base, such as a mirror. `herdr plugin link` skips build steps, so run `sh plugin/fetch.sh` in a linked checkout. No plugin starts host services.
 
 ## Updates
 
@@ -147,7 +147,7 @@ A partial publication can leave conflicting assets and requires review before a 
 ## Web portal
 
 Run the portal with `dogsled web`, then open `http://127.0.0.1:7465`.
-The browser entrance listens only on the loopback address.
+The local browser entrance listens only on the loopback address and needs no sign-in.
 The port defaults to 7465. Set `[web] port` in the Dogsled host config, or pass `dogsled web --port PORT`.
 If the portal uses another port, set `DOGSLED_WEB_PORT` for Pi so its links open the correct portal.
 
@@ -174,7 +174,7 @@ gateway_port = 7466
 
 Leave `gateway_port` unset to disable this entrance. When set, `dogsled web` also listens on `127.0.0.1:7466` in this example.
 The gateway must send `Authorization: Bearer <token>` on every request, including the `/api/live` WebSocket upgrade.
-Missing or invalid credentials get HTTP 401. The browser entrance keeps its existing Host and Origin checks.
+Both listeners serve the same shell. Missing or invalid gateway credentials get HTTP 401. The local browser entrance keeps its Host and Origin checks.
 Keep the gateway listener private. Use an encrypted private transport for any traffic that leaves the host.
 
 Release archives include `dev.dogsled.web.plist` for the macOS login service.
@@ -993,31 +993,19 @@ All three harness packages share `packages/pi-dogsled/plugins/dogsled/skills/dog
 
 The shell does not activate Proto, so a bare `moon`, `pnpm`, or `node` does not use the version that `.prototools` pins. Run a pinned tool with `proto run <tool> -- <arguments>`. Every `moon run` and `moon ci` in this README means `proto run moon -- run` and `proto run moon -- ci`. Run any other command that needs the pinned tools with `proto exec --tools-from-config -- <command>`.
 
-Build this branch with the repository's pinned Rust toolchain:
-
-```sh
-cargo build --release
-proto run pnpm -- install --frozen-lockfile
-```
-
-The server embeds two Dioxus bundles, so both must exist before the binary builds:
-
-| Entrance | Bundle | Task | Folder |
-| --- | --- | --- | --- |
-| Loopback (`[web] port`) | The old portal in `web/` | `moon run :web-build` | `web/public` |
-| Gateway (`[web] gateway_port`) | The shell in `apps/web` | `moon run web:build` | `target/dx/dogsled-web/release/web/public` |
-
-`moon run workspace:portal-bundles` runs both tasks. Run it before a plain `cargo build`.
+The binary embeds the shell in `apps/web` for both listeners. Build the shell before you run Cargo.
+`workspace:portal-bundles` runs `web:build`, which writes `target/dx/dogsled-web/release/web/public`.
 The shell's packages install from GitHub Packages, so pnpm needs a GitHub token that can read packages.
 Leave `WEB_API_URL`, `WEB_AUTH_URL`, and `WEB_SUPABASE_PUBLISHABLE_KEY` unset for a bundle you distribute: the shell then uses its page's origin.
 
 ```sh
+proto run pnpm -- install --frozen-lockfile
 proto run moon -- run workspace:portal-bundles
-cargo build --release
+cargo build --release --locked
 ```
 
-A build without either `index.html` fails with a message that names the missing folder.
-The release builds both bundles once, in the dist plan job `build-portal-bundles`, and each binary build downloads them.
+If the shell output lacks `index.html`, the binary build fails and names the missing file.
+The dist plan job `build-portal-bundles` builds the shell once. Each binary build downloads `portal-shell-bundle`.
 
 Proto and moon own the development tooling. `proto install` installs the versions in `.prototools`, and `moon run` runs the checks:
 
@@ -1026,7 +1014,7 @@ proto install
 proto run moon -- run :fmt-check :lint :test :typecheck :test-shim
 ```
 
-Clippy runs without the web bundles. The `test` task still builds both bundles because the asset tests serve their files.
+Clippy runs without the bundle. The `test` task builds the bundle because the asset tests serve its files.
 
 The executable is `target/release/dogsled`.
 Release archives include the binary and three service templates from `plugin/services/`: `dogsled.service`, `dev.dogsled.plist`, and `dev.dogsled.web.plist`.
@@ -1044,7 +1032,7 @@ See [the design](docs/design.md) for watchdog delivery guarantees and cleanup sc
 
 ## Template projects
 
-Dogsled is a Copier project of [momokaya-template](https://github.com/oisin-ee/momokaya-template) (`.copier-answers.yml` records the version and the answers). The template adds these sample projects. They do not change the `dogsled` binary or the Pi packages.
+Dogsled is a Copier project of [momokaya-template](https://github.com/oisin-ee/momokaya-template) (`.copier-answers.yml` records the version and the answers). The template supplies the projects below, including the shell that the `dogsled` binary serves.
 
 | Project | Path | Contents |
 | --- | --- | --- |
@@ -1057,8 +1045,6 @@ Dogsled is a Copier project of [momokaya-template](https://github.com/oisin-ee/m
 | `brand` | `brand` | Brand tokens for every shell |
 
 The template's root tasks belong to the root project `workspace`. `dogsled:<task>` names the same project. Configure GitHub Packages authentication in `~/.npmrc` with `read:packages` access before `pnpm install`: the project `.npmrc` maps `@oisin-ee` to GitHub Packages, and the template's tools come from there. The Pi packages still publish to npmjs (`publishConfig.registry`).
-
-The old portal in `web/` is its own Cargo workspace with Dioxus 0.7.10 until `apps/web` replaces it. `web/.prototools` pins its `dx`.
 
 Start the development stack (Docker must run). Portless prints the web address, and Mailpit receives the sign-in email:
 

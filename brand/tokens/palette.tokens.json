@@ -3,7 +3,7 @@
     "$type": "color",
     "$description": "The palette. Theme roles refer to these colors; consumers read only the roles.",
     "console": {
-      "$description": "The Dogsled console colors, with the names of DESIGN.md. The soft fills are indigo and yellow at the alpha of web/assets/console.css.",
+      "$description": "The Dogsled console colors, with the names of DESIGN.md. The soft fills are indigo and yellow at the alpha of apps/web/assets/console.css.",
       "slate-ground": {
         "$value": {
           "colorSpace": "srgb",

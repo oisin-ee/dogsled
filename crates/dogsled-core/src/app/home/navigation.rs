@@ -1,5 +1,5 @@
-//! The owner join, ported from the legacy portal (`web/src/board.rs`, `web/src/app.rs`): lead
-//! rows by repository, Needs you cards under their lead, team pips, progress and counts.
+//! The owner join for Home: lead rows by repository, Needs you cards under their lead,
+//! team pips, progress and counts.
 //!
 //! Ownership is by host and pane, or by an explicit lead ID, never by a pane alone or by
 //! display text. An item whose owner has no row is left out, not made into a lead.
@@ -118,8 +118,8 @@ impl<'a> Join<'a> {
         }
     }
 
-    /// The lead that owns `address`, as `web/src/board.rs` decides: the first team, in team
-    /// order, that lists it as an agent member or that its current board row names.
+    /// The first team, in team order, that lists `address` as a member or that
+    /// its current board row names.
     fn owner(&self, address: Address<'_>) -> Option<&'a str> {
         let row_lead = self
             .rows
@@ -235,7 +235,7 @@ pub(super) fn list(model: &Model, paused: bool) -> (HomeList, Vec<Vec<u64>>) {
         }
         _ => (None, Vec::new()),
     };
-    // Empty only as the legacy console decides: no board row in any repository and no
+    // Empty only when there is no board row in any repository and no
     // inventory agent. A fleet of workers alone is not empty.
     let observed_empty = publications.board().is_some_and(|board| {
         board.repos.iter().all(|repo| repo.rows.is_empty())
@@ -287,7 +287,7 @@ pub(super) fn list(model: &Model, paused: bool) -> (HomeList, Vec<Vec<u64>>) {
     )
 }
 
-/// The repository decisions of the last snapshot, as `web/src/lead_work.rs` shows them: the
+/// The repository decisions of the last snapshot, as shown in `apps/web/src/home.rs`: the
 /// cards of an observed list, or the gap of a list that the portal could not read.
 fn decisions(snapshot: Option<&PortalSnapshot>) -> (Vec<DecisionCard>, Option<String>) {
     let Some(snapshot) = snapshot else {

@@ -1,7 +1,7 @@
-//! The media of a question: the image, table, chart, diagram or HTML that it shows
-//! (`MediaView` of `web/src/question_form.rs`). An image that its host serves is read
-//! by the core, with the bearer in a header; this module makes an object URL from its
-//! bytes and revokes it when the image leaves. No bearer goes into a URL or the markup.
+//! The media of a question: the image, table, chart, diagram or HTML that it shows.
+//! For a host image, the core sends the bearer in a header. This module makes an
+//! object URL from the bytes and revokes it when the image leaves. No bearer goes
+//! into a URL or the markup.
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 use dioxus::prelude::*;

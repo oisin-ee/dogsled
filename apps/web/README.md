@@ -42,7 +42,7 @@ When the API is on another origin, its CORS must let the browser read the status
 ## Tasks
 
 - `moon run web:dev` serves the app with `dx serve`. Use `moon run dev` for the complete development stack.
-- `moon run web:build` writes the release bundle to `target/dx/`.
+- `moon run web:build` writes the release bundle to `target/dx/dogsled-web/release/web/public`. The `dogsled` binary embeds this directory for both listeners.
 - `moon run web:clippy` checks the Wasm target.
 - `moon run web:test` runs the shell's unit tests.
 

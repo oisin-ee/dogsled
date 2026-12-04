@@ -1,9 +1,7 @@
 //! Home: what needs the owner, what each lead said last, and how much room each host has.
 //!
-//! It moves the old console's list, tally and meters (`web/src/app.rs`, `board.rs`,
-//! `host_meter.rs`, `lead_work.rs`) onto the core's `HomeView`, with their class names,
-//! words and glyphs. The core decides every count, label and state; these components
-//! only draw them. Unknown is `—`, never 0.
+//! These components draw the core's `HomeView`. The core decides every count, label
+//! and state. Unknown is `—`, never 0.
 use dioxus::prelude::*;
 use dioxus_icons::lucide::Check;
 
@@ -155,7 +153,7 @@ pub fn error_view(error: &RequestError) -> &ViewError {
     }
 }
 
-/// A problem the owner must see, announced as an alert (`web/src/notice.rs`).
+/// A problem the owner must see, announced as an alert.
 #[component]
 pub fn Alert(
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
@@ -168,7 +166,7 @@ pub fn Alert(
     }
 }
 
-/// A neutral state of the page, announced politely as a status (`web/src/notice.rs`).
+/// A neutral state of the page, announced politely as a status.
 #[component]
 pub fn Status(
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
@@ -327,7 +325,7 @@ pub fn HomeDecisions() -> Element {
     rsx! { Decisions { cards, unavailable } }
 }
 
-/// How a turn ended, as `web/src/end_state.rs` draws it: a yellow disc with `?` for ask,
+/// How a turn ended: a yellow disc with `?` for ask,
 /// a yellow square with `!` for blocked, a green ring for waiting, an indigo check for
 /// done.
 #[component]

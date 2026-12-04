@@ -14,7 +14,6 @@ java = "temurin-21"
 process-compose = "1.122.0"
 "cargo:boltffi_cli" = "0.31.0"
 # dx bundles apps/web. It must match the `dioxus` version of apps/web/Cargo.toml.
-# The old portal in web/ pins its own dx in web/.prototools.
 dx = "0.8.0-alpha.3"
 
 # Cargo tools build with their published lockfile. Without it, cargo picks
