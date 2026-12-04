@@ -20,6 +20,10 @@ work: S1-B, the Home screen. Designed: S1 (`plans/briefs/momokaya-design-s1.md`)
 a release that publishes the gateway image, and for the owner's email, mail sender and mail key. The first check of I1
 passed (see I1).
 
+Status, 2026-12-04. On `main`: S1-B, the Home screen (#584, `6221b312`), and S2 (S2-A #583 `c502cac2`, S2-B #589
+`8ac15a3c`). The lead accepted S2-B in a browser at both sizes: a lead on another host received an answer and a
+rejection. Designed: S3 (`plans/briefs/momokaya-design-s3.md`). In design: S4. I1 waits for the owner's mail key.
+
 Correction, 2026-12-02, from three source designs for C1, G1 and F1 (each read `main`, the template at v1.10.0 and
 rt100k): the gateway forwards a fixed list of owner routes and never Pi's producer routes; no owner route streams SSE;
 C1 keeps the sample contract; the bridge has no call that ends a stream; F1 lands together with the F2 shell cutover;
