@@ -75,17 +75,44 @@ fn direct(host: &str, id: &str) -> Demand {
     }
 }
 fn open(n: u32) -> (Shell, u64, Value) {
-    let mut shell = portal(
-        &json!([item("peer", "w1", "review", ID, u64::from(n))]),
-        &agents(),
-    );
-    let selection = select(&mut shell, &key("peer", "w1"));
-    shell.text(1, agent_event(selection, "w1", "live-session", None));
-    let (list_request, mut early) = split(observe(&mut shell, direct("peer", ID)), PATH);
-    let req = get(answer(&mut shell, list_request, &list(&[row(ID, n)])), PATH);
+    open_route(n, direct("peer", ID), true)
+}
+fn open_route(n: u32, route: Demand, list_first: bool) -> (Shell, u64, Value) {
+    let link_without_pane = matches!(route, Demand::Review { pane: None, .. });
+    let items = if link_without_pane {
+        json!([])
+    } else {
+        json!([item("peer", "w1", "review", ID, u64::from(n))])
+    };
+    let mut shell = portal(&items, &agents());
+    // use_detail observes the route before it selects the pane. Its agent frame and
+    // the two HTTP replies can arrive in either order.
+    let (list_request, document) = split(observe(&mut shell, route.clone()), PATH);
     let value = doc(ID, n);
-    answer(&mut shell, req, &value);
-    none(shell.answer(&mut early, reply(401, b"retired")));
+    let rows = list(&[row(ID, n)]);
+    let select_pane = |shell: &mut Shell| {
+        let effects = shell.event(AppEvent::Select(Some(key("peer", "w1"))));
+        let writes = test_shell::writes(&effects);
+        let selection = writes[0].1[0]["id"].as_u64().unwrap();
+        none(effects);
+        selection
+    };
+    let selection = (!link_without_pane).then(|| select_pane(&mut shell));
+    if list_first && let Some(id) = selection {
+        none(shell.text(1, agent_event(id, "w1", "live-session", None)));
+    }
+    if list_first {
+        none(answer(&mut shell, list_request, &rows));
+        none(answer(&mut shell, document, &value));
+    } else {
+        none(answer(&mut shell, document, &value));
+        none(answer(&mut shell, list_request, &rows));
+    }
+    let selection = selection.unwrap_or_else(|| select_pane(&mut shell));
+    if !list_first || link_without_pane {
+        none(shell.text(1, agent_event(selection, "w1", "live-session", None)));
+    }
+    none(observe(&mut shell, route));
     assert_eq!(shown(&shell).status, Status::Editable);
     (shell, selection, value)
 }
@@ -108,11 +135,30 @@ fn verify(req: &Request<HttpRequest>, method: &str, suffix: &str, body: &Value) 
 }
 
 #[test]
+fn opening_an_unchanged_review_issues_one_list_get_and_one_document_get() {
+    for route in [
+        direct("peer", ID),
+        Demand::Lead(key("peer", "w1")),
+        Demand::Review {
+            host: "peer".into(),
+            id: ID.into(),
+            pane: None,
+        },
+    ] {
+        for list_first in [true, false] {
+            open_route(1, route.clone(), list_first);
+        }
+    }
+}
+
+#[test]
 fn host_confirmation_orders_automatic_and_explicit_targets_and_dismisses_only_one() {
     let mut s = portal(&json!([item("local", "w1", "review", ID, 1)]), &agents());
     let lead = Demand::Lead(key("peer", "w1"));
     let request = get(observe(&mut s, lead), "/api/hosts/peer/reviews");
     assert!(s.core.view().review.is_none());
+    let selection = select(&mut s, &key("peer", "w1"));
+    none(s.text(1, agent_event(selection, "w1", "native", None)));
     let rows = list(&[row("new", 1), row(ID, 1)]);
     let request = get(
         answer(&mut s, request, &rows),
@@ -224,12 +270,14 @@ fn revision_and_live_session_retire_the_read_editor_and_general_permit() {
         },
     ));
     let publication = inbox(&json!([item("peer", "w1", "review", ID, 2)]));
-    let (r, mut late) = split(s.text(1, publication), PATH);
+    let (mut late_list, mut late) = split(s.text(1, publication), PATH);
     assert_eq!(shown(&s).status, Status::Stale);
     none(act_at(&mut s, old, approve()));
-    let fresh = get(answer(&mut s, r, &list(&[row(ID, 2)])), PATH);
+    let (r, fresh) = split(s.refresh("new credential"), PATH);
+    none(s.answer(&mut late_list, reply(401, b"retired")));
+    none(answer(&mut s, r, &list(&[row(ID, 2)])));
     let mut d = doc(ID, 2);
-    answer(&mut s, fresh, &d);
+    none(answer(&mut s, fresh, &d));
     let replacement = begin(&mut s);
     assert_ne!(editor, replacement);
     none(answer(&mut s, upload, &json!({"path":"/store/old.jpg"})));
@@ -444,7 +492,9 @@ fn images_belong_to_one_editor_quote_appends_only_to_the_selected_draft() {
         generation: draft.generation,
         text: "Existing".into(),
     }));
+    assert!(shown(&s).actions.contains(&Actions::Quote));
     none(act(&mut s, Intent::Quote { editor }));
+    assert!(shown(&s).editor.is_none());
     assert_eq!(
         s.core.view().message_draft.unwrap().text,
         "Existing\n\n> A passage.\n> A second line.\n(plan lines 2–3)"
@@ -452,4 +502,60 @@ fn images_belong_to_one_editor_quote_appends_only_to_the_selected_draft() {
     assert!(shown(&s).notes.is_empty());
     assert!(shown(&s).images.is_empty());
     assert!(shown(&s).actions.contains(&Actions::Annotate));
+}
+
+#[test]
+fn a_quote_keeps_the_note_when_the_review_agents_draft_is_unwritable() {
+    use dogsled_contract::live::{ConversationCursor, ConversationUpdate};
+
+    let (mut shell, selection, _) = open(1);
+    let editor = begin(&mut shell);
+    none(act(
+        &mut shell,
+        Intent::Comment {
+            editor,
+            text: "Keep me".into(),
+        },
+    ));
+    let note = shown(&shell).editor.unwrap();
+    let board = |revision, reachable| {
+        let mut snapshot = test_shell::snapshot("serve", revision);
+        let peer = &mut snapshot.board.as_mut().unwrap().hosts[0];
+        peer.label = "peer".into();
+        peer.reachable = reachable;
+        snapshot.agents = Some(serde_json::from_value(agents()).unwrap());
+        test_shell::portal_snapshot(snapshot)
+    };
+    none(shell.text(1, board(2, false)));
+    assert_eq!(shown(&shell).status, Status::Stale);
+    assert!(!shown(&shell).actions.contains(&Actions::Quote));
+    none(act(&mut shell, Intent::Quote { editor }));
+    assert_eq!(shown(&shell).editor.as_ref(), Some(&note));
+
+    let (list_get, doc_get) = split(shell.text(1, board(3, true)), PATH);
+    none(answer(&mut shell, list_get, &list(&[row(ID, 1)])));
+    none(answer(&mut shell, doc_get, &doc(ID, 1)));
+    assert!(shown(&shell).actions.contains(&Actions::Quote));
+
+    // The conversation has already switched occupants; the agent detail has not.
+    none(shell.text(
+        1,
+        test_shell::conversation(
+            selection,
+            ConversationUpdate::Reset {
+                session: "replacement".into(),
+                cursor: ConversationCursor {
+                    token: "next".into(),
+                    revision: 1,
+                },
+                truncated: false,
+                turns: vec![],
+            },
+        ),
+    ));
+    assert_eq!(shown(&shell).status, Status::Editable);
+    assert!(!shown(&shell).actions.contains(&Actions::Quote));
+    none(act(&mut shell, Intent::Quote { editor }));
+    assert_eq!(shown(&shell).editor, Some(note));
+    assert!(shell.core.view().message_draft.unwrap().text.is_empty());
 }

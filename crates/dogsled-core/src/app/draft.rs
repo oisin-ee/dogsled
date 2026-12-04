@@ -59,20 +59,21 @@ pub(super) fn view(model: &Model) -> Option<MessageDraft> {
     })
 }
 
+pub(super) fn writable_key<'a>(model: &'a Model, target: &AgentKey) -> Option<&'a Key> {
+    model
+        .thread
+        .key()
+        .filter(|key| key.target == *target && thread::healthy(model, key))
+}
+
 pub(super) fn edit(
     model: &mut Model,
     target: &AgentKey,
     generation: u64,
     text: String,
 ) -> Command<Effect, Event> {
-    let Some(key) = model
-        .thread
-        .key()
-        .filter(|key| {
-            key.target == *target
-                && model.thread.generation() == generation
-                && thread::healthy(model, key)
-        })
+    let Some(key) = writable_key(model, target)
+        .filter(|_| model.thread.generation() == generation)
         .cloned()
     else {
         return Command::done();
@@ -83,14 +84,9 @@ pub(super) fn edit(
     render()
 }
 
-pub(super) fn append(model: &mut Model, target: AgentKey, quote: &str) {
-    let Some(key) = model
-        .thread
-        .key()
-        .filter(|key| key.target == target && thread::healthy(model, key))
-        .cloned()
-    else {
-        return;
+pub(super) fn append(model: &mut Model, target: AgentKey, quote: &str) -> bool {
+    let Some(key) = writable_key(model, &target).cloned() else {
+        return false;
     };
     let draft = model.drafts.entry(key).or_default();
     if !draft.text.is_empty() {
@@ -98,4 +94,5 @@ pub(super) fn append(model: &mut Model, target: AgentKey, quote: &str) {
     }
     draft.text.push_str(quote);
     draft.changed();
+    true
 }
