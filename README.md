@@ -932,6 +932,7 @@ Plugin commands end with `|| true`. Pi also leaves the prompt unchanged if the b
 ### Tools
 
 `dogsled mcp` serves the dogsled commands as MCP tools over stdio: `status`, `spawn`, `run`, `send`, `inbox`, `read`, `close`, `drop`, `end_turn`, `decide`, `stop`, `cancel`, and `place`.
+After an update, the next tool call uses the new build without reconnecting the harness.
 Tools share the CLI action code. `spawn` and `run` return the request ID as `id`, plus a ticket when queued.
 On the issuing host, use either address with `read`, `send`, `transfer_send`, `close`, `drop`, and `cancel`. No `host` argument is necessary.
 Each command still requires the correct target type and state. For example, `send` requires an open agent, and `drop` requires a closed child with a retained branch.

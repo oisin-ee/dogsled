@@ -391,7 +391,10 @@ pub enum Command {
         host: Option<String>,
     },
     /// Serve the dogsled tools to a harness over MCP on stdio.
-    Mcp,
+    Mcp {
+        #[arg(long, hide = true)]
+        worker: bool,
+    },
     /// Read an unreachable host again now, without waiting out its backoff.
     Retry {
         host: String,
