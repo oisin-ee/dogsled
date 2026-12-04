@@ -341,6 +341,38 @@ crate::endpoint!(
     (),
     PromptBody,
     (),
-    NoError,
+    BlockedNonReply,
     success: 202
+);
+
+/// The blocked terminal refused an ordinary message. Only Needs you sends a reply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockedNonReply;
+
+impl EndpointError for BlockedNonReply {
+    fn status(&self) -> u16 {
+        409
+    }
+    fn tag(&self) -> &'static str {
+        "BlockedNonReply"
+    }
+    fn body(&self) -> Result<serde_json::Value, serde_json::Error> {
+        serde_json::to_value(self)
+    }
+    fn decode(_: u16, _: &str, _: serde_json::Value) -> Option<Result<Self, DecodeFailure>> {
+        None
+    }
+}
+
+crate::endpoint!(FocusAgent, Post, "/api/agents/{host}/{pane}/focus", AgentPath, (), (), (), NoError, success: 202);
+crate::endpoint!(CloseAgent, Post, "/api/agents/{host}/{pane}/close", AgentPath, (), (), (), NoError, success: 202);
+crate::endpoint!(
+    GetAgentFiles,
+    Get,
+    "/api/agents/{host}/{pane}/files",
+    AgentPath,
+    (),
+    (),
+    crate::files::FilesState,
+    NoError
 );

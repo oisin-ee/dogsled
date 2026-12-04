@@ -232,6 +232,7 @@ fn clear(model: &mut Model) -> Command<Effect, Event> {
     inbox::clear(&mut model.inbox);
     super::review::clear(&mut model.review);
     model.drafts.clear();
+    model.thread.clear();
     home::project(model);
     command
 }

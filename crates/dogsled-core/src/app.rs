@@ -26,6 +26,7 @@ pub mod inbox;
 mod media;
 pub mod review;
 mod session;
+pub mod thread;
 
 pub use draft::MessageDraft;
 pub use session::{Credentials, Entrance};
@@ -77,6 +78,8 @@ pub enum Event {
         generation: u64,
         text: String,
     },
+
+    Thread(thread::Event),
 
     // Slices: each adds `X(x::Event)` here, after its `mod x;` below.
     #[serde(skip)]
@@ -207,6 +210,7 @@ pub struct ViewModel {
     pub review: Option<review::ReviewView>,
     pub review_list_error: Option<review::ListError>,
     pub message_draft: Option<MessageDraft>,
+    pub thread: Option<thread::ThreadView>,
 }
 
 /// Private state. Slices read `session` and `live`; neither leaves the core.
@@ -219,6 +223,7 @@ pub struct Model {
     pub(crate) inbox: inbox::Inbox,
     pub(crate) review: review::State,
     drafts: draft::Drafts,
+    pub(crate) thread: thread::State,
 }
 
 #[derive(Default)]
@@ -233,7 +238,9 @@ impl App for Dogsled {
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
         // The shell's one clock also ages the shown form.
         let clock = match &event {
-            Event::Home(home::Event::Clock { now_ms }) => inbox::clock(model, *now_ms),
+            Event::Home(home::Event::Clock { now_ms }) => {
+                inbox::clock(model, *now_ms).and(thread::clock(model, *now_ms))
+            }
             _ => Command::done(),
         };
         let command = match event {
@@ -250,6 +257,7 @@ impl App for Dogsled {
             Event::Recover(recovery) => session::recover(model, recovery),
             Event::Home(event) => home::update(event, model),
             Event::Inbox(event) => inbox::update(event, model),
+            Event::Thread(event) => thread::update(model, event),
             Event::Review(event) => review::update(event, model),
             Event::EditMessageDraft {
                 target,
@@ -269,6 +277,7 @@ impl App for Dogsled {
             .and(inbox::sync_reads(model))
             .and(review::sync(model))
             .and(inbox::sync(model))
+            .and(thread::sync(model))
     }
 
     fn view(&self, model: &Model) -> ViewModel {
@@ -288,8 +297,90 @@ impl App for Dogsled {
             review: review::view(model),
             review_list_error: review::list_error(model),
             message_draft: draft::view(model),
+            thread: thread::view(model),
         }
     }
+}
+
+pub(crate) fn inventory<'a>(
+    model: &'a Model,
+    target: &AgentKey,
+) -> Option<&'a dogsled_contract::agents::AgentView> {
+    model
+        .live
+        .publications
+        .agents
+        .iter()
+        .flatten()
+        .find(|agent| agent.host == target.host && agent.pane == target.pane)
+}
+
+fn selected(model: &Model, target: &AgentKey) -> bool {
+    model
+        .live
+        .selection()
+        .is_some_and(|address| address.host == target.host && address.pane == target.pane)
+}
+
+/// The selected agent's newest event, if the selection is `target`.
+pub(crate) fn selected_event<'a>(
+    model: &'a Model,
+    target: &AgentKey,
+) -> Option<&'a dogsled_contract::agents::AgentEvent> {
+    match &model.live.selection.agent {
+        Some(Ok(event)) if selected(model, target) && event.pane == target.pane => Some(event),
+        _ => None,
+    }
+}
+
+/// The detail session that the selection holds for `target`, available or not. Unknown is
+/// `None`.
+pub(crate) fn selected_detail<'a>(
+    model: &'a Model,
+    target: &AgentKey,
+) -> Option<&'a dogsled_contract::agents::DetailSession> {
+    model
+        .live
+        .selection
+        .session
+        .as_ref()
+        .filter(|_| selected(model, target))
+}
+
+/// The detail session of `target`, if it is selected and its session is known.
+pub(crate) fn selected_session<'a>(model: &'a Model, target: &AgentKey) -> Option<&'a str> {
+    match selected_detail(model, target) {
+        Some(dogsled_contract::agents::DetailSession::Available(session)) => Some(session),
+        _ => None,
+    }
+}
+
+/// The current detail session of `target`, which alone authorizes a write: `target` is
+/// selected, its newest event names an available session, and the selection holds that same
+/// session (`web/src/agent_view.rs:747–761`). An unavailable session authorizes nothing.
+pub(crate) fn detail_session<'a>(model: &'a Model, target: &AgentKey) -> Option<&'a str> {
+    let dogsled_contract::agents::DetailSession::Available(session) =
+        &selected_event(model, target)?.session
+    else {
+        return None;
+    };
+    (selected_session(model, target) == Some(session.as_str())).then_some(session.as_str())
+}
+
+pub(crate) fn reachable(model: &Model, host: &str) -> bool {
+    model
+        .live
+        .publications
+        .board()
+        .is_some_and(|board| board.hosts.iter().any(|h| h.label == host && h.reachable))
+}
+
+/// The portal shows the admitted identity, and its portal and inventory are current.
+pub(crate) fn admitted(model: &Model) -> bool {
+    let lanes = &model.live.publications.lanes;
+    model.session.entrance == Entrance::Portal
+        && lanes.portal == live::Freshness::Current
+        && lanes.agents == live::Freshness::Current
 }
 
 /// Show the newest board, from the first read or a later publication.
