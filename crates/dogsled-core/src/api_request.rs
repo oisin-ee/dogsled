@@ -124,6 +124,17 @@ impl StatusDeclared for endpoints::BlockedNonReply {
     }
 }
 
+impl StatusDeclared for endpoints::LeadStartError {
+    fn from_status(status: u16) -> Option<Self> {
+        (status == 409).then_some(Self::LeadKeyConflict(endpoints::LeadKeyConflict {}))
+    }
+}
+impl StatusDeclared for endpoints::RecordedDropError {
+    fn from_status(status: u16) -> Option<Self> {
+        (status == 409).then_some(Self::BranchDropRefused(endpoints::BranchDropRefused {}))
+    }
+}
+
 impl StatusDeclared for endpoints::QuestionClosed {
     fn from_status(status: u16) -> Option<Self> {
         Self::from_status(status)
@@ -159,6 +170,8 @@ where
 pub(crate) enum Body<'a, B> {
     Json(&'a B),
     Raw(&'a [u8]),
+    /// One immutable opening message and its service idempotency key.
+    Keyed(&'a B, &'a str),
 }
 
 pub(crate) fn portal_request<E, Ef, Ev>(
@@ -286,6 +299,9 @@ where
             request = request.query(query)?;
         }
         match body {
+            Body::Keyed(body, key) => {
+                request = request.header("Idempotency-Key", key).body_json(body)?;
+            }
             Body::Raw(bytes) => request = request.body_bytes(bytes),
             Body::Json(body) if !serde_json::to_value(body)?.is_null() => {
                 request = request.body_json(body)?
