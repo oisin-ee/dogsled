@@ -9,7 +9,7 @@
 use std::{cell::RefCell, rc::Rc};
 
 use dioxus::prelude::*;
-use dioxus_icons::lucide::{ArrowUp, ChevronLeft, Paperclip, Plus, Square, X};
+use dioxus_icons::lucide::{ChevronLeft, Plus, Square, X};
 use dioxus_primitives::scroll_area::ScrollDirection;
 
 use dogsled_core::app::{
@@ -22,12 +22,12 @@ use crate::components::button::{Button, ButtonVariant};
 use crate::components::scroll_area::ScrollArea;
 use crate::components::sidebar::{Sidebar, SidebarCollapsible, SidebarProvider};
 use crate::components::tabs::{TabContent, TabList, TabTrigger, Tabs};
-use crate::components::textarea::Textarea;
 use crate::home::{
-    Decisions, FleetSwitch, FleetTally, HomeDecisions, LiveNotice, Version, hosts::HostMeters,
-    leads::Leads, needs::NeedsYou, use_screen,
+    Decisions, FleetTally, HomeDecisions, LiveNotice, Version, hosts::HostMeters, leads::Leads,
+    needs::NeedsYou, use_screen,
 };
 use crate::inbox::{self, Aside, show_conversation};
+use crate::lead::switches::Autonomy;
 use crate::menus::{BarControls, HostsSheet, ThreadMenu, ThreadMenuButton, use_overlays_provider};
 use crate::routes::{LeadTab, Route};
 
@@ -108,7 +108,7 @@ pub fn Frame() -> Element {
     let screen = use_screen();
     let mut open_host = screen.open_host;
     // The route's inbox detail and selection, reported while the frame stays mounted.
-    inbox::use_detail(route.clone());
+    inbox::use_detail(route.clone(), width() < WIDE);
     crate::thread::use_closed_route();
     crate::thread::use_visibility(route.clone(), width() >= WIDE);
     crate::team::use_visibility(route.clone(), width() >= WIDE);
@@ -128,6 +128,7 @@ pub fn Frame() -> Element {
     let (view, tab, lead) = shown(&route);
     let phone = width() < PHONE;
     // A wide window shows the list beside every screen; a phone shows it on Home only.
+    crate::lead::use_visibility(route.clone(), phone, overlays);
     let list_visible = !phone || view == "home";
     use_effect(use_reactive!(|list_visible| {
         let detail_host = open_host();
@@ -154,7 +155,10 @@ pub fn Frame() -> Element {
                 }
                 div { class: "console-actions",
                     Button { class: "console-new", variant: ButtonVariant::Secondary, r#type: "button", aria_pressed: new,
-                        onclick: move |_| { navigator.push(Route::New {}); },
+                        onclick: move |_| {
+                            if new { document::eval("document.getElementById('launch-message')?.focus()"); }
+                            else { navigator.push(Route::New {}); }
+                        },
                         Plus { size: 16, "aria-hidden": "true" }
                         "New"
                     }
@@ -162,7 +166,7 @@ pub fn Frame() -> Element {
                         onclick: move |_| { navigator.push(Route::Metrics {}); },
                         "Metrics"
                     }
-                    FleetSwitch { id: "fleet-autonomy" }
+                    if !phone { Autonomy { id: "fleet-autonomy" } }
                 }
                 FleetTally {}
                 LiveNotice {}
@@ -226,37 +230,6 @@ fn HomeListView(phone: bool) -> Element {
     }
 }
 
-/// Unbound launch input; S6 owns launch and its controls.
-#[component]
-fn NewComposer(focus: bool) -> Element {
-    rsx! {
-        form { class: "console-composer message-composer", aria_label: "Message composer",
-            onsubmit: move |event| event.prevent_default(),
-            div { class: "composer-field",
-                Textarea { name: "message", aria_label: "Message", placeholder: "Send a message or start a task…", rows: "1",
-                    onmounted: move |event: MountedEvent| {
-                        if focus {
-                            spawn(async move {
-                                let _ = event.set_focus(true).await;
-                            });
-                        }
-                    },
-                }
-            }
-            div { class: "composer-toolbar",
-                Button { class: "icon-button attach-button", variant: ButtonVariant::Ghost, r#type: "button",
-                    aria_label: "Attach images", title: "Attach images", disabled: true,
-                    Paperclip { size: 16, "aria-hidden": "true" }
-                }
-                Button { class: "icon-button send-button", r#type: "button", aria_label: "Send message", title: "Send message",
-                    disabled: true,
-                    ArrowUp { size: 16, "aria-hidden": "true" }
-                }
-            }
-        }
-    }
-}
-
 /// The phone's way back to Home. The wide frame keeps the list beside every screen.
 #[component]
 pub(crate) fn BackLink(to: Route, label: &'static str) -> Element {
@@ -280,9 +253,10 @@ pub fn HomeView(#[props(default)] focus: bool) -> Element {
                 h1 { class: "new-lead-title", "New conversation" }
                 p { class: "new-lead-lede", "Describe the task. Choose a host or let Dogsled pick one." }
                 div { class: "new-lead-composer", "data-frame-footer": "true",
-                    NewComposer { focus }
+                    crate::lead::composer::Launch { focus, phone }
                 }
                 if !phone {
+                    crate::lead::composer::CatchUp {}
                     HomeDecisions {}
                 }
             }
@@ -300,6 +274,7 @@ fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<Aside>) -> E
         host: host.clone(),
         pane: pane.clone(),
     };
+    let phone = use_context::<ConsoleWidth>().0() < PHONE;
     let owner = screen
         .team
         .owner
@@ -332,6 +307,9 @@ fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<Aside>) -> E
             div { class: "lead-heading",
                 h1 { title: "{title}", "{title}" }
                 p { class: "lead-meta",
+                    if !phone && let Some(state) = header.as_ref().and_then(|h| h.state.as_ref()) {
+                        span { "{state}" }
+                    }
                     if let Some(o) = &owner {
                         span { "Worker of "
                             if let Some(to) = back { Link { to, "{o.title.as_deref().unwrap_or(&o.lead_id)}" } }
@@ -341,8 +319,11 @@ fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<Aside>) -> E
                     if let Some(h) = &header {
                         if let Some(harness) = &h.harness { span { "{harness}" } }
                         if let Some(branch) = &h.branch { code { "{branch}" } }
-                        if let Some(model) = &h.model { span { "{model}" } }
+                        if !matches!(h.harness.as_deref(), Some("claude" | "codex")) && let Some(model) = &h.model { span { "{model}" } }
                     }
+                }
+                if header.as_ref().is_some_and(|h| matches!(h.harness.as_deref(), Some("claude" | "codex"))) {
+                    crate::lead::picker::RecordedModel { target: target.clone() }
                 }
             }
             if tabs {
@@ -354,7 +335,7 @@ fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<Aside>) -> E
                     }
                 }
             }
-            crate::thread::Autonomy { id: "agent-autonomy", cause: header.as_ref().and_then(|h| h.autonomy.clone()) }
+            if !phone { Autonomy { id: "agent-autonomy", target: target.clone() } }
             div { class: "lead-actions",
                 if let Some(aside) = aside.clone() {
                     Button { class: "icon-button", variant: ButtonVariant::Ghost, r#type: "button",
@@ -379,7 +360,7 @@ fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<Aside>) -> E
             }
             ThreadMenuButton {}
         }
-        ThreadMenu { title: title.to_owned(), host: machine.to_owned(), header: header.clone(), generation, conversation: aside }
+        ThreadMenu { target, title: title.to_owned(), host: machine.to_owned(), header: header.clone(), generation, conversation: aside }
     }
 }
 
@@ -400,7 +381,7 @@ fn tab_name(tab: LeadTab, h: Option<&Header>) -> String {
 fn ChatSlot(target: AgentKey, pending: bool, question: Option<String>) -> Element {
     rsx! {
         if pending {
-            div { class: "lead-chat", "data-question": question, inbox::Detail {} }
+            div { class: "lead-chat", "data-question": question, inbox::Detail { target, linked: question.clone() } }
         } else {
             crate::thread::timeline::Chat { key: "{target.host}:{target.pane}", target }
         }
@@ -445,8 +426,11 @@ pub fn LeadView(
         return rsx! { crate::review::ReviewScreen { host, pane, id, recorded: false } };
     }
     let pending = inbox::takes_chat(view, &target, question.is_some());
+    let can_set_aside = view
+        .and_then(|v| inbox::shown(v, &target, question.as_deref()))
+        .is_some();
     drop(detail);
-    let aside = (pending && !pane.is_empty()).then(|| Aside {
+    let aside = (pending && can_set_aside && !pane.is_empty()).then(|| Aside {
         target: target.clone(),
         linked: question.clone(),
     });
@@ -521,17 +505,10 @@ pub fn LeadView(
     }
 }
 
-/// The Metrics screen. Its report comes with the metrics unit.
+/// The Metrics screen uses only the core's report for the visible query.
 #[component]
 pub fn MetricsView() -> Element {
-    rsx! {
-        section { class: "metrics-page", aria_label: "Metrics",
-            header { class: "lead-header metrics-header",
-                BackLink { to: Route::home(), label: "Back to Home" }
-                h1 { "Metrics" }
-            }
-        }
-    }
+    rsx! { crate::lead::metrics::Metrics {} }
 }
 
 /// An address that no route has.

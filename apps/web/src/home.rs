@@ -11,18 +11,18 @@ use dogsled_core::{
     app::{
         Event,
         home::{
-            Bar, DecisionCard, Ending, HomeList, HomeView, HostDetails, HostMeter, LiveStatus, Pip,
-            Reply, Unread,
+            Bar, DecisionCard, Ending, HomeList, HomeView, HostDetails, HostMeter, LegacyLookup,
+            LiveStatus, Pip, Reply, Unread,
         },
     },
     live::{LiveConnection, LiveView},
     region::{RequestError, ViewError},
 };
 
+use crate::LeadRegions;
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::item::{Item, ItemContent, ItemTitle, ItemVariant};
-use crate::components::switch::Switch;
 
 pub mod hosts;
 pub mod leads;
@@ -36,6 +36,7 @@ pub struct HomeRegions {
     pub bar: Signal<Option<Bar>>,
     pub hosts: Signal<Vec<HostMeter>>,
     pub list: Signal<Option<HomeList>>,
+    pub legacy_lookup: Signal<Option<LegacyLookup>>,
     pub details: Signal<Option<HostDetails>>,
     pub live: Signal<LiveView>,
 }
@@ -47,6 +48,7 @@ impl HomeRegions {
             bar: Signal::new(None),
             hosts: Signal::new(Vec::new()),
             list: Signal::new(None),
+            legacy_lookup: Signal::new(None),
             details: Signal::new(None),
             live: Signal::new(LiveView::default()),
         }
@@ -54,10 +56,17 @@ impl HomeRegions {
 
     /// Copies the sections of one view that changed.
     pub fn update(mut self, home: Option<HomeView>, live: LiveView) {
-        let (bar, hosts, list, details) = match home {
-            Some(home) => (Some(home.bar), home.hosts, home.list, home.host_details),
-            None => (None, Vec::new(), None, None),
+        let (bar, hosts, list, details, lookup) = match home {
+            Some(home) => (
+                Some(home.bar),
+                home.hosts,
+                home.list,
+                home.host_details,
+                home.legacy_lookup,
+            ),
+            None => (None, Vec::new(), None, None, None),
         };
+        set(&mut self.legacy_lookup, lookup);
         set(&mut self.bar, bar);
         set(&mut self.hosts, hosts);
         set(&mut self.list, list);
@@ -88,6 +97,7 @@ pub struct Screen {
     pub review: crate::ReviewRegions,
     pub thread: crate::ThreadRegions,
     pub team: crate::TeamRegions,
+    pub lead: LeadRegions,
     /// The host whose details are open, by its meter ID: a meter's popover or the Hosts
     /// sheet. The frame reports it to the core with `Observe`.
     pub open_host: Signal<Option<String>>,
@@ -104,6 +114,7 @@ impl Screen {
         review: crate::ReviewRegions,
         thread: crate::ThreadRegions,
         team: crate::TeamRegions,
+        lead: LeadRegions,
         send: Callback<Event>,
     ) -> Self {
         Self {
@@ -112,6 +123,7 @@ impl Screen {
             review,
             thread,
             team,
+            lead,
             open_host: Signal::new(None),
             link_error: Signal::new(None),
             send,
@@ -195,35 +207,6 @@ pub fn FleetTally() -> Element {
     let screen = use_screen();
     let bar = screen.regions.bar.read().clone();
     rsx! { Tally { bar } }
-}
-
-/// The fleet switch, read-only: its known position, and the hosts whose release has no
-/// autonomy (`web/src/decisions.rs`). Switching it comes with the fleet unit.
-#[component]
-pub fn FleetSwitch(id: &'static str) -> Element {
-    let screen = use_screen();
-    let fleet = screen
-        .regions
-        .bar
-        .read()
-        .as_ref()
-        .and_then(|bar| bar.fleet.clone());
-    let on = fleet.as_ref().is_some_and(|fleet| fleet.on);
-    let hosts = fleet
-        .map(|fleet| fleet.unsupported.join(", "))
-        .unwrap_or_default();
-    rsx! {
-        div { class: "autonomy-switch",
-            Switch { id, checked: Some(on), disabled: true }
-            label { r#for: id, "Autonomous" }
-            if !hosts.is_empty() {
-                span { class: "autonomy-note", "data-part": "autonomy-unsupported",
-                    title: "These hosts run a release without autonomy. Their agents still ask you.",
-                    "not on {hosts}"
-                }
-            }
-        }
-    }
 }
 
 /// The live status of the bar: an ended or parked stream with the core's copy and its

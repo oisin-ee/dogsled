@@ -10,7 +10,7 @@ use dogsled_core::{
         Event,
         inbox::{
             AttachmentView, ContentView, Event as InboxEvent, FieldInput, FieldView, FormView,
-            MediaPlacement, OptionView, QuestionKey, Weight,
+            MediaPlacement, OptionView, QuestionKey, QuestionStatus, Weight,
         },
     },
     region::Submission,
@@ -42,7 +42,12 @@ pub(crate) fn failure_text(state: &Submission) -> Option<String> {
 }
 
 #[component]
-pub fn QuestionForm(form: FormView, attachments: Vec<AttachmentView>, generation: u64) -> Element {
+pub fn QuestionForm(
+    form: FormView,
+    attachments: Vec<AttachmentView>,
+    status: QuestionStatus,
+    generation: u64,
+) -> Element {
     let screen = use_screen();
     let question = form.question.clone();
     let busy = form.write == Submission::Pending;
@@ -51,10 +56,6 @@ pub fn QuestionForm(form: FormView, attachments: Vec<AttachmentView>, generation
     let reject_key = question.clone();
     let reason_key = question.clone();
     let error = failure_text(&form.write);
-    let read_error = form
-        .read_error
-        .as_ref()
-        .map(|error| error_view(error).clone());
     let form_id = format!("{}-{}", question.host, question.id);
     rsx! {
         form { class: "question-form", "data-question": "{question.id}",
@@ -102,8 +103,10 @@ pub fn QuestionForm(form: FormView, attachments: Vec<AttachmentView>, generation
             }
             footer { class: "question-decision", "data-frame-footer": "true",
                 if let Some(message) = error { Alert { "{message}" } }
-                if let Some(view) = read_error {
-                    Alert { "{view.title}" if let Some(description) = view.description { " {description}" } }
+                match status {
+                    QuestionStatus::Failed(error) => rsx! { super::ReadFailure { error, generation } },
+                    QuestionStatus::Delayed(note) => rsx! { Status { "{note}" } },
+                    _ => rsx! {},
                 }
                 if let Some(stale) = form.stale.clone() { p { "{stale}" } }
                 div { class: "question-decision-controls",

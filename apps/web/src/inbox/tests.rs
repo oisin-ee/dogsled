@@ -26,6 +26,11 @@ type Sent = Rc<RefCell<Vec<Event>>>;
 /// Renders the detail of `view` under the admitted root's context, and records what it
 /// sends to the core.
 fn render(view: InboxView) -> (Tree, Sent) {
+    let (_, tree, sent) = mounted(view);
+    (tree, sent)
+}
+
+fn mounted(view: InboxView) -> (VirtualDom, Tree, Sent) {
     #[derive(Props, Clone)]
     struct RootProps {
         view: InboxView,
@@ -51,10 +56,11 @@ fn render(view: InboxView) -> (Tree, Sent) {
                 crate::ReviewRegions::new(),
                 crate::ThreadRegions::new(),
                 crate::TeamRegions::new(),
+                crate::LeadRegions::default(),
                 Callback::new(move |event| sent.borrow_mut().push(event)),
             )
         });
-        rsx! { super::Detail {} }
+        rsx! { super::Detail { target: agent(), linked: None } }
     }
     let sent = Sent::default();
     let mut dom = VirtualDom::new_with_props(
@@ -66,7 +72,7 @@ fn render(view: InboxView) -> (Tree, Sent) {
     );
     let mut tree = Tree::new();
     dom.rebuild(&mut tree);
-    (tree, sent)
+    (dom, tree, sent)
 }
 
 fn agent() -> AgentKey {
@@ -147,7 +153,6 @@ fn form(writable: bool) -> FormView {
         writable,
         stale: (!writable)
             .then(|| "Last known question. Answers are disabled until it is confirmed.".into()),
-        read_error: None,
     }
 }
 
@@ -155,6 +160,9 @@ fn question_view(form: FormView) -> InboxView {
     InboxView {
         generation: 7,
         question: Some(QuestionDetail {
+            host: form.question.host.clone(),
+            pane: Some(form.pane.clone()),
+            id: None,
             status: QuestionStatus::Ready,
             form: Some(form),
         }),
@@ -226,6 +234,85 @@ fn a_stale_form_stays_readable_and_answers_nothing() {
 }
 
 #[test]
+fn read_recovery_auto_route_and_retained_form_share_one_retry() {
+    use dogsled_core::region::{RequestError, ViewError};
+    let failed = QuestionStatus::Failed(RequestError::Offline {
+        view: ViewError {
+            title: "Could not load the question list".into(),
+            description: None,
+            actions: vec![],
+        },
+    });
+    let mut stale = form(false);
+    stale.reason = "my draft".into();
+    let mut view = question_view(stale.clone());
+    let detail = view.question.as_mut().unwrap();
+    detail.form = None;
+    detail.status = failed;
+    let target = agent();
+    assert_eq!(
+        demand(
+            &Route::Lead {
+                host: target.host.clone(),
+                pane: target.pane.clone()
+            },
+            &[]
+        ),
+        Demand::Lead(target.clone())
+    );
+    assert!(super::takes_chat(Some(&view), &target, false));
+    assert_eq!(
+        super::shown(&view, &target, None),
+        None,
+        "no form to set aside"
+    );
+    assert!(!super::takes_chat(
+        Some(&view),
+        &AgentKey {
+            pane: "other".into(),
+            ..target
+        },
+        false
+    ));
+    let (mut dom, mut tree, sent) = mounted(view.clone());
+    assert!(!disabled(&tree, button(&tree, "Try again")));
+    assert!(tree.tagged(0, "form").is_empty());
+
+    let publish = |dom: &mut VirtualDom, tree: &mut Tree, view: InboxView| {
+        dom.in_scope(ScopeId::APP, || {
+            consume_context::<Screen>()
+                .inbox
+                .update(Some(view), Some(agent()))
+        });
+        dom.render_immediate(tree);
+    };
+    view.question.as_mut().unwrap().form = Some(stale);
+    publish(&mut dom, &mut tree, view.clone());
+    let form_node = tree.tagged(0, "form")[0];
+    assert_eq!(tree.text(0).matches("Try again").count(), 1);
+    assert!(tree.text(0).contains("Answers are disabled"));
+    assert!(disabled(&tree, button(&tree, "Send answers")));
+    let detail = view.question.as_mut().unwrap();
+    detail.status = QuestionStatus::Ready;
+    let form = detail.form.as_mut().unwrap();
+    form.writable = true;
+    form.stale = None;
+    publish(&mut dom, &mut tree, view);
+    assert_eq!(tree.tagged(0, "form"), [form_node], "no remount");
+    assert!(!tree.text(0).contains("Try again"));
+    assert!(!disabled(&tree, button(&tree, "Send answers")));
+    assert!(
+        tree.tagged(0, "textarea")
+            .iter()
+            .any(|id| tree.attribute(*id, "value") == Some("my draft"))
+    );
+    assert!(!sent.borrow().iter().any(|event| matches!(
+        event,
+        Event::Inbox(dogsled_core::app::inbox::Event::Submit { .. })
+    )));
+}
+
+#[test]
 fn question_markdown_escapes_html_and_refuses_unsafe_links() {
     let html = crate::markdown::render(
         "<script>alert(1)</script>\n\n[a](javascript:alert(1)) [b](https://example.com) ![i](data:text/html,x)",
@@ -248,6 +335,7 @@ fn a_prompt_shows_its_screen_its_keys_and_a_reply_dock() {
             title: "Proceed?".into(),
             screen: Some("Do you want to proceed?".into()),
             screen_note: None,
+            screen_refresh: dogsled_core::region::Refresh::Idle,
             keys: vec![
                 PanelKey {
                     key: "y".into(),
@@ -293,6 +381,59 @@ fn a_prompt_shows_its_screen_its_keys_and_a_reply_dock() {
 }
 
 #[test]
+fn a_new_request_opens_chat_on_a_narrow_panel_without_reopening_a_dismissed_request() {
+    let panel = |tab| Route::lead(agent().host, agent().pane, tab);
+    let mut dom = VirtualDom::new(|| {
+        let inbox = use_context_provider(InboxRegions::new);
+        let mut route = use_context_provider(|| {
+            Signal::new(Route::lead(agent().host, agent().pane, LeadTab::Todos))
+        });
+        super::use_request_arrival(inbox, route(), true, move |chat| route.set(chat));
+        rsx! { "{route}" }
+    });
+    let mut tree = Tree::new();
+    dom.rebuild(&mut tree);
+    let (mut inbox, mut route) = dom.in_scope(ScopeId::APP, || {
+        (
+            consume_context::<InboxRegions>(),
+            consume_context::<Signal<Route>>(),
+        )
+    });
+    let publish = move |dom: &mut VirtualDom, tree: &mut Tree, form: FormView| {
+        dom.in_scope(ScopeId::APP, || {
+            inbox.update(Some(question_view(form)), Some(agent()))
+        });
+        dom.render_immediate(tree);
+    };
+    let mut other = form(true);
+    other.question.host = "local".into();
+    publish(&mut dom, &mut tree, other);
+    assert_eq!(route(), panel(LeadTab::Todos));
+    publish(&mut dom, &mut tree, form(true));
+    assert_eq!(route(), panel(LeadTab::Chat));
+    dom.in_scope(ScopeId::APP, || route.set(panel(LeadTab::Files)));
+    publish(&mut dom, &mut tree, form(false));
+    assert_eq!(
+        route(),
+        panel(LeadTab::Files),
+        "same request, changed detail"
+    );
+    dom.in_scope(ScopeId::APP, || {
+        inbox
+            .instead
+            .set(vec![(agent(), PendingRef::Question("q1".into()))]);
+        inbox.update(None, Some(agent()));
+    });
+    dom.render_immediate(&mut tree);
+    publish(&mut dom, &mut tree, form(true));
+    assert_eq!(route(), panel(LeadTab::Files), "dismissed identity");
+    let mut next = form(true);
+    next.question.id = "q2".into();
+    publish(&mut dom, &mut tree, next);
+    assert_eq!(route(), panel(LeadTab::Chat), "new identity");
+}
+
+#[test]
 fn routes_report_the_detail_and_show_conversation_sets_one_item_aside() {
     let lead = Route::Lead {
         host: "netcup".into(),
@@ -319,7 +460,13 @@ fn routes_report_the_detail_and_show_conversation_sets_one_item_aside() {
         pane: "w1:p2".into(),
         tab: LeadTab::Todos,
     };
-    assert_eq!(demand(&todos, &aside), Demand::Lead(agent()));
+    assert_eq!(demand(&todos, &aside), demand(&chat, &aside));
+    assert_eq!(demand(&todos, &[]), Demand::Lead(agent()));
+    assert_eq!(
+        demand(&lead, &aside),
+        Demand::Lead(agent()),
+        "Back to the request"
+    );
     let link = Route::Question {
         host: "netcup".into(),
         id: "q1".into(),

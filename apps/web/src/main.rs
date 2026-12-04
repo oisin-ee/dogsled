@@ -65,6 +65,7 @@ fn Portal() -> Element {
             shell.regions().review,
             shell.regions().thread,
             shell.regions().team,
+            shell.regions().lead,
             Callback::new(move |event| send.dispatch(event)),
         )
     });

@@ -8,8 +8,8 @@ use dogsled_contract::{
 use serde_json::{Value, json};
 
 use super::{
-    CheckState, Event, HomeList, HomeView, HostStatus, ListState, LiveStatus, NeedKind, NeedsBadge,
-    NoticeKind, Pip, Progress, ReceiptKey, Unread,
+    CheckState, Event, HomeList, HomeView, HostStatus, LegacyLink, LegacyResolution, ListState,
+    LiveStatus, NeedKind, NeedsBadge, NoticeKind, Pip, Progress, ReceiptKey, Unread,
 };
 use crate::{
     app::{AgentKey, Effect, Event as AppEvent},
@@ -141,6 +141,106 @@ fn the_same_pane_on_two_hosts_is_two_leads_and_each_item_finds_its_own_host() {
     assert_eq!(list.needs[0].items[0].kind, NeedKind::Question);
     assert_eq!(list.needs_badge, NeedsBadge::Exact(1));
     assert_eq!(home(&shell).bar.need_count, Some(1));
+}
+
+fn resolution(shell: &Shell) -> LegacyResolution {
+    home(shell)
+        .legacy_lookup
+        .expect("active bookmark")
+        .resolution
+}
+
+#[test]
+fn legacy_link_finds_an_unlisted_worker_and_detects_a_collision_with_a_visible_lead() {
+    let mut shell = shown();
+    let agents = json!([
+        agent("peer", "p", &json!({"launch": "confirmed"})),
+        agent("local", "p", &json!({})),
+    ]);
+    shell.text(
+        1,
+        snapshot(
+            1,
+            &json!([host("local", true, None), host("peer", true, None)]),
+            &json!([]),
+            &agents,
+            &json!([]),
+        ),
+    );
+    shell.text(
+        1,
+        inbox(
+            &json!([
+                item("peer", "p", "question", "1", 0),
+                item("local", "p", "review", "1", 0)
+            ]),
+            &json!([]),
+        ),
+    );
+    let effects = shell.event(AppEvent::Home(Event::LookupLegacy(Some(
+        LegacyLink::Question("1".into()),
+    ))));
+    assert!(
+        effects
+            .iter()
+            .all(|effect| matches!(effect, Effect::Render(_)))
+    );
+    assert_eq!(resolution(&shell), LegacyResolution::Open(key("peer", "p")));
+    assert_eq!(list(&shell).lead_count, Some(1));
+    assert_eq!(list(&shell).needs[0].owner, key("local", "p"));
+
+    shell.text(
+        1,
+        inbox(
+            &json!([
+                item("peer", "p", "question", "1", 0),
+                item("local", "p", "question", "1", 0)
+            ]),
+            &json!([]),
+        ),
+    );
+    assert_eq!(list(&shell).needs.len(), 1);
+    assert_eq!(resolution(&shell), LegacyResolution::Ambiguous);
+}
+
+#[test]
+fn legacy_link_only_confirms_absence_from_a_complete_live_inbox() {
+    let mut shell = shown();
+    shell.event(AppEvent::Home(Event::LookupLegacy(Some(
+        LegacyLink::Review("r1".into()),
+    ))));
+    shell.text(1, test_shell::portal("serve", 1));
+    assert_eq!(resolution(&shell), LegacyResolution::Wait);
+    let gap = json!([{"host": "peer", "error": "timeout"}]);
+    shell.text(1, inbox(&json!([]), &gap));
+    assert_eq!(resolution(&shell), LegacyResolution::Wait);
+    shell.text(
+        1,
+        inbox(&json!([item("local", "p", "review", "r1", 0)]), &gap),
+    );
+    assert_eq!(
+        resolution(&shell),
+        LegacyResolution::Open(key("local", "p"))
+    );
+    shell.text(1, test_shell::inbox());
+    assert_eq!(resolution(&shell), LegacyResolution::Missing);
+    shell.text(
+        1,
+        test_shell::text(&ServerFrame::Portal {
+            event: PortalEvent::Status(PortalStatus {
+                observation: PortalAvailability::Unavailable,
+                error: "paused".into(),
+            }),
+        }),
+    );
+    assert_eq!(resolution(&shell), LegacyResolution::Wait);
+
+    shell.event(AppEvent::Home(Event::LookupLegacy(None)));
+    shell.text(
+        1,
+        inbox(&json!([item("peer", "p", "review", "r1", 0)]), &json!([])),
+    );
+    assert!(home(&shell).legacy_lookup.is_none());
 }
 
 #[test]

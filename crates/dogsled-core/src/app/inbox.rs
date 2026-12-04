@@ -51,7 +51,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{AgentKey, Effect, Entrance, Event as AppEvent, Model, render};
 use crate::{
-    region::{RequestError, Submission},
+    region::{Refresh, RequestError, Submission},
     request_failure::RequestFailure,
 };
 
@@ -107,7 +107,7 @@ pub enum Event {
         question: QuestionKey,
         generation: u64,
     },
-    /// "Try again" on a failed question list: the read only.
+    /// "Try again" on the shown failed read. Never repeats a write.
     Retry { generation: u64 },
     /// One key of the shown prompt's panel to its terminal.
     SendKey {
@@ -318,6 +318,10 @@ pub struct KeyFeedback {
 /// One question's detail: its status, and its form while one is known.
 #[derive(Facet, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct QuestionDetail {
+    /// Address of the demand, including before its first list arrives.
+    pub host: String,
+    pub pane: Option<String>,
+    pub id: Option<String>,
     pub status: QuestionStatus,
     pub form: Option<FormView>,
 }
@@ -355,8 +359,6 @@ pub struct FormView {
     /// The form is current and confirmed. While it is not, `stale` says why.
     pub writable: bool,
     pub stale: Option<String>,
-    /// The last refresh failed; the form is the last known one.
-    pub read_error: Option<RequestError>,
 }
 
 #[derive(Facet, Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -478,7 +480,8 @@ pub struct PromptView {
     pub title: String,
     /// The current session's screen text.
     pub screen: Option<String>,
-    /// "Agent screen is not available yet." while `screen` is `None`.
+    pub screen_refresh: Refresh,
+    /// Neutral status while the screen is missing or delayed.
     pub screen_note: Option<String>,
     /// The published options, then Esc, Enter, ↑ and ↓.
     pub keys: Vec<PanelKey>,
@@ -524,10 +527,15 @@ pub(crate) struct Inbox {
     /// Home's inline keys, by target.
     keys: BTreeMap<AgentKey, writes::KeyWrite>,
     prompt: prompt::Prompt,
+    screen_refresh: Refresh,
     media: media::Media,
 }
 
 impl Inbox {
+    fn screen_writable(&self) -> bool {
+        self.readable && self.screen_refresh == Refresh::Idle
+    }
+
     fn next_request(&mut self) -> u64 {
         self.requests = self.requests.wrapping_add(1);
         self.requests
@@ -628,6 +636,9 @@ pub(crate) fn update(event: Event, model: &mut Model) -> Command<Effect, AppEven
             generation,
         } => writes::reject(model, question, generation),
         Event::Retry { generation } => reads::retry(model, generation),
+        Event::SendKey { .. } | Event::SendReply { .. } if !model.inbox.screen_writable() => {
+            Command::done()
+        }
         Event::SendKey {
             target,
             key,

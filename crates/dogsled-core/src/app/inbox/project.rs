@@ -31,7 +31,13 @@ pub(super) fn view(model: &Model) -> InboxView {
         attachments: super::media::view(model),
     };
     match resolve::resolve(model) {
-        Resolved::None => {}
+        Resolved::None => {
+            // A direct link can be confirmed absent before it ever showed a form. An
+            // automatic lead with no pending work still resolves to ordinary Chat.
+            if let Some(wanted) = resolve::reading(model).filter(|wanted| wanted.id.is_some()) {
+                view.question = Some(question(model, &wanted));
+            }
+        }
         Resolved::Question(wanted) => view.question = Some(question(model, &wanted)),
         Resolved::Review(target, id) => view.review = Some(ReviewRef { target, id }),
         Resolved::Prompt(target) => view.prompt = Some(prompt_view(model, target)),
@@ -56,18 +62,14 @@ fn form_age(model: &Model, pending: &Pending) -> Option<String> {
 }
 
 fn question(model: &Model, wanted: &Wanted) -> QuestionDetail {
-    if let Some(pending) = resolve::find(model, wanted) {
-        return QuestionDetail {
-            status: QuestionStatus::Ready,
-            form: Some(form_view(model, pending)),
-        };
-    }
+    let form = resolve::find(model, wanted).map(|pending| form_view(model, pending));
     let list = model
         .inbox
         .list
         .as_ref()
         .filter(|list| list.key.host == wanted.host);
     let status = match list {
+        Some(list) if list.confirmed && form.is_some() => QuestionStatus::Ready,
         Some(list) if list.confirmed => {
             QuestionStatus::Absent("This question is no longer waiting for an answer.".to_owned())
         }
@@ -81,7 +83,13 @@ fn question(model: &Model, wanted: &Wanted) -> QuestionDetail {
         )),
         _ => QuestionStatus::Loading,
     };
-    QuestionDetail { status, form: None }
+    QuestionDetail {
+        host: wanted.host.clone(),
+        pane: wanted.pane.clone(),
+        id: wanted.id.clone(),
+        status,
+        form,
+    }
 }
 
 fn form_view(model: &Model, pending: &Pending) -> FormView {
@@ -127,7 +135,6 @@ fn form_view(model: &Model, pending: &Pending) -> FormView {
         rejecting: write.is_some_and(|write| write.reject),
         writable,
         stale: (!writable).then(|| STALE.to_owned()),
-        read_error: inbox.list.as_ref().and_then(|list| list.error.clone()),
         question: key,
     }
 }
@@ -137,7 +144,7 @@ fn form_view(model: &Model, pending: &Pending) -> FormView {
 fn prompt_view(model: &Model, target: AgentKey) -> PromptView {
     let inbox = &model.inbox;
     let terminal = resolve::terminal(model, &target);
-    let writable = resolve::prompt_writable(model, &target);
+    let writable = inbox.screen_writable() && resolve::prompt_writable(model, &target);
     let instance = writes::instance(model, &target);
     let mine = |other: &prompt::Instance| instance.as_ref() == Some(other);
     let key_write = inbox
@@ -166,9 +173,14 @@ fn prompt_view(model: &Model, target: AgentKey) -> PromptView {
     };
     PromptView {
         title: prompt::title(terminal.prompt.as_ref()),
-        screen_note: screen
-            .is_none()
-            .then(|| "Agent screen is not available yet.".to_owned()),
+        screen_refresh: inbox.screen_refresh.clone(),
+        screen_note: if !inbox.readable {
+            Some("Screen updates are delayed until the host is available.".to_owned())
+        } else if screen.is_none() && inbox.screen_refresh == crate::region::Refresh::Idle {
+            Some("Agent screen is not available yet.".to_owned())
+        } else {
+            None
+        },
         screen,
         keys: prompt::panel_keys(terminal.prompt.as_ref())
             .into_iter()

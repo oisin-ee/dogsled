@@ -5,11 +5,15 @@ use std::fmt;
 use std::str::FromStr;
 
 use dioxus::prelude::*;
+use dioxus::router::{RouterContext, router};
 
-use dogsled_core::app::home::{HomeList, ListState, NeedKind, NeedsBadge};
+use dogsled_core::app::{
+    Event as AppEvent,
+    home::{Event as HomeEvent, LegacyLink, LegacyLookup, LegacyResolution},
+};
 
 use crate::frame::{Frame, HomeView, LeadView, MetricsView, MissingView};
-use crate::home::{needs::target, use_screen};
+use crate::home::use_screen;
 use crate::review::ReviewScreen;
 use crate::team::repository::StartView;
 
@@ -157,13 +161,22 @@ impl fmt::Display for LegacyQuery {
     }
 }
 
+enum Bookmark {
+    Direct(Route),
+    Pending(LegacyLink),
+}
+
 impl LegacyQuery {
-    /// The typed route that the old link names, when it names one without data.
-    ///
-    /// The old portal used `local` for a missing host on a pane or a recorded review,
-    /// and found the host of a review or question in the inbox. Without the inbox, a
-    /// review or question link with no host stays on Home with its query intact.
+    /// The route supplied by the URL alone, without consulting the inbox.
     pub fn route(&self) -> Option<Route> {
+        match self.bookmark()? {
+            Bookmark::Direct(route) => Some(route),
+            Bookmark::Pending(_) => None,
+        }
+    }
+
+    /// Only a pending item without a host needs the inbox to supply its destination.
+    fn bookmark(&self) -> Option<Bookmark> {
         let mut host = None;
         let mut pane = None;
         let mut review = None;
@@ -185,153 +198,86 @@ impl LegacyQuery {
         }
         let local = || "local".to_owned();
         if let Some(id) = recorded {
-            return Some(Route::RecordedReview {
+            return Some(Bookmark::Direct(Route::RecordedReview {
                 host: host.unwrap_or_else(local),
                 id,
+            }));
+        }
+        if let Some(link) = review
+            .map(LegacyLink::Review)
+            .or_else(|| question.map(LegacyLink::Question))
+        {
+            return Some(match host {
+                Some(host) => Bookmark::Direct(item_route(link, host, pane.unwrap_or_default())),
+                None => Bookmark::Pending(link),
             });
         }
-        if review.is_some() || question.is_some() {
-            let host = host?;
-            let pane = pane.unwrap_or_default();
-            return Some(match (review, question) {
-                (Some(id), _) => Route::Review { host, id, pane },
-                (None, Some(id)) => Route::Question { host, id, pane },
-                (None, None) => return None,
-            });
-        }
-        pane.map(|pane| Route::Lead {
-            host: host.unwrap_or_else(local),
-            pane,
+        pane.map(|pane| {
+            Bookmark::Direct(Route::Lead {
+                host: host.unwrap_or_else(local),
+                pane,
+            })
         })
     }
+}
 
-    /// The pending item that an old link names without a host. Its host comes from the
-    /// inbox, as the old portal found it.
-    pub fn pending(&self) -> Option<PendingLink> {
-        let mut host = false;
-        let mut review = None;
-        let mut question = None;
-        for (name, value) in form_urlencoded::parse(self.0.as_bytes()) {
-            if value.is_empty() {
-                continue;
-            }
-            match name.as_ref() {
-                "host" => host = true,
-                "review" => review = Some(value.into_owned()),
-                "question" => question = Some(value.into_owned()),
-                // A recorded review has a route of its own.
-                "recorded_review" => return None,
-                _ => {}
-            }
-        }
-        if host {
-            return None;
-        }
-        match (review, question) {
-            (Some(id), _) => Some(PendingLink {
-                kind: NeedKind::Review,
-                id,
-            }),
-            (None, Some(id)) => Some(PendingLink {
-                kind: NeedKind::Question,
-                id,
-            }),
-            (None, None) => None,
-        }
+fn item_route(link: LegacyLink, host: String, pane: String) -> Route {
+    match link {
+        LegacyLink::Question(id) => Route::Question { host, id, pane },
+        LegacyLink::Review(id) => Route::Review { host, id, pane },
     }
 }
 
-/// A question or a review that an old link names by its ID alone.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PendingLink {
-    pub kind: NeedKind,
-    pub id: String,
-}
-
-/// What the inbox says of a pending link.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Resolution {
-    /// One host has the item: its host-qualified route.
-    Open(Route),
-    /// The list is loading, or the inbox is incomplete: the item may still come.
-    Wait,
-    /// A complete inbox does not have it.
-    Missing,
-    /// Pane and item IDs can repeat across hosts: more than one host has it.
-    Ambiguous,
-}
-
-impl Resolution {
-    /// The old portal's words for a link that did not open.
-    pub fn message(&self) -> Option<&'static str> {
-        match self {
-            Self::Missing => Some("This question or review is no longer pending."),
-            Self::Ambiguous => Some(
-                "This item id exists on more than one host. Select the item from its host's inbox instead.",
-            ),
-            Self::Open(_) | Self::Wait => None,
-        }
-    }
-}
-
-/// Finds the item of `link` in the list's pending items.
-pub fn resolve(link: &PendingLink, list: Option<&HomeList>) -> Resolution {
-    let Some(list) = list else {
-        return Resolution::Wait;
+/// Re-read the current URL before applying a result: the owner may have navigated away
+/// or opened a different bookmark since the core projected it.
+fn follow_bookmark(router: RouterContext, lookup: Option<&LegacyLookup>) -> Option<&'static str> {
+    let Route::Home { query } = router.current::<Route>() else {
+        return None;
     };
-    let mut found = list
-        .needs
-        .iter()
-        .flat_map(|card| &card.items)
-        .filter(|item| item.kind == link.kind && item.id == link.id);
-    match (found.next(), found.next()) {
-        (Some(item), None) => Resolution::Open(target(item)),
-        (Some(_), Some(_)) => Resolution::Ambiguous,
-        (None, _)
-            if list.state == ListState::Loading
-                || matches!(
-                    list.needs_badge,
-                    NeedsBadge::Partial(_) | NeedsBadge::Unknown
-                ) =>
-        {
-            Resolution::Wait
-        }
-        (None, _) => Resolution::Missing,
-    }
+    let route = match query.bookmark()? {
+        Bookmark::Direct(route) => route,
+        Bookmark::Pending(link) => match &lookup.filter(|lookup| lookup.link == link)?.resolution {
+            LegacyResolution::Open(target) => {
+                item_route(link, target.host.clone(), target.pane.clone())
+            }
+            LegacyResolution::Wait => return None,
+            LegacyResolution::Missing => {
+                return Some("This question or review is no longer pending.");
+            }
+            LegacyResolution::Ambiguous => {
+                return Some(
+                    "This item id exists on more than one host. Select the item from its host's inbox instead.",
+                );
+            }
+        },
+    };
+    // Back must not return to the bookmark that led here.
+    router.replace(route);
+    None
 }
 
 #[component]
 fn Home(query: LegacyQuery) -> Element {
-    let navigator = use_navigator();
+    let router = router();
     let screen = use_screen();
-    let list = screen.regions.list;
     let mut link_error = screen.link_error;
-    // Replace an old link with its typed route, so Back does not return to it.
-    let target = use_memo(use_reactive!(|query| query.route()));
-    let pending = use_memo(use_reactive!(|query| query.pending()));
-    use_effect(move || {
-        if let Some(target) = target() {
-            navigator.replace(target);
-            return;
-        }
-        let Some(link) = pending() else {
-            return;
+    use_effect(use_reactive!(|query| {
+        let link = match query.bookmark() {
+            Some(Bookmark::Pending(link)) => Some(link),
+            _ => None,
         };
-        let resolution = resolve(&link, list.read().as_ref());
-        let message = resolution.message().map(str::to_owned);
-        if *link_error.peek() != message {
-            link_error.set(message);
-        }
-        if let Resolution::Open(route) = resolution {
-            navigator.replace(route);
-        }
+        screen.send(AppEvent::Home(HomeEvent::LookupLegacy(link)));
+    }));
+    use_effect(move || {
+        let lookup = (screen.regions.legacy_lookup)();
+        let message = follow_bookmark(router, lookup.as_ref()).map(str::to_owned);
+        crate::home::set(&mut link_error, message);
     });
     use_drop(move || {
-        if link_error.peek().is_some() {
-            link_error.set(None);
-        }
+        screen.send(AppEvent::Home(HomeEvent::LookupLegacy(None)));
+        crate::home::set(&mut link_error, None);
     });
-    if target.read().is_some() {
+    if query.route().is_some() {
         return rsx! {};
     }
     rsx! { HomeView {} }
@@ -394,13 +340,13 @@ mod tests {
     }
 
     #[test]
-    fn an_old_item_link_with_a_host_opens_its_route() {
+    fn legacy_link_qualified_review_wins_over_question_and_decodes_the_pane() {
         assert_eq!(
-            route("review=r1&pane=p&host=local"),
+            route("review=r1&question=q1&pane=w1%3Ap2&host=netcup"),
             Some(Route::Review {
-                host: "local".to_owned(),
+                host: "netcup".to_owned(),
                 id: "r1".to_owned(),
-                pane: "p".to_owned(),
+                pane: "w1:p2".to_owned(),
             })
         );
         assert_eq!(
@@ -426,6 +372,55 @@ mod tests {
         assert_eq!(route("question=q1"), None);
         assert_eq!(route(""), None);
         assert_eq!(route("host=netcup"), None);
+    }
+
+    #[test]
+    fn legacy_link_replaces_history_and_ignores_a_late_result_after_leaving() {
+        // Exercise the real router and its in-memory history without mounting the browser UI.
+        let mut dom = VirtualDom::new(|| {
+            let _outlet = Router::<Route>(Default::default());
+            VNode::empty()
+        });
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::APP, || {
+            let router = router();
+            let bookmark = Route::Home {
+                query: "question=q1".into(),
+            };
+            let lookup = LegacyLookup {
+                link: LegacyLink::Question("q1".into()),
+                resolution: LegacyResolution::Open(dogsled_core::app::AgentKey {
+                    host: "peer".into(),
+                    pane: "p".into(),
+                }),
+            };
+            router.push(Route::Metrics {});
+            router.push(bookmark.clone());
+            follow_bookmark(router, None);
+            assert_eq!(router.current::<Route>(), bookmark);
+            follow_bookmark(router, Some(&lookup));
+            assert_eq!(
+                router.current::<Route>(),
+                Route::Question {
+                    host: "peer".into(),
+                    pane: "p".into(),
+                    id: "q1".into(),
+                }
+            );
+            router.go_back();
+            assert_eq!(router.current::<Route>(), Route::Metrics {});
+
+            router.push(bookmark);
+            router.go_back();
+            follow_bookmark(router, Some(&lookup));
+            assert_eq!(router.current::<Route>(), Route::Metrics {});
+            let other = Route::Home {
+                query: "review=q1".into(),
+            };
+            router.push(other.clone());
+            follow_bookmark(router, Some(&lookup));
+            assert_eq!(router.current::<Route>(), other);
+        });
     }
 
     #[test]
