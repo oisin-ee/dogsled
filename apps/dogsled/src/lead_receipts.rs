@@ -198,21 +198,35 @@ pub(crate) fn list(ledger: &Ledger, lead_id: &str) -> Result<Vec<LeadReceipt>> {
 
 pub(crate) fn history_receipts(
     tx: &Transaction<'_>,
+    lead: Option<&str>,
     after: Option<(&str, &str, u64)>,
     limit: i64,
     mut visit: impl FnMut(String, LeadReceipt, bool) -> Result<bool>,
 ) -> Result<()> {
-    let mut statement = tx.prepare_cached(if after.is_some() {
-        "SELECT * FROM lead_receipts WHERE (lead_id, repository, number) > (?1, ?2, ?3)
-         ORDER BY lead_id, repository, number LIMIT ?4"
-    } else {
-        "SELECT * FROM lead_receipts ORDER BY lead_id, repository, number LIMIT ?1"
-    })?;
-    let rows = match after {
-        Some((lead, repo, number)) => {
-            statement.query(params![lead, repo, integer(number)?, limit])?
+    let mut statement = tx.prepare_cached(match (lead, after) {
+        (None, None) => "SELECT * FROM lead_receipts ORDER BY lead_id, repository, number LIMIT ?1",
+        (None, Some(_)) => {
+            "SELECT * FROM lead_receipts WHERE (lead_id, repository, number) > (?1, ?2, ?3)
+             ORDER BY lead_id, repository, number LIMIT ?4"
         }
-        None => statement.query([limit])?,
+        (Some(_), None) => {
+            "SELECT * FROM lead_receipts WHERE lead_id = ?1
+             ORDER BY lead_id, repository, number LIMIT ?2"
+        }
+        (Some(_), Some(_)) => {
+            "SELECT * FROM lead_receipts WHERE lead_id = ?1 AND (repository, number) > (?2, ?3)
+             ORDER BY lead_id, repository, number LIMIT ?4"
+        }
+    })?;
+    let rows = match (lead, after) {
+        (None, None) => statement.query([limit])?,
+        (Some(lead), None) => statement.query(params![lead, limit])?,
+        (lead, Some((anchor, repo, number))) => statement.query(params![
+            lead.unwrap_or(anchor),
+            repo,
+            integer(number)?,
+            limit
+        ])?,
     };
     store::history_rows(
         rows,
