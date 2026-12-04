@@ -118,6 +118,12 @@ impl StatusDeclared for NoError {
     }
 }
 
+impl StatusDeclared for endpoints::BlockedNonReply {
+    fn from_status(status: u16) -> Option<Self> {
+        (status == 409).then_some(Self)
+    }
+}
+
 impl StatusDeclared for endpoints::QuestionClosed {
     fn from_status(status: u16) -> Option<Self> {
         Self::from_status(status)

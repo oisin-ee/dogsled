@@ -487,21 +487,7 @@ impl<'a> Context<'a> {
                 .any(|item| (item.host, item.item.pane.as_str()) == address)
         });
         let agent = address.and_then(|address| self.join.agents.get(&address));
-        match member.state {
-            TeamMemberState::Dropped | TeamMemberState::Ended => None,
-            TeamMemberState::Done | TeamMemberState::Closed => Some(Pip::Done),
-            TeamMemberState::Blocked => Some(Pip::NeedsYou),
-            _ if asks => Some(Pip::NeedsYou),
-            TeamMemberState::Working
-                if member.kind == TeamMemberKind::Job
-                    || agent.is_none_or(|agent| {
-                        matches!(agent.state.as_str(), "working" | "running")
-                    }) =>
-            {
-                Some(Pip::Running)
-            }
-            TeamMemberState::Working => Some(Pip::Idle),
-        }
+        member_pip(member, asks, agent.copied())
     }
 
     /// Roll each item up under the lead row that owns it, in increasing item age.
@@ -637,6 +623,49 @@ fn agent_title(todo: Option<&str>, agent: &AgentView) -> String {
             },
             str::to_owned,
         )
+}
+
+fn member_pip(member: &TeamMember, asks: bool, agent: Option<&AgentView>) -> Option<Pip> {
+    match member.state {
+        TeamMemberState::Dropped | TeamMemberState::Ended => None,
+        TeamMemberState::Done | TeamMemberState::Closed => Some(Pip::Done),
+        TeamMemberState::Blocked => Some(Pip::NeedsYou),
+        _ if asks => Some(Pip::NeedsYou),
+        TeamMemberState::Working
+            if member.kind == TeamMemberKind::Job
+                || agent
+                    .is_none_or(|agent| matches!(agent.state.as_str(), "working" | "running")) =>
+        {
+            Some(Pip::Running)
+        }
+        TeamMemberState::Working => Some(Pip::Idle),
+    }
+}
+
+impl Model {
+    pub(in crate::app) fn waiting_pips(&self, team: &LeadTeam) -> Vec<Pip> {
+        team.members
+            .iter()
+            .filter_map(|member| {
+                let addr = member.address.as_ref();
+                let asks = addr.is_some_and(|a| {
+                    self.live
+                        .publications
+                        .inbox
+                        .iter()
+                        .flat_map(|i| &i.items)
+                        .any(|i| i.host == a.host && i.pane == a.pane)
+                });
+                let agent = addr.and_then(|a| super::super::inventory(self, &AgentKey::from(a)));
+                member_pip(member, asks, agent)
+            })
+            .collect()
+    }
+}
+impl AgentKey {
+    pub(in crate::app) fn title(&self, model: &Model, todo: Option<&str>) -> Option<String> {
+        Some(agent_title(todo, super::super::inventory(model, self)?))
+    }
 }
 
 fn worktree(cwd: &str) -> Option<&str> {

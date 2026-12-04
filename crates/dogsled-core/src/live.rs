@@ -795,6 +795,28 @@ fn receive_text(model: &mut Model, socket: u64, text: &str) -> Command<Effect, E
                     .is_some_and(|session| *session != event.session);
                 model.inbox.agent_event(address, event, changed);
             }
+            match &detail {
+                ServerFrame::Agent { id, .. } if *id == live.selection.id => {
+                    model.thread.agent_frame = model.thread.agent_frame.wrapping_add(1)
+                }
+                ServerFrame::Conversation { id, .. } if *id == live.selection.id => {
+                    model.thread.history_frame = model.thread.history_frame.wrapping_add(1)
+                }
+                ServerFrame::Activity { id, view } if *id == live.selection.id => {
+                    if let Some(address) = &live.selection.address {
+                        model.thread.activity_frame(
+                            *id,
+                            Some(view),
+                            &address.pane,
+                            live.selection.session.as_ref(),
+                        );
+                    }
+                }
+                ServerFrame::ActivityUnavailable { id } if *id == live.selection.id => {
+                    model.thread.activity_frame(*id, None, "", None)
+                }
+                _ => {}
+            }
             live.selection.receive(detail, &mut live.conversations);
         }
     }

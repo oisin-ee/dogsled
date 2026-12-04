@@ -1,7 +1,7 @@
 //! What the demand resolves to, from F1's accepted data, and the guards of each write.
 
 use dogsled_contract::{
-    agents::{AgentEvent, AgentView, DetailSession},
+    agents::DetailSession,
     inbox::{InboxItem, InboxKind},
     questions::Pending,
 };
@@ -50,73 +50,17 @@ pub(super) fn settled(model: &Model, host: &str, id: &str) -> bool {
         .any(|key| key.host == host && key.id == id)
 }
 
-pub(in crate::app) fn inventory<'a>(model: &'a Model, target: &AgentKey) -> Option<&'a AgentView> {
-    model
-        .live
-        .publications
-        .agents
-        .iter()
-        .flatten()
-        .find(|agent| agent.host == target.host && agent.pane == target.pane)
-}
+pub(in crate::app) use crate::app::{
+    admitted, detail_session, inventory, reachable, selected_detail, selected_event,
+    selected_session,
+};
 
-fn selected(model: &Model, target: &AgentKey) -> bool {
-    model
-        .live
-        .selection()
-        .is_some_and(|address| address.host == target.host && address.pane == target.pane)
-}
-
-/// The selected agent's newest event, if the selection is `target`.
-pub(super) fn selected_event<'a>(model: &'a Model, target: &AgentKey) -> Option<&'a AgentEvent> {
-    match &model.live.selection.agent {
-        Some(Ok(event)) if selected(model, target) && event.pane == target.pane => Some(event),
-        _ => None,
-    }
-}
-
-/// The detail session that the selection holds for `target`, available or not. Unknown is
-/// `None`.
-pub(in crate::app) fn selected_detail<'a>(
-    model: &'a Model,
-    target: &AgentKey,
-) -> Option<&'a DetailSession> {
-    model
-        .live
-        .selection
-        .session
-        .as_ref()
-        .filter(|_| selected(model, target))
-}
-
-/// The detail session of `target`, if it is selected and its session is known.
-pub(super) fn selected_session<'a>(model: &'a Model, target: &AgentKey) -> Option<&'a str> {
-    match selected_detail(model, target) {
-        Some(DetailSession::Available(session)) => Some(session),
-        _ => None,
-    }
-}
-
-/// The current detail session of `target`, which alone authorizes a write: `target` is
-/// selected, its newest event names an available session, and the selection holds that same
-/// session (`web/src/agent_view.rs:747–761`). An unavailable session authorizes nothing.
-pub(in crate::app) fn detail_session<'a>(model: &'a Model, target: &AgentKey) -> Option<&'a str> {
-    let DetailSession::Available(session) = &selected_event(model, target)?.session else {
-        return None;
-    };
-    (selected_session(model, target) == Some(session.as_str())).then_some(session.as_str())
+pub(in crate::app) fn blocked(model: &Model, target: &AgentKey) -> bool {
+    terminal(model, target).blocked
 }
 
 pub(super) fn terminal(model: &Model, target: &AgentKey) -> prompt::Terminal {
     prompt::terminal(inventory(model, target), selected_event(model, target))
-}
-
-pub(in crate::app) fn reachable(model: &Model, host: &str) -> bool {
-    model
-        .live
-        .publications
-        .board()
-        .is_some_and(|board| board.hosts.iter().any(|h| h.label == host && h.reachable))
 }
 
 pub(in crate::app) fn host_gap(model: &Model, host: &str) -> bool {
@@ -127,14 +71,6 @@ pub(in crate::app) fn host_gap(model: &Model, host: &str) -> bool {
         .iter()
         .flat_map(|inbox| &inbox.gaps)
         .any(|gap| gap.host == host)
-}
-
-/// The portal shows the admitted identity, and its portal and inventory are current.
-pub(in crate::app) fn admitted(model: &Model) -> bool {
-    let lanes = &model.live.publications.lanes;
-    model.session.entrance == Entrance::Portal
-        && lanes.portal == Freshness::Current
-        && lanes.agents == Freshness::Current
 }
 
 pub(in crate::app) fn inbox_current(model: &Model) -> bool {

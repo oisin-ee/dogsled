@@ -543,11 +543,32 @@ pub(super) fn send_reply(
             AppEvent::Inbox(Event::ReplySent {
                 fence,
                 target,
-                result: Box::new(result),
+                result: Box::new(result.map_err(reply_failure)),
             })
         },
     )
     .and(render())
+}
+
+// A 409 cannot authorize resending a terminal reply. For reply:true it remains
+// an ordinary refusal, as on the original S2 endpoint.
+fn reply_failure(
+    failure: RequestFailure<dogsled_contract::endpoints::BlockedNonReply>,
+) -> RequestFailure<NoError> {
+    use RequestFailure as F;
+    match failure {
+        F::Declared(_) => F::BadInput {
+            message: String::new(),
+        },
+        F::BadInput { message } => F::BadInput { message },
+        F::NotFound => F::NotFound,
+        F::SignedOut { message } => F::SignedOut { message },
+        F::Denied { message } => F::Denied { message },
+        F::RateLimited { message } => F::RateLimited { message },
+        F::Unavailable { message } => F::Unavailable { message },
+        F::Transport { cause } => F::Transport { cause },
+        F::Malformed { cause } => F::Malformed { cause },
+    }
 }
 
 /// The reply of the prompt reply in flight. A failure restores the text and shows its error on
