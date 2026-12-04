@@ -214,23 +214,6 @@ pub(crate) fn action(screen: Screen, generation: u64, which: Action) {
     }
 }
 
-/// S6 owns mutation. Preserve the published cause even while the switch is locked.
-#[component]
-pub(crate) fn Autonomy(id: &'static str, cause: Option<String>) -> Element {
-    use crate::components::switch::Switch;
-    let label = match cause.as_deref() {
-        Some("fleet") => "Autonomous · fleet",
-        Some("owner") => "Autonomous · from lead",
-        _ => "Autonomous",
-    };
-    rsx! {
-        div { class: "autonomy-switch",
-            Switch { id, checked: Some(cause.is_some()), disabled: true }
-            label { r#for: id, "{label}" }
-        }
-    }
-}
-
 #[component]
 pub(crate) fn Failure(error: ThreadError) -> Element {
     let view = match &error {

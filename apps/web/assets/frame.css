@@ -9,7 +9,8 @@
   display: none;
 }
 
-/* Workers also have a return path in the wide header. */
+/* Workers and unbound openings also have a return path in the wide header. */
+.console-provider .console-shell [data-start] .frame-back,
 .console-provider .console-shell .frame-back[aria-label="Back to lead"] {
   display: inline-flex;
   flex: none;
@@ -33,6 +34,50 @@
   .console-shell
   :is(.todo-list, .drop-receipt, [data-start] .conversation-column) {
   overflow-wrap: anywhere;
+}
+
+.console-provider .console-shell .new-lead-composer {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.console-provider .console-shell .new-lead-body:empty {
+  display: none;
+}
+.console-provider .console-shell .model-menu[data-side="bottom"] {
+  top: calc(100% + 6px);
+  bottom: auto;
+  max-height: min(320px, 40dvh);
+  margin-top: 0;
+}
+.console-provider .console-shell .lead-catch-up li {
+  display: block;
+  padding: 0;
+}
+.console-provider .console-shell .lead-catch-up a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 5px 8px;
+  border-radius: 6px;
+  color: var(--console-text);
+  text-decoration: none;
+}
+.console-provider .console-shell .lead-catch-up a:is(:hover, :focus-visible) {
+  background: var(--console-selected);
+}
+.console-provider .console-shell .catch-up-preview {
+  overflow: hidden;
+  color: var(--console-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.console-provider .console-shell [data-start] .conversation-pending {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.console-provider .console-shell .metrics-scroll {
+  min-width: 0;
 }
 
 /* The sheets and the bar menu. */
@@ -366,6 +411,68 @@
   }
   .console-provider .console-shell .activity-detail {
     white-space: normal;
+  }
+
+  /* Leave room for the list and keep the keyboard's smaller viewport usable. */
+  .console-provider .console-shell[data-view="home"] .new-lead-composer {
+    max-height: calc((var(--frame-visible-height, 100dvh) - 48px) * 0.75);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .console-provider .console-shell .composer-toolbar > .model-picker {
+    max-width: 100%;
+  }
+  .console-provider .console-shell .composer-toolbar .model-trigger {
+    max-width: min(100%, 12rem, 42vw);
+  }
+  /* Reserve the action buttons' widths before sizing the three launch pickers. */
+  .console-provider .console-shell .new-lead-composer .new-lead-repo {
+    flex-basis: 100%;
+  }
+  .console-provider
+    .console-shell
+    .new-lead-composer
+    .model-picker[data-state="closed"] {
+    flex: 1 1 0;
+  }
+  /* Expand pickers inside the dock rather than outside its scrolling boundary. */
+  .console-provider
+    .console-shell
+    .composer-toolbar
+    :is(.model-picker, .new-lead-repo)[data-state="open"] {
+    flex: 1 0 100%;
+  }
+  .console-provider
+    .console-shell
+    .composer-toolbar
+    :is(.model-menu, .composer-select-menu, .repo-options[role="listbox"]) {
+    position: static;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    margin-block: 4px;
+    max-height: min(36dvh, 18rem);
+    overflow: auto;
+  }
+  .console-provider .console-shell .model-menu .model-options {
+    min-height: 0;
+  }
+  .console-provider .console-shell .new-lead-fact {
+    padding-block: 4px;
+    overflow-wrap: anywhere;
+  }
+  .console-provider .console-shell .new-lead-fact > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 6px;
+  }
+  .console-provider .console-shell .metrics-scroll {
+    padding: 12px;
+  }
+  .console-provider .console-shell .metrics-coverage > span {
+    max-width: 100%;
   }
 
   /* A lead: Back, the title and ···, then the six tabs in one row. */

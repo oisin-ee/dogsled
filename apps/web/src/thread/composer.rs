@@ -258,7 +258,7 @@ fn use_files(screen: Screen, generation: Option<u64>, composer: Option<&Composer
     }
 }
 
-fn file_drag(event: &DragEvent) -> Option<web_sys::DataTransfer> {
+pub(crate) fn file_drag(event: &DragEvent) -> Option<web_sys::DataTransfer> {
     event
         .data()
         .try_as_web_event()?
@@ -386,6 +386,7 @@ fn InputForm(target: AgentKey, generation: Option<u64>) -> Element {
                 }
             }
             div { class: "composer-toolbar",
+                crate::lead::picker::SessionControls { target }
                 Button {
                     class: "icon-button attach-button",
                     variant: ButtonVariant::Ghost,
@@ -497,7 +498,7 @@ fn Images(
     }
 }
 #[component]
-fn Thumbnail(file: FileData, alt: String) -> Element {
+pub(crate) fn Thumbnail(file: FileData, alt: String) -> Element {
     let url = use_hook(|| {
         file.inner()
             .downcast_ref::<web_sys::File>()

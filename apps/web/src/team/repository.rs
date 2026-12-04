@@ -1,20 +1,17 @@
 //! The browser supplies entropy only for an explicit start. The core owns admission,
 //! the request body, the start handle, and every branch in a drop receipt.
 use crate::{
-    components::{
-        button::{Button, ButtonVariant},
-        scroll_area::ScrollArea,
-    },
-    frame::BackLink,
+    components::button::{Button, ButtonVariant},
     home::{Alert, Screen, Status, error_view, use_screen},
     routes::Route,
 };
+use crate::{components::scroll_area::ScrollArea, frame::BackLink};
 use dioxus::prelude::*;
 use dioxus_primitives::scroll_area::ScrollDirection;
 use dogsled_core::{
     app::{
         Event,
-        team::{self, CardActions, DropFailure, DropProgress, StartFailure, StartPhase},
+        team::{self, CardActions, DropFailure, DropProgress, StartPhase},
     },
     region::ViewError,
 };
@@ -147,7 +144,7 @@ pub(crate) fn HomeProgress() -> Element {
 
 #[component]
 pub(crate) fn StartView(id: String) -> Element {
-    let start = use_screen().team.start;
+    let start = use_screen().lead.opening;
     let handle = id.parse::<u64>().ok();
     let router = router();
     use_effect(use_reactive!(|id| {
@@ -178,22 +175,7 @@ pub(crate) fn StartView(id: String) -> Element {
             ScrollArea { class: "conversation-scroll", direction: ScrollDirection::Vertical,
                 div { class: "conversation-turns", div { class: "conversation-column",
                     if let Some(s) = view {
-                        article { class: "conversation-event conversation-owner conversation-pending", aria_label: "You",
-                            span { class: "conversation-time", aria_hidden: "true" }
-                            div { class: "conversation-body",
-                                div { class: "conversation-meta", strong { "You" } span { class: "conversation-delivery", "{phase_label(&s.phase)}" } }
-                                p { class: "conversation-pending-text", "{s.prompt}" }
-                            }
-                        }
-                        Status { "{s.status}" }
-                        if let Some(phase) = &s.launch_phase { p { "Launch phase: {phase}" } }
-                        if let Some(pane) = &s.pane { p { "Pane: {pane}" } }
-                        if let StartPhase::Failed(e) | StartPhase::Uncertain(Some(e)) = &s.phase {
-                            Failure { view: error_view(e).clone() }
-                        }
-                        if let Some(failure) = &s.failure {
-                            Failure { view: match failure { StartFailure::Common(e) => error_view(e), StartFailure::KeyConflict(v) => v }.clone() }
-                        }
+                        crate::lead::opening::Record { start: s.clone() }
                     } else { Status { "Lead request unavailable." } }
                 } }
             }

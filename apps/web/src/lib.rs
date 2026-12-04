@@ -7,6 +7,8 @@ pub mod components;
 pub mod frame;
 pub mod home;
 pub mod inbox;
+pub mod lead;
+pub use lead::LeadRegions;
 pub mod markdown;
 pub mod menus;
 pub mod review;

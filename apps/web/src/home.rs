@@ -19,10 +19,10 @@ use dogsled_core::{
     region::{RequestError, ViewError},
 };
 
+use crate::LeadRegions;
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::item::{Item, ItemContent, ItemTitle, ItemVariant};
-use crate::components::switch::Switch;
 
 pub mod hosts;
 pub mod leads;
@@ -88,6 +88,7 @@ pub struct Screen {
     pub review: crate::ReviewRegions,
     pub thread: crate::ThreadRegions,
     pub team: crate::TeamRegions,
+    pub lead: LeadRegions,
     /// The host whose details are open, by its meter ID: a meter's popover or the Hosts
     /// sheet. The frame reports it to the core with `Observe`.
     pub open_host: Signal<Option<String>>,
@@ -104,6 +105,7 @@ impl Screen {
         review: crate::ReviewRegions,
         thread: crate::ThreadRegions,
         team: crate::TeamRegions,
+        lead: LeadRegions,
         send: Callback<Event>,
     ) -> Self {
         Self {
@@ -112,6 +114,7 @@ impl Screen {
             review,
             thread,
             team,
+            lead,
             open_host: Signal::new(None),
             link_error: Signal::new(None),
             send,
@@ -195,35 +198,6 @@ pub fn FleetTally() -> Element {
     let screen = use_screen();
     let bar = screen.regions.bar.read().clone();
     rsx! { Tally { bar } }
-}
-
-/// The fleet switch, read-only: its known position, and the hosts whose release has no
-/// autonomy (`web/src/decisions.rs`). Switching it comes with the fleet unit.
-#[component]
-pub fn FleetSwitch(id: &'static str) -> Element {
-    let screen = use_screen();
-    let fleet = screen
-        .regions
-        .bar
-        .read()
-        .as_ref()
-        .and_then(|bar| bar.fleet.clone());
-    let on = fleet.as_ref().is_some_and(|fleet| fleet.on);
-    let hosts = fleet
-        .map(|fleet| fleet.unsupported.join(", "))
-        .unwrap_or_default();
-    rsx! {
-        div { class: "autonomy-switch",
-            Switch { id, checked: Some(on), disabled: true }
-            label { r#for: id, "Autonomous" }
-            if !hosts.is_empty() {
-                span { class: "autonomy-note", "data-part": "autonomy-unsupported",
-                    title: "These hosts run a release without autonomy. Their agents still ask you.",
-                    "not on {hosts}"
-                }
-            }
-        }
-    }
 }
 
 /// The live status of the bar: an ended or parked stream with the core's copy and its
