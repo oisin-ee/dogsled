@@ -6,6 +6,7 @@ use super::{
     reads::{self, Phase},
     resolve, summary,
 };
+use crate::region::{RequestError, Submission};
 use dogsled_contract::reviews::{Annotation, ChangeKind, Decision, Review, plan_title};
 use facet::Facet;
 use serde::{Deserialize, Serialize};
@@ -75,12 +76,12 @@ pub struct Line {
     pub new: Option<u64>,
     pub text: String,
 }
-#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Facet, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[repr(C)]
 pub enum Diff {
     Waiting,
     Loading,
-    Failed,
+    Failed(RequestError),
     Ready {
         from: u32,
         to: u32,
@@ -124,7 +125,7 @@ pub struct ReviewView {
     pub pane: Option<String>,
     pub recorded: bool,
     pub status: Status,
-    pub read_error: Option<crate::region::RequestError>,
+    pub read_error: Option<RequestError>,
     pub notice: Option<String>,
     pub title: Option<String>,
     pub lead: Option<String>,
@@ -141,7 +142,7 @@ pub struct ReviewView {
     pub general: Option<String>,
     pub outcome: Option<Outcome>,
     pub images: Vec<Image>,
-    pub busy: bool,
+    pub write: Submission,
     pub upload_remaining: Option<u32>,
     pub feedback: Option<Feedback>,
     pub actions: Vec<Actions>,
@@ -151,46 +152,43 @@ pub struct ReviewView {
 pub struct ListError {
     pub host: String,
     pub request: u64,
-    pub error: crate::region::RequestError,
-}
-fn unavailable(title: &str) -> crate::region::RequestError {
-    crate::region::RequestError::Unavailable {
-        view: crate::messages::error(title, "Try the read again.", None),
-        message: String::new(),
-    }
+    pub error: RequestError,
 }
 pub(in crate::app) fn list_error(model: &Model) -> Option<ListError> {
     let list = &model.review.list;
-    if model.session.entrance != Entrance::Portal
-        || model.review.target.is_some()
-        || list.phase != Phase::Failed
-    {
+    if model.session.entrance != Entrance::Portal || model.review.target.is_some() {
         return None;
     }
     Some(ListError {
         host: list.key.as_ref()?.host.clone(),
         request: list.serial()?,
-        error: unavailable("Reviews unavailable"),
+        error: list.phase.error()?.clone(),
     })
 }
-fn read_error(model: &Model, t: &Target) -> Option<crate::region::RequestError> {
-    if !t.recorded && model.review.list.phase == Phase::Failed {
-        Some(unavailable("Reviews unavailable"))
-    } else if model.review.doc.phase == Phase::Failed {
-        Some(unavailable("Plan unavailable"))
-    } else {
-        None
+fn read_error<'a>(model: &'a Model, t: &Target) -> Option<&'a RequestError> {
+    if !t.recorded
+        && let Some(error) = model.review.list.phase.error()
+    {
+        return Some(error);
     }
+    model
+        .review
+        .doc
+        .phase
+        .error()
+        .filter(|e| !matches!(e, RequestError::NotFound { .. }))
 }
 pub(super) fn closed(model: &Model, t: &Target) -> bool {
     let state = &model.review;
-    state.doc.phase == Phase::Missing
-        || (!t.recorded
-            && (state.settled.contains(&t.key)
-                || state.list.confirmed_for(&t.key.host)
-                    && summary(model, &t.key).is_none_or(|r| {
-                        r.decision.is_some() || t.pane.as_ref().is_some_and(|p| p != &r.pane)
-                    })))
+    matches!(
+        state.doc.phase,
+        Phase::Failed(RequestError::NotFound { .. })
+    ) || (!t.recorded
+        && (state.settled.contains(&t.key)
+            || state.list.confirmed_for(&t.key.host)
+                && summary(model, &t.key).is_none_or(|r| {
+                    r.decision.is_some() || t.pane.as_ref().is_some_and(|p| p != &r.pane)
+                })))
 }
 fn status(model: &Model, t: &Target, doc: Option<&Review>) -> Status {
     let state = &model.review;
@@ -236,22 +234,25 @@ fn diff(model: &Model) -> Diff {
     }
     match diff.phase {
         Phase::Waiting => Diff::Waiting,
-        Phase::Failed | Phase::Missing => Diff::Failed,
+        Phase::Failed(ref error) => Diff::Failed(error.clone()),
         _ => Diff::Loading,
     }
+}
+pub(super) fn can_retry(model: &Model, t: &Target) -> bool {
+    let state = &model.review;
+    !state.writes.contains_key(&t.key)
+        && (read_error(model, t).is_some()
+            || state.diff.phase.error().is_some()
+            || matches!(
+                state.feedback,
+                Some(Feedback::Refused | Feedback::Unconfirmed)
+            ))
 }
 fn actions(model: &Model, t: &Target, status: Status) -> Vec<Actions> {
     let state = &model.review;
     let mut result = Vec::new();
     let busy = state.writes.get(&t.key);
-    if busy.is_none()
-        && (read_error(model, t).is_some()
-            || state.diff.phase == Phase::Failed
-            || matches!(
-                state.feedback,
-                Some(Feedback::Refused | Feedback::Unconfirmed)
-            ))
-    {
+    if can_retry(model, t) {
         result.push(Actions::Retry);
     }
     if !matches!(status, Status::Closed | Status::RecordedHere)
@@ -389,7 +390,7 @@ pub(in crate::app) fn view(model: &Model) -> Option<ReviewView> {
         pane: t.pane.clone(),
         recorded: t.recorded,
         status,
-        read_error: read_error(model, t),
+        read_error: read_error(model, t).cloned(),
         notice: match status {
             Status::Loading => Some("Loading plan…".into()),
             Status::Waiting => Some(format!("Waiting for {} to load this plan.", t.key.host)),
@@ -451,7 +452,11 @@ pub(in crate::app) fn view(model: &Model) -> Option<ReviewView> {
                 state: r.state.clone(),
             })
             .collect(),
-        busy: write.is_some(),
+        write: if write.is_some() {
+            Submission::Pending
+        } else {
+            Submission::Idle
+        },
         upload_remaining: write.and_then(super::writes::Pending::uploads),
         feedback: s.feedback,
         actions: actions(model, t, status),

@@ -238,6 +238,7 @@ fn clear(model: &mut Model) -> Command<Effect, Event> {
     model.drafts.clear();
     model.thread.clear();
     super::team::clear(model);
+    model.lead = super::lead::State::default();
     home::project(model);
     command
 }

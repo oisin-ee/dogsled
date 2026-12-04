@@ -2,9 +2,7 @@
 use super::{
     Cmd, Completion, Feedback, Intent, Model, Stamp, Tab, complete, draft,
     media::{self, AttachmentState, Fetched},
-    permit,
-    reads::{self, Phase},
-    render, writes,
+    permit, reads, render, writes,
 };
 use crate::{messages, region::RequestError, request_failure::RequestFailure};
 use dogsled_contract::reviews::Annotation;
@@ -121,9 +119,9 @@ pub(super) fn act(model: &mut Model, intent: Intent) -> Cmd {
             render()
         }
         Intent::Retry
-            if available(model)
-                && (matches!(s.feedback, Some(Feedback::Refused | Feedback::Unconfirmed))
-                    || [s.doc.phase, s.list.phase, s.diff.phase].contains(&Phase::Failed)) =>
+            if s.target
+                .as_ref()
+                .is_some_and(|t| super::project::can_retry(model, t)) =>
         {
             model.review.attempt = model.review.attempt.wrapping_add(1);
             model.review.feedback = None;

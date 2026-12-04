@@ -206,14 +206,7 @@ fn send(model: &mut Model, key: Key, revision: u64) -> Cmd {
     let text = std::mem::take(&mut d.text);
     let images = std::mem::take(&mut d.images);
     d.changed();
-    let mut message = text.clone();
-    if !images.is_empty() {
-        message.push_str("\n\nReference images:");
-        for image in &images {
-            message.push_str("\n- ");
-            message.push_str(&image.path);
-        }
-    }
+    let message = draft::Attachment::message(&text, &images);
     let stamp = model.thread.stamp(key.clone(), model.session.credential());
     let after = model
         .live
@@ -407,6 +400,36 @@ pub(super) fn invalidate(model: &mut Model) {
         );
     }
 }
+/// Take the service-delivered opening only when its address has a native session.
+/// No pending delivery or dispatch is created, even if inventory is not here yet.
+pub(super) fn seed(model: &mut Model, key: &Key) -> bool {
+    let Some(message) = model.starts.take_sent(&key.target) else {
+        return false;
+    };
+    let stamp = model.thread.stamp(key.clone(), model.session.credential());
+    model
+        .thread
+        .composer
+        .queues
+        .entry(key.clone())
+        .or_default()
+        .entries
+        .insert(
+            0,
+            Entry {
+                stamp,
+                text: String::new(),
+                images: Vec::new(),
+                message,
+                after: None,
+                queued: false,
+                issued: true,
+                matched: false,
+                delivery: Delivery::Sent,
+            },
+        );
+    true
+}
 /// Each transcript ID can settle just one issued send, including between HTTP completions.
 pub(super) fn reconcile(state: &mut State, key: &Key, turns: &[Turn]) {
     let Some(q) = state.queues.get_mut(key) else {
@@ -432,14 +455,46 @@ pub(super) fn reconcile(state: &mut State, key: &Key, turns: &[Turn]) {
         q.used.clear();
     }
 }
+impl draft::Attachment {
+    pub(in crate::app) fn message(text: &str, images: &[Self]) -> String {
+        let mut message = text.to_owned();
+        if !images.is_empty() {
+            message.push_str("\n\nReference images:");
+            for image in images {
+                message.push_str("\n- ");
+                message.push_str(&image.path)
+            }
+        }
+        message
+    }
+    pub(in crate::app) fn accepted(id: u64, path: String) -> Option<Self> {
+        if path.trim().is_empty() || path.chars().any(char::is_control) {
+            return None;
+        }
+        let name = path
+            .rsplit('/')
+            .next()
+            .filter(|n| !matches!(*n, "" | "." | "..") && !n.contains('\\'))?;
+        Some(Self {
+            image: Image {
+                id,
+                name: name.into(),
+            },
+            path,
+        })
+    }
+    pub(in crate::app) fn valid(mime: &str, bytes: &[u8]) -> bool {
+        bytes.len() <= 10 * 1024 * 1024
+            && match mime {
+                "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+                "image/jpeg" => bytes.starts_with(&[255, 216, 255]),
+                "image/webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
+                _ => false,
+            }
+    }
+}
 fn upload(model: &mut Model, key: Key, mime: &str, bytes: &[u8]) -> Cmd {
-    let valid = match mime {
-        "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
-        "image/jpeg" => bytes.starts_with(&[255, 216, 255]),
-        "image/webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
-        _ => false,
-    };
-    if !valid || bytes.len() > 10 * 1024 * 1024 {
+    if !draft::Attachment::valid(mime, bytes) {
         return error(
             model,
             key,
@@ -497,21 +552,9 @@ pub(super) fn uploaded(
             );
         }
     };
-    if !path.trim().is_empty()
-        && !path.chars().any(char::is_control)
-        && let Some(name) = path
-            .rsplit('/')
-            .next()
-            .filter(|n| !matches!(*n, "" | "." | "..") && !n.contains('\\'))
-    {
+    if let Some(image) = draft::Attachment::accepted(stamp.id, path) {
         let d = model.drafts.entry(key.clone()).or_default();
-        d.images.push(draft::Attachment {
-            image: Image {
-                id: stamp.id,
-                name: name.into(),
-            },
-            path,
-        });
+        d.images.push(image);
         d.changed();
         model.thread.composer.queues.entry(key).or_default().error = None;
         render()

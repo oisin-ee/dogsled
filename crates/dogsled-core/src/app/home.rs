@@ -187,11 +187,21 @@ pub struct HomeList {
     /// Lead rows; `None` until the board and the inventory arrive.
     pub lead_count: Option<u32>,
     pub repos: Vec<RepoSection>,
+    /// Latest unread reply per lead, only for the visible Home composer and known receipts.
+    pub since_you_left: Option<Vec<UnreadLead>>,
     /// Repositories with branches that have commits and no lead. Empty until the
     /// portal publishes the list, and for an observed empty list.
     pub decisions: Vec<DecisionCard>,
     /// "Repository decisions unavailable: …", when the portal published a gap and no list.
     pub decisions_unavailable: Option<String>,
+}
+
+#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnreadLead {
+    pub target: AgentKey,
+    pub title: String,
+    pub said: String,
+    pub receipt: ReceiptKey,
 }
 
 /// One repository decision and its exact observed controls. Neither action confirms landing.
@@ -322,6 +332,8 @@ pub struct RepoSection {
     /// The canonical repository; `None` is "Other", last.
     pub repository: Option<String>,
     pub label: String,
+    /// Display before rows. A local opening has no agent address until bound.
+    pub starts: Vec<super::lead::StartProxy>,
     pub rows: Vec<LeadRow>,
 }
 
@@ -467,6 +479,8 @@ pub(crate) struct Home {
     /// reply of each inventory agent is kept, so the set stays bounded.
     pub(super) seen: Option<BTreeSet<ReceiptKey>>,
     accepted: Option<ReceiptKey>,
+    reply_order: BTreeMap<ReceiptKey, u64>,
+    publication: u64,
     checks: BTreeMap<String, Check>,
     /// Counts check requests. It survives teardown, as a fence.
     requests: u64,
@@ -485,6 +499,28 @@ struct Check {
 impl Home {
     pub(crate) fn view(&self) -> HomeView {
         self.projection.clone()
+    }
+
+    pub(in crate::app) fn listed_lead(&self, key: &AgentKey) -> Option<&LeadRow> {
+        self.projection
+            .list
+            .as_ref()?
+            .repos
+            .iter()
+            .flat_map(|repo| &repo.rows)
+            .find(|r| &r.key == key)
+    }
+    pub(in crate::app) fn lead_rows(&self, repository: &str) -> impl Iterator<Item = &LeadRow> {
+        self.projection
+            .list
+            .iter()
+            .flat_map(|l| &l.repos)
+            .filter(move |r| {
+                r.repository
+                    .as_deref()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(repository))
+            })
+            .flat_map(|r| &r.rows)
     }
 
     /// The shown cards: empty while the list is not observed.
@@ -527,6 +563,14 @@ pub(crate) fn view(model: &Model) -> Option<HomeView> {
     (model.session.entrance == Entrance::Portal).then(|| {
         let mut home = model.home.view();
         if let Some(list) = &mut home.list {
+            navigation::add_starts(model, list);
+            if model.lead.home_visible()
+                && model.home.seen.is_some()
+                && model.live.publications.agents.is_some()
+                && model.live.publications.board().is_some()
+            {
+                list.since_you_left = Some(navigation::catch_up(model, &list.repos));
+            }
             for card in &mut list.decisions {
                 card.actions = super::team::actions(model, &card.repository);
             }
@@ -670,6 +714,7 @@ fn visible_reply(
 /// Reproject Home from the accepted publications.
 pub(crate) fn project(model: &mut Model) {
     prune(model);
+    navigation::observe_replies(model);
     let publications = &model.live.publications;
     let lanes = &publications.lanes;
     let status = live_status(&lanes.portal, publications.board());

@@ -693,6 +693,18 @@ fn edge(model: &Model, key: &Key, active: bool) -> Option<ReceiptKey> {
         id: reply.id.clone(),
     })
 }
+impl Model {
+    /// A Ready publication can arrive after history for this native session. Reconcile
+    /// immediately rather than waiting for another turn or a route observation.
+    pub(in crate::app) fn consume_lead_opening(&mut self) {
+        if let Some(key) = self.thread.key().cloned()
+            && composer::seed(self, &key)
+        {
+            self.thread.history.reconciled = None;
+            sync(self)
+        }
+    }
+}
 pub(super) fn sync(model: &mut Model) {
     let Some(key) = model.thread.key().cloned() else {
         model.thread.history.reset();
