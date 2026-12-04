@@ -262,9 +262,11 @@ fn LaunchForm(identity: u64, c: Composer, focus: bool, phone: bool) -> Element {
                     SelectOption::<Option<String>> { index: 0usize, value: None, text_value: "Auto", "Auto · most room" }
                     for (i,h) in c.locations.iter().enumerate() { SelectOption::<Option<String>> { key: "{h.label}", index: i+1, value: Some(h.label.clone()), text_value: h.label.clone(), disabled: !h.reachable, "{h.label}" if !h.reachable { " · offline" } } }
                 }
-                Button { class: "icon-button attach-button", variant: ButtonVariant::Ghost, r#type: "button", aria_label: "Attach images", title: if c.location.is_none() { "Select a Location before attaching images" } else { "Attach images" }, disabled: !attach,
-                    onclick: move |_| { document::eval("document.getElementById('launch-images')?.click()"); }, Paperclip { size: 16, "aria-hidden": "true" } }
-                Button { class: "icon-button send-button", r#type: "button", aria_label: "Send message", title: "Send message", tabindex: "-1", disabled: !can_send, onclick: move |_| send(), ArrowUp { size: 16, "aria-hidden": "true" } }
+                div { class: "composer-actions",
+                    Button { class: "icon-button attach-button", variant: ButtonVariant::Ghost, r#type: "button", aria_label: "Attach images", title: if c.location.is_none() { "Select a Location before attaching images" } else { "Attach images" }, disabled: !attach,
+                        onclick: move |_| { document::eval("document.getElementById('launch-images')?.click()"); }, Paperclip { size: 16, "aria-hidden": "true" } }
+                    Button { class: "icon-button send-button", r#type: "button", aria_label: "Send message", title: "Send message", tabindex: "-1", disabled: !can_send, onclick: move |_| send(), ArrowUp { size: 16, "aria-hidden": "true" } }
+                }
                 for round in [chooser()] { Input { key: "{round}", id: "launch-images", name: "images", hidden: true, multiple: true, r#type: "file", accept: "image/png,image/jpeg,image/webp", disabled: !attach,
                     onchange: move |e: FormEvent| { files.pick.call(e.files()); chooser += 1; } } }
             }

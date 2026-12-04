@@ -423,6 +423,22 @@ textarea {
   line-height: 1.4;
   white-space: normal;
 }
+.console-provider .console-shell .inbox-later {
+  display: block;
+  margin: 0 12px;
+  overflow: hidden;
+  color: var(--console-muted);
+  font-size: 13px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.console-provider .console-shell .inbox-later:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+.console-provider .console-shell .inbox-later:last-child {
+  margin-bottom: 8px;
+}
 .console-provider .console-shell .waiting-agent .agent-title {
   color: var(--console-muted);
   font-size: 12px;
@@ -1745,6 +1761,7 @@ dogsled-read-edge { display: block; height: 1px; }
   color: var(--console-muted);
   font-size: 12.5px;
 }
+.console-provider .console-shell .composer-actions { display: contents; }
 .console-provider .console-shell .composer-toolbar .attach-button {
   margin-inline-start: auto;
 }

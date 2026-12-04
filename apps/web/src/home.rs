@@ -20,7 +20,7 @@ use dogsled_core::{
 use crate::LeadRegions;
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonVariant};
-use crate::components::item::{Item, ItemContent, ItemTitle, ItemVariant};
+use crate::components::item::{Item, ItemContent, ItemDescription, ItemTitle, ItemVariant};
 
 pub mod hosts;
 pub mod leads;
@@ -162,6 +162,19 @@ pub fn Alert(
     rsx! {
         Item { variant: ItemVariant::Outline, role: "alert", attributes,
             ItemContent { ItemTitle { {children} } }
+        }
+    }
+}
+
+/// A request failure, with the core's summary and explanation announced together.
+#[component]
+pub(crate) fn RequestAlert(view: ViewError) -> Element {
+    rsx! {
+        Item { variant: ItemVariant::Outline, role: "alert",
+            ItemContent {
+                ItemTitle { strong { "{view.title}" } }
+                if let Some(text) = view.description { ItemDescription { "{text}" } }
+            }
         }
     }
 }

@@ -1,6 +1,6 @@
 //! The frame reports visible lead controls. Only browser gestures dispatch draft or control writes.
 use crate::{
-    home::{Alert, Screen, error_view, set, use_screen},
+    home::{RequestAlert, Screen, error_view, set, use_screen},
     menus::{Overlay, Overlays},
     routes::{LeadTab, Route},
 };
@@ -155,5 +155,5 @@ fn Problem(error: Failure) -> Element {
         Failure::Common(e) => error_view(e),
         Failure::Unpublished(v) | Failure::Refused(v) | Failure::Busy(v) | Failure::Timeout(v) => v,
     };
-    rsx! { Alert { "{v.title}" if let Some(text) = &v.description { " {text}" } } }
+    rsx! { RequestAlert { view: v.clone() } }
 }
