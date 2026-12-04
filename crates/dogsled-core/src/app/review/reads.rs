@@ -53,11 +53,10 @@ impl<K: PartialEq, V> Read<K, V> {
         }
         self.key.as_ref() != Some(key)
             || self.phase == Phase::Waiting
-            || (self.phase == Phase::Loading
-                && self
-                    .stamp
-                    .as_ref()
-                    .is_none_or(|s| s.credential != credential))
+            || self
+                .stamp
+                .as_ref()
+                .is_none_or(|s| s.credential != credential)
     }
     fn start(&mut self, key: K, stamp: Stamp) {
         self.key = Some(key);
@@ -159,6 +158,13 @@ fn list_key(model: &Model) -> Option<ListKey> {
         items,
     })
 }
+/// First evidence narrows an unknown field. A change to known evidence must still
+/// compare unequal in `Read::due`, so the obsolete request is retired.
+fn bind_first<T: Clone>(field: &mut Option<T>, evidence: &Option<T>) {
+    if field.is_none() {
+        field.clone_from(evidence);
+    }
+}
 fn sync_list(model: &mut Model) -> Cmd {
     let Some(key) = list_key(model) else {
         model.review.list = List::default();
@@ -166,9 +172,25 @@ fn sync_list(model: &mut Model) -> Cmd {
     };
     let readable = readable(model, &key.host, false);
     let cred = model.session.credential();
+    let discovering = model.review.list.phase == Phase::Loading
+        && matches!(resolve::resolve(model), resolve::Resolved::None);
     let list = &mut model.review.list;
     if list.key.as_ref().is_some_and(|old| old.host != key.host) {
         *list = List::default();
+    }
+    // Opening a plan can precede both pane discovery and the first agent frame.
+    // Bind that first evidence to this read. A known pane/session changing still
+    // replaces it. Other pending items still reconfirm absence for their session.
+    if let Some(old) = &mut list.key
+        && (discovering
+            || model
+                .review
+                .target
+                .as_ref()
+                .is_some_and(|t| !t.recorded && t.key.host == key.host))
+    {
+        bind_first(&mut old.pane, &key.pane);
+        bind_first(&mut old.detail, &key.detail);
     }
     if !list.due(&key, readable, cred) {
         return Cmd::done();
@@ -187,6 +209,13 @@ fn sync_list(model: &mut Model) -> Cmd {
         &(),
         move |r| complete(stamp, Completion::List(r)),
     )
+}
+/// While a new revision's list is loading, its retained older row cannot
+/// confirm or disprove the new document that was requested alongside it.
+fn expected_summary<'a>(model: &'a Model, key: &DocKey) -> Option<&'a ReviewSummary> {
+    summary(model, &key.target.key).filter(|r| {
+        model.review.list.current() || key.published.is_none_or(|n| r.revisions as u64 >= n)
+    })
 }
 fn document_key(model: &Model, target: &Target) -> DocKey {
     let mut key = DocKey {
@@ -208,7 +237,7 @@ fn document_key(model: &Model, target: &Target) -> DocKey {
                     && target.pane.as_ref().is_none_or(|p| p == &i.pane)
             })
             .map(|i| i.revision);
-        key.listed = summary(model, &target.key).map(|r| (r.session.clone(), r.revisions));
+        key.listed = expected_summary(model, &key).map(|r| (r.session.clone(), r.revisions));
     }
     key
 }
@@ -222,7 +251,29 @@ fn sync_doc(model: &mut Model, target: &Target) -> Cmd {
     let key = document_key(model, target);
     let cred = model.session.credential();
     let can_read = readable(model, &target.key.host, target.recorded);
-    if !model.review.doc.due(&key, can_read, cred) {
+    let doc = &model.review.doc;
+    // A first summary can confirm a matching copy or an in-flight GET. In the
+    // latter case, leave the issued key unlisted until loaded checks the reply.
+    // A conflicting reply will then be replaced once under the listed key.
+    let confirms = doc.key.as_ref().is_some_and(|old| old.listed.is_none())
+        && expected_summary(model, &key).is_some_and(|row| match doc.phase {
+            Phase::Loading => key.published.is_none_or(|n| n == row.revisions as u64),
+            Phase::Ready => doc.value.as_ref().is_some_and(|d| matches(row, d)),
+            _ => false,
+        });
+    let unlisted = (confirms && doc.phase == Phase::Loading).then(|| DocKey {
+        listed: None,
+        ..key.clone()
+    });
+    let doc = &mut model.review.doc;
+    if let Some(old) = &mut doc.key {
+        bind_first(&mut old.target.pane, &target.pane);
+        bind_first(&mut old.detail, &key.detail);
+        if confirms && doc.phase == Phase::Ready {
+            old.listed.clone_from(&key.listed);
+        }
+    }
+    if !doc.due(unlisted.as_ref().unwrap_or(&key), can_read, cred) {
         return Cmd::done();
     }
     let stamp = model
@@ -276,7 +327,27 @@ pub(in crate::app) fn sync(model: &mut Model) -> Cmd {
     let mut cmd = sync_list(model);
     let target = selected(model);
     if model.review.target != target {
-        model.review.leave();
+        // Learning the pane of a direct link still addresses the same host and ID.
+        // Keep its eager document read, unless its returned pane contradicts the link.
+        let binds_pane = model
+            .review
+            .target
+            .as_ref()
+            .zip(target.as_ref())
+            .is_some_and(|(old, new)| {
+                old.key == new.key
+                    && old.recorded == new.recorded
+                    && old.pane.is_none()
+                    && model
+                        .review
+                        .doc
+                        .value
+                        .as_ref()
+                        .is_none_or(|d| Some(&d.pane) == new.pane.as_ref())
+            });
+        if !binds_pane {
+            model.review.leave();
+        }
         model.review.target.clone_from(&target);
         cmd = cmd.and(render());
     }
@@ -390,7 +461,7 @@ pub(super) fn loaded(model: &mut Model, stamp: &Stamp, result: Reply<Review>) ->
             if doc.id == key.target.key.id
                 && key.target.pane.as_ref().is_none_or(|p| p == &doc.pane)
                 && (key.target.recorded
-                    || (summary(model, &key.target.key).is_none_or(|row| matches(row, &doc))
+                    || (expected_summary(model, key).is_none_or(|row| matches(row, &doc))
                         && key.listed.as_ref().is_none_or(|(s, n)| {
                             s == &doc.session && *n == doc.revisions.len()
                         })

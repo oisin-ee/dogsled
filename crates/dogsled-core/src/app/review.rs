@@ -167,6 +167,15 @@ struct Target {
     recorded: bool,
 }
 
+impl Target {
+    fn agent(&self) -> Option<AgentKey> {
+        Some(AgentKey {
+            host: self.key.host.clone(),
+            pane: self.pane.clone()?,
+        })
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct State {
     sequence: u64,
