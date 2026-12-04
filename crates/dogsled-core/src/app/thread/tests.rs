@@ -312,6 +312,50 @@ fn a_header_reads_only_the_files_part_and_actions_stay_with_their_native_session
     assert_eq!(shown(&s).header.unwrap().files, None);
 }
 #[test]
+fn sibling_continuations_keep_their_page_and_expire_on_a_splice() {
+    let (mut s, id) = open();
+    let reply = |id, text: &str| Turn {
+        role: dogsled_contract::agents::Role::Assistant,
+        ..turn(id, text)
+    };
+    let a = "A".repeat(7000);
+    let b = "B".repeat(3000);
+    reset(&mut s, id, "native", vec![reply("a", &a), reply("b", &b)]);
+    let containing = page(&s);
+    let [HistoryRow::Message(first), HistoryRow::Message(second)] = containing.rows.as_slice()
+    else {
+        panic!("two messages")
+    };
+    let old_a = first.continuation.clone().unwrap();
+    let old_b = second.continuation.clone().unwrap();
+    let mut next = Some(old_a.clone());
+    let mut assembled = first.text.clone();
+    while let Some(anchor) = next {
+        none(act(&mut s, Intent::Page(anchor)));
+        assert_eq!(page(&s), containing);
+        let HistoryRow::Message(part) = shown(&s).history_detail.unwrap().page.rows.pop().unwrap()
+        else {
+            panic!("a message")
+        };
+        assembled.push_str(&part.text);
+        next = part.continuation;
+    }
+    assert_eq!(assembled, a);
+    none(act(&mut s, Intent::Page(old_b.clone())));
+    assert_eq!(page(&s), containing);
+    let HistoryRow::Message(part) = shown(&s).history_detail.unwrap().page.rows.pop().unwrap()
+    else {
+        panic!("a message")
+    };
+    assert_eq!(second.text.clone() + &part.text, b);
+    splice(&mut s, id, 1, 2, vec![turn("new", "newest")]);
+    for anchor in [old_a, old_b] {
+        none(act(&mut s, Intent::Page(anchor)));
+        assert!(shown(&s).history_detail.is_none());
+    }
+}
+
+#[test]
 fn live_detail_expires_without_extending_a_duplicate_and_long_records_continue() {
     let (mut s, id) = open();
     none(observe(&mut s, vec![Region::History, Region::Now]));
@@ -319,7 +363,13 @@ fn live_detail_expires_without_extending_a_duplicate_and_long_records_continue()
     reset(&mut s, id, "native", vec![turn("long", &body)]);
     let mut text = String::new();
     loop {
-        let HistoryRow::Message(r) = page(&s).rows.pop().unwrap() else {
+        let view = shown(&s);
+        let window = view
+            .history_detail
+            .map(|d| d.page)
+            .or(view.history)
+            .unwrap();
+        let HistoryRow::Message(r) = window.rows.into_iter().last().unwrap() else {
             panic!("a message")
         };
         text.push_str(&r.text);
