@@ -51,7 +51,21 @@ pub(super) struct State {
     feedback: BTreeMap<Key, super::ThreadError>,
     capture: Option<(Key, crate::app::team::FileCapture)>,
     read: Option<FileRead>,
+    /// Selected inventory state and the last detail frame seen when that state changed.
+    inventory_state: Option<(String, u64)>,
 }
+
+pub(super) fn observe_inventory(model: &mut Model, target: Option<&AgentKey>) {
+    let state = target
+        .and_then(|key| inventory(model, key))
+        .map(|agent| agent.state.trim())
+        .filter(|s| !s.is_empty());
+    let previous = &model.thread.actions.inventory_state;
+    if previous.as_ref().map(|(value, _)| value.as_str()) != state {
+        model.thread.actions.inventory_state = state.map(|s| (s.into(), model.thread.agent_frame));
+    }
+}
+
 pub(in crate::app) fn file_capture(model: &Model) -> Option<&crate::app::team::FileCapture> {
     let (key, capture) = model.thread.actions.capture.as_ref()?;
     (model.thread.key() == Some(key)).then_some(capture)
@@ -92,6 +106,13 @@ pub(super) fn header(model: &Model, target: &AgentKey) -> Header {
         Vec::new()
     };
     let pulls = crate::app::team::pull_count(model, target, team);
+    let published = action.inventory_state.as_ref();
+    let state = selected_event(model, target)
+        .filter(|_| published.is_none_or(|(_, frame)| *frame != s.agent_frame))
+        .and_then(|e| e.state.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| published.map(|(value, _)| value.as_str()));
     Header {
         title: row
             .and_then(|r| {
@@ -102,7 +123,7 @@ pub(super) fn header(model: &Model, target: &AgentKey) -> Header {
             })
             .cloned()
             .or_else(|| target.title(model, todo)),
-        state: super::coarse(model, target).map(str::to_owned),
+        state: state.map(str::to_owned),
         role: a.map(|a| {
             if !root && (row.is_some() || team.is_some() || a.launch.is_some()) {
                 "worker"

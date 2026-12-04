@@ -307,7 +307,7 @@ fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<Aside>) -> E
             div { class: "lead-heading",
                 h1 { title: "{title}", "{title}" }
                 p { class: "lead-meta",
-                    if !phone && owner.is_none() && let Some(state) = header.as_ref().and_then(|h| h.state.as_ref()) {
+                    if !phone && let Some(state) = header.as_ref().and_then(|h| h.state.as_ref()) {
                         span { "{state}" }
                     }
                     if let Some(o) = &owner {

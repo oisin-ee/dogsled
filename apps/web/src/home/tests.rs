@@ -156,8 +156,14 @@ fn inline_prompt_keys_show_the_published_labels_but_only_offer_allowed_actions()
 }
 
 #[test]
-fn a_selected_worker_highlights_only_its_proved_root_address() {
+fn the_sidebar_highlights_the_routed_lead_or_the_workers_proved_root() {
     let (mut dom, mut tree) = mount(|| {
+        let route = use_context_provider(|| {
+            Signal::new(Route::Lead {
+                host: "local".into(),
+                pane: "worker".into(),
+            })
+        });
         let rows = ["local", "netcup"].map(|host| LeadRow {
             key: AgentKey {
                 host: host.into(),
@@ -181,7 +187,7 @@ fn a_selected_worker_highlights_only_its_proved_root_address() {
             rows: rows.into(),
         };
         rsx! { leads::Leads { count: Some(2), state: ListState::Populated, notices: vec![], repos: vec![repo],
-        current: Route::Lead { host: "local".into(), pane: "worker".into() } } }
+        current: route() } }
     });
     let worker = AgentKey {
         host: "local".into(),
@@ -221,6 +227,19 @@ fn a_selected_worker_highlights_only_its_proved_root_address() {
     });
     dom.render_immediate(&mut tree);
     assert!(active(&tree).is_empty(), "stale ownership");
+    dom.in_scope(ScopeId::APP, || {
+        let mut route = consume_context::<Signal<Route>>();
+        route.set(Route::Lead {
+            host: "local".into(),
+            pane: "root".into(),
+        });
+        selection.set(Some(AgentKey {
+            host: "local".into(),
+            pane: "root".into(),
+        }));
+    });
+    dom.render_immediate(&mut tree);
+    assert_eq!(active(&tree), ["Same titlelocal"], "status-only lead");
 }
 
 #[test]

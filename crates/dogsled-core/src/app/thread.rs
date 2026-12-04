@@ -290,6 +290,7 @@ fn refusal<D>(model: &mut Model, stamp: &Stamp, failure: &RequestFailure<D>) -> 
 
 pub(crate) fn sync(model: &mut Model) -> Cmd {
     let selected = model.live.selection().map(AgentKey::from);
+    actions::observe_inventory(model, selected.as_ref());
     let bound = selected.as_ref().and_then(|target| {
         if model.session.entrance != Entrance::Portal || !model.live.selection.confirmed {
             return None;

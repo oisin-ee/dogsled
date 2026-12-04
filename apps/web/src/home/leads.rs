@@ -2,7 +2,10 @@
 //! `RepoGroup` and `NavigationAgent`). A row opens the lead's conversation.
 use dioxus::prelude::*;
 
-use dogsled_core::app::home::{LeadRow, ListState, Notice, RepoSection};
+use dogsled_core::app::{
+    AgentKey,
+    home::{LeadRow, ListState, Notice, RepoSection},
+};
 
 use super::{Alert, AutoBadge, EndGlyph, Status, TeamPips, UnreadDot};
 use crate::components::sidebar::{
@@ -10,7 +13,7 @@ use crate::components::sidebar::{
     SidebarMenuButtonSize, SidebarMenuItem,
 };
 use crate::components::skeleton::Skeleton;
-use crate::home::use_screen;
+use crate::home::{Screen, use_screen};
 use crate::routes::Route;
 
 #[component]
@@ -22,6 +25,7 @@ pub fn Leads(
     #[props(default)] current: Option<Route>,
     #[props(default)] on_open: EventHandler<Route>,
 ) -> Element {
+    let selected = selected_row(use_screen(), current.as_ref(), &repos);
     let count = count.map_or_else(|| "—".to_owned(), |count| count.to_string());
     rsx! {
         h2 { class: "sidebar-section", "Leads" span { "{count}" } }
@@ -33,36 +37,46 @@ pub fn Leads(
             ListState::Empty => rsx! { Status { "No agents are running" } },
             ListState::Populated | ListState::Unavailable => rsx! {
                 for repo in repos {
-                    RepoGroup { key: "{repo.repository:?}", repo, current: current.clone(), on_open }
+                    RepoGroup { key: "{repo.repository:?}", repo, current: current.clone(), selected: selected.clone(), on_open }
                 }
             },
         }
     }
 }
 
+fn selected_row(
+    screen: Screen,
+    current: Option<&Route>,
+    repos: &[RepoSection],
+) -> Option<AgentKey> {
+    let target = crate::inbox::selection(current?, None)?;
+    let mut rows = repos.iter().flat_map(|repo| &repo.rows);
+    if rows.clone().any(|row| row.key == target) {
+        return Some(target);
+    }
+    if screen.inbox.selection.read().as_ref() != Some(&target)
+        || screen.team.status_only.read().is_some()
+    {
+        return None;
+    }
+    let owner = screen.team.owner.read();
+    let address = owner.as_ref().filter(|o| !o.is_root)?.address.as_ref()?;
+    rows.find(|row| !row.stale && row.key == *address)
+        .map(|row| row.key.clone())
+}
+
 #[component]
-fn RepoGroup(repo: RepoSection, current: Option<Route>, on_open: EventHandler<Route>) -> Element {
+fn RepoGroup(
+    repo: RepoSection,
+    current: Option<Route>,
+    selected: Option<AgentKey>,
+    on_open: EventHandler<Route>,
+) -> Element {
     let title = repo
         .repository
         .clone()
         .unwrap_or_else(|| "Leads without a repository".to_owned());
     let count = repo.starts.len() + repo.rows.len();
-    let screen = use_screen();
-    let target = current
-        .as_ref()
-        .and_then(|route| crate::inbox::selection(route, None));
-    let owner = screen.team.owner.read();
-    let worker_owner = owner.as_ref().filter(|o| !o.is_root);
-    let shown = if target.is_none()
-        || target.as_ref() != screen.inbox.selection.read().as_ref()
-        || screen.team.status_only.read().is_some()
-    {
-        None
-    } else if let Some(owner) = worker_owner {
-        owner.address.as_ref()
-    } else {
-        target.as_ref()
-    };
     rsx! {
         SidebarGroup {
             SidebarGroupLabel { title: "{title}", span { "{repo.label}" } span { "{count}" } }
@@ -82,7 +96,7 @@ fn RepoGroup(repo: RepoSection, current: Option<Route>, on_open: EventHandler<Ro
                     for row in repo.rows {
                         SidebarMenuItem { key: "{row.key.host}:{row.key.pane}",
                             LeadRowButton {
-                                is_selected: shown == Some(&row.key) && (worker_owner.is_none() || !row.stale),
+                                is_selected: selected.as_ref() == Some(&row.key),
                                 row,
                                 on_open,
                             }
