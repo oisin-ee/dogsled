@@ -14,9 +14,9 @@ use dogsled_contract::{
 };
 
 use super::{
-    DecisionBranch, DecisionCard, Ending, HomeList, LeadRow, ListState, Model, NeedCard, NeedItem,
-    NeedKind, NeedsBadge, Notice, NoticeKind, Pip, Progress, PromptKey, ReceiptKey, Reply,
-    RepoSection, Unread, age_label,
+    DecisionBranch, DecisionCard, Ending, HomeList, LeadRow, LegacyLink, LegacyResolution,
+    ListState, Model, NeedCard, NeedItem, NeedKind, NeedsBadge, Notice, NoticeKind, Pip, Progress,
+    PromptKey, ReceiptKey, Reply, RepoSection, Unread, age_label,
 };
 use crate::{
     app::{AgentKey, inbox::allowed_key},
@@ -36,6 +36,34 @@ pub(super) fn need_count(inbox: Option<&InboxView>, lane: &Freshness, paused: bo
             !paused && *lane == Freshness::Current && inbox.gaps.is_empty() && inbox.count > 0
         })
         .map(|inbox| u32::try_from(inbox.count).unwrap_or(u32::MAX))
+}
+
+/// Search the accepted publication, not just the items with a displayed owner.
+/// A retained or partial inbox can name an item but cannot prove it is absent.
+pub(super) fn legacy_link(model: &Model, link: &LegacyLink) -> LegacyResolution {
+    let publications = &model.live.publications;
+    let Some(inbox) = &publications.inbox else {
+        return LegacyResolution::Wait;
+    };
+    let (kind, id) = match link {
+        LegacyLink::Question(id) => (InboxKind::Question, id),
+        LegacyLink::Review(id) => (InboxKind::Review, id),
+    };
+    let mut matches = inbox.items.iter().filter(|i| i.kind == kind && &i.id == id);
+    match (matches.next(), matches.next()) {
+        (Some(_), Some(_)) => LegacyResolution::Ambiguous,
+        (Some(item), None) => LegacyResolution::Open(AgentKey {
+            host: item.host.clone(),
+            pane: item.pane.clone(),
+        }),
+        _ if !failed(&publications.lanes.portal)
+            && publications.lanes.inbox == Freshness::Current
+            && inbox.gaps.is_empty() =>
+        {
+            LegacyResolution::Missing
+        }
+        _ => LegacyResolution::Wait,
+    }
 }
 
 /// Indexes over borrowed inputs, built once per projection.

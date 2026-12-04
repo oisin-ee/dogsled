@@ -77,6 +77,8 @@ pub enum Event {
     },
     /// "Check now" on a peer's details, by its meter `id`.
     CheckHost { id: String },
+    /// Observe one ID-only bookmark while its URL is open. `None` cancels the lookup.
+    LookupLegacy(Option<LegacyLink>),
     #[serde(skip)]
     #[facet(skip)]
     CheckFinished {
@@ -126,6 +128,30 @@ impl ReceiptKey {
     }
 }
 
+/// A pending item named by an old bookmark without a host.
+#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub enum LegacyLink {
+    Question(String),
+    Review(String),
+}
+
+/// The result belongs only to the bookmark that requested it.
+#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LegacyLookup {
+    pub link: LegacyLink,
+    pub resolution: LegacyResolution,
+}
+
+#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub enum LegacyResolution {
+    Wait,
+    Open(AgentKey),
+    Missing,
+    Ambiguous,
+}
+
 /// Home, as the shells render it. Only the demanded regions are present.
 #[derive(Facet, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HomeView {
@@ -140,6 +166,8 @@ pub struct HomeView {
     pub host_details: Option<HostDetails>,
     /// The last reply that the core accepted as read. The shell stores its key.
     pub accepted_reply: Option<ReceiptKey>,
+    /// The published inbox's answer to the active ID-only bookmark, independent of the list.
+    pub legacy_lookup: Option<LegacyLookup>,
 }
 
 #[derive(Facet, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -469,6 +497,7 @@ pub(crate) struct Home {
     /// Moves on each identity teardown: it fences check results.
     identity: u64,
     pub(super) list_visible: bool,
+    legacy_link: Option<LegacyLink>,
     detail_host: Option<String>,
     pub(super) now_ms: Option<u64>,
     /// The clock when the core accepted the shown inbox.
@@ -594,6 +623,14 @@ pub(crate) fn update(event: Event, model: &mut Model) -> Command<Effect, AppEven
             project(model);
             render()
         }
+        Event::LookupLegacy(link) => {
+            if model.home.legacy_link == link || model.session.entrance != Entrance::Portal {
+                return Command::done();
+            }
+            model.home.legacy_link = link;
+            model.home.projection.legacy_lookup = legacy_lookup(model);
+            render()
+        }
         Event::Clock { now_ms } => clock(model, now_ms),
         Event::StoredReceipts {
             identity,
@@ -711,6 +748,14 @@ fn visible_reply(
     render()
 }
 
+fn legacy_lookup(model: &Model) -> Option<LegacyLookup> {
+    let link = model.home.legacy_link.as_ref()?;
+    Some(LegacyLookup {
+        resolution: navigation::legacy_link(model, link),
+        link: link.clone(),
+    })
+}
+
 /// Reproject Home from the accepted publications.
 pub(crate) fn project(model: &mut Model) {
     prune(model);
@@ -750,6 +795,7 @@ pub(crate) fn project(model: &mut Model) {
         (None, Vec::new())
     };
     let host_details = hosts::details(model);
+    let legacy_lookup = legacy_lookup(model);
     let home = &mut model.home;
     home.ages = ages;
     home.projection = HomeView {
@@ -759,6 +805,7 @@ pub(crate) fn project(model: &mut Model) {
         list,
         host_details,
         accepted_reply: home.accepted.clone(),
+        legacy_lookup,
     };
 }
 
