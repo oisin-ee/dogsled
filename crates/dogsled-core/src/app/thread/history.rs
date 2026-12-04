@@ -582,7 +582,11 @@ fn project(
             });
             return page;
         }
-        Some((Window::Earlier, end)) => (end.saturating_sub(WINDOW), end),
+        Some((Window::Earlier, at)) => {
+            // Keep the visible boundary in both windows so the shell can anchor it.
+            let start = at.saturating_sub(WINDOW / 2);
+            (start, (start + WINDOW).min(spans.len()))
+        }
         Some((Window::From, start)) => (start, (start + WINDOW).min(spans.len())),
         _ => {
             let i = turns.len().saturating_sub(WINDOW);
@@ -606,7 +610,9 @@ fn project(
     if end < spans.len() {
         page.newer = Some(anchor(
             generation,
-            &turns[spans[end].range.start],
+            &turns[spans[end.saturating_sub(WINDOW / 2).max(start + 1)]
+                .range
+                .start],
             Window::From,
         ))
     }
