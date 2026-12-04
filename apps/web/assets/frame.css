@@ -439,21 +439,20 @@
     overscroll-behavior: contain;
     padding-bottom: max(12px, env(safe-area-inset-bottom));
   }
+  /* Wrap the controls instead of shrinking their labels. */
   .console-provider .console-shell .composer-toolbar > .model-picker {
+    flex: none;
     max-width: 100%;
   }
-  .console-provider .console-shell .composer-toolbar .model-trigger {
-    max-width: min(100%, 12rem, 42vw);
-  }
-  /* Reserve the action buttons' widths before sizing the three launch pickers. */
   .console-provider .console-shell .new-lead-composer .new-lead-repo {
-    flex-basis: 100%;
+    flex: 1 1 9rem;
   }
-  .console-provider
-    .console-shell
-    .new-lead-composer
-    .model-picker[data-state="closed"] {
-    flex: 1 1 0;
+  .console-provider .console-shell .composer-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: inherit;
+    margin-inline-start: auto;
   }
   /* Expand pickers inside the dock rather than outside its scrolling boundary. */
   .console-provider

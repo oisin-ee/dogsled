@@ -10,7 +10,7 @@ use dogsled_core::app::{
     inbox::{Demand, Event as InboxEvent, InboxView, KeyFeedback, PendingRef, QuestionDetail},
 };
 
-use crate::home::{Alert, Screen, Status, error_view, use_screen};
+use crate::home::{RequestAlert, Screen, Status, error_view, use_screen};
 use crate::routes::{LeadTab, Route};
 
 pub mod form;
@@ -437,9 +437,8 @@ fn QuestionStatus(status: dogsled_core::app::inbox::QuestionStatus, generation: 
 #[component]
 fn ReadFailure(error: dogsled_core::region::RequestError, generation: u64) -> Element {
     let screen = use_screen();
-    let view = error_view(&error);
     rsx! {
-        Alert { "{view.title}" if let Some(description) = &view.description { " {description}" } }
+        RequestAlert { view: error_view(&error).clone() }
         crate::components::button::Button {
             variant: crate::components::button::ButtonVariant::Outline, r#type: "button",
             onclick: move |_| screen.send(Event::Inbox(InboxEvent::Retry { generation })),

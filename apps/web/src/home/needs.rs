@@ -213,14 +213,8 @@ fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route
                 if let Some(message) = key_error { Alert { "{message}" } }
             }
             for extra in card.items.iter().skip(1) {
-                {
-                    let route = target(extra);
-                    rsx! {
-                        Button { key: "{extra.host}:{extra.pane}:{extra.id}", r#type: "button", variant: ButtonVariant::Ghost,
-                            onclick: move |_| on_open.call(route.clone()),
-                            "{extra.title}"
-                        }
-                    }
+                Link { key: "{extra.host}:{extra.pane}:{extra.id}", class: "inbox-later", to: target(extra), title: "{extra.title}",
+                    "{extra.title}"
                 }
             }
         }

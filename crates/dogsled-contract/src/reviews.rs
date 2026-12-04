@@ -2,7 +2,7 @@
 //! revisions of it, the owner's annotations, and the decision that goes back
 //! to the agent's session.
 
-use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
 
 /// The first Markdown heading supplies the review title, without inline markup.
@@ -29,6 +29,34 @@ pub fn plan_title(source: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// A single line of visible Markdown text, without inline or block markup.
+#[must_use]
+pub fn markdown_line(source: &str) -> String {
+    let options =
+        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let boundary = |tag| {
+        matches!(
+            tag,
+            TagEnd::Paragraph
+                | TagEnd::Heading(_)
+                | TagEnd::Item
+                | TagEnd::CodeBlock
+                | TagEnd::TableCell
+        )
+    };
+    let mut plain = String::new();
+    for event in Parser::new_ext(source, options) {
+        match event {
+            Event::Text(text) | Event::Code(text) => plain.push_str(&text),
+            Event::Start(tag) if boundary(tag.to_end()) => plain.push(' '),
+            Event::End(tag) if boundary(tag) => plain.push(' '),
+            Event::SoftBreak | Event::HardBreak | Event::Rule => plain.push(' '),
+            _ => {}
+        }
+    }
+    plain.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// One plan under review, with everything the owner added to it.

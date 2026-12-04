@@ -1,4 +1,4 @@
-use crate::home::{Alert, Status, error_view};
+use crate::home::{RequestAlert, Status, error_view};
 use dioxus::prelude::*;
 use dogsled_core::app::{
     lead::{StartPhase, StartView},
@@ -36,6 +36,6 @@ pub(crate) fn Record(start: StartView) -> Element {
         Status { "{start.status}" }
         if let Some(phase) = start.launch_phase.as_deref().filter(|_| start.phase != StartPhase::Ready) { p { "Launch phase: {phase}" } }
         if let Some(pane) = &start.pane { p { "Pane: {pane}" } }
-        if let Some(v) = failure { Alert { "{v.title}" if let Some(text) = &v.description { " {text}" } } }
+        if let Some(view) = failure { RequestAlert { view: view.clone() } }
     }
 }

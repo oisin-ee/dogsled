@@ -2,18 +2,15 @@
 //! the request body, the start handle, and every branch in a drop receipt.
 use crate::{
     components::button::{Button, ButtonVariant},
-    home::{Alert, Screen, Status, error_view, use_screen},
+    home::{Alert, RequestAlert, Screen, Status, error_view, use_screen},
     routes::Route,
 };
 use crate::{components::scroll_area::ScrollArea, frame::BackLink};
 use dioxus::prelude::*;
 use dioxus_primitives::scroll_area::ScrollDirection;
-use dogsled_core::{
-    app::{
-        Event,
-        team::{self, CardActions, DropFailure, DropProgress, StartPhase},
-    },
-    region::ViewError,
+use dogsled_core::app::{
+    Event,
+    team::{self, CardActions, DropFailure, DropProgress, StartPhase},
 };
 
 pub(super) fn submit_start(
@@ -106,14 +103,9 @@ fn DropReceipt(progress: DropProgress) -> Element {
         Status { "{progress.notice}" }
         if !progress.confirmed.is_empty() { p { "Dropped:" } ul { for name in progress.confirmed { li { "{name}" } } } }
         if let Some(name) = progress.branch { p { "Branch: {name}" } }
-        if let Some(e) = failure { Failure { view: e.clone() } }
+        if let Some(e) = failure { RequestAlert { view: e.clone() } }
         if !progress.unattempted.is_empty() { p { "Not attempted:" } ul { for name in progress.unattempted { li { "{name}" } } } }
     } }
-}
-
-#[component]
-fn Failure(view: ViewError) -> Element {
-    rsx! { Alert { "{view.title}" if let Some(text) = view.description { " {text}" } } }
 }
 
 fn phase_label(phase: &StartPhase) -> &'static str {

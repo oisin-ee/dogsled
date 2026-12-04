@@ -4,7 +4,7 @@ use crate::{
         button::{Button, ButtonVariant},
         scroll_area::ScrollArea,
     },
-    home::{Alert, Status, error_view, use_screen},
+    home::{Alert, RequestAlert, Status, error_view, use_screen},
     routes::Route,
 };
 use dioxus::prelude::*;
@@ -19,7 +19,7 @@ pub(super) fn DecisionsPanel(view: Decisions) -> Element {
     let screen = use_screen();
     rsx! { ScrollArea { class: "console-scroll decisions-list", direction: ScrollDirection::Vertical, aria_label: "Recorded decisions",
         if let Some(error) = &view.error {
-            { let e = error_view(error); rsx! { Alert { "{e.title}" if let Some(text) = &e.description { " {text}" } } } }
+            RequestAlert { view: error_view(error).clone() }
             if let Some(read_instance) = view.retry {
                 Button { variant: ButtonVariant::Outline, r#type: "button", onclick: move |_| screen.send(Event::Team(team::Event::RetryDecisions { read_instance })), "Try again" }
             }
