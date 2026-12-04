@@ -1,6 +1,8 @@
 # Fleet efficiency: Dogsled's own overhead, admission, disk, and worktrees
 
-**Plan, revision 1 · 4 December 2026.** Written by the lead from read-only measurements on local, netcup, and momokaya-2 at Dogsled 0.47.2. The owner asked for the plan and for agents on 4 December, then turned autonomous mode on. The lead's choices are recorded as decisions `r-1796399907895-98864-0` and `r-1796399907895-98864-1`. This plan is not owner-approved.
+**Plan, revision 2 · 4 December 2026.** Revision 2 adds the publication design below and records two brief corrections. Revision 1 was approved by autonomous mode, not by the owner.
+
+**Revision 1.** Written by the lead from read-only measurements on local, netcup, and momokaya-2 at Dogsled 0.47.2. The owner asked for the plan and for agents on 4 December, then turned autonomous mode on. The lead's choices are recorded as decisions `r-1796399907895-98864-0` and `r-1796399907895-98864-1`. This plan is not owner-approved.
 
 ## Goal
 
@@ -43,19 +45,79 @@ Three writer units at `origin/main` `980489fd`. They own different files. Each h
 
 The lead runs each acceptance command at the unit's head, reviews the diff, and lands each pull request. No unit bumps a version.
 
+Two briefs were corrected after their writers replied `blocked` with evidence. Unit 1 keeps the one-time job clock bootstrap and applies a saved cancellation before a ticket notice (decision `r-1796401568382-98864-7`). Unit 3 lets a resumed normalization write back HEAD files that are absent (decision `r-1796401754996-98864-9`). The briefs in `briefs/` hold the corrected text.
+
 ## Wave 2: needs a design before a writer
 
 The lead writes each design as a revision of this plan. None is dispatched.
 
 | Item | Why it needs a design |
 | --- | --- |
-| Publish open work only; serve finished tickets, items, jobs, and holds on request | It changes what the portal, sidebar, board, and peers read from the publication |
-| Hold reports do not block a fresh host sample (`collect.host.holds` averaged 1.1 s) | The cached report must never authorize a release |
+| Publish open work only; serve finished tickets, items, jobs, and holds on request | Designed in revision 2: see "Publication: live work only" |
+| Hold reports do not block a fresh host sample (`collect.host.holds` averaged 1.1 s) | Part of unit P2 below: prune must check a resource exactly before the hold list gets smaller |
 | A light lane for inspections, and a wait that wakes an agent when a job or a log line finishes | New tool contract |
 | A Dogsled command for a lead's own and verification worktrees, and the matching change in the skill's `references/review.md` | New ownership record; the sweep rule stays strict |
 | Job outputs that return to the caller | New transfer contract |
 | Sweep reports keep detail for 7 days (36 MiB of the Mac's 91 MiB `state.db`) | Readers of old reports are not yet listed |
 | Worktree setup outside the repository-wide lifecycle lock | Crash recovery of a half-run setup hook |
+
+## Publication: live work only
+
+This is unit T2 and T3 of `plans/observation-transport.md` (lines 94 to 113), which was planned on 13 November and not built. T1 of that plan, the framed protocol version 2, is on `main`. This section replaces the T2 and T3 text with an order that is safe to land.
+
+### Cause
+
+`serve` loads every item and every ticket on each pass (`apps/dogsled/src/observation/collect.rs`, `status`, line 69) and every job on each sample (`apps/dogsled/src/node.rs`, lines 404 to 409). `observation/project.rs` then copies them into `jobs` (lines 820 to 841) and into one inventory and one job history for each owner (lines 873 to 928). A reader that selects fewer views gets a smaller reply, but `serve` still does all of that work.
+
+### The constraint that sets the order
+
+The same bulk lists are also evidence. Service lanes read them to decide that work ended:
+
+- An item gets its job end time from a job in a host report (`items.rs`, lines 298 to 319).
+- The sweep and the lifecycle read handoff marks from host reports (`sweep.rs`, `lifecycle.rs`).
+- Owner holds are computed from every item, closed ones included (`holds.rs`, lines 1505 to 1553).
+- A remote prune treats a resource that is absent from the reported hold list as released.
+
+If the lists get shorter first, an absent row reads as "ended" or "released". So the readers that reconcile move to exact reads first, and the lists shrink last.
+
+### Readers
+
+From the architect's inventory at `21503dc2` (request `r-1796400191389-67306-0`). The lead checked the rows marked ✓ against the source; the other rows are the architect's claim.
+
+| Reader | Needs ended work | Gets it from |
+| --- | --- | --- |
+| `status`, `status --json`, `status --all` (`main.rs` 568 to 594) | Counts; rows for `--all` | Live status with counts for each host; `--all` reads pages. The JSON shape is kept by an explicit full read or gets a version |
+| `items`, `ps --all` (`runtime.rs` 1267 to 1306) | Yes | Pages from the issuing host's items and tickets, and from each execution host's jobs |
+| Board, MCP `status` (`board.rs` 426 to 431, `mcp.rs` 545 to 562) | No. A closed branch that has not landed is live | Live board |
+| Pi work panel, `board --watch` (`packages/pi-dogsled/pi/work-panel.ts`) | Only the Completed jobs list | Live board with a count; pages when the list opens. The producer and the parser change together |
+| Sidebar, prompt context, stop gate (`sidebar/mod.rs`, `context.rs`, `gate.rs`) | No lists; a finding can need a closed item's custodian | Live board; `serve` resolves the custodian |
+| Portal board and inbox (`web/mod.rs`, `web/inbox.rs`) | No | Live portal view |
+| Portal lead team, receipts, branch decisions (`observation/project/lead_teams.rs`, `repository_decisions.rs`) | Yes | Pages from `lead_members` and `lead_receipts`, which exist. A page that is not loaded never makes a branch droppable |
+| Peer export and import (`observation/peers.rs`) | Evidence for unsettled work only | Live host summary; exact reads over the held channel. An old or unreachable peer is unavailable, not empty |
+| ✓ Watchdog and item reconciliation (`items.rs` 298 to 319, `launch.rs`) | Exact job end evidence | Exact reads by ID from the execution host |
+| Sweep, lifecycle, retained branches (`sweep.rs`, `lifecycle.rs`) | Exact handoff marks | Exact reads for outstanding items, until imported |
+| Target resolution, `read`, `logs`, `stop` (`inbox.rs` 606 to 631, `work.rs` 3959 to 3981) | Sometimes | Origin records first, then one exact lookup on the recording host |
+| ✓ Doctor, prune, holds (`holds.rs` 1505 to 1553, `cleanup.rs`) | Current claims on ended work | Current holds with a detail page; prune checks one resource exactly |
+| Placement, metrics, catalogues, todos, settings | No | Unchanged |
+
+### Units
+
+They land in this order. Each one depends on the one before it.
+
+| Unit | Outcome | Proof |
+| --- | --- | --- |
+| P1 | `serve` answers read-only pages and exact reads of items, tickets, jobs, marks, team members, and receipts, locally and over the peer channel. Nothing leaves the publication yet | Every row is returned once across pages with tied timestamps and a page limit in bytes; an unreachable peer returns unavailable |
+| P2 | The lanes that reconcile, and prune, use P1 for job ends, marks, and resource checks | An origin that was disconnected while a job ended imports the right result; a stale hold check never reports release |
+| P3 | CLI, MCP, sidebar, hooks, and the Pi panel read the live board and page history | A board watch reads no history; opening Completed jobs reads only that owner's pages |
+| P4 | The portal and the lead team views page history | A closed remote member stays readable and gets no live address |
+| P5 | `serve` stops loading ended rows, and each fact is published once | With 10,000 settled records added, the publication and the peer export grow only by the width of the counters, and the history reads still return all 10,000 |
+
+P1 changes `tables.rs`, which wave 1 unit 1 also changes. The lead writes the P1 brief at the commit where unit 1 has landed. P1 adds an operation to the observation protocol, so its pull request carries a research note. No store row is deleted by any unit, and retention does not change.
+
+### Not decided here
+
+- Whether `status --json` keeps its full shape through an explicit read or gets a new version. The lead decides in the P3 brief from the callers that parse it.
+- How long a host keeps answering exact reads for an origin that never returns. Today's 30-day retention stays.
 
 ## Kept out
 
