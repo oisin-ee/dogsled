@@ -5,19 +5,21 @@ use dioxus::prelude::*;
 use dogsled_core::app::{
     AgentKey,
     home::{
-        CheckState, HostCheck, HostDetails, HostMeter, HostStatus, NeedCard, NeedItem, NeedKind,
-        NeedsBadge, Reading,
+        CheckState, HostCheck, HostDetails, HostMeter, HostStatus, LeadRow, ListState, NeedCard,
+        NeedItem, NeedKind, NeedsBadge, PromptKey, Reading, RepoSection,
     },
+    inbox::ItemKey,
+    team::Owner,
 };
 
-use super::{HomeRegions, Screen, Tally, hosts, needs};
+use super::{HomeRegions, Screen, Tally, hosts, leads, needs};
 use crate::components::sidebar::SidebarProvider;
 use crate::inbox::InboxRegions;
 use crate::routes::Route;
 use crate::test_tree::Tree;
 
 /// Renders `body` under the contexts of the admitted root.
-fn render(body: fn() -> Element) -> Tree {
+fn mount(body: fn() -> Element) -> (VirtualDom, Tree) {
     #[derive(Props, Clone)]
     struct RootProps {
         body: fn() -> Element,
@@ -46,7 +48,11 @@ fn render(body: fn() -> Element) -> Tree {
     let mut dom = VirtualDom::new_with_props(Root, RootProps { body });
     let mut tree = Tree::new();
     dom.rebuild(&mut tree);
-    tree
+    (dom, tree)
+}
+
+fn render(body: fn() -> Element) -> Tree {
+    mount(body).1
 }
 
 fn item(kind: NeedKind, id: &str, title: &str) -> NeedItem {
@@ -99,6 +105,122 @@ fn a_question_card_has_one_action_that_opens_the_question() {
             pane: "w1:p2".into(),
         }
     );
+}
+
+#[test]
+fn inline_prompt_keys_show_the_published_labels_but_only_offer_allowed_actions() {
+    fn keys() -> Vec<PromptKey> {
+        vec![
+            PromptKey {
+                key: "y".into(),
+                label: "Continue".into(),
+                allowed: false,
+            },
+            PromptKey {
+                key: "n".into(),
+                label: "Cancel".into(),
+                allowed: true,
+            },
+        ]
+    }
+    let tree = render(|| {
+        let card = NeedCard {
+            items: vec![item(NeedKind::Prompt, "p1", "Proceed?")],
+            keys: keys(),
+            ..question_card()
+        };
+        rsx! { needs::NeedsYou { badge: NeedsBadge::Exact(1), notices: Vec::new(), cards: vec![card] } }
+    });
+    let group = tree.with_class(0, "inbox-keys")[0];
+    let buttons = tree.tagged(group, "button");
+    assert_eq!(buttons.len(), 2);
+    let item = ItemKey {
+        host: "netcup".into(),
+        pane: "w1:p2".into(),
+        id: "p1".into(),
+        revision: 1,
+    };
+    for (button, key) in buttons.into_iter().zip(keys()) {
+        assert_eq!(tree.text(button), key.key);
+        assert_eq!(
+            tree.attribute(button, "aria-label"),
+            Some(key.label.as_str())
+        );
+        assert_eq!(
+            tree.attribute(button, "disabled") == Some("true"),
+            !key.allowed
+        );
+        assert_eq!(needs::inline_key(&item, &key, false).is_some(), key.allowed);
+        assert!(needs::inline_key(&item, &key, true).is_none());
+    }
+}
+
+#[test]
+fn a_selected_worker_highlights_only_its_proved_root_address() {
+    let (mut dom, mut tree) = mount(|| {
+        let rows = ["local", "netcup"].map(|host| LeadRow {
+            key: AgentKey {
+                host: host.into(),
+                pane: "root".into(),
+            },
+            lead_id: None,
+            title: "Same title".into(),
+            secondary: host.into(),
+            running: false,
+            auto: false,
+            stale: false,
+            ending: None,
+            pips: vec![],
+            progress: None,
+            reply: None,
+        });
+        let repo = RepoSection {
+            repository: None,
+            label: "Other".into(),
+            starts: vec![],
+            rows: rows.into(),
+        };
+        rsx! { leads::Leads { count: Some(2), state: ListState::Populated, notices: vec![], repos: vec![repo],
+        current: Route::Lead { host: "local".into(), pane: "worker".into() } } }
+    });
+    let worker = AgentKey {
+        host: "local".into(),
+        pane: "worker".into(),
+    };
+    let root = AgentKey {
+        host: "netcup".into(),
+        pane: "root".into(),
+    };
+    let screen = dom.in_scope(ScopeId::APP, consume_context::<Screen>);
+    let mut selection = screen.inbox.selection;
+    let mut owner = screen.team.owner;
+    let mut status = screen.team.status_only;
+    dom.in_scope(ScopeId::APP, || selection.set(Some(worker.clone())));
+    let active = |tree: &Tree| {
+        tree.tagged(0, "button")
+            .into_iter()
+            .filter(|node| tree.attribute(*node, "aria-current") == Some("true"))
+            .map(|node| tree.text(node))
+            .collect::<Vec<_>>()
+    };
+    dom.render_immediate(&mut tree);
+    assert!(active(&tree).is_empty(), "unknown owner");
+    dom.in_scope(ScopeId::APP, || {
+        owner.set(Some(Owner {
+            lead_id: "lead".into(),
+            title: None,
+            address: Some(root),
+            is_root: false,
+        }))
+    });
+    dom.render_immediate(&mut tree);
+    assert_eq!(active(&tree), ["Same titlenetcup"]);
+    assert_eq!(*selection.peek(), Some(worker));
+    dom.in_scope(ScopeId::APP, || {
+        status.set(Some("Ownership unavailable".into()))
+    });
+    dom.render_immediate(&mut tree);
+    assert!(active(&tree).is_empty(), "stale ownership");
 }
 
 #[test]

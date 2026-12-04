@@ -108,7 +108,7 @@ pub fn Frame() -> Element {
     let screen = use_screen();
     let mut open_host = screen.open_host;
     // The route's inbox detail and selection, reported while the frame stays mounted.
-    inbox::use_detail(route.clone());
+    inbox::use_detail(route.clone(), width() < WIDE);
     crate::thread::use_closed_route();
     crate::thread::use_visibility(route.clone(), width() >= WIDE);
     crate::team::use_visibility(route.clone(), width() >= WIDE);
@@ -307,6 +307,9 @@ fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<Aside>) -> E
             div { class: "lead-heading",
                 h1 { title: "{title}", "{title}" }
                 p { class: "lead-meta",
+                    if !phone && owner.is_none() && let Some(state) = header.as_ref().and_then(|h| h.state.as_ref()) {
+                        span { "{state}" }
+                    }
                     if let Some(o) = &owner {
                         span { "Worker of "
                             if let Some(to) = back { Link { to, "{o.title.as_deref().unwrap_or(&o.lead_id)}" } }

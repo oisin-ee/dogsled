@@ -28,6 +28,7 @@ pub enum Action {
 #[derive(Facet, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Header {
     pub title: Option<String>,
+    pub state: Option<String>,
     pub role: Option<String>,
     pub harness: Option<String>,
     pub branch: Option<String>,
@@ -101,6 +102,7 @@ pub(super) fn header(model: &Model, target: &AgentKey) -> Header {
             })
             .cloned()
             .or_else(|| target.title(model, todo)),
+        state: super::coarse(model, target).map(str::to_owned),
         role: a.map(|a| {
             if !root && (row.is_some() || team.is_some() || a.launch.is_some()) {
                 "worker"

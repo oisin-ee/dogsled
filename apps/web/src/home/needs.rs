@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 use dogsled_core::{
     app::{
         AgentKey, Event,
-        home::{Ending, NeedCard, NeedItem, NeedKind, NeedsBadge, Notice},
+        home::{Ending, NeedCard, NeedItem, NeedKind, NeedsBadge, Notice, PromptKey},
         inbox::{Event as InboxEvent, ItemKey},
     },
     region::Submission,
@@ -120,6 +120,15 @@ pub fn NeedsYou(
     }
 }
 
+pub(super) fn inline_key(item: &ItemKey, option: &PromptKey, busy: bool) -> Option<Event> {
+    (option.allowed && !busy).then(|| {
+        Event::Inbox(InboxEvent::InlineKey {
+            item: item.clone(),
+            key: option.key.clone(),
+        })
+    })
+}
+
 #[component]
 fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route>) -> Element {
     let Some(item) = card.items.first().cloned() else {
@@ -160,12 +169,6 @@ fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route
         id: item.id.clone(),
         revision: item.revision,
     };
-    let keys: Vec<_> = card
-        .keys
-        .iter()
-        .filter(|key| key.allowed)
-        .cloned()
-        .collect();
     let body = rsx! {
         span { class: "agent-title", "{card.title}" }
         span { class: "inbox-kind",
@@ -193,21 +196,17 @@ fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route
                     }
                 },
             }
-            if kind == NeedKind::Prompt && !keys.is_empty() {
+            if kind == NeedKind::Prompt && !card.keys.is_empty() {
                 // A key goes to the card's first item, through the core; it does not open it.
                 div { class: "inbox-keys",
-                    for option in keys {
-                        Button { key: "{option.key}", variant: ButtonVariant::Secondary, r#type: "button",
-                            disabled: busy, title: "{option.label}", aria_label: "{option.label}",
-                            onclick: {
-                                let item = item_key.clone();
-                                let key = option.key.clone();
-                                move |_| {
-                                    if busy { return; }
-                                    screen.send(Event::Inbox(InboxEvent::InlineKey { item: item.clone(), key: key.clone() }));
-                                }
-                            },
-                            "{option.key}"
+                    for option in card.keys {
+                        {
+                            let action = inline_key(&item_key, &option, busy);
+                            rsx! { Button { key: "{option.key}", variant: ButtonVariant::Secondary, r#type: "button",
+                                disabled: action.is_none(), title: "{option.label}", aria_label: "{option.label}",
+                                onclick: move |_| if let Some(event) = &action { screen.send(event.clone()); },
+                                "{option.key}"
+                            } }
                         }
                     }
                 }

@@ -10,7 +10,7 @@ use crate::components::sidebar::{
     SidebarMenuButtonSize, SidebarMenuItem,
 };
 use crate::components::skeleton::Skeleton;
-use crate::home::needs::route_agent;
+use crate::home::use_screen;
 use crate::routes::Route;
 
 #[component]
@@ -47,10 +47,22 @@ fn RepoGroup(repo: RepoSection, current: Option<Route>, on_open: EventHandler<Ro
         .clone()
         .unwrap_or_else(|| "Leads without a repository".to_owned());
     let count = repo.starts.len() + repo.rows.len();
-    let shown = current
+    let screen = use_screen();
+    let target = current
         .as_ref()
-        .and_then(route_agent)
-        .map(|(host, pane)| (host.to_owned(), pane.to_owned()));
+        .and_then(|route| crate::inbox::selection(route, None));
+    let owner = screen.team.owner.read();
+    let worker_owner = owner.as_ref().filter(|o| !o.is_root);
+    let shown = if target.is_none()
+        || target.as_ref() != screen.inbox.selection.read().as_ref()
+        || screen.team.status_only.read().is_some()
+    {
+        None
+    } else if let Some(owner) = worker_owner {
+        owner.address.as_ref()
+    } else {
+        target.as_ref()
+    };
     rsx! {
         SidebarGroup {
             SidebarGroupLabel { title: "{title}", span { "{repo.label}" } span { "{count}" } }
@@ -70,7 +82,7 @@ fn RepoGroup(repo: RepoSection, current: Option<Route>, on_open: EventHandler<Ro
                     for row in repo.rows {
                         SidebarMenuItem { key: "{row.key.host}:{row.key.pane}",
                             LeadRowButton {
-                                is_selected: shown.as_ref().is_some_and(|(host, pane)| *host == row.key.host && *pane == row.key.pane),
+                                is_selected: shown == Some(&row.key) && (worker_owner.is_none() || !row.stale),
                                 row,
                                 on_open,
                             }

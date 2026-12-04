@@ -83,16 +83,16 @@ pub fn demand(route: &Route, instead: &[(AgentKey, PendingRef)]) -> Demand {
         Route::Lead { host, pane } if !pane.is_empty() => Demand::Lead(agent(host, pane)),
         Route::LeadPanel { host, pane, tab } if !pane.is_empty() => {
             let target = agent(host, pane);
-            if *tab != LeadTab::Chat {
-                return Demand::Lead(target);
-            }
-            instead
-                .iter()
-                .find(|(set_aside, _)| *set_aside == target)
-                .map_or(Demand::None, |(_, pending)| Demand::Conversation {
+            if let Some((_, pending)) = instead.iter().find(|(set_aside, _)| *set_aside == target) {
+                Demand::Conversation {
                     target,
                     instead_of: pending.clone(),
-                })
+                }
+            } else if *tab == LeadTab::Chat {
+                Demand::None
+            } else {
+                Demand::Lead(target)
+            }
         }
         Route::Question { host, id, pane } => Demand::Question {
             host: host.clone(),
@@ -176,17 +176,57 @@ pub fn shown(view: &InboxView, linked: Option<&str>) -> Option<PendingRef> {
         .map(PendingRef::Question)
 }
 
+/// Only a change of the selected agent's pending identity interrupts a narrow panel.
+/// Tab changes, resizes and edits to the same form must not pull the owner back to Chat.
+fn use_request_arrival(
+    inbox: InboxRegions,
+    route: Route,
+    narrow: bool,
+    mut open: impl FnMut(Route) + 'static,
+) {
+    let pending = use_memo(move || {
+        let selected = inbox.selection.read();
+        let target = selected.as_ref()?;
+        let detail = inbox.detail.read();
+        let view = detail.as_ref()?;
+        if !view.review.as_ref().is_some_and(|r| &r.target == target)
+            && !takes_chat(Some(view), target, false)
+        {
+            return None;
+        }
+        Some((target.clone(), shown(view, None)?))
+    });
+    use_effect(move || {
+        let Some(request) = pending() else { return };
+        if narrow
+            && let Route::LeadPanel { host, pane, tab } = &route
+            && *tab != LeadTab::Chat
+            && request.0.host == *host
+            && request.0.pane == *pane
+            && !inbox.instead.peek().contains(&request)
+        {
+            open(Route::Lead {
+                host: request.0.host,
+                pane: request.0.pane,
+            });
+        }
+    });
+}
+
 /// Reports the route's detail and selection to the core (inbox duties 1 and 2). `Observe`
 /// is sent on each change of the route or of a choice to see the conversation; the core
 /// ignores an unchanged demand. `Select` is sent only when the agent differs from the
 /// core's selection.
-pub fn use_detail(route: Route) {
+pub fn use_detail(route: Route, narrow: bool) {
     let screen = use_screen();
     let detail = screen.inbox.detail;
     let instead = screen.inbox.instead;
     let selected = screen.inbox.selection;
     let review = screen.review.detail;
     let router = router();
+    use_request_arrival(screen.inbox, route.clone(), narrow, move |chat| {
+        router.replace(chat);
+    });
     let mut previous = use_signal(|| None::<(Route, AgentKey)>);
     // Observe only the address, not every edit or image in the document.
     let resolved = use_memo(move || {

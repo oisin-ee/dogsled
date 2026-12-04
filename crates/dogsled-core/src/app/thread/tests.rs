@@ -273,7 +273,7 @@ fn back_refresh_reconnect_and_late_completions_never_replay_owner_sends() {
 fn a_header_reads_only_the_files_part_and_actions_stay_with_their_native_session() {
     let (mut s, id) = open();
     let event = |session: &str, conversation: u64, files: u64| {
-        json!({"type":"agent","id":id,"event":{"kind":"pane.agent_status_changed","pane":"w1","session":{"availability":"available","key":session},"revisions":{"conversation":conversation,"screen":1,"files":files}}}).to_string()
+        json!({"type":"agent","id":id,"event":{"kind":"pane.agent_status_changed","pane":"w1","state":"working","session":{"availability":"available","key":session},"revisions":{"conversation":conversation,"screen":1,"files":files}}}).to_string()
     };
     none(s.text(1, event("native", 1, 1)));
     let mut read = one(observe(&mut s, vec![Region::Header]));
@@ -286,6 +286,8 @@ fn a_header_reads_only_the_files_part_and_actions_stay_with_their_native_session
         )
     );
     assert!(shown(&s).history.is_none());
+    assert!(shown(&s).composer.is_none());
+    assert_eq!(shown(&s).header.unwrap().state.as_deref(), Some("working"));
     none(s.answer(&mut read,reply(200,br#"{"current":{"root":"/checkout","head":{"branch":"main"},"entries":[{"path":{"text":"dog"},"change":{"ordinary":{"index":"M","worktree":"M"}}}],"captured_ms":500}}"#)));
     assert_eq!(shown(&s).header.unwrap().files, Some(1));
     none(s.text(1, event("native", 2, 1)));
