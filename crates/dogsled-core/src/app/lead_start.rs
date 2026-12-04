@@ -62,6 +62,7 @@ pub struct Stamp {
 struct Opening {
     key: String,
     listed: bool,
+    seeded: bool,
     body: CreateLeadBody,
     stamp: Stamp,
     receipt: Option<LeadStartView>,
@@ -75,8 +76,34 @@ pub(super) struct State {
     openings: BTreeMap<u64, Opening>,
 }
 impl State {
+    pub(in crate::app) fn take_sent(&mut self, target: &AgentKey) -> Option<String> {
+        let o = self
+            .openings
+            .values_mut()
+            .find(|o| !o.seeded && o.bound.as_ref() == Some(target))?;
+        o.seeded = true;
+        Some(o.body.prompt.clone())
+    }
     pub(super) fn clear(&mut self) {
         self.openings.clear();
+    }
+    pub(in crate::app) fn represents(&self, h: u64, row: &super::home::LeadRow) -> bool {
+        let Some(o) = self.openings.get(&h) else {
+            return false;
+        };
+        if matches!(o.phase, StartPhase::Failed | StartPhase::Uncertain) {
+            return false;
+        }
+        o.receipt.as_ref().is_some_and(|r| {
+            row.lead_id.as_ref().map_or_else(
+                || {
+                    r.address
+                        .as_ref()
+                        .is_some_and(|a| row.key.host == a.host && row.key.pane == a.pane)
+                },
+                |id| *id == r.id,
+            )
+        })
     }
     pub(super) fn phase(&self, handle: u64) -> Option<StartPhase> {
         Some(self.openings.get(&handle)?.phase)
@@ -151,6 +178,7 @@ pub(super) fn submit(model: &mut Model, nonce: &[u8], body: CreateLeadBody) -> O
             stamp,
             key,
             listed: false,
+            seeded: false,
             body,
             receipt: None,
             phase: StartPhase::Saving,
@@ -163,6 +191,7 @@ pub(super) fn submit(model: &mut Model, nonce: &[u8], body: CreateLeadBody) -> O
 /// An opening remains navigable if its repository card goes away before inventory arrives.
 #[derive(Facet, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StartProxy {
+    pub repo: String,
     pub handle: u64,
     pub title: String,
     pub phase: StartPhase,
@@ -172,8 +201,10 @@ pub(super) fn proxies(model: &Model) -> Vec<StartProxy> {
         .starts
         .openings
         .values()
+        .rev()
         .filter(|o| !o.listed)
         .map(|o| StartProxy {
+            repo: o.body.repo.clone(),
             handle: o.stamp.handle,
             title: o.title(),
             phase: o.phase,
@@ -269,9 +300,7 @@ pub(super) fn sync(model: &mut Model) {
     let starts = snapshot
         .and_then(|s| s.lead_starts.as_deref())
         .unwrap_or_default();
-    let teams = snapshot
-        .and_then(|s| s.lead_teams.as_deref())
-        .unwrap_or_default();
+
     let current = super::admitted(model);
     for o in model.starts.openings.values_mut() {
         let Some(saved) = &o.receipt else { continue };
@@ -281,24 +310,26 @@ pub(super) fn sync(model: &mut Model) {
             .max_by_key(|r| r.revision)
             && latest != saved
         {
-            o.accept(latest.clone());
+            let mut receipt = latest.clone();
+            if receipt.revision == saved.revision {
+                if receipt.state != saved.state {
+                    continue;
+                }
+                receipt.name = receipt.name.or_else(|| saved.name.clone());
+                receipt.phase = receipt.phase.or_else(|| saved.phase.clone());
+                receipt.address = receipt.address.or_else(|| saved.address.clone());
+            }
+            o.accept(receipt);
         }
         if !current || o.listed {
             continue;
         }
         let Some(target) = &o.bound else { continue };
-        let listed = publications.agents.iter().flatten().any(|a| {
-            a.host == target.host
-                && a.pane == target.pane
-                && a.state != "closed"
-                && a.launch.is_none()
-        });
-        let root = teams.iter().find(|t| {
-            t.address
+        o.listed = model.home.listed_lead(target).is_some_and(|row| {
+            row.lead_id
                 .as_ref()
-                .is_some_and(|a| a.host == target.host && a.pane == target.pane)
+                .is_none_or(|id| o.receipt.as_ref().is_some_and(|r| r.id == *id))
         });
-        o.listed =
-            listed && root.is_none_or(|t| o.receipt.as_ref().is_some_and(|r| r.id == t.lead_id));
     }
+    model.consume_lead_opening();
 }

@@ -23,6 +23,7 @@ use crate::{
 mod draft;
 pub mod home;
 pub mod inbox;
+pub mod lead;
 mod lead_start;
 mod media;
 pub mod review;
@@ -83,6 +84,7 @@ pub enum Event {
 
     Thread(thread::Event),
     Team(team::Event),
+    Lead(lead::Event),
 
     #[serde(skip)]
     #[facet(skip)]
@@ -224,6 +226,7 @@ pub struct ViewModel {
     pub message_draft: Option<MessageDraft>,
     pub thread: Option<thread::ThreadView>,
     pub team: Option<team::TeamView>,
+    pub lead: Option<lead::View>,
 }
 
 /// Private state. Slices read `session` and `live`; neither leaves the core.
@@ -238,6 +241,7 @@ pub struct Model {
     drafts: draft::Drafts,
     team: team::State,
     starts: lead_start::State,
+    lead: lead::State,
     pub(crate) thread: thread::State,
 }
 
@@ -273,6 +277,7 @@ impl App for Dogsled {
             Event::Home(event) => home::update(event, model),
             Event::Inbox(event) => inbox::update(event, model),
             Event::Thread(event) => thread::update(model, event),
+            Event::Lead(event) => lead::update(model, event),
             Event::Team(event) => team::update(model, event),
             Event::LeadAccepted { stamp, result } => lead_start::accepted(model, stamp, *result),
             Event::Review(event) => review::update(event, model),
@@ -296,6 +301,7 @@ impl App for Dogsled {
             .and(inbox::sync(model))
             .and(thread::sync(model))
             .and(team::sync(model))
+            .and(lead::sync(model))
     }
 
     fn view(&self, model: &Model) -> ViewModel {
@@ -317,6 +323,7 @@ impl App for Dogsled {
             message_draft: draft::view(model),
             thread: thread::view(model),
             team: team::view(model),
+            lead: lead::view(model),
         }
     }
 }

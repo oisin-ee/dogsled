@@ -110,6 +110,9 @@ where
 /// A declared failure that `dogsled web` reports by its status alone, with no envelope.
 pub(crate) trait StatusDeclared: dogsled_contract::EndpointError + Sized {
     fn from_status(status: u16) -> Option<Self>;
+    fn classify(status: u16, _body: Option<&[u8]>) -> Option<Self> {
+        Self::from_status(status)
+    }
 }
 
 impl StatusDeclared for NoError {
@@ -135,14 +138,40 @@ impl StatusDeclared for endpoints::RecordedDropError {
     }
 }
 
+impl StatusDeclared for endpoints::SettingsRefusal {
+    fn from_status(status: u16) -> Option<Self> {
+        match status {
+            409 => Some(Self::Refused),
+            503 => Some(Self::Busy),
+            504 => Some(Self::Timeout),
+            _ => None,
+        }
+    }
+    fn classify(status: u16, body: Option<&[u8]>) -> Option<Self> {
+        if status != 404 {
+            return Self::from_status(status);
+        }
+        #[derive(serde::Deserialize)]
+        struct Code<'a> {
+            code: &'a str,
+        }
+        let body = body.filter(|b| b.len() <= 4096)?;
+        let reply: Code = serde_json::from_slice(body).ok()?;
+        (reply.code == "settings_unavailable").then_some(Self::Unpublished)
+    }
+}
+impl StatusDeclared for endpoints::AgentSwitchError {
+    fn from_status(status: u16) -> Option<Self> {
+        (status == 409).then_some(Self::AgentSwitchConflict(endpoints::AgentSwitchConflict {}))
+    }
+}
 impl StatusDeclared for endpoints::QuestionClosed {
     fn from_status(status: u16) -> Option<Self> {
         Self::from_status(status)
     }
 }
 
-/// Send an owner write, or an unstamped owner read, to `dogsled web`. Its body is never
-/// read on failure, and the status classifies it before any collapse: 401 is signed out,
+/// Send an owner write, or an unstamped owner read, to `dogsled web`. Only a declared classifier inspects its bounded refusal body, and the status classifies it before any collapse: 401 is signed out,
 /// 403 denied, a status that the endpoint declares (409 or 410 of an answer or a
 /// rejection) is that case, 404 not found, any other 4xx a refusal (`BadInput`: nothing was
 /// applied), and any other status unavailable. A write that ends unavailable, in transport,
@@ -210,7 +239,7 @@ fn write_failure<D: StatusDeclared>(error: crux_http::HttpError) -> RequestFailu
         None => RequestFailure::from(error),
         Some(401) => RequestFailure::SignedOut { message: empty() },
         Some(403) => RequestFailure::Denied { message: empty() },
-        Some(code) => match D::from_status(code) {
+        Some(code) => match D::classify(code, error.body()) {
             Some(declared) => RequestFailure::Declared(declared),
             None if code == 404 => RequestFailure::NotFound,
             None if (400..500).contains(&code) => RequestFailure::BadInput { message: empty() },

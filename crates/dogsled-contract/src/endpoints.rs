@@ -402,6 +402,115 @@ crate::endpoint!(
     RecordedDropError
 );
 
+crate::endpoint!(
+    GetModels,
+    Get,
+    "/api/models",
+    (),
+    (),
+    (),
+    crate::models::ModelCatalogue,
+    NoError
+);
+
+/// The settings handler uses an untagged JSON code for the unpublished 404.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SettingsRefusal {
+    Unpublished,
+    Refused,
+    Busy,
+    Timeout,
+}
+impl EndpointError for SettingsRefusal {
+    fn status(&self) -> u16 {
+        match self {
+            Self::Unpublished => 404,
+            Self::Refused => 409,
+            Self::Busy => 503,
+            Self::Timeout => 504,
+        }
+    }
+    fn tag(&self) -> &'static str {
+        match self {
+            Self::Unpublished => "settings_unavailable",
+            Self::Refused => "settings_refused",
+            Self::Busy => "settings_busy",
+            Self::Timeout => "settings_timeout",
+        }
+    }
+    fn body(&self) -> Result<serde_json::Value, serde_json::Error> {
+        serde_json::to_value(self)
+    }
+    fn decode(_: u16, _: &str, _: serde_json::Value) -> Option<Result<Self, DecodeFailure>> {
+        None
+    }
+}
+crate::endpoint!(
+    GetAgentSettings,
+    Get,
+    "/api/agents/{host}/{pane}/settings",
+    AgentPath,
+    (),
+    (),
+    crate::models::AgentSettings,
+    SettingsRefusal
+);
+crate::endpoint!(
+    ChangeAgentSettings,
+    Post,
+    "/api/agents/{host}/{pane}/settings",
+    AgentPath,
+    (),
+    crate::models::SettingsChange,
+    crate::models::AgentSettings,
+    SettingsRefusal
+);
+crate::endpoint!(
+    SetFleetAutonomy,
+    Post,
+    "/api/autonomy/fleet",
+    (),
+    (),
+    crate::autonomy::SwitchBody,
+    crate::autonomy::SwitchBody,
+    NoError
+);
+crate::error_body!(AgentSwitchConflict, status: 409, {});
+impl Default for AgentSwitchConflict {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+crate::endpoint_errors!(AgentSwitchError {
+    AgentSwitchConflict
+});
+crate::endpoint!(
+    SetAgentAutonomy,
+    Post,
+    "/api/agents/{host}/{pane}/autonomy",
+    AgentPath,
+    (),
+    crate::autonomy::SwitchBody,
+    crate::autonomy::SwitchBody,
+    AgentSwitchError
+);
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MetricsQuery {
+    pub window: crate::metrics::Window,
+    pub group: crate::metrics::ToolGroup,
+    pub run_group: crate::metrics::RunGroup,
+}
+crate::endpoint!(
+    GetMetrics,
+    Get,
+    "/api/metrics",
+    (),
+    MetricsQuery,
+    (),
+    crate::metrics::MetricsReport,
+    NoError
+);
+
 crate::endpoint!(FocusAgent, Post, "/api/agents/{host}/{pane}/focus", AgentPath, (), (), (), NoError, success: 202);
 crate::endpoint!(CloseAgent, Post, "/api/agents/{host}/{pane}/close", AgentPath, (), (), (), NoError, success: 202);
 crate::endpoint!(

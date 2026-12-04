@@ -1,10 +1,7 @@
 //! A click identifies one displayed card, including the origin items the shell never sees.
 //! Keep the issued prefix even when its card disappears. No sync path issues a POST.
 use super::{
-    AppEvent, Cmd, Event, Model, Region,
-    home::navigation::commits,
-    lead_start::{self, StartPhase},
-    render,
+    AppEvent, Cmd, Event, Model, Region, home::navigation::commits, lead_start::StartPhase, render,
 };
 use crate::{api_request, app::session, live::Freshness, request_failure::RequestFailure};
 use dogsled_contract::{
@@ -198,6 +195,7 @@ fn actions_for(model: &Model, card: &Card) -> CardActions {
     let drop = model.team.repository.drops.get(repo);
     let start = model.team.repository.starts.get(repo);
     let phase = start.and_then(|s| model.starts.phase(s.0));
+    let same_card = start.is_some_and(|(_, facts)| facts == &card.facts);
     let blocked_start = matches!(
         phase,
         Some(StartPhase::Saving | StartPhase::Accepted | StartPhase::Dispatching)
@@ -224,7 +222,7 @@ fn actions_for(model: &Model, card: &Card) -> CardActions {
     let status = card.error.clone().or_else(|| {
         if !card.eligible { Some("Repository actions are unavailable until the recording hosts are current.".into()) }
         else if blocked_drop { Some(if drop.is_some_and(|d|d.pending.is_some()) {"Dropping…"} else {"Inspect the recorded branches before taking another action."}.into()) }
-        else if let Some(phase) = phase { Some(phase.status().into()) }
+        else if let Some(phase) = phase.filter(|p| same_card && *p != StartPhase::Ready) { Some(phase.status().into()) }
         else if slug(repo).is_none() { Some("The GitHub repository is unavailable. Dogsled cannot start a lead for these branches.".into()) }
         else { None }
     });
@@ -238,7 +236,7 @@ fn actions_for(model: &Model, card: &Card) -> CardActions {
             _ => format!("Drop all {n}"),
         }),
         status,
-        start: start.map(|s| s.0),
+        start: start.filter(|_| same_card).map(|s| s.0),
         drop_progress: drop.map(progress),
     }
 }
@@ -293,7 +291,7 @@ pub(super) fn start(model: &mut Model, instance: u64, nonce: &[u8]) -> Cmd {
         model: None,
         thinking: None,
     };
-    let Some((handle, command)) = lead_start::submit(model, nonce, body) else {
+    let Some((handle, command)) = crate::app::lead::submit(model, nonce, body) else {
         retire(
             model,
             &d.repository,

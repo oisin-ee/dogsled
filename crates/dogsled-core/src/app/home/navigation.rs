@@ -250,6 +250,7 @@ pub(super) fn list(model: &Model, paused: bool) -> (HomeList, Vec<Vec<u64>>) {
             needs_badge,
             needs,
             lead_count,
+            since_you_left: None,
             repos,
             decisions,
             decisions_unavailable,
@@ -411,6 +412,7 @@ impl<'a> Context<'a> {
                     repos.push(RepoSection {
                         repository: agent.repository.clone(),
                         label,
+                        starts: Vec::new(),
                         rows: Vec::new(),
                     });
                     repos.len() - 1
@@ -419,17 +421,7 @@ impl<'a> Context<'a> {
                 repo.rows.push(row);
             }
         }
-        repos.sort_by_cached_key(|repo| {
-            repo.repository
-                .as_deref()
-                .map_or((true, String::new(), String::new()), |repository| {
-                    (
-                        false,
-                        repository_name(repository).to_lowercase(),
-                        repository.to_owned(),
-                    )
-                })
-        });
+        sort_repos(&mut repos);
         repos
     }
 
@@ -582,6 +574,113 @@ fn progress(todo: &TodoView) -> Progress {
     }
 }
 
+fn sort_repos(repos: &mut [RepoSection]) {
+    repos.sort_by_cached_key(|repo| {
+        repo.repository
+            .as_deref()
+            .map_or((true, String::new(), String::new()), |repository| {
+                (
+                    false,
+                    repository_name(repository).to_lowercase(),
+                    repository.to_owned(),
+                )
+            })
+    });
+}
+/// Order an undated reply by the first accepted inventory that included its exact edge.
+/// Keep only the currently published edge per pane, including while Home is hidden.
+pub(super) fn observe_replies(model: &mut Model) {
+    let p = &model.live.publications;
+    if p.lanes.agents != Freshness::Current {
+        return;
+    }
+    let Some(agents) = &p.agents else { return };
+    let home = &mut model.home;
+    home.publication = home.publication.wrapping_add(1);
+    let mut previous = std::mem::take(&mut home.reply_order);
+    for a in agents {
+        if let Some(r) = &a.reply {
+            let key = ReceiptKey {
+                host: a.host.clone(),
+                pane: a.pane.clone(),
+                session: r.session.clone(),
+                id: r.id.clone(),
+            };
+            let order = previous.remove(&key).unwrap_or(home.publication);
+            home.reply_order.insert(key, order);
+        }
+    }
+}
+pub(super) fn catch_up(m: &Model, repos: &[RepoSection]) -> Vec<super::UnreadLead> {
+    let mut rows: Vec<_> = repos
+        .iter()
+        .flat_map(|r| &r.rows)
+        .filter_map(|row| {
+            let reply = row.reply.as_ref().filter(|r| r.unread == Unread::Unread)?;
+            let said = crate::app::inventory(m, &row.key)?
+                .said
+                .clone()
+                .filter(|s| !s.trim().is_empty())?;
+            let receipt = ReceiptKey {
+                host: row.key.host.clone(),
+                pane: row.key.pane.clone(),
+                session: reply.session.clone(),
+                id: reply.id.clone(),
+            };
+            Some(super::UnreadLead {
+                target: row.key.clone(),
+                title: row.title.clone(),
+                said,
+                receipt,
+            })
+        })
+        .collect();
+    rows.sort_by_key(|r| std::cmp::Reverse(m.home.reply_order.get(&r.receipt)));
+    rows
+}
+pub(super) fn add_starts(m: &Model, list: &mut HomeList) {
+    let starts = crate::app::lead_start::proxies(m);
+    if starts.is_empty() {
+        return;
+    }
+    list.state = ListState::Populated;
+    for start in starts {
+        for group in &mut list.repos {
+            group
+                .rows
+                .retain(|row| !m.starts.represents(start.handle, row))
+        }
+        let repository = format!("github.com/{}", start.repo.to_lowercase());
+        let index = list
+            .repos
+            .iter()
+            .position(|r| {
+                r.repository
+                    .as_deref()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(&repository))
+            })
+            .unwrap_or_else(|| {
+                list.repos.push(RepoSection {
+                    label: repository_name(&repository).into(),
+                    repository: Some(repository),
+                    starts: Vec::new(),
+                    rows: Vec::new(),
+                });
+                list.repos.len() - 1
+            });
+        let group = &mut list.repos[index];
+        group.starts.push(start);
+    }
+    list.repos
+        .retain(|g| !g.rows.is_empty() || !g.starts.is_empty());
+    sort_repos(&mut list.repos);
+    if list.lead_count.is_some() {
+        list.lead_count =
+            Some(super::count(list.repos.iter().flat_map(|g| {
+                g.rows.iter().map(|_| ()).chain(g.starts.iter().map(|_| ()))
+            })))
+    }
+}
 fn repository_name(repository: &str) -> &str {
     repository.rsplit('/').next().unwrap_or(repository)
 }
