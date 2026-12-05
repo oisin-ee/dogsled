@@ -24,7 +24,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 const VERSION: u32 = 1;
-const CAPABILITIES: [&str; 4] = ["export", "read", "follow", "metrics"];
+const CAPABILITIES: [&str; 5] = ["export", "read", "follow", "metrics", "history"];
 const IN_FLIGHT: usize = 16;
 const FOLLOW_QUEUE: usize = 4;
 const START_TIMEOUT: Duration = Duration::from_secs(5);
@@ -88,6 +88,7 @@ fn read_name(operation: &PeerOperation) -> Option<&'static str> {
         PeerOperation::Settings => "settings",
         PeerOperation::Inbox => "inbox",
         PeerOperation::Metrics(_) => "metrics",
+        PeerOperation::History(_) => "history",
         PeerOperation::Interactive(operation) => match operation {
             Interactive::Questions => "questions",
             Interactive::Reviews => "reviews",
@@ -178,6 +179,7 @@ fn read_limit(operation: &PeerOperation) -> usize {
     match operation {
         PeerOperation::Interactive(_) => crate::web::producer::INTERACTIVE_LIMIT,
         PeerOperation::Activity => super::live_activity::MAX_FRAME,
+        PeerOperation::History(_) => super::history::EXACT_LIMIT_BYTES + ipc::MAX_FRAME_BYTES,
         _ => details::CODEC.wire_limit(),
     }
 }
@@ -684,11 +686,10 @@ impl Registry {
     ) -> Routed<PeerReply> {
         let name = read_name(&operation)
             .ok_or_else(|| Problem::new(Cause::Invalid, "peer operation is not a read"))?;
-        // A channel from before the metrics variant cannot decode that request.
-        let capability = if matches!(operation, PeerOperation::Metrics(_)) {
-            "metrics"
-        } else {
-            "read"
+        // Older channels cannot decode read variants that they do not advertise.
+        let capability = match &operation {
+            PeerOperation::Metrics(_) | PeerOperation::History(_) => name,
+            _ => "read",
         };
         let link = self.find(host, name, capability)?;
         link.read(pane, operation).await

@@ -166,6 +166,11 @@ Watchdog, admission, child completion, inbox delivery, and requested cleanup hav
 
 The service holds each observation revision in memory. A publication has no size limit. A reader on `observation.sock` names the domains that it needs (`select`), and its reply carries only those domains, with the sources and gaps of the revision. A reply is one or more frames. A frame is one JSON line of at most 1 MiB. When a selection is larger, the first frame has `"continues": true` and later frames hold operations (`merge`, `extend`, `concat`) that build the rest. All frames of a reply come from one revision. The reader gets the complete selection or an error, never a shorter value. This is observation protocol version 2; version 1 readers and servers are refused.
 
+History reads are read-only and separate from the publication.
+The host that recorded the data serves pages in key order and returns exact records by key.
+A peer with the `history` capability answers over the existing held channel from its local observation socket.
+An unavailable peer returns an error, not an empty page or a result from another host.
+
 A pass that fails as a whole does not stop the service. The service keeps the last domains, adds an `observation` gap with the cause, logs it once for each change, and tries again on the next pass. `serve --once` returns the failure.
 
 **Hung parent.** The stall rule applies to every agent. A stalled agent that has an owner causes a check-in for that owner. A stalled top-level agent gets the sidebar mark and a Herdr notification.
