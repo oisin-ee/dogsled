@@ -166,9 +166,27 @@ enum Reply<T> {
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum HistoryReply {
+pub(crate) enum HistoryReply {
     Reply(history::Reply),
     Failure(history::Failure),
+}
+
+impl From<std::result::Result<history::Reply, history::Failure>> for HistoryReply {
+    fn from(result: std::result::Result<history::Reply, history::Failure>) -> Self {
+        match result {
+            Ok(reply) => Self::Reply(reply),
+            Err(failure) => Self::Failure(failure),
+        }
+    }
+}
+
+impl HistoryReply {
+    fn into_result(self) -> std::result::Result<history::Reply, history::Failure> {
+        match self {
+            Self::Reply(reply) => Ok(reply),
+            Self::Failure(failure) => Err(failure),
+        }
+    }
 }
 
 /// Owns both local endpoints and joins their transport tasks before releasing the lifetime lock.
@@ -736,10 +754,7 @@ async fn history_connection(
     };
     // Neither SQLite nor encoding a large exact record should block the socket runtime.
     let frames = tokio::task::spawn_blocking(move || {
-        let reply = match history::read(&ledger, &query) {
-            Ok(reply) => HistoryReply::Reply(reply),
-            Err(failure) => HistoryReply::Failure(failure),
-        };
+        let reply = HistoryReply::from(history::read(&ledger, &query));
         super::pages::frames(&serde_json::to_value(reply)?, MAX_FRAME_BYTES)
     })
     .await
@@ -1345,10 +1360,6 @@ impl Client {
         Ok(ack.retry_token)
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the first caller is added in P1c")
-    )]
     pub fn history(
         &self,
         query: &history::Query,
@@ -1372,8 +1383,7 @@ impl Client {
             Ok(serde_json::from_value(value)?)
         };
         match exchange().map_err(|error| history::Failure::Unavailable(error.to_string()))? {
-            Reply::Publication(HistoryReply::Reply(reply)) => Ok(reply),
-            Reply::Publication(HistoryReply::Failure(failure)) => Err(failure),
+            Reply::Publication(reply) => reply.into_result(),
             Reply::Failure(failure) => Err(history::Failure::Unavailable(
                 if failure.error.code == "invalid" {
                     "this dogsled serve does not support history; upgrade it".into()
@@ -1436,6 +1446,30 @@ impl Client {
         )?;
         socket.set_read_timeout(Some(peer_channel::READ_TIMEOUT + TIMEOUT))?;
         read_paged(&mut BufReader::new(socket))
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the first caller is added in P2")
+    )]
+    pub fn peer_history(
+        &self,
+        host: &str,
+        query: &history::Query,
+    ) -> std::result::Result<history::Reply, history::Failure> {
+        let reply = self
+            .peer_read(host, "", PeerOperation::History(query.clone()))
+            .map_err(|error| history::Failure::Unavailable(error.to_string()))?;
+        if !(200..300).contains(&reply.status) {
+            let status = reply.status;
+            let cause = reply.body.get("error").unwrap_or(&reply.body);
+            return Err(history::Failure::Unavailable(format!(
+                "host {host}: peer history returned status {status}: {cause}"
+            )));
+        }
+        serde_json::from_value::<HistoryReply>(reply.body)
+            .map_err(|error| history::Failure::Unavailable(error.to_string()))?
+            .into_result()
     }
 
     pub fn peer_follow(

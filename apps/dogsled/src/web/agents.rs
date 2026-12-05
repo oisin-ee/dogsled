@@ -59,7 +59,7 @@ const ALLOWED_KEYS: &[&str] = &[
 /// The lines of a screen the portal reads.
 const SCREEN_LINES: u32 = 200;
 
-/// SSH carries only published detail or a bounded activity command, never foreign paths.
+/// Peer operations carry bounded requests, never foreign paths.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(
     tag = "operation",
@@ -80,6 +80,7 @@ pub(crate) enum PeerOperation {
     Interactive(super::producer::Interactive),
     Inbox,
     Metrics(crate::metrics::Options),
+    History(crate::observation::history::Query),
     Register(dogsled_contract::agents::RegisterProducer),
     Publish(dogsled_contract::agents::PublishActivity),
 }
@@ -241,6 +242,21 @@ pub(crate) fn event_reply(
     })
 }
 
+async fn local_history(
+    client: ipc::Client,
+    query: crate::observation::history::Query,
+) -> crate::error::Result<PeerReply> {
+    tokio::task::spawn_blocking(move || {
+        let reply = ipc::HistoryReply::from(client.history(&query));
+        Ok(PeerReply {
+            status: 200,
+            body: serde_json::to_value(reply)?,
+        })
+    })
+    .await
+    .map_err(|error| crate::error::Error::Invalid(error.to_string()))?
+}
+
 /// Execute on the named peer, with the same serve-owned read boundary as local HTTP.
 pub(crate) async fn peer_read(
     state: AppState,
@@ -254,6 +270,7 @@ pub(crate) async fn peer_read(
                 .await
                 .map_err(|error| crate::error::Error::Invalid(error.to_string()))?;
         }
+        PeerOperation::History(query) => return local_history(client, query).await,
         PeerOperation::Inbox => Json(super::inbox::published(client).await?).into_response(),
         PeerOperation::Metrics(options) => {
             Json(crate::metrics::local(&state.web, &options)?).into_response()

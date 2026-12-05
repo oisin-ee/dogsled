@@ -1507,6 +1507,243 @@ fn wait_for<T>(mut check: impl FnMut() -> Option<T>) -> T {
     }
 }
 
+fn seed_history_peer_tickets(ledger: &Ledger, ids: &[&str], program: &str, body: &str) {
+    crate::store::write(ledger, |tx| {
+        for &id in ids {
+            let ticket = serde_json::from_value(json!({
+                "id": id, "created_ms": 10,
+                "request": {"id": format!("request-{id}"), "cwd": "/", "owner": "owner",
+                            "action": {"type": "job", "cmd": [program, body]}},
+                "state": "pending", "waiting": false, "notified": false
+            }))?;
+            crate::tables::put_ticket(tx, &ticket)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn history_peer_publication(ledger: &Ledger) -> Publication {
+    use super::super::owned_work::{WorkerClocks, serialize_host};
+
+    let now = crate::ledger::now_ms();
+    let mut publication = input(now);
+    let status = super::super::collect::status(ledger, vec![], now).unwrap();
+    let report = serde_json::from_value(publication.local["host"].clone()).unwrap();
+    let host = serialize_host(
+        ledger,
+        &report,
+        Some(&status),
+        Some(&[]),
+        &mut WorkerClocks::default(),
+    )
+    .unwrap();
+    publication.local.insert("host".into(), host);
+    publication.local.insert("status".into(), json!(status));
+    publication
+}
+
+fn assert_history_peer_exact_bounds(
+    remote: &Ledger,
+    local: &ipc::Client,
+    read: impl Fn(
+        &super::super::history::Query,
+    ) -> Result<super::super::history::Reply, super::super::history::Failure>,
+) {
+    use super::super::history::{self, Failure, Key, Kind, Query, Reply};
+
+    let exact = |id: &str| Query::Exact {
+        kind: Kind::Ticket,
+        key: Key::Id(id.into()),
+    };
+    seed_history_peer_tickets(
+        remote,
+        &["framed"],
+        "remote",
+        &"x".repeat(ipc::MAX_FRAME_BYTES),
+    );
+    let framed = exact("framed");
+    let reply = read(&framed);
+    assert!(matches!(reply, Ok(Reply::Found(_))));
+    assert_eq!(reply, local.history(&framed));
+
+    seed_history_peer_tickets(
+        remote,
+        &["oversized"],
+        "remote",
+        &"x".repeat(history::EXACT_LIMIT_BYTES),
+    );
+    let oversized = exact("oversized");
+    assert_eq!(read(&oversized), Err(Failure::TooLarge));
+    assert_eq!(local.history(&oversized), Err(Failure::TooLarge));
+}
+
+#[test]
+fn history_peer_reads_the_recording_host_without_changing_publication() {
+    use super::super::history::{Failure, Key, Kind, Query, Reply, Scope};
+    use super::super::peer_channel::{Connection, Registry, Session, Start};
+
+    let fixture = Fixture::new();
+    let remote = Ledger::temporary();
+    let ids = ["a", "b", "c"];
+    let body = "x".repeat(540);
+    seed_history_peer_tickets(&fixture.ledger, &ids, "origin", &body);
+    seed_history_peer_tickets(&remote, &ids, "remote", &body);
+    let registry = Registry::default();
+    let origin_publisher = Publisher::new().unwrap();
+    let mut origin_server = ipc::Server::new(&fixture.ledger.dir).unwrap();
+    origin_server.peers(registry.clone());
+    origin_server.bind(origin_publisher.subscribe()).unwrap();
+    let mut remote_publisher = Publisher::new().unwrap();
+    let mut remote_server = ipc::Server::new(&remote.dir).unwrap();
+    remote_server.bind(remote_publisher.subscribe()).unwrap();
+    remote_publisher
+        .replace(history_peer_publication(&remote))
+        .unwrap();
+
+    let local = ipc::Client::at(&remote.dir);
+    let origin = ipc::Client::at(&fixture.ledger.dir);
+    let Start::Ready(mut session) =
+        Session::start(&fixture.host, channel_child_command(&remote)).unwrap()
+    else {
+        panic!("the current peer must offer a channel");
+    };
+    registry.set(&fixture.host, Connection::Ready(session.link.clone()));
+    assert!(session.export(Vec::new(), None, true));
+    let published = local.current(&ipc::Select::All).unwrap();
+    let exported = wait_for(|| session.take_export());
+    assert_eq!(
+        published.local["status"]["queue"].as_array().unwrap().len(),
+        ids.len()
+    );
+    let owned = exported.local["host"]["owned_work"]["owned"]
+        .as_array()
+        .unwrap();
+    assert_eq!(owned.len(), ids.len());
+    for (row, id) in owned.iter().zip(ids) {
+        assert_eq!(row["request_id"], format!("request-{id}"));
+        assert_eq!(row["name"], "remote");
+    }
+
+    let read = |query: &Query| origin.peer_history(&fixture.host.id, query);
+    let page = |kind, scope, after| Query::Page {
+        kind,
+        scope,
+        after,
+        max_bytes: 1200,
+    };
+    let exact = |id: &str| Query::Exact {
+        kind: Kind::Ticket,
+        key: Key::Id(id.into()),
+    };
+    let mut after = None;
+    for id in ids {
+        let query = page(Kind::Ticket, Scope::All, after);
+        let reply = read(&query);
+        assert_eq!(reply, local.history(&query));
+        assert_ne!(reply, origin.history(&query));
+        let Reply::Page { rows, next } = reply.unwrap() else {
+            panic!("expected a page");
+        };
+        let [row] = rows.as_slice() else {
+            panic!("expected one ticket per page");
+        };
+        assert_eq!(row.key, Key::Id(id.into()));
+        assert_eq!(next.is_none(), id == "c");
+        if id == "a" {
+            let wrong_cursor = page(Kind::Item, Scope::All, next.clone());
+            assert_eq!(read(&wrong_cursor), Err(Failure::InvalidCursor));
+        }
+        after = next;
+    }
+
+    let first = exact("a");
+    let reply = read(&first);
+    assert!(matches!(reply, Ok(Reply::Found(_))));
+    assert_eq!(reply, local.history(&first));
+    assert_ne!(reply, origin.history(&first));
+    assert_eq!(read(&exact("missing")), Ok(Reply::NotFound));
+    let invalid = page(Kind::Ticket, Scope::Lead("lead".into()), None);
+    assert_eq!(read(&invalid), Err(Failure::InvalidQuery));
+
+    assert_history_peer_exact_bounds(&remote, &local, read);
+
+    let unchanged = local.current(&ipc::Select::All).unwrap();
+    assert_eq!(unchanged.revision, published.revision);
+    assert_eq!(unchanged.local["status"], published.local["status"]);
+    assert!(session.export(Vec::new(), None, true));
+    let again = wait_for(|| session.take_export());
+    assert_eq!(again.local_revision, exported.local_revision);
+    assert_eq!(
+        again.local["host"]["owned_work"],
+        exported.local["host"]["owned_work"]
+    );
+
+    drop(session);
+    assert!(
+        matches!(read(&first), Err(Failure::Unavailable(reason)) if reason.contains("peer channel unavailable"))
+    );
+}
+
+#[test]
+fn history_peer_refuses_older_channels_before_sending_a_read() {
+    use super::super::history::{Failure, Kind, Query, Scope};
+    use super::super::peer_channel::{Connection, Registry, Session, Start};
+
+    let fixture = Fixture::new();
+    let registry = Registry::default();
+    let publisher = Publisher::new().unwrap();
+    let mut server = ipc::Server::new(&fixture.ledger.dir).unwrap();
+    server.peers(registry.clone());
+    server.bind(publisher.subscribe()).unwrap();
+    let client = ipc::Client::at(&fixture.ledger.dir);
+    let query = Query::Page {
+        kind: Kind::Ticket,
+        scope: Scope::All,
+        after: None,
+        max_bytes: 1200,
+    };
+    let assert_upgrade = || {
+        assert!(matches!(
+            client.peer_history(&fixture.host.id, &query),
+            Err(Failure::Unavailable(reason)) if reason.contains("upgrade it to read history")
+        ));
+    };
+
+    let mut legacy = channel_child_command(&fixture.ledger);
+    legacy.env("DOGSLED_TEST_OLD_PEER", "1");
+    assert!(matches!(
+        Session::start(&fixture.host, legacy).unwrap(),
+        Start::Older
+    ));
+    registry.set(&fixture.host, Connection::Older);
+    assert_upgrade();
+
+    // A previous v1 peer advertises generic reads but cannot decode history.
+    let request = fixture.ledger.dir.join("first-request.json");
+    let mut previous = std::process::Command::new("sh");
+    previous
+        .args([
+            "-c",
+            r#"
+        printf '%s\n' '{"version":1,"capabilities":["export","read","follow","metrics"]}'
+        IFS= read -r line && printf '%s\n' "$line" > "$1"
+        IFS= read -r unused
+    "#,
+            "previous-channel",
+        ])
+        .arg(&request);
+    let Start::Ready(mut session) = Session::start(&fixture.host, previous).unwrap() else {
+        panic!("the previous peer must offer a channel");
+    };
+    registry.set(&fixture.host, Connection::Ready(session.link.clone()));
+    assert_upgrade();
+    assert!(session.export(Vec::new(), None, true));
+    let first: serde_json::Value =
+        wait_for(|| serde_json::from_slice(&std::fs::read(&request).ok()?).ok());
+    assert_eq!(first["kind"], "export");
+}
+
 #[test]
 fn held_channel_routes_reads_and_shared_follows_without_delaying_exports() {
     use super::super::peer_channel::{Connection, Registry, Session, Start, Stream};

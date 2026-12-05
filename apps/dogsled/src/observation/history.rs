@@ -9,7 +9,17 @@ use crate::ledger::Ledger;
 use crate::{host_store, job_store, lead_history, lead_receipts, store, tables};
 
 pub(crate) const PAGE_LIMIT_BYTES: usize = 512 * 1024;
-const EXACT_LIMIT_BYTES: usize = 8 * 1024 * 1024;
+// Keep the exact-read content ceiling below the shared wire limit. Leave room
+// for the history and channel envelopes and the operations that frame the reply.
+const EXACT_CONTENT_CEILING: usize = 8 * 1024 * 1024;
+pub(super) const EXACT_LIMIT_BYTES: usize = {
+    let transport = super::peer_channel::MESSAGE_LIMIT - super::ipc::MAX_FRAME_BYTES;
+    if transport < EXACT_CONTENT_CEILING {
+        transport
+    } else {
+        EXACT_CONTENT_CEILING
+    }
+};
 const CURSOR_VERSION: u8 = 1;
 // Even the smallest JSON row takes more than one byte. Leave room for one lookahead.
 const ROW_LIMIT: i64 = 512 * 1024 + 1;
@@ -158,10 +168,11 @@ fn exact(tx: &Transaction<'_>, kind: Kind, key: &Key) -> StoreResult<Result<Repl
     let Some(found) = found.transpose()? else {
         return Ok(Ok(Reply::NotFound));
     };
-    if serde_json::to_vec(&found.value)?.len() > EXACT_LIMIT_BYTES {
+    let reply = Reply::Found(found);
+    if serde_json::to_vec(&reply)?.len() > EXACT_LIMIT_BYTES {
         return Ok(Err(Failure::TooLarge));
     }
-    Ok(Ok(Reply::Found(found)))
+    Ok(Ok(reply))
 }
 
 fn row(key: Key, value: impl Serialize) -> StoreResult<Row> {
