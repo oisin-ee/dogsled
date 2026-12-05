@@ -1,6 +1,8 @@
 # Fleet efficiency: Dogsled's own overhead, admission, disk, and worktrees
 
-**Plan, revision 3 · 4 December 2026.** Revision 3 records that wave 1 is merged, and splits P1 into three units.
+**Plan, revision 4 · 5 December 2026.** Revision 4 records P1 as merged, adds the P2 design, and holds P2 until a release has run on the hosts.
+
+**Revision 3.** Revision 3 records that wave 1 is merged, and splits P1 into three units.
 
 **Revision 2.** Revision 2 adds the publication design below and records two brief corrections. Revision 1 was approved by autonomous mode, not by the owner.
 
@@ -118,7 +120,25 @@ They land in this order. Each one depends on the one before it.
 | P4 | The portal and the lead team views page history | A closed remote member stays readable and gets no live address |
 | P5 | `serve` stops loading ended rows, and each fact is published once | With 10,000 settled records added, the publication and the peer export grow only by the width of the counters, and the history reads still return all 10,000 |
 
-P1 is three units that land in order (decision `r-1796406655798-98864-31`): P1a reads the store in pages ([brief](briefs/p1a-history-store-reads.md)), P1b adds the operation to the local socket ([draft](briefs/p1b-history-local-socket.md)), and P1c carries it over the held peer channel ([draft](briefs/p1c-history-peer-channel.md)). The design comes from an architect brief at `40a76e65` (request `r-1796406141204-14742-0`); the lead checked 10 of its anchors. P1a is merged as `18a18916` (#626): 80 unit tests passed on a tree equal to `main`, 17 of them `history_` tests. P1b is merged as `36f9878e` (#639): 33 unit tests passed on a tree equal to `main`, 24 of them `history_` tests. P1c is dispatched with a brief pinned at that commit. Each pull request carries a research note. No store row is deleted by any unit, and retention does not change.
+P1 is three units that land in order (decision `r-1796406655798-98864-31`): P1a reads the store in pages ([brief](briefs/p1a-history-store-reads.md)), P1b adds the operation to the local socket ([draft](briefs/p1b-history-local-socket.md)), and P1c carries it over the held peer channel ([draft](briefs/p1c-history-peer-channel.md)). The design comes from an architect brief at `40a76e65` (request `r-1796406141204-14742-0`); the lead checked 10 of its anchors. P1a is merged as `18a18916` (#626): 80 unit tests passed on a tree equal to `main`, 17 of them `history_` tests. P1b is merged as `36f9878e` (#639): 33 unit tests passed on a tree equal to `main`, 24 of them `history_` tests. P1c is merged as `fdda6611` (#641): 62 unit tests passed on a tree equal to `main`, 26 of them `history_` tests. P1 is complete and nothing calls it yet. Each pull request carries a research note. No store row is deleted by any unit, and retention does not change.
+
+### P2: designed, and held
+
+Six units of this plan are on `main`: wave 1 (three) and P1a, P1b, P1c. None has run on a host. P2 is the first unit that changes when Dogsled closes work, retires a branch, or reports a resource as released. **No P2 writer starts until a release with those six units is installed on the three hosts and the measurements under "Proof after release" are compared** (decision `r-1796429300756-98864-46`; that record says seven units, and the count is six). A release starts only when the owner asks.
+
+[p2-evidence-inventory.md](p2-evidence-inventory.md) lists the 14 places where a host report row decides something, with the behavior that each must have on `NotFound` and on `Unavailable`.
+
+The architect split P2 into five units that own different files and land in order. The lead pins each brief at the commit where its prerequisite has landed.
+
+| Unit | Outcome | Decisive test |
+| --- | --- | --- |
+| P2-A | The recording host answers an exact check of a mark predicate, a resource, and a pending owner close. Prune prints a release only after that check | Remote held, released, taken again by another owner, unreachable, and older peer: only the released case prints success |
+| P2-B | Job ends, handoffs, signals, and branch retirement inputs come from exact reads on the recording host | An origin is disconnected while a job ends, and the job is absent from the bulk report: after reconnection the exact end time is imported and its notice is sent once |
+| P2-C | The sweep and the lifecycle use the pane-wide mark check and the pending owner close check | With an empty report, a mark on the peer stops a second capture and close; so does an unreachable peer |
+| P2-D | Branch interest, branch result import, and lead receipts use a mark decision bound to the same observation | A mark that appears between the interest and the result stops the import |
+| P2-E | Hold derivation leaves the host sample path | With a slow or failed hold read, the host sample advances and the hold time does not; an older prune cannot read the stale list as fresh |
+
+Rules for every P2 unit: read another host outside the item, custody, watchdog, admission, and Git locks, and read the local subject again before a write; limit the work of one pass to outstanding subjects; a failed host does not stop the others. No unit removes a row from the publication. P2-A as the architect wrote it owns ten files, so the lead splits it before dispatch.
 
 ### Not decided here
 
@@ -134,9 +154,11 @@ P1 is three units that land in order (decision `r-1796406655798-98864-31`): P1a 
 
 ## Proof after release
 
-Wave 1 is proven on the hosts only after a release is installed. Compare these with the table above:
+Wave 1 and P1 are proven on the hosts only after a release is installed. Compare these with the table above:
 
 - The gap between `admission` rows of `service_lanes` on netcup with no pending ticket.
 - The median `normalizing` to `normalized` interval in `close_stage_times`.
 - The tagged `target` output in landed worktrees that `dogsled doctor` lists.
 - The count of `unknown host` causes in `dogsled metrics --tool mcp__dogsled__send --errors`.
+- `dogsled serve` starts and publishes on each host, and a history read answers: P1 changed the observation socket and the peer channel hello.
+- A close of a child with a large checkout finishes, and its recovery snapshot restores: unit 3 changed that path.
