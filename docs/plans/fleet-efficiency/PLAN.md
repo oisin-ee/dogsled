@@ -1,6 +1,8 @@
 # Fleet efficiency: Dogsled's own overhead, admission, disk, and worktrees
 
-**Plan, revision 5 · 7 December 2026.** Revision 5 records the 0.48.0 release and the host checks, and lifts the hold on P2.
+**Plan, revision 6 · 7 December 2026.** Revision 6 records two merges after the release, withdraws P2-A1b and P2-A2, and puts P2-B to P2-D on hold while a simpler P5 is evaluated.
+
+**Revision 5.** Revision 5 records the 0.48.0 release and the host checks, and lifts the hold on P2.
 
 **Revision 4.** Revision 4 records P1 as merged, adds the P2 design, and holds P2 until a release has run on the hosts.
 
@@ -142,7 +144,11 @@ The architect split P2 into five units that own different files and land in orde
 | P2-D | Branch interest, branch result import, and lead receipts use a mark decision bound to the same observation | A mark that appears between the interest and the result stops the import |
 | P2-E | Hold derivation leaves the host sample path | With a slow or failed hold read, the host sample advances and the hold time does not; an older prune cannot read the stale list as fresh |
 
-Rules for every P2 unit: read another host outside the item, custody, watchdog, admission, and Git locks, and read the local subject again before a write; limit the work of one pass to outstanding subjects; a failed host does not stop the others. No unit removes a row from the publication. P2-A is three units that land in order: P2-A1a, exact mark and owner-close checks in the host store ([brief](briefs/p2-a1a-exact-marks.md), dispatched); P2-A1b, a typed key and an exact check for each resource hold ([draft](briefs/p2-a1b-exact-holds.md)); and P2-A2, the route and the prune change ([draft](briefs/p2-a2-exact-prune.md)).
+Rules for every P2 unit: read another host outside the item, custody, watchdog, admission, and Git locks, and read the local subject again before a write; limit the work of one pass to outstanding subjects; a failed host does not stop the others. No unit removes a row from the publication. P2-A1a, exact mark and owner-close checks in the host store, is merged as `3e8c9a3b` (#649): 119 unit and 128 CLI tests passed on a tree equal to `main`. Its brief was corrected after the writer replied `blocked`: the lookup of a mark by item ranges over the host's own marks through the identity index, with no new index (decision `r-1796644800479-98864-70`); the [brief](briefs/p2-a1a-exact-marks.md) keeps the first wording. The admission fix for closed items is merged as `b93c31c1` (#648): 43 unit and 243 CLI tests passed. Neither is released.
+
+**P2-A1b and P2-A2 are withdrawn** (decision `r-1796649608831-98864-83`). An architect listed all 37 hold codes at `3e8c9a3b` (request `r-1796646595125-70283-0`). An exact, bounded check for each needs three access paths that do not exist (a checkout by path across jobs, launches, and registered trees; a retained branch by repository and name; a settlement decision for one request), an additive store revision with backfill, and four writer units. The lead then read `prune` (`apps/dogsled/src/commands.rs`, lines 39 to 99 at `434041ca`): it deletes nothing; it retries the lifecycle owners, derives the complete hold list on the holding host, and reports for each claim, whose text names the claim and its request. The hazard in the inventory exists only if the hold list gets shorter. Holds are current claims, about 1 MB of the publication, so P5 keeps the list complete, and P2-E carries the guard that prune never reads a stale list as fresh. The drafts [p2-a1b](briefs/p2-a1b-exact-holds.md) and [p2-a2](briefs/p2-a2-exact-prune.md) stay as a record and are not dispatched.
+
+**P2-B, P2-C, and P2-D are on hold.** The same question applies to them: an architect is evaluating whether each host can keep publishing a job, mark, ticket, or item until its own records show it is settled (request `r-1796649634931-89671-0`). If that holds, the 14 deciding consumers do not change, and only the readers that show history move to the P1 pages.
 
 ### Not decided here
 
