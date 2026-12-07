@@ -150,7 +150,7 @@ Lead, 2026-12-02, after the owner's correction of the first canvas:
 | Revision 3 | Finding on 2026-12-02 | Evidence |
 | --- | --- | --- |
 | The core's stream effect and the gateway forward SSE. | The portal has one WebSocket per tab. Some producer and review routes still answer with SSE. | `src/web/mod.rs:274`, `web/src/api.rs:443`, `src/web/producer.rs:679`, `src/web/reviews.rs:410` |
-| The gateway reaches netcup's `dogsled serve` on port 7465. | `dogsled web` is the portal server. It runs only on the Mac. | dotfiles `conf.d/agent-ide/mise.toml` ("Linux hosts get no web service"); `pgrep` on netcup shows only `dogsled serve` |
+| The gateway reaches `dogsled serve` on port 7465. | `dogsled web` serves the portal. `dogsled serve` supplies observations. | `src/web/mod.rs` |
 | `src/web/guard.rs` does not change. | A read needs no credential. | `src/web/guard.rs:134-142` |
 | `dioxus-primitives` has no Dioxus 0.8 version, so Dogsled owns its primitives. | Upstream has a branch for 0.8.0-alpha.3, and rt100k builds on it. | rt100k `apps/web/Cargo.toml:12`, `Cargo.lock` |
 | dist's workflow takes a new file name. | That breaks npm trusted publishing for five packages. | `.github/workflows/publish-npm.yml:2` |
