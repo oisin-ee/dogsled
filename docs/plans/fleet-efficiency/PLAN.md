@@ -177,6 +177,8 @@ Three of the four lookups merged in #649 (`mark_with_session_on_pane`, `native_d
 
 Each gets a read-only design with pinned briefs before a writer starts.
 
+**Job-end notices are dispatched** as one unit in the watchdog ([brief](briefs/job-end-notice.md)). The architect measured 33 local jobs at 0.48.0: a median of 10.4 s from the saved end to the watchdog event, then 94.0 s to the check-in, because the send waits for a one-minute scan and for the owner's turn to end ([report](reports/job-end-notice.md)). The unit removes those two waits for a job end and adds the exit status and the last output lines. It adds no table and no command. A faster wake from the job wrapper is designed in the report and waits for a measurement on hosts.
+
 ## Results on 0.48.0
 
 The lead ran the release on 7 December 2026 (decisions `r-1796638638111-98864-47` and `r-1796638689202-98864-48`): CI passed on `main` at `04aaebd9` (run 47798762773), release PR #604 merged as `f166659a`, the gate reused that proof, and `v0.48.0` was published at 11:11 UTC with 9 assets. Each host installed it through its own update check and restarted `serve`.
