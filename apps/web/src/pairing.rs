@@ -59,12 +59,14 @@ pub fn initialize() -> Result<Option<String>, Problem> {
     }
 }
 
+/// The loopback entrance needs no pairing on any configured port. The direct entrance
+/// binds only a tailnet address, never a loopback name.
 fn loopback() -> bool {
     matches!(
         web_sys::window()
-            .and_then(|w| w.location().host().ok())
+            .and_then(|w| w.location().hostname().ok())
             .as_deref(),
-        Some("127.0.0.1:7465" | "localhost:7465" | "[::1]:7465")
+        Some("127.0.0.1" | "localhost" | "[::1]")
     )
 }
 
