@@ -2,6 +2,45 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.48.0](https://github.com/oisin-ee/dogsled/compare/v0.47.2...v0.48.0) (2026-12-05)
+
+
+### Features
+
+* **core:** load, annotate and decide plan reviews ([#610](https://github.com/oisin-ee/dogsled/issues/610)) ([5c874b0](https://github.com/oisin-ee/dogsled/commit/5c874b0d170a8a4a7ed3f9b13e4052169a745e9e))
+* **core:** own the lead start, settings, switches and metrics ([#623](https://github.com/oisin-ee/dogsled/issues/623)) ([b2dcf7f](https://github.com/oisin-ee/dogsled/commit/b2dcf7fb5bbe38eb625f4724010d661f1be11c72))
+* **core:** project a lead's team and guard the repository actions ([#615](https://github.com/oisin-ee/dogsled/issues/615)) ([26be90b](https://github.com/oisin-ee/dogsled/commit/26be90b7b99f39c4ece78ac80b188b2a5f6968b7))
+* **core:** project the selected thread and send owner messages ([#612](https://github.com/oisin-ee/dogsled/issues/612)) ([2fe2d84](https://github.com/oisin-ee/dogsled/commit/2fe2d840f0da8e7d16cfd93b42ea36c0705ed58f))
+* **dogsled:** serve the apps/web shell on both entrances ([#629](https://github.com/oisin-ee/dogsled/issues/629)) ([94ec9a2](https://github.com/oisin-ee/dogsled/commit/94ec9a2b8fc3977bd9906d00d82f2d0dab8d632d))
+* **observation:** read a peer's history over the held channel ([#641](https://github.com/oisin-ee/dogsled/issues/641)) ([fdda661](https://github.com/oisin-ee/dogsled/commit/fdda6611c5a382f3a7170e85f93e33925e799c50))
+* **observation:** read retained history from the store in pages ([#626](https://github.com/oisin-ee/dogsled/issues/626)) ([18a1891](https://github.com/oisin-ee/dogsled/commit/18a189160a5fc33041bb89171a3e636abba32784))
+* **observation:** serve history reads on the local socket ([#639](https://github.com/oisin-ee/dogsled/issues/639)) ([36f9878](https://github.com/oisin-ee/dogsled/commit/36f9878ecdcbea668f9f77cc193f1cc8c91dd861))
+* **web:** answer questions and prompts in the thread ([#589](https://github.com/oisin-ee/dogsled/issues/589)) ([8ac15a3](https://github.com/oisin-ee/dogsled/commit/8ac15a3c6c662ad695fc07b15e98904e00b718be))
+* **web:** read, annotate and decide plans in the review screen ([#611](https://github.com/oisin-ee/dogsled/issues/611)) ([b13f7d3](https://github.com/oisin-ee/dogsled/commit/b13f7d3ba7db1994e288211879d37315adde7c2a))
+* **web:** show a lead's team, PRs, files, todos and decisions ([#617](https://github.com/oisin-ee/dogsled/issues/617)) ([4942a7c](https://github.com/oisin-ee/dogsled/commit/4942a7c149fd6071a7506abd2b8679929abf308d))
+* **web:** show the thread and send messages from its composer ([#614](https://github.com/oisin-ee/dogsled/issues/614)) ([a08c049](https://github.com/oisin-ee/dogsled/commit/a08c04998aad7fb7d423e3cd09a9206d2d727f99))
+* **web:** start a lead from Home and show settings, switches and metrics ([#628](https://github.com/oisin-ee/dogsled/issues/628)) ([ac687f0](https://github.com/oisin-ee/dogsled/commit/ac687f02a6a008ea77e49ceee420dfc89baaa818))
+
+
+### Bug Fixes
+
+* **core:** keep a review note when its quote cannot reach the draft, and read a review once ([#613](https://github.com/oisin-ee/dogsled/issues/613)) ([3ec661f](https://github.com/oisin-ee/dogsled/commit/3ec661fd60f7a29dd0372156464b9bec7d8891ec))
+* **core:** keep failed reads visible and recoverable ([#633](https://github.com/oisin-ee/dogsled/issues/633)) ([f25a94d](https://github.com/oisin-ee/dogsled/commit/f25a94d29d6a97ac7e3883223350ad7603566d50))
+* **dogsled:** reclaim landed build output and resolve a host by its own name ([#622](https://github.com/oisin-ee/dogsled/issues/622)) ([40a76e6](https://github.com/oisin-ee/dogsled/commit/40a76e659e35380ec72b36558ab788aa00196caa))
+* **mcp:** serve each call with the newest installed build ([#606](https://github.com/oisin-ee/dogsled/issues/606)) ([ba9003b](https://github.com/oisin-ee/dogsled/commit/ba9003b45df5d9ae9b0617610af2e05585f0ed17))
+* **web:** keep a long lead title on one line in the desktop header ([#632](https://github.com/oisin-ee/dogsled/issues/632)) ([afbd3ca](https://github.com/oisin-ee/dogsled/commit/afbd3cae9ea491f48771b1a4b04cf38c1c40b5bf))
+* **web:** keep a recorded time when the browser cannot format it ([#627](https://github.com/oisin-ee/dogsled/issues/627)) ([1273602](https://github.com/oisin-ee/dogsled/commit/12736022b0785e652b0f9e04d68e6eb6938fd0a6))
+* **web:** keep attached-image thumbnails across a layout change ([#616](https://github.com/oisin-ee/dogsled/issues/616)) ([980489f](https://github.com/oisin-ee/dogsled/commit/980489fdc33eb36c250f9c10b0f9becdeaf09bcc))
+* **web:** keep selection context and visible prompt choices ([#630](https://github.com/oisin-ee/dogsled/issues/630)) ([0e18502](https://github.com/oisin-ee/dogsled/commit/0e1850223dd0555c0c8192f1ef1b48810f9ad129))
+* **web:** plain lead previews, one error alert, compact later items and full phone labels ([#638](https://github.com/oisin-ee/dogsled/issues/638)) ([a7d4dbb](https://github.com/oisin-ee/dogsled/commit/a7d4dbbbc73933c8caf94af594c6397f9fd13eda))
+* **web:** resolve old bookmarks from the published inbox ([#631](https://github.com/oisin-ee/dogsled/issues/631)) ([0bb0de6](https://github.com/oisin-ee/dogsled/commit/0bb0de68993fda39a9ad486214a831c469c267c1))
+
+
+### Performance Improvements
+
+* **admission:** read only due tickets in one pass ([#620](https://github.com/oisin-ee/dogsled/issues/620)) ([09d41b2](https://github.com/oisin-ee/dogsled/commit/09d41b256a590fe3d02626efa6cb339141a1a3f0))
+* **preservation:** normalize only the paths that differ from HEAD ([#621](https://github.com/oisin-ee/dogsled/issues/621)) ([a57b58b](https://github.com/oisin-ee/dogsled/commit/a57b58bcd6012876f4cd2b2569a4743f21e351c2))
+
 ## [0.47.2](https://github.com/oisin-ee/dogsled/compare/v0.47.1...v0.47.2) (2026-12-03)
 
 
