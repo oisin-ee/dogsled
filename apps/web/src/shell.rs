@@ -104,6 +104,8 @@ pub enum Job {
     Live(live::Job),
     /// Another tab of this origin changed the stored session.
     Storage,
+    /// This page's address got a pairing fragment without a new document load.
+    Pair,
     /// The stored read receipts changed, or the identity was admitted.
     Receipts,
     /// A read edge of the shown conversation is visible.
@@ -135,6 +137,8 @@ struct Inner {
     accepted: RefCell<Option<ReceiptKey>>,
     /// Keeps the `storage` listener alive with the page.
     _storage: Option<Closure<dyn FnMut(web_sys::StorageEvent)>>,
+    /// Keeps the `hashchange` listener alive with the page.
+    _pair: Option<Closure<dyn FnMut(web_sys::Event)>>,
     /// Keeps the receipt listeners alive with the page.
     _receipts: Option<receipts::Listeners>,
 }
@@ -157,6 +161,11 @@ impl Shell {
             } else {
                 listen_storage(jobs.clone())
             },
+            _pair: if matches!(pairing, Err(pairing::Problem::Address)) {
+                None
+            } else {
+                listen_pair(jobs.clone())
+            },
             _receipts: receipts::listen(&jobs),
             jobs,
             identity: Cell::new(0),
@@ -174,6 +183,7 @@ impl Shell {
                 match job {
                     Job::Live(job) => pump.0.live.handle(&pump, job),
                     Job::Storage => pump.begin(pairing::restored()),
+                    Job::Pair => pump.begin(pairing::initialize()),
                     Job::Receipts => pump.send_receipts(),
                     Job::ReadEdge(edge) => pump.read_edge(edge),
                     Job::Tick => pump.clock(),
@@ -356,6 +366,21 @@ fn listen_storage(jobs: Rc<Mailbox<Job>>) -> Option<Closure<dyn FnMut(web_sys::S
         });
     window
         .add_event_listener_with_callback("storage", listener.as_ref().unchecked_ref())
+        .ok()?;
+    Some(listener)
+}
+
+/// Opening a pairing link in a tab of this origin and path changes only the fragment.
+/// The page then has no new load, so it takes the token here.
+fn listen_pair(jobs: Rc<Mailbox<Job>>) -> Option<Closure<dyn FnMut(web_sys::Event)>> {
+    let window = web_sys::window()?;
+    let listener = Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
+        if pairing::pending() {
+            jobs.push(Job::Pair);
+        }
+    });
+    window
+        .add_event_listener_with_callback("hashchange", listener.as_ref().unchecked_ref())
         .ok()?;
     Some(listener)
 }

@@ -59,6 +59,13 @@ pub fn initialize() -> Result<Option<String>, Problem> {
     }
 }
 
+/// True when the address holds a pairing fragment that `initialize` has not taken.
+pub fn pending() -> bool {
+    web_sys::window()
+        .and_then(|w| w.location().hash().ok())
+        .is_some_and(|hash| fragment(&hash).is_some())
+}
+
 /// The loopback entrance needs no pairing on any configured port. The direct entrance
 /// binds only a tailnet address, never a loopback name.
 fn loopback() -> bool {
