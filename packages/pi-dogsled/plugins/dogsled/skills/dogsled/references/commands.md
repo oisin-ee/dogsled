@@ -123,7 +123,7 @@ dogsled logs JOB
 dogsled stop JOB
 ```
 
-Use `run` without `--wait` so the conversation stays usable. Continue other work; Dogsled delivers owner check-ins for job completion. Use `read` for a bounded output tail. Use `logs` when you need the full retained log, not as a polling loop. Do not run `wait` or `logs --follow` in a foreground agent tool call.
+Use `run` without `--wait` so the conversation stays usable. Continue other work. When the job ends, Dogsled sends its owner the exit status and the last lines of output. Use `read` for a bounded output tail. Use `logs` when you need the full retained log, not as a polling loop. Do not run `wait` or `logs --follow` in a foreground agent tool call.
 
 Pin `--host local` when a job needs your working tree, local environment, or ports. Choose a remote host explicitly when required. Without a host, Dogsled selects one with room. Stop only jobs you own or have permission to stop.
 Job timeouts kill the process group. Both timeout defaults are unlimited. Durations accept `ms`, `s`, `m`, and `h`.

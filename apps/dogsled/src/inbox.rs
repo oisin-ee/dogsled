@@ -1523,6 +1523,57 @@ pub fn notify_child(
     }
 }
 
+/// Tell a job's owner its result without adding a hold if the owner cannot receive it.
+/// The exact item and unchanged custody grant authority, never an ID prefix.
+pub(crate) fn notify_job_ended(
+    fleet: &Fleet,
+    reports: &[crate::hosts::HostReport],
+    item: &crate::items::Item,
+    expected_custody: Option<&crate::custody::Custody>,
+    text: String,
+    now: u64,
+) -> Result<bool> {
+    crate::custody::locked(fleet.ledger, &item.id, |custody| {
+        let items = crate::items::list(fleet.ledger)?;
+        let mut matches = items.iter().filter(|current| current.id == item.id);
+        let Some(current) = matches.next() else {
+            return Ok(false);
+        };
+        if matches.next().is_some()
+            || item.kind != "job"
+            || current.kind != item.kind
+            || current.host != item.host
+            || current.pane != item.pane
+            || current.created_ms != item.created_ms
+            || current.owner_pane != item.owner_pane
+            || current.owner_session != item.owner_session
+            || custody != expected_custody
+        {
+            return Ok(false);
+        }
+        let mut custodian = custodian_of(
+            custody.map(std::slice::from_ref).unwrap_or_default(),
+            current,
+        );
+        if custody.is_none() {
+            // Jobs normally have no custody row, but can still name their origin session.
+            custodian.session.clone_from(&current.owner_session);
+        }
+        match notify_custodian(
+            fleet,
+            reports,
+            &custodian,
+            &format!("job-ended-{}", item.id),
+            "check-in",
+            text,
+            now,
+        ) {
+            Err(Error::Invalid(_) | Error::Refused { .. }) => Ok(false),
+            other => other,
+        }
+    })
+}
+
 /// The terminal of `owner`, an agent pane on this host, when a reader reads its inbox.
 pub fn readable(
     ledger: &Ledger,
