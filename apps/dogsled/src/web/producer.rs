@@ -223,34 +223,122 @@ pub fn router() -> Router<Producer> {
         .layer(axum::extract::DefaultBodyLimit::max(settings::MAX_BODY))
 }
 
-/// Host-qualified owner routes. The portal's outer guard checks origin and bearer access.
-pub(super) fn owner_routes() -> Router<super::AppState> {
-    Router::new()
-        .route("/api/hosts/{host}/{*resource}", axum::routing::any(owner))
-        .layer(axum::extract::DefaultBodyLimit::max(10 * 1024 * 1024 + 1))
+/// Host-qualified owner commands. Each method and path selects its command without
+/// decoding and reparsing a wildcard. Keep the original upload limit and JSON errors.
+pub(super) fn owner_routes(direct: bool) -> Router<super::AppState> {
+    use Interactive as I;
+    use axum::routing::MethodFilter as Verb;
+    let router = Router::new()
+        .route(
+            "/api/hosts/{host}/questions",
+            row(Verb::GET, |host, _, _| Ok((host, I::Questions))),
+        )
+        .route(
+            "/api/hosts/{host}/questions/{id}/answer",
+            json_row(Verb::POST, |id, body| I::Answer { id, body }),
+        )
+        .route(
+            "/api/hosts/{host}/questions/{id}/reject",
+            json_row(Verb::POST, |id, body| I::Reject { id, body }),
+        )
+        .route(
+            "/api/hosts/{host}/reviews",
+            row(Verb::GET, |host, _, _| Ok((host, I::Reviews))),
+        )
+        .route(
+            "/api/hosts/{host}/reviews/{id}",
+            row(Verb::GET, |(host, id), _, _| Ok((host, I::Show { id }))),
+        )
+        .route(
+            "/api/hosts/{host}/reviews/{id}/diff",
+            row(Verb::GET, |(host, id), query, _| {
+                Ok((host, I::Diff { id, query }))
+            }),
+        )
+        .route(
+            "/api/hosts/{host}/reviews/{id}/annotations",
+            json_row(Verb::PUT, |id, body| I::Annotations { id, body }),
+        )
+        .route(
+            "/api/hosts/{host}/reviews/{id}/general",
+            json_row(Verb::PUT, |id, body| I::General { id, body }),
+        )
+        .route(
+            "/api/hosts/{host}/reviews/{id}/approve",
+            json_row(Verb::POST, |id, body| I::Approve { id, body }),
+        )
+        .route(
+            "/api/hosts/{host}/reviews/{id}/request-changes",
+            row(Verb::POST, |(host, id), _, _| {
+                Ok((host, I::RequestChanges { id }))
+            }),
+        )
+        .route(
+            "/api/hosts/{host}/attachments",
+            row(Verb::POST, |host, _, body| {
+                Ok((
+                    host,
+                    I::Upload {
+                        bytes: body.to_vec(),
+                    },
+                ))
+            }),
+        )
+        .route(
+            "/api/hosts/{host}/attachments/{name}",
+            row(Verb::GET, |(host, name), _, _| {
+                Ok((host, I::Attachment { name }))
+            }),
+        )
+        .layer(axum::extract::DefaultBodyLimit::max(10 * 1024 * 1024 + 1));
+    if direct {
+        router
+    } else {
+        router.method_not_allowed_fallback(|| async { StatusCode::NOT_FOUND })
+    }
 }
 
-async fn owner(
-    State(state): State<super::AppState>,
-    Path((host, resource)): Path<(String, String)>,
-    request: Request,
-) -> Response {
-    let method = request.method().as_str().to_owned();
-    let query = request.uri().query().map(str::to_owned);
-    let Ok(bytes) = axum::body::to_bytes(request.into_body(), 10 * 1024 * 1024 + 1).await else {
-        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
-    };
-    let command = match owner_command(&method, &resource, query, &bytes) {
-        Ok(Some(command)) => command,
-        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
-        Err(error) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({"error": error.to_string()})),
-            )
-                .into_response();
-        }
-    };
+fn json_row<B: serde::de::DeserializeOwned + 'static>(
+    method: axum::routing::MethodFilter,
+    command: fn(String, B) -> Interactive,
+) -> axum::routing::MethodRouter<super::AppState> {
+    row(method, move |(host, id), _, body| {
+        Ok((host, command(id, serde_json::from_slice(&body)?)))
+    })
+}
+
+fn row<P: serde::de::DeserializeOwned + Send + 'static>(
+    method: axum::routing::MethodFilter,
+    build: impl Fn(P, Option<String>, axum::body::Bytes) -> serde_json::Result<(String, Interactive)>
+    + Send
+    + Sync
+    + Copy
+    + 'static,
+) -> axum::routing::MethodRouter<super::AppState> {
+    axum::routing::on(
+        method,
+        move |State(state),
+              Path(params): Path<P>,
+              uri: axum::http::Uri,
+              method: axum::http::Method,
+              bytes: axum::body::Bytes| async move {
+            let path = uri.path().to_ascii_lowercase();
+            if method == axum::http::Method::HEAD || path.contains("%2f") || path.contains("%5c") {
+                return StatusCode::NOT_FOUND.into_response();
+            }
+            match build(params, uri.query().map(str::to_owned), bytes) {
+                Ok((host, command)) => owner(state, host, command).await,
+                Err(error) => (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({"error":error.to_string()})),
+                )
+                    .into_response(),
+            }
+        },
+    )
+}
+
+async fn owner(state: super::AppState, host: String, command: Interactive) -> Response {
     let attachment = match &command {
         Interactive::Attachment { name } => Some(name.clone()),
         _ => None,
@@ -320,54 +408,6 @@ async fn owner_execute(
     })
     .await
     .map_err(|error| Error::Invalid(error.to_string()))?
-}
-
-fn owner_command(
-    method: &str,
-    resource: &str,
-    query: Option<String>,
-    bytes: &[u8],
-) -> serde_json::Result<Option<Interactive>> {
-    let parts: Vec<_> = resource.split('/').collect();
-    Ok(Some(match (method, parts.as_slice()) {
-        ("GET", ["questions"]) => Interactive::Questions,
-        ("GET", ["reviews"]) => Interactive::Reviews,
-        ("POST", ["questions", id, "answer"]) => Interactive::Answer {
-            id: (*id).into(),
-            body: serde_json::from_slice(bytes)?,
-        },
-        ("POST", ["questions", id, "reject"]) => Interactive::Reject {
-            id: (*id).into(),
-            body: serde_json::from_slice(bytes)?,
-        },
-        ("GET", ["reviews", id]) => Interactive::Show { id: (*id).into() },
-        ("GET", ["reviews", id, "diff"]) => Interactive::Diff {
-            id: (*id).into(),
-            query,
-        },
-        ("PUT", ["reviews", id, "annotations"]) => Interactive::Annotations {
-            id: (*id).into(),
-            body: serde_json::from_slice(bytes)?,
-        },
-        ("PUT", ["reviews", id, "general"]) => Interactive::General {
-            id: (*id).into(),
-            body: serde_json::from_slice(bytes)?,
-        },
-        ("POST", ["reviews", id, "approve"]) => Interactive::Approve {
-            id: (*id).into(),
-            body: serde_json::from_slice(bytes)?,
-        },
-        ("POST", ["reviews", id, "request-changes"]) => {
-            Interactive::RequestChanges { id: (*id).into() }
-        }
-        ("POST", ["attachments"]) => Interactive::Upload {
-            bytes: bytes.to_vec(),
-        },
-        ("GET", ["attachments", name]) => Interactive::Attachment {
-            name: (*name).into(),
-        },
-        _ => return Ok(None),
-    }))
 }
 
 fn owner_reply(reply: super::agents::PeerReply, attachment: Option<&str>) -> Response {
@@ -440,8 +480,16 @@ pub(crate) async fn run(
     let stop = producer.stop.clone();
     let app = serve_router()
         .with_state(producer)
-        .merge(super::questions::routes().with_state(state.clone()))
-        .merge(super::reviews::routes().with_state(state));
+        .merge(
+            super::questions::owner_routes()
+                .merge(super::questions::producer_routes())
+                .with_state(state.clone()),
+        )
+        .merge(
+            super::reviews::owner_routes()
+                .merge(super::reviews::producer_routes())
+                .with_state(state),
+        );
     axum::serve(listener, app)
         .with_graceful_shutdown(stop.cancelled_owned())
         .await

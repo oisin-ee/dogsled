@@ -42,10 +42,10 @@ use crate::web_store::reviews as records;
 /// The digits of a hex number.
 const HEX: &[u8; 16] = b"0123456789abcdef";
 
-/// The routes of the reviews API.
-pub fn routes() -> Router<AppState> {
+/// The owner side of the reviews API.
+pub(super) fn owner_routes() -> Router<AppState> {
     Router::new()
-        .route("/api/reviews", get(list).post(submit))
+        .route("/api/reviews", get(list))
         .route("/api/reviews/{id}", get(show))
         .route("/api/reviews/{id}/diff", get(diff))
         .route("/api/reviews/{id}/annotations", put(annotations))
@@ -54,6 +54,11 @@ pub fn routes() -> Router<AppState> {
         .route("/api/reviews/{id}/request-changes", post(request_changes))
         .route("/api/attachments", post(attachment))
         .route("/api/attachments/{name}", get(attachment_file))
+}
+
+pub(super) fn producer_routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/reviews", post(submit))
         .route("/api/sessions/{session}/decisions", get(decisions))
         .route("/api/decisions/{review_id}/ack", post(ack))
 }
@@ -1199,7 +1204,8 @@ mod tests {
     /// One request against the reviews API.
     async fn call(state: &AppState, request: Request<Body>) -> Response {
         let app = Router::new()
-            .merge(routes())
+            .merge(owner_routes())
+            .merge(producer_routes())
             .layer(axum::middleware::from_fn_with_state(
                 state.clone(),
                 test_guard,

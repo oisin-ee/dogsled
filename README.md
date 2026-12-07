@@ -167,7 +167,7 @@ The private `serve` socket needs no token.
 
 **Pair a phone.** Set `[web] direct_port` to a distinct port, such as 7467. In a private terminal, run `dogsled pair --name phone`.
 The link and QR code contain the phone's credential. Keep both private. Use `dogsled pair --list` to find the device ID and `dogsled pair --revoke ID` to revoke it.
-Pairing records the device but does not start a listener.
+With `direct_port` set, `dogsled web` listens on the host’s tailnet IPv4 address. A paired device can use the owner API there.
 
 For a trusted gateway, set a separate port in the Dogsled host config (`~/.config/dogsled/config.toml` by default):
 

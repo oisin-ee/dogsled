@@ -7,6 +7,7 @@ pub mod assets;
 mod autonomy;
 pub mod board;
 mod branches;
+mod direct;
 pub mod guard;
 mod hosts;
 pub mod inbox;
@@ -70,10 +71,11 @@ pub struct LeadLaunch {
     pub shell: Arc<dyn crate::shell::Shell>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 enum Entrance {
     Loopback,
     Gateway,
+    Direct(Arc<direct::Direct>),
 }
 
 /// Shared publication and explicit command services.
@@ -206,7 +208,7 @@ pub fn serve(
     runtime.block_on(run_until(
         ledger,
         port.unwrap_or(policy.web.port),
-        policy.web.gateway_port,
+        &policy.web,
         leads,
         stopping,
         budget,
@@ -229,14 +231,14 @@ async fn replaced() {
 async fn run_until(
     ledger: &Ledger,
     port: u16,
-    gateway_port: Option<u16>,
+    web: &crate::config::Web,
     leads: LeadLaunch,
     stopping: impl std::future::Future<Output = ()> + Send + 'static,
     budget: crate::fd_budget::FdBudget,
 ) -> Result<()> {
     let (sender, receiver) = watch::channel(PortalState::default());
     let (listener, state) = listen(ledger, port, receiver).await?;
-    let gateway = match gateway_port {
+    let gateway = match web.gateway_port {
         Some(port) => Some(
             tokio::net::TcpListener::bind(("127.0.0.1", port))
                 .await
@@ -244,6 +246,7 @@ async fn run_until(
         ),
         None => None,
     };
+    let shell = leads.shell.clone();
     let state = state.with_leads(leads);
     let port = state.port;
     let _reader = spawn_reader(ledger.clone(), sender, state.stop.clone());
@@ -251,26 +254,31 @@ async fn run_until(
         "dogsled web on http://127.0.0.1:{port} (token in {})",
         token::path(ledger).display()
     );
-    if let Some(gateway) = gateway {
-        let address = gateway.local_addr()?;
-        let mut gateway_state = state.clone();
-        gateway_state.port = address.port();
-        gateway_state.entrance = Entrance::Gateway;
-        let stop = state.stop.clone();
-        println!("dogsled web gateway on http://{address} (bearer token required)");
-        tokio::try_join!(
-            serve_capped(listener, state, stopping, "portal", budget.portal),
-            serve_capped(
-                gateway,
-                gateway_state,
-                stop.cancelled_owned(),
-                "gateway",
-                budget.gateway
-            ),
-        )?;
-    } else {
-        serve_capped(listener, state, stopping, "portal", budget.portal).await?;
-    }
+    let direct = direct::listen(state.clone(), shell, web, budget.gateway);
+    let local = async move {
+        if let Some(gateway) = gateway {
+            let address = gateway.local_addr()?;
+            let mut gateway_state = state.clone();
+            gateway_state.port = address.port();
+            gateway_state.entrance = Entrance::Gateway;
+            let stop = state.stop.clone();
+            println!("dogsled web gateway on http://{address} (bearer token required)");
+            tokio::try_join!(
+                serve_capped(listener, state, stopping, "portal", budget.portal),
+                serve_capped(
+                    gateway,
+                    gateway_state,
+                    stop.cancelled_owned(),
+                    "gateway",
+                    budget.gateway
+                ),
+            )?;
+        } else {
+            serve_capped(listener, state, stopping, "portal", budget.portal).await?;
+        }
+        Ok::<_, Error>(())
+    };
+    tokio::try_join!(local, direct)?;
     Ok(())
 }
 
@@ -299,7 +307,10 @@ async fn serve_capped(
             "open file limit is too low for the {name}"
         )));
     }
-    let stop = state.stop.clone();
+    let stop = match &state.entrance {
+        Entrance::Direct(direct) => direct.stop.clone(),
+        Entrance::Loopback | Entrance::Gateway => state.stop.clone(),
+    };
     let _cancel = stop.clone().drop_guard();
     let stopping_token = stop.clone();
     let meter = Meter::new(name, limit, None);
@@ -343,7 +354,7 @@ async fn listen(
     Ok((listener, state))
 }
 
-fn router(state: AppState) -> Router {
+fn owner_router(direct: bool) -> Router<AppState> {
     Router::new()
         .route("/api/board", get(board))
         .route("/api/live", get(live::upgrade))
@@ -353,17 +364,31 @@ fn router(state: AppState) -> Router {
         .merge(settings::router())
         .merge(autonomy::router())
         .merge(metrics::router())
-        .merge(producer::router().with_state(producer::Producer::portal(
-            &state.web.dir,
-            state.stop.clone(),
-            state.token.clone(),
-        )))
-        .merge(producer::owner_routes())
+        .merge(producer::owner_routes(direct))
         .merge(hosts::router())
         .merge(inbox::routes())
-        .merge(questions::routes())
-        .merge(reviews::routes())
-        .fallback(assets::serve)
+        .merge(questions::owner_routes())
+        .merge(reviews::owner_routes())
+}
+
+fn router(state: AppState) -> Router {
+    let routes = if matches!(state.entrance, Entrance::Direct(_)) {
+        owner_router(true)
+            .route_layer(axum::middleware::from_fn(direct::exact_method))
+            .fallback(assets::direct)
+    } else {
+        owner_router(false)
+            .merge(activity::producer_routes())
+            .merge(producer::router().with_state(producer::Producer::portal(
+                &state.web.dir,
+                state.stop.clone(),
+                state.token.clone(),
+            )))
+            .merge(questions::producer_routes())
+            .merge(reviews::producer_routes())
+            .fallback(assets::serve)
+    };
+    routes
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
 }
@@ -373,7 +398,17 @@ async fn board(State(state): State<AppState>) -> Response {
 }
 
 async fn guard(State(state): State<AppState>, request: Request, next: Next) -> Response {
-    let refusal = match state.entrance {
+    let refusal = match &state.entrance {
+        Entrance::Direct(direct) => {
+            direct
+                .refusal(
+                    &state.web,
+                    request.method(),
+                    request.uri().path(),
+                    request.headers(),
+                )
+                .await
+        }
         Entrance::Loopback => loopback_refusal(&state, &request),
         Entrance::Gateway => guard::gateway(request.headers(), &state.token),
     };
