@@ -27,7 +27,7 @@ pub(super) async fn upgrade(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
-    // Browser WebSocket reads do not have CORS protection. The gateway already required a token.
+    // Browser WebSocket reads do not have CORS protection.
     if matches!(state.entrance, Entrance::Loopback)
         && headers.contains_key(header::ORIGIN)
         && !super::guard::origin_allowed(

@@ -2,9 +2,6 @@
 members = [
   "apps/dogsled",
   "crates/*",
-  # The momokaya-template sample projects.
-  "apps/api",
-  "apps/api/migration",
   "apps/web",
 ]
 resolver = "3"

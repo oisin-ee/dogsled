@@ -85,7 +85,7 @@ impl Default for Update {
 pub struct Web {
     /// The port `dogsled web` listens on. The server binds the loopback address.
     pub port: u16,
-    /// A separate loopback port for a trusted gateway. Unset means disabled.
+    /// Retired. Kept for a diagnostic when reading an existing config.
     pub gateway_port: Option<u16>,
     /// A port on this host's Tailscale IPv4 address for paired devices. Unset means disabled.
     pub direct_port: Option<u16>,
@@ -192,9 +192,9 @@ pub fn parse(text: &str) -> std::result::Result<Policy, toml::de::Error> {
         if port == 0 {
             return Err(serde::de::Error::custom("web.direct_port must be nonzero"));
         }
-        if port == policy.web.port || Some(port) == policy.web.gateway_port {
+        if port == policy.web.port {
             return Err(serde::de::Error::custom(
-                "web.direct_port must differ from web.port and web.gateway_port",
+                "web.direct_port must differ from web.port",
             ));
         }
     }
@@ -256,7 +256,7 @@ mod tests {
             Some(17467)
         );
         assert!(parse("[web]\ndirect_port = 7465").is_err());
-        assert!(parse("[web]\ngateway_port = 17467\ndirect_port = 17467").is_err());
+        assert!(parse("[web]\ngateway_port = 17467\ndirect_port = 17467").is_ok());
     }
 
     #[test]

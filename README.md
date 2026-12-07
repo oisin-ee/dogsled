@@ -169,18 +169,6 @@ The private `serve` socket needs no token.
 The link and QR code contain the phone's credential. Keep both private. Use `dogsled pair --list` to find the device ID and `dogsled pair --revoke ID` to revoke it.
 With `direct_port` set, `dogsled web` listens on the host’s tailnet IPv4 address. A paired device can use the owner API there.
 
-For a trusted gateway, set a separate port in the Dogsled host config (`~/.config/dogsled/config.toml` by default):
-
-```toml
-[web]
-gateway_port = 7466
-```
-
-Leave `gateway_port` unset to disable this entrance. When set, `dogsled web` also listens on `127.0.0.1:7466` in this example.
-The gateway must send `Authorization: Bearer <token>` on every request, including the `/api/live` WebSocket upgrade.
-Both listeners serve the same shell. Missing or invalid gateway credentials get HTTP 401. The local browser entrance keeps its Host and Origin checks.
-Keep the gateway listener private. Use an encrypted private transport for any traffic that leaves the host.
-
 Release archives include `dev.dogsled.web.plist` for the macOS login service.
 It runs `dogsled web`, and launchd starts it again after it exits.
 
@@ -1000,7 +988,7 @@ The shell does not activate Proto, so a bare `moon`, `pnpm`, or `node` does not 
 The binary embeds the shell in `apps/web` for both listeners. Build the shell before you run Cargo.
 `workspace:portal-bundles` runs `web:build`, which writes `target/dx/dogsled-web/release/web/public`.
 The shell's packages install from GitHub Packages, so pnpm needs a GitHub token that can read packages.
-Leave `WEB_API_URL`, `WEB_AUTH_URL`, and `WEB_SUPABASE_PUBLISHABLE_KEY` unset for a bundle you distribute: the shell then uses its page's origin.
+Build distributed bundles without service URL overrides. The shell uses the origin of the page.
 
 ```sh
 proto run pnpm -- install --frozen-lockfile
@@ -1042,7 +1030,6 @@ Dogsled is a Copier project of [momokaya-template](https://github.com/oisin-ee/m
 | --- | --- | --- |
 | `core` | `crates/dogsled-core` | Crux core: application state and the authenticated API request |
 | `contract` | `crates/dogsled-contract` | API types that the core and the API share |
-| `api` | `apps/api` | Loco API, with its migrations in `apps/api/migration` |
 | `web` | `apps/web` | Dioxus 0.8 web shell |
 | `ios` | `apps/ios` | SwiftUI shell (macOS only) |
 | `android` | `apps/android` | Android Compose shell |
@@ -1050,17 +1037,18 @@ Dogsled is a Copier project of [momokaya-template](https://github.com/oisin-ee/m
 
 The template's root tasks belong to the root project `workspace`. `dogsled:<task>` names the same project. Configure GitHub Packages authentication in `~/.npmrc` with `read:packages` access before `pnpm install`: the project `.npmrc` maps `@oisin-ee` to GitHub Packages, and the template's tools come from there. The Pi packages still publish to npmjs (`publishConfig.registry`).
 
-Start the development stack (Docker must run). Portless prints the web address, and Mailpit receives the sign-in email:
+Start the development stack:
 
 ```sh
 proto run moon -- run workspace:bootstrap
 proto run moon -- run dev
 ```
 
-Press Ctrl-C to stop the stack and keep its data. `proto run moon -- run dev-reset` deletes this checkout's development and test data.
+The stack runs a private Herdr server, `dogsled serve` and `dogsled web`. It does not need Docker.
+Open the loopback address that `dogsled web` prints to use the embedded portal with live data.
+Portless serves the separate hot-reload screen without a connection to the portal API.
 
-### Dev stack
+The stack uses a private HOME, Herdr socket and ledger. It does not use the operator’s Herdr, SSH agent or Dogsled state.
+Press Ctrl-C to stop the processes and remove their private files.
 
-`moon run dev` also runs a disposable Dogsled publication: a private Herdr, the checkout's `target/debug/dogsled serve`, and `dogsled web` with its gateway entrance. `scripts/dev-dogsled.sh` gives them an empty HOME, a private Herdr socket, and the ledger and policy in `target/dev-serve/<stack>/`, with no variable of the caller's Herdr or SSH agent. They never read the operator's Dogsled state or reach the operator's Herdr. The stack removes these files when it stops.
-
-The front door is `http://127.0.0.1:$DOGSLED_AUTH_PORT` (`RELEASE_APP_URL` in `.dev-environment/.env`): Auth at `/auth/v1`, and the API at every other path. The API forwards the owner's `/api` requests and `/` to that `dogsled web`, so the front door serves the release-built shell. Sign in as `owner@example.test` and open the sign-in link of its mail in Mailpit (`MAILPIT_URL`). Every other account gets 403. The Portless address of `dx serve` is the hot-reload screen. Native development, the brand guide, and the template's checks are in [AGENTS.md](AGENTS.md), [brand/README.md](brand/README.md), [apps/ios/README.md](apps/ios/README.md), and [apps/android/README.md](apps/android/README.md).
+See [AGENTS.md](AGENTS.md) for workspace checks and [brand/README.md](brand/README.md) for the brand guide.

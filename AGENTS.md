@@ -2,13 +2,13 @@
 
 Proto owns the project tools, and `.prototools` pins their versions. The shell does not activate Proto, so a bare `moon`, `pnpm`, or `node` does not use the pinned version. Run a pinned tool with `proto run <tool> -- <arguments>`, for example `proto run moon -- run dev`. Every `moon run` in this file means `proto run moon -- run`. Run any other command that needs the pinned tools with `proto exec --tools-from-config -- <command>`. rustup owns Rust through `rust-toolchain.toml`, so run `cargo` directly. Use `cargo build --profile debugging` when you need full debug info for a debugger.
 
-Keep application state, credentials, and API policy in crates/dogsled-core. Shells execute Auth and HTTP effects. The Auth SDK owns session persistence. Never put access tokens or server secrets in view models.
+Keep application state, credentials, and API policy in crates/dogsled-core. Shells execute the core’s HTTP effects. Never put access tokens or server secrets in view models.
 
 Use typed endpoint replies and the error model in [ADR 0001](docs/adr/0001-typed-errors-and-region-state.md). Preserve common and declared error cases through generated shell types. Match these cases exhaustively in each shell. Keep error copy and recovery actions in the core.
 
 Both portal listeners serve the Dioxus shell in `apps/web`. The shell calls the core directly in Rust, without generated bindings. Read `apps/web/README.md` before you change it. Before you build the `dogsled` binary with Cargo, run `moon run workspace:portal-bundles`.
 
-Use `moon run dev` for the supervised development stack. Use `moon run e2e:web` for the isolated Maestro flows in `apps/e2e/src`. Stop every process and container you start. Do not stop another checkout’s stack. Use `moon run dev-reset` only when you intend to delete this checkout’s stack data.
+Use `moon run dev` for the supervised development stack. Use `moon run e2e:web` for the isolated Maestro flows in `apps/e2e/src`. Stop every process you start. Do not stop another checkout’s stack. Use `moon run dev-reset` only when you intend to delete this checkout’s stack data.
 
 Brand colors, theme roles, radius, spacing, and the font stack live in `brand/tokens/` as DTCG files. `moon run brand:tokens` writes the git-ignored `brand/generated/` for the web, Android, and iOS. Every consumer task depends on it. Never edit `brand/generated/`, and never put a raw color in a shell. Android Material roles live in `brand/tokens/android-material*.tokens.json` and reach only the Android output; see [ADR 0003](docs/adr/0003-native-android-design-system.md). `moon run brand:test` checks the WCAG contrast of the theme roles.
 

@@ -53,8 +53,7 @@ jobs:
         env:
           PNPM_CONFIG__AUTH: '{"https://npm.pkg.github.com":{"@oisin-ee":{"authToken":"${{ github.token }}"}}}'
         run: moon run dogsled:install
-      # Both listeners serve the shell at the page's origin. Leave WEB_API_URL,
-      # WEB_AUTH_URL and WEB_SUPABASE_PUBLISHABLE_KEY unset.
+      # Both listeners serve the shell at the page's origin.
       - name: Build shell bundle
         run: moon run workspace:portal-bundles
       - name: Upload shell bundle
@@ -180,8 +179,7 @@ jobs:
       # GitHub guarantees the standard runner at least 14 GB of free disk
       # (https://github.com/actions/runner-images/issues/2606). The cold build
       # of every project needs more. Remove preinstalled toolchains that no
-      # task uses. The Android SDK and Docker stay: the Android and API tasks
-      # use them.
+      # task uses. Keep the Android SDK for the native build.
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /usr/share/swift /usr/local/share/powershell /opt/hostedtoolcache /opt/az /opt/microsoft /opt/google /usr/local/share/chromium /usr/local/lib/node_modules
@@ -237,16 +235,13 @@ jobs:
           home="$(proto exec --tools-from-config -- printenv JAVA_HOME)"
           "$home/bin/java" -version
           echo "JAVA_HOME=$home" >> "$GITHUB_ENV"
-      # One task at a time, so a compiler never starves the API tests past their
-      # timeouts.
+      # Run one task at a time on the two processors.
       - name: Lint, test, and build
         run: >-
           moon run --concurrency 1
           brand:lint brand:test
           contract:lint contract:test
           core:lint core:test
-          migration:lint migration:test
-          api:lint api:test api:build
           web:lint web:test web:build
           android:test android:build
 
