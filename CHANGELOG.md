@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.49.0](https://github.com/oisin-ee/dogsled/compare/v0.48.0...v0.49.0) (2026-12-07)
+
+
+### Features
+
+* **host-store:** answer exact mark and owner-close checks ([#649](https://github.com/oisin-ee/dogsled/issues/649)) ([3e8c9a3](https://github.com/oisin-ee/dogsled/commit/3e8c9a3b555d9cd79eae399a4a8651b7c2343571))
+* **pair:** add device pairing records and the dogsled pair command ([#644](https://github.com/oisin-ee/dogsled/issues/644)) ([c2f1e37](https://github.com/oisin-ee/dogsled/commit/c2f1e37655a3e6c27f5597092615f1993ee35f66))
+* **watchdog:** tell a job's owner its exit status when the job ends ([#657](https://github.com/oisin-ee/dogsled/issues/657)) ([88c1432](https://github.com/oisin-ee/dogsled/commit/88c14327dbe8e95bdc2426da6972fc89cabac73f))
+* **web:** serve paired devices on a direct tailnet entrance ([#650](https://github.com/oisin-ee/dogsled/issues/650)) ([434041c](https://github.com/oisin-ee/dogsled/commit/434041caba5303e97a52da6cd8a2a409b604c9a6))
+
+
+### Bug Fixes
+
+* **admission:** lock only actionable closed items ([#648](https://github.com/oisin-ee/dogsled/issues/648)) ([b93c31c](https://github.com/oisin-ee/dogsled/commit/b93c31c115a3adf78709d36379df28f5605f99c0))
+* **service:** start and record lanes without waiting for a publication ([#658](https://github.com/oisin-ee/dogsled/issues/658)) ([b9dd722](https://github.com/oisin-ee/dogsled/commit/b9dd7220ce973f3c17f7e27dad8f152da1dce80a))
+
 ## [0.48.0](https://github.com/oisin-ee/dogsled/compare/v0.47.2...v0.48.0) (2026-12-05)
 
 
