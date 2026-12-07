@@ -71,7 +71,7 @@ fn random_hex<const N: usize>() -> Result<String> {
 }
 
 /// The return value is the only copy given to the caller. Only its digest enters SQLite.
-fn mint(ledger: &Ledger, label: &str) -> Result<String> {
+pub(crate) fn mint(ledger: &Ledger, label: &str) -> Result<String> {
     if label.is_empty() || label.chars().any(char::is_control) {
         return Err(Error::Invalid(
             "device label must be nonempty and contain no control characters".into(),
@@ -117,7 +117,7 @@ fn list(ledger: &Ledger) -> Result<Vec<Device>> {
     })
 }
 
-fn revoke(ledger: &Ledger, id: &str) -> Result<bool> {
+pub(crate) fn revoke(ledger: &Ledger, id: &str) -> Result<bool> {
     store::write(ledger, |tx| {
         Ok(tx.execute("DELETE FROM paired_devices WHERE id = ?1", [id])? != 0)
     })
@@ -127,7 +127,7 @@ fn revoke(ledger: &Ledger, id: &str) -> Result<bool> {
 ///
 /// # Errors
 /// Returns the store error if the registry cannot be read in full.
-pub fn verify(ledger: &Ledger, token: &str) -> Result<Option<String>> {
+pub(crate) fn verify(ledger: &Ledger, token: &str) -> Result<Option<String>> {
     let candidate: [u8; 32] = Sha256::digest(token.as_bytes()).into();
     store::read(ledger, |tx| {
         let mut stmt = tx.prepare("SELECT id, verifier FROM paired_devices")?;
@@ -148,7 +148,7 @@ pub fn verify(ledger: &Ledger, token: &str) -> Result<Option<String>> {
 ///
 /// # Errors
 /// Returns the store error if the set cannot be read in full.
-pub fn valid_ids(ledger: &Ledger) -> Result<HashSet<String>> {
+pub(crate) fn valid_ids(ledger: &Ledger) -> Result<HashSet<String>> {
     store::read(ledger, |tx| {
         let mut stmt = tx.prepare("SELECT id FROM paired_devices")?;
         Ok(stmt

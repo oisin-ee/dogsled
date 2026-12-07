@@ -52,7 +52,7 @@ mod mcp;
 mod metrics;
 mod node;
 mod observation;
-pub mod pairing;
+mod pairing;
 mod plan;
 mod preparation_retirement;
 mod preparation_store;

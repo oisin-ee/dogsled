@@ -24,13 +24,19 @@ use crate::web::{AppState, Entrance};
 /// The time a long poll waits for the answers.
 const POLL_LIMIT: Duration = Duration::from_secs(60);
 
-/// The routes of the questions API.
-pub fn routes() -> Router<AppState> {
+/// The owner side of the questions API.
+pub(super) fn owner_routes() -> Router<AppState> {
     Router::new()
-        .route("/api/questions", get(list).post(create))
-        .route("/api/questions/autonomy", get(autonomy_status))
-        .route("/api/questions/{id}/answer", get(answer_wait).post(answer))
+        .route("/api/questions", get(list))
+        .route("/api/questions/{id}/answer", axum::routing::post(answer))
         .route("/api/questions/{id}/reject", axum::routing::post(reject))
+}
+
+pub(super) fn producer_routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/questions", axum::routing::post(create))
+        .route("/api/questions/autonomy", get(autonomy_status))
+        .route("/api/questions/{id}/answer", get(answer_wait))
         .route("/api/questions/{id}", axum::routing::delete(withdraw))
 }
 
@@ -173,13 +179,13 @@ async fn withdraw(
     }
 }
 
-/// Only browser requests need the portal page origin. The gateway already required a token.
+/// Loopback question answers need the portal page origin. Other entrances admit the owner before routing.
 fn owner_origin_allowed(state: &AppState, headers: &HeaderMap) -> bool {
     let origin = headers
         .get(header::ORIGIN)
         .and_then(|value| value.to_str().ok());
     state.private_producer
-        || state.entrance == Entrance::Gateway
+        || !matches!(state.entrance, Entrance::Loopback)
         || crate::web::guard::origin_allowed(&axum::http::Method::POST, origin, state.port)
 }
 
@@ -279,7 +285,8 @@ mod tests {
     /// One request against the questions API.
     async fn call(state: &AppState, request: Request<Body>) -> Response {
         let app = Router::new()
-            .merge(routes())
+            .merge(owner_routes())
+            .merge(producer_routes())
             .layer(axum::middleware::from_fn_with_state(
                 state.clone(),
                 test_guard,

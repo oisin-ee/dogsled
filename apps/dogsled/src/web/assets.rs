@@ -57,6 +57,23 @@ pub async fn serve(uri: Uri) -> Response {
     get(uri.path())
 }
 
+/// Only pages and embedded files are public. Reserved namespaces never fall back to the page.
+pub(super) async fn direct(method: axum::http::Method, uri: Uri) -> Response {
+    let Some(path) = normalise(uri.path()) else {
+        return not_found();
+    };
+    if matches!(
+        path.split('/').next(),
+        Some("api" | "auth" | "_readiness" | "_health" | "_ping" | "_dev")
+    ) {
+        return not_found();
+    }
+    if !matches!(method, axum::http::Method::GET | axum::http::Method::HEAD) {
+        return StatusCode::METHOD_NOT_ALLOWED.into_response();
+    }
+    get(uri.path())
+}
+
 fn get(request_path: &str) -> Response {
     let Some(name) = normalise(request_path) else {
         return not_found();
