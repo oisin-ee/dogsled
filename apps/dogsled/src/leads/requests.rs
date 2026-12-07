@@ -5,8 +5,7 @@ use crate::error::{Error, Result};
 use crate::ledger::{Ledger, now_ms};
 use crate::{lead_store, rows, store};
 pub(crate) use dogsled_contract::agents::LeadStartState as State;
-use dogsled_contract::agents::{AgentAddress, LeadStartView};
-use dogsled_contract::models::{ModelRef, ThinkingLevel};
+use dogsled_contract::agents::{AgentAddress, CreateLeadBody, LeadStartView};
 use rusqlite::{Row, Transaction, params};
 use serde::Serialize;
 
@@ -97,6 +96,8 @@ pub(crate) enum AcceptFailure {
     InvalidKey,
     #[error("lead request key is already in use with different inputs")]
     Conflict,
+    #[error(transparent)]
+    Images(Error),
     #[error("{0}")]
     Placement(Failure),
     #[error(transparent)]
@@ -108,11 +109,7 @@ pub(crate) enum AcceptFailure {
 pub(crate) fn accept(
     context: &CreateContext<'_>,
     key: &str,
-    slug: &str,
-    prompt: &str,
-    model: Option<ModelRef>,
-    thinking: Option<ThinkingLevel>,
-    host: Option<&str>,
+    body: &CreateLeadBody,
 ) -> std::result::Result<Status, AcceptFailure> {
     if key.is_empty() || key.len() > 128 || !key.bytes().all(|byte| byte.is_ascii_graphic()) {
         return Err(AcceptFailure::InvalidKey);
@@ -122,11 +119,12 @@ pub(crate) fn accept(
         let saved = store::read(ledger, |tx| find_key(tx, key))?;
         if let Some((status, delivery)) = saved {
             return Ok(
-                if delivery.repo == slug
-                    && delivery.prompt == prompt
-                    && delivery.model == model
-                    && delivery.thinking == thinking
-                    && delivery.requested_host.as_deref() == host
+                if delivery.repo == body.repo
+                    && delivery.prompt == body.prompt
+                    && delivery.model == body.model
+                    && delivery.thinking == body.thinking
+                    && delivery.requested_host == body.host
+                    && delivery.attachments == body.attachments
                 {
                     Ok(status)
                 } else {
@@ -134,10 +132,22 @@ pub(crate) fn accept(
                 },
             );
         }
-        let placed = match routing::place(context, slug, prompt, model, thinking, host) {
+        let images = match super::images::read(ledger, &body.attachments) {
+            Ok(images) => images,
+            Err(error @ Error::Invalid(_)) => return Ok(Err(AcceptFailure::Images(error))),
+            Err(error) => return Err(error),
+        };
+        let placed = match routing::place(context, body) {
             Ok(placed) => placed,
             Err(error) => return Ok(Err(AcceptFailure::Placement(error))),
         };
+        // Publish the snapshot before the receipt makes it eligible for dispatch.
+        if let Err(error) = images.store_lead_images(ledger, &placed.id) {
+            return Ok(Err(AcceptFailure::Placement(super::failure(
+                FailureKind::Unavailable,
+                error,
+            ))));
+        }
         let status = store::write(ledger, |tx| {
             let delivery = placed.record_in(tx)?;
             insert(tx, key, &delivery)?;

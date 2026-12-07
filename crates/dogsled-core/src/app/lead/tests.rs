@@ -7,7 +7,7 @@ use crate::{
     },
     test_shell::{self, Shell, reply},
 };
-use dogsled_contract::PortalSnapshot;
+use dogsled_contract::{Endpoint, PortalSnapshot, endpoints::StageLeadAttachment};
 use serde_json::{Value, json};
 fn event(s: &mut Shell, e: Event) -> Vec<Effect> {
     s.event(AppEvent::Lead(e))
@@ -87,6 +87,8 @@ fn opening(s: &mut Shell, h: u64) {
 fn one_explicit_start_survives_back_and_unknown_delivery() {
     for response in [
         reply(202, b"{}"),
+        reply(503, b"{}"),
+        reply(409, b"{}"),
         crux_http::protocol::HttpResult::Err(crux_http::HttpError::Timeout),
     ] {
         let (mut s, mut f) = open();
@@ -128,6 +130,26 @@ fn one_explicit_start_survives_back_and_unknown_delivery() {
         opening(&mut s, h);
         assert_eq!(view(&s).opening.unwrap().phase, StartPhase::NotConfirmed);
         assert!(s.core.view().selection.is_none());
+        none(observe(
+            &mut s,
+            Demand {
+                composer: true,
+                ..Demand::default()
+            },
+        ));
+        let c = view(&s).composer.unwrap();
+        assert_eq!(c.text, "A real opening");
+        assert!(!c.can_send);
+        none(draft(
+            &mut s,
+            DraftIntent::Start {
+                request_nonce: vec![0xcd; 16],
+            },
+        ));
+        none(draft(&mut s, DraftIntent::Text("A different task".into())));
+        assert!(view(&s).composer.unwrap().can_send);
+        none(draft(&mut s, DraftIntent::Text("A real opening".into())));
+        assert!(!view(&s).composer.unwrap().can_send);
     }
 }
 #[test]
@@ -160,6 +182,16 @@ fn failed_and_uncertain_receipts_show_only_the_bounded_service_detail() {
         };
         assert_eq!(view.title, title);
         assert_eq!(view.description.as_deref(), Some(detail.as_str()));
+        none(observe(
+            &mut s,
+            Demand {
+                composer: true,
+                ..Demand::default()
+            },
+        ));
+        let c = s.core.view().lead.unwrap().composer.unwrap();
+        assert_eq!(c.text, "Start");
+        assert_eq!(c.can_send, state == "failed");
     }
 }
 #[test]
@@ -237,15 +269,10 @@ fn a_card_uses_the_same_opening_and_only_its_ready_address_can_seed_history() {
     }
 }
 #[test]
-fn healthy_removal_and_upload_host_change_invalidate_send_without_losing_text() {
+fn healthy_repository_removal_blocks_send_until_the_repository_is_chosen_again() {
     let (mut s, mut f) = open();
     composer(&mut s);
     none(draft(&mut s, DraftIntent::Text("Keep me".into())));
-    let attach = || DraftIntent::Attach {
-        content_type: "image/png".into(),
-        bytes: b"\x89PNG\r\n\x1a\n".to_vec(),
-    };
-    none(draft(&mut s, attach()));
     let list = f.repos.take().unwrap();
     f.repos = Some(Default::default());
     none(publish(&mut s, &mut f));
@@ -254,34 +281,98 @@ fn healthy_removal_and_upload_host_change_invalidate_send_without_losing_text() 
     none(publish(&mut s, &mut f));
     none(draft(&mut s, start()));
     none(draft(&mut s, DraftIntent::Repository("owner/repo".into())));
-    none(draft(&mut s, DraftIntent::Location(Some("peer".into()))));
+    let post = one(draft(&mut s, start()));
+    assert_eq!(summary(&post).2["prompt"], "Keep me");
+}
+#[test]
+fn draft_images_survive_placement_changes_and_a_confirmed_refusal() {
+    let (mut s, mut f) = open();
+    composer(&mut s);
+    let attach = || DraftIntent::Attach {
+        content_type: "image/png".into(),
+        bytes: b"\x89PNG\r\n\x1a\n".to_vec(),
+    };
     let mut upload = one(draft(&mut s, attach()));
     assert_eq!(upload.operation.method, "POST");
-    assert!(
-        upload
-            .operation
-            .url
-            .ends_with("/api/hosts/peer/attachments")
-    );
+    assert!(upload.operation.url.ends_with("/api/lead-attachments"));
     assert_eq!(upload.operation.body, b"\x89PNG\r\n\x1a\n");
+    none(draft(&mut s, DraftIntent::Location(Some("peer".into()))));
+    assert_eq!(view(&s).composer.unwrap().location.as_deref(), Some("peer"));
     none(draft(&mut s, start()));
-    f.board.as_mut().unwrap().hosts[1].reachable = false;
-    none(publish(&mut s, &mut f));
-    none(s.answer(&mut upload, reply(200, br#"{"path":"/old/ref.png"}"#)));
-    none(draft(&mut s, start()));
-    let d = view(&s).composer.unwrap();
-    assert!(d.images.is_empty());
-    assert_eq!(d.text, "Keep me");
-    f.board.as_mut().unwrap().hosts[1].reachable = true;
-    none(publish(&mut s, &mut f));
+    none(s.answer(
+        &mut upload,
+        reply(StageLeadAttachment::SUCCESS, br#"{"name":"one.png"}"#),
+    ));
     let mut upload = one(draft(&mut s, attach()));
-    none(s.answer(&mut upload, reply(200, br#"{"path":"/peer/ref.png"}"#)));
     none(draft(&mut s, DraftIntent::Location(None)));
-    let post = one(draft(&mut s, start()));
-    assert_eq!(
-        summary(&post).2,
-        json!({"repo":"owner/repo","host":"peer","prompt":"Keep me\n\nReference images:\n- /peer/ref.png"})
+    none(s.answer(
+        &mut upload,
+        reply(StageLeadAttachment::SUCCESS, br#"{"name":"two.png"}"#),
+    ));
+
+    let c = view(&s).composer.unwrap();
+    assert_eq!(c.location, None);
+    assert!(c.can_send);
+    let preview = one(draft(&mut s, DraftIntent::Preview(Some(c.images[0].id))));
+    assert_eq!(preview.operation.method, "GET");
+    assert!(preview.operation.url.ends_with("/api/attachments/one.png"));
+    let mut post = one(draft(&mut s, start()));
+    let body = json!({"repo":"owner/repo","prompt":"","attachments":["one.png","two.png"]});
+    assert_eq!(summary(&post).2, body);
+    none(s.answer(&mut post, reply(503, br#"{"LeadNotAccepted":{}}"#)));
+    let c = view(&s).composer.unwrap();
+    assert!(matches!(c.failure, Some(Failure::Refused(_))));
+    assert!(c.can_send);
+
+    none(draft(&mut s, DraftIntent::Location(Some("peer".into()))));
+    let mut post = one(draft(
+        &mut s,
+        DraftIntent::Start {
+            request_nonce: vec![0xcd; 16],
+        },
+    ));
+    let mut body = body;
+    body["host"] = json!("peer");
+    assert_eq!(summary(&post).2, body);
+    none(s.answer(
+        &mut post,
+        reply(
+            202,
+            br#"{"id":"service","revision":1,"state":"accepted","created_ms":0}"#,
+        ),
+    ));
+    none(draft(&mut s, DraftIntent::Text("Newer text".into())));
+    f.lead_starts = Some(
+        serde_json::from_value(
+            json!([{"id":"service","revision":2,"state":"failed","created_ms":0}]),
+        )
+        .unwrap(),
     );
+    none(publish(&mut s, &mut f));
+    let c = view(&s).composer.unwrap();
+    assert!(c.can_send);
+    assert_eq!(c.text, "Newer text");
+    assert_eq!(c.location.as_deref(), Some("peer"));
+    assert_eq!(
+        c.images.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(),
+        ["one.png", "two.png"]
+    );
+}
+#[test]
+fn a_ready_start_clears_only_the_unedited_draft() {
+    for edit in [None, Some("Next message")] {
+        let (mut s, _) = open();
+        composer(&mut s);
+        none(draft(&mut s, DraftIntent::Text("First message".into())));
+        let mut post = one(draft(&mut s, start()));
+        if let Some(text) = edit {
+            none(draft(&mut s, DraftIntent::Text(text.into())));
+        }
+        none(s.answer(&mut post, reply(202, br#"{"id":"service","revision":1,"state":"ready","created_ms":0,"address":{"host":"peer","pane":"w1"}}"#)));
+        let c = view(&s).composer.unwrap();
+        assert_eq!(c.text, edit.unwrap_or_default());
+        assert_eq!(c.can_send, edit.is_some());
+    }
 }
 #[test]
 fn home_uses_the_exact_reply_and_launch_choices_belong_only_to_the_new_draft() {
