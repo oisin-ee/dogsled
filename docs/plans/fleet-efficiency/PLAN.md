@@ -142,7 +142,7 @@ The architect split P2 into five units that own different files and land in orde
 | P2-D | Branch interest, branch result import, and lead receipts use a mark decision bound to the same observation | A mark that appears between the interest and the result stops the import |
 | P2-E | Hold derivation leaves the host sample path | With a slow or failed hold read, the host sample advances and the hold time does not; an older prune cannot read the stale list as fresh |
 
-Rules for every P2 unit: read another host outside the item, custody, watchdog, admission, and Git locks, and read the local subject again before a write; limit the work of one pass to outstanding subjects; a failed host does not stop the others. No unit removes a row from the publication. P2-A as the architect wrote it owns ten files, so the lead splits it before dispatch.
+Rules for every P2 unit: read another host outside the item, custody, watchdog, admission, and Git locks, and read the local subject again before a write; limit the work of one pass to outstanding subjects; a failed host does not stop the others. No unit removes a row from the publication. P2-A is three units that land in order: P2-A1a, exact mark and owner-close checks in the host store ([brief](briefs/p2-a1a-exact-marks.md), dispatched); P2-A1b, a typed key and an exact check for each resource hold ([draft](briefs/p2-a1b-exact-holds.md)); and P2-A2, the route and the prune change ([draft](briefs/p2-a2-exact-prune.md)).
 
 ### Not decided here
 
@@ -165,7 +165,7 @@ The lead ran the release on 7 December 2026 (decisions `r-1796638638111-98864-47
 
 Two results need follow-up work:
 
-- **Netcup admission.** Unit 1 changed `admit`, the notices, and `settle_failed_jobs`. The rest of the admission lane still reads whole lists: `repair_cancellations` reads the whole queue and takes a lock for each saved cancellation, and `reconcile_finished` lists every item. That is a deduction from the source; nobody has measured where the 55 s goes.
+- **Netcup admission.** Measured later on 7 December by lock-file events (architect request `r-1796643409218-45306-0`): the worker ran 17.4 s inside a 36.3 s gap between recorded completions. `reconcile_finished` took 1,304 request locks in 5.1 s and changed nothing; the two sweeps of 80 failed jobs took 4.0 s; cancellation repair took 3.8 s, nearly all of it seven unresolved releases that call other hosts. About 19 s of the gap is outside the worker: the service loop publishes before it starts the lanes and records their results after. The lead's first guess, that cancellation repair scanned the queue, was wrong: 242 records took 0.03 s. A writer unit narrows `reconcile_finished` to the items that can still change (decision `r-1796644257351-98864-67`). The 19 s is the publication cost, which P5 removes.
 - **Landed build output.** The lead's estimate of about 40 GiB was wrong: it counted tagged output and did not check whether anything used the checkouts. On netcup every tagged cache in a landed worktree is refused because something still sits in it: two idle shells in Herdr panes, 3 days old, and one dev-stack `node` process, 2 days old. The other 15 of 21 `target` directories have no tag. The 24-hour rule is live and reclaims nothing until those panes and processes end.
 
 ## Kept out
