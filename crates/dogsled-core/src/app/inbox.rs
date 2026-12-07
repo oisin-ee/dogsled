@@ -18,8 +18,8 @@
 //! stale. Another generation, a busy latch, or a target that is not current, admitted and
 //! confirmed by its current detail session sends nothing. An unavailable detail session
 //! authorizes no write. A Home inline key is not a detail write: it names its card's first
-//! item, which must still be that card's first item, at the same revision, with that option. A write is never replayed: a superseded credential's refusal
-//! settles it, and only a refusal of the current credential ends the identity. A 409 or 410
+//! item, which must still be that card's first item, at the same revision, with that option. A write is never replayed.
+//! Only a refusal of the current identity ends admission. A 409 or 410
 //! closes the question without saying that this client saved it. A transport failure, a 5xx or
 //! an unreadable success is unconfirmed: the draft stays, and the owner checks before sending
 //! again. A blocked *ending* is not a terminal prompt: only a blocked state opens the prompt.
@@ -193,7 +193,7 @@ pub enum Event {
     },
 }
 
-/// What a completion was sent with: its request, the identity and the credential generation.
+/// What a completion was sent with: its request, the inbox identity and the device identity epoch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fence {
     request: u64,

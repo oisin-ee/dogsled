@@ -179,8 +179,7 @@ fn sync_window(model: &mut Model) {
     inbox.readable = readable;
 }
 
-/// Read the demanded host's list when its key changed, or when a rotation superseded the
-/// credential of the read in flight. A delayed host reads nothing: its list is unconfirmed,
+/// Read the demanded host's list when its key changes. A delayed host reads nothing: its list is unconfirmed,
 /// and it is read again in a new window once the host is readable. A detail session that
 /// arrives, changes or leaves is another key: it reads again.
 fn sync_list(model: &mut Model) -> Command<Effect, AppEvent> {
@@ -190,7 +189,7 @@ fn sync_list(model: &mut Model) -> Command<Effect, AppEvent> {
     };
     let readable = resolve::readable(model, &wanted.host);
     let key = list_key(model, &wanted);
-    let credential = model.session.credential();
+    let credential = model.session.identity();
     let inbox = &mut model.inbox;
     if inbox
         .list
@@ -257,7 +256,7 @@ pub(super) fn list_read(
     window: u64,
     result: Result<PendingList, RequestFailure<NoError>>,
 ) -> Command<Effect, AppEvent> {
-    let current = model.session.credential();
+    let current = model.session.identity();
     let inbox = &mut model.inbox;
     let identity = inbox.identity;
     let Some(list) = inbox.list.as_mut().filter(|list| {
@@ -406,7 +405,7 @@ fn sync_screen(model: &mut Model, resolved: &Resolved) -> Command<Effect, AppEve
         model.inbox.screen_refresh = Refresh::Idle;
         return Command::done();
     };
-    let credential = model.session.credential();
+    let credential = model.session.identity();
     let inbox = &mut model.inbox;
     if inbox.prompt.issued.as_ref().is_some_and(|issued| {
         issued.key == key
@@ -474,7 +473,7 @@ pub(super) fn screen_read(
     window: u64,
     result: Result<Screen, RequestFailure<NoError>>,
 ) -> Command<Effect, AppEvent> {
-    let current = model.session.credential();
+    let current = model.session.identity();
     let wanted = screen_key(model, &resolve::resolve(model));
     let inbox = &mut model.inbox;
     let identity = inbox.identity;

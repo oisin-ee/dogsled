@@ -5,9 +5,8 @@
 //! `HostAttachment` image of that form, on that form's host, is read. The read goes through
 //! the core's Http effect with the bearer in its `Authorization` header, never in a URL. Its
 //! reply is kept while the form is shown and dropped when the form leaves; the shell then
-//! revokes its object URL. A refusal of the current credential ends the identity. A refusal
-//! of a superseded credential changes nothing: a rotation retires the read in flight and
-//! reads again with the new credential.
+//! revokes its object URL. A refusal of the current credential ends the identity. An answer
+//! for an earlier identity changes nothing.
 
 pub use crate::app::media::{AttachmentState, Bytes, Fetched};
 use crux_core::Command;
@@ -92,7 +91,7 @@ pub(super) fn sync(model: &mut Model) -> Command<Effect, AppEvent> {
         .wanted
         .retain(|key, _| named.contains(key));
     let pruned = model.inbox.media.wanted.len() != before;
-    let credential = model.session.credential();
+    let credential = model.session.identity();
     let due: Vec<AttachmentKey> = model
         .inbox
         .media
@@ -115,7 +114,7 @@ pub(super) fn sync(model: &mut Model) -> Command<Effect, AppEvent> {
 }
 
 fn read(model: &mut Model, key: AttachmentKey) -> Command<Effect, AppEvent> {
-    let credential = model.session.credential();
+    let credential = model.session.identity();
     let request = model.inbox.next_request();
     let fence = Fence {
         request,
@@ -145,7 +144,7 @@ pub(super) fn read_done(
     key: &AttachmentKey,
     fetched: Fetched,
 ) -> Command<Effect, AppEvent> {
-    let current = model.session.credential();
+    let current = model.session.identity();
     let identity = model.inbox.identity;
     let Some(wanted) = model.inbox.media.wanted.get_mut(key).filter(|wanted| {
         fence.identity == identity
@@ -178,7 +177,7 @@ pub(super) fn read_done(
     match refused {
         // A refusal of the current credential ends the identity.
         Some(refused) if fence.credential == current => session::refused(model, refused),
-        // A superseded credential's refusal: the next sync reads with the current one.
+        // A refusal for an earlier identity does not affect the current one.
         Some(_) => Command::done(),
         None => render(),
     }

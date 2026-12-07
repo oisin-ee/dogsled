@@ -1,7 +1,8 @@
 //! The inbox on a real core, with real portal, inbox and agent frames and real HTTP replies.
 
+use crate::app::PortalHttp;
 use crux_core::Request;
-use crux_http::protocol::{HttpRequest, HttpResult};
+use crux_http::protocol::HttpResult;
 use dogsled_contract::{
     agents::{AgentEvent, Role, Source, Turn},
     live::{ConversationCursor, ConversationUpdate, ServerFrame},
@@ -126,7 +127,7 @@ pub(in crate::app) fn observe(shell: &mut Shell, demand: Demand) -> Vec<Effect> 
     inbox_event(shell, Event::Observe { demand })
 }
 
-pub(in crate::app) fn requests(effects: Vec<Effect>) -> Vec<Request<HttpRequest>> {
+pub(in crate::app) fn requests(effects: Vec<Effect>) -> Vec<Request<PortalHttp>> {
     effects
         .into_iter()
         .filter_map(|effect| match effect {
@@ -137,7 +138,7 @@ pub(in crate::app) fn requests(effects: Vec<Effect>) -> Vec<Request<HttpRequest>
 }
 
 #[track_caller]
-pub(in crate::app) fn one(effects: Vec<Effect>) -> Request<HttpRequest> {
+pub(in crate::app) fn one(effects: Vec<Effect>) -> Request<PortalHttp> {
     let mut all = requests(effects);
     assert_eq!(all.len(), 1, "exactly one HTTP request");
     all.remove(0)
@@ -162,7 +163,7 @@ fn confirm_no_reviews(shell: &mut Shell, mut effects: Vec<Effect>) -> Vec<Effect
 }
 
 /// Method, path and JSON body of a request.
-pub(in crate::app) fn summary(request: &Request<HttpRequest>) -> (String, String, Value) {
+pub(in crate::app) fn summary(request: &Request<PortalHttp>) -> (String, String, Value) {
     let operation = &request.operation;
     let path = operation
         .url
@@ -827,30 +828,15 @@ fn repeated_taps_and_late_replies_write_once_keep_other_drafts_and_stay_settled(
 }
 
 #[test]
-fn a_superseded_credentials_refusal_settles_and_a_current_one_ends_the_identity() {
+fn a_current_writes_refusal_ends_the_identity() {
     let mut shell = peer_question();
     open(&mut shell, &key("peer", "w1"), "q1", &text_field());
     let mut request = one(submit(&mut shell, "peer", "q1"));
-    let effects = shell.refresh("second");
-    assert_eq!(http_requests(&effects), 0, "a rotation resends nothing");
-    shell.acknowledge(effects);
-    let effects = shell.answer(&mut request, reply(401, b""));
-    assert_eq!(http_requests(&effects), 0, "no replay");
-    let root = shell.core.view();
-    assert_eq!(root.entrance, Entrance::Portal, "the renewed session stays");
-    assert!(root.session.is_some());
-    assert!(matches!(form(&shell).write, Submission::Failed(_)));
-
-    let mut request = one(submit(&mut shell, "peer", "q1"));
-    assert_eq!(
-        test_shell::header(&request, "Authorization").as_deref(),
-        Some("Bearer second")
-    );
     shell.answer(&mut request, reply(401, b""));
     let root = shell.core.view();
     assert_eq!(
         root.entrance,
-        Entrance::SignIn,
+        Entrance::PairDevice,
         "the current credential's 401 ends it"
     );
     assert!(root.inbox.is_none());
@@ -1209,7 +1195,6 @@ fn a_screen_read_retired_by_a_loss_does_not_end_the_session() {
     assert_eq!(http_requests(&effects), 0);
     let root = shell.core.view();
     assert_eq!(root.entrance, Entrance::Portal, "the session stays");
-    assert!(root.session.is_some());
 }
 
 #[test]
@@ -1345,7 +1330,7 @@ fn the_root_view_stays_small_and_an_inactive_inbox_does_not_grow() {
 }
 
 #[test]
-fn an_attachment_read_is_fenced_by_its_credential_and_leaves_with_its_form() {
+fn an_attachment_read_sends_the_bearer_and_leaves_with_its_form() {
     let mut shell = peer_question();
     let fields = json!([{"id": "i", "type": "info", "question": "Look",
         "media": {"type": "image", "src": "/api/attachments/shot.png", "alt": "Shot"}}]);
@@ -1388,29 +1373,11 @@ fn an_attachment_read_is_fenced_by_its_credential_and_leaves_with_its_form() {
         Some(format!("Bearer {TOKEN}").as_str())
     );
 
-    // A rotation retires the read in flight and reads again with the new credential.
-    let mut second = one(shell.refresh("second"));
-    assert_eq!(
-        test_shell::header(&second, "Authorization").as_deref(),
-        Some("Bearer second")
-    );
-    shell.answer(&mut first, reply(401, b""));
-    let root = shell.core.view();
-    assert_eq!(
-        root.entrance,
-        Entrance::Portal,
-        "a superseded credential's 401 does not end the session"
-    );
-    assert!(matches!(
-        view(&shell).attachments[0].state,
-        super::AttachmentState::Loading
-    ));
-
     let image = crux_http::protocol::HttpResponse::status(200)
         .header("content-type", "image/png")
         .body(vec![0x89, b'P', b'N', b'G'])
         .build();
-    shell.answer(&mut second, HttpResult::Ok(image));
+    shell.answer(&mut first, HttpResult::Ok(image));
     let shown = view(&shell).attachments;
     assert_eq!(shown.len(), 1);
     assert!(matches!(

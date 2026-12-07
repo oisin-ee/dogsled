@@ -152,11 +152,11 @@ fn can_send(m: &Model) -> bool {
 }
 pub(super) fn sync(m: &mut Model) -> Cmd {
     let dest = storage(m);
-    let cred = m.session.credential();
+    let cred = m.session.identity();
     let d = &mut m.lead.draft;
     let mut c = Cmd::done();
     if let Some(s) = d.upload
-        && (d.storage != dest || s.credential != cred)
+        && (d.storage != dest || s.identity != cred)
     {
         d.upload = None;
         d.notice = Some("The upload host changed. The new image was not attached.".into());
@@ -168,7 +168,7 @@ pub(super) fn sync(m: &mut Model) -> Cmd {
     }
     if d.preview.as_ref().is_some_and(|(id, s, _)| {
         !m.lead.demand.composer
-            || s.credential != cred
+            || s.identity != cred
             || d.storage != dest
             || !d.images.iter().any(|a| a.image.id == *id)
     }) {
@@ -236,7 +236,7 @@ pub(super) fn sync(m: &mut Model) -> Cmd {
     .and(c)
 }
 pub(super) fn models(m: &mut Model, s: Stamp, r: Reply<ModelCatalogue>) -> Cmd {
-    if m.lead.draft.models_read != Some(s) || s.credential != m.session.credential() {
+    if m.lead.draft.models_read != Some(s) || s.identity != m.session.identity() {
         return Cmd::done();
     }
     if let Some(c) = refusal(m, s, &r) {
@@ -426,7 +426,7 @@ pub(super) fn previewed(m: &mut Model, s: Stamp, r: media::Fetched) -> Cmd {
     let Some((_, stamp, state)) = &mut m.lead.draft.preview else {
         return Cmd::done();
     };
-    if *stamp != s || s.credential != m.session.credential() {
+    if *stamp != s || s.identity != m.session.identity() {
         return Cmd::done();
     }
     *state = match r {

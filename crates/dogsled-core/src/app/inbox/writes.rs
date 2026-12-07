@@ -59,14 +59,12 @@ fn error(title: &str, description: &str) -> RequestError {
     }
 }
 
-/// Why a write failed: refused (nothing applied), renewed sign-in, or unconfirmed.
+/// Why a write failed: refused (nothing applied), or unconfirmed.
 fn write_failed<D>(failure: &RequestFailure<D>, title: &str) -> RequestError {
     match failure {
-        RequestFailure::SignedOut { .. } | RequestFailure::Denied { .. } => error(
-            title,
-            "Your sign-in was renewed while this was sent. Nothing was sent; send it again.",
-        ),
-        RequestFailure::NotFound
+        RequestFailure::SignedOut { .. }
+        | RequestFailure::Denied { .. }
+        | RequestFailure::NotFound
         | RequestFailure::BadInput { .. }
         | RequestFailure::RateLimited { .. }
         | RequestFailure::Declared(_) => error(title, "The service refused it. Nothing was sent."),
@@ -154,7 +152,7 @@ fn writable(
 }
 
 fn begin(model: &mut Model, pending: &Pending, reject: bool) -> (Fence, QuestionPath) {
-    let credential = model.session.credential();
+    let credential = model.session.identity();
     let inbox = &mut model.inbox;
     let request = inbox.next_request();
     let question = QuestionKey {
@@ -257,7 +255,7 @@ pub(super) fn resolved(
     question: &QuestionKey,
     outcome: Resolution,
 ) -> Command<Effect, AppEvent> {
-    let current = model.session.credential();
+    let current = model.session.identity();
     let inbox = &mut model.inbox;
     let identity = inbox.identity;
     let Some(write) = inbox.write.take_if(|write| {
@@ -347,7 +345,7 @@ pub(super) fn send_key(
     {
         return Command::done();
     }
-    let credential = model.session.credential();
+    let credential = model.session.identity();
     let inbox = &mut model.inbox;
     let request = inbox.next_request();
     inbox.prompt.key = Some(prompt::KeyWrite {
@@ -377,7 +375,7 @@ pub(super) fn inline_key(
     if busy || !resolve::inline_key(model, item, &key) {
         return Command::done();
     }
-    let credential = model.session.credential();
+    let credential = model.session.identity();
     let inbox = &mut model.inbox;
     let request = inbox.next_request();
     inbox.keys.insert(
@@ -433,7 +431,7 @@ pub(super) fn key_sent(
     inline: bool,
     result: Result<(), RequestFailure<NoError>>,
 ) -> Command<Effect, AppEvent> {
-    let current = model.session.credential();
+    let current = model.session.identity();
     let inbox = &mut model.inbox;
     let identity = inbox.identity;
     let state = if inline {
@@ -514,7 +512,7 @@ pub(super) fn send_reply(
     else {
         return Command::done();
     };
-    let credential = model.session.credential();
+    let credential = model.session.identity();
     let inbox = &mut model.inbox;
     let request = inbox.next_request();
     inbox.prompt.replies.remove(&instance);
@@ -579,7 +577,7 @@ pub(super) fn reply_sent(
     target: &AgentKey,
     result: Result<(), RequestFailure<NoError>>,
 ) -> Command<Effect, AppEvent> {
-    let current = model.session.credential();
+    let current = model.session.identity();
     let inbox = &mut model.inbox;
     let identity = inbox.identity;
     let Some(reply) = inbox.prompt.reply.take_if(|reply| {

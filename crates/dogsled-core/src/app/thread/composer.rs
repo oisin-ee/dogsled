@@ -1,5 +1,5 @@
-//! Explicit sends serialize per native session. Nothing in observation, credential renewal,
-//! or reconnect dispatches a queued message. Only Send or its predecessor's reply can.
+//! Explicit sends serialize per native session. Neither observation nor reconnect
+//! dispatches a queued message. Only Send or its predecessor's reply can.
 use super::ThreadError;
 use super::{
     Cmd, Completion, Image, Intent, Key, Model, Region, Stamp, blocked, completed, draft, healthy,
@@ -214,7 +214,7 @@ fn send(model: &mut Model, key: Key, revision: u64) -> Cmd {
     let images = std::mem::take(&mut d.images);
     d.changed();
     let message = draft::Attachment::message(&text, &images);
-    let stamp = model.thread.stamp(key.clone(), model.session.credential());
+    let stamp = model.thread.stamp(key.clone(), model.session.identity());
     let after = model
         .live
         .selected_history()
@@ -240,7 +240,7 @@ fn dispatch(model: &mut Model, key: &Key) -> Cmd {
     if !writable(model, key) || blocked(model, &key.target) {
         return Cmd::done();
     }
-    let credential = model.session.credential();
+    let credential = model.session.identity();
     let generation = model.thread.binding_generation;
     let Some(q) = model.thread.composer.queues.get_mut(key) else {
         return Cmd::done();
@@ -369,7 +369,7 @@ pub(super) fn invalidate(model: &mut Model) {
     }
     let key = model.thread.key().cloned();
     let generation = model.thread.binding_generation;
-    let credential = model.session.credential();
+    let credential = model.session.identity();
     let safe = key
         .as_ref()
         .is_some_and(|k| writable(model, k) && !blocked(model, &k.target))
@@ -413,7 +413,7 @@ pub(super) fn seed(model: &mut Model, key: &Key) -> bool {
     let Some(message) = model.starts.take_sent(&key.target) else {
         return false;
     };
-    let stamp = model.thread.stamp(key.clone(), model.session.credential());
+    let stamp = model.thread.stamp(key.clone(), model.session.identity());
     model
         .thread
         .composer
@@ -515,7 +515,7 @@ fn upload(model: &mut Model, key: Key, mime: &str, bytes: &[u8]) -> Cmd {
             }),
         );
     }
-    let stamp = model.thread.stamp(key.clone(), model.session.credential());
+    let stamp = model.thread.stamp(key.clone(), model.session.identity());
     model.thread.composer.upload = Some(stamp.clone());
     api_request::portal_request::<UploadHostAttachment, _, _>(
         model.session.api_url(),
@@ -591,7 +591,7 @@ fn preview(model: &mut Model, key: Key, id: Option<u64>) -> Cmd {
     else {
         return Cmd::done();
     };
-    let stamp = model.thread.stamp(key.clone(), model.session.credential());
+    let stamp = model.thread.stamp(key.clone(), model.session.identity());
     model.thread.composer.preview = Some(Preview {
         id,
         stamp: stamp.clone(),

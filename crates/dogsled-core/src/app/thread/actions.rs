@@ -182,7 +182,7 @@ pub(super) fn issue(model: &mut Model, key: Key, action: Action) -> Cmd {
     if model.thread.actions.pending.contains_key(&key) {
         return Cmd::done();
     }
-    let stamp = model.thread.stamp(key.clone(), model.session.credential());
+    let stamp = model.thread.stamp(key.clone(), model.session.identity());
     model
         .thread
         .actions
@@ -289,7 +289,7 @@ pub(super) fn sync_files(model: &mut Model) -> Cmd {
     {
         return Cmd::done();
     }
-    let stamp = model.thread.stamp(key.clone(), model.session.credential());
+    let stamp = model.thread.stamp(key.clone(), model.session.identity());
     model.thread.actions.read = Some(FileRead {
         stamp: stamp.clone(),
         revision,

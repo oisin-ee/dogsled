@@ -388,7 +388,6 @@ struct Subject {
     selection: u64,
     session: String,
     identity: u64,
-    credential: u64,
     mark: Option<DecisionMark>,
 }
 struct Records {
@@ -413,7 +412,6 @@ fn subject(model: &Model) -> Option<Subject> {
         selection: model.live.selection.id,
         session: key.session.clone(),
         identity: model.session.identity(),
-        credential: model.session.credential(),
         mark: inventory(model, target)?.decisions,
     })
 }

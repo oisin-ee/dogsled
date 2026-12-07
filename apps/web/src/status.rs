@@ -4,13 +4,13 @@ use dioxus::prelude::*;
 
 use dogsled_core::{
     app::{BoardRegion, Event},
-    region::{RequestError, Submission, ViewError},
+    region::{RequestError, ViewError},
 };
 
 use dogsled_web::components::button::{Button, ButtonVariant};
 
+use crate::entrance::EntranceCard;
 use crate::shell::Shell;
-use crate::sign_in::EntranceCard;
 
 #[component]
 pub fn ViewErrorDisplay(error: ViewError) -> Element {
@@ -64,16 +64,6 @@ pub fn RegionError(error: RequestError) -> Element {
         | RequestError::Unavailable { view, .. }
         | RequestError::InvalidReply { view } => rsx! {
             ViewErrorDisplay { error: view }
-        },
-    }
-}
-
-#[component]
-pub fn SubmissionStatus(submission: Submission) -> Element {
-    match submission {
-        Submission::Idle | Submission::Pending => rsx! {},
-        Submission::Failed(error) => rsx! {
-            RegionError { error }
         },
     }
 }

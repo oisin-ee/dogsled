@@ -57,7 +57,6 @@ pub struct StartView {
 pub struct Stamp {
     handle: u64,
     identity: u64,
-    credential: u64,
 }
 struct Opening {
     key: String,
@@ -172,7 +171,6 @@ pub(super) fn submit(model: &mut Model, nonce: &[u8], body: CreateLeadBody) -> O
     let stamp = Stamp {
         handle,
         identity: model.session.identity(),
-        credential: model.session.credential(),
     };
     let command = api_request::portal_request::<CreateLead, _, _>(
         model.session.api_url(),
@@ -291,7 +289,7 @@ pub(super) fn accepted(model: &mut Model, stamp: Stamp, result: Result) -> Cmd {
                 _ => StartPhase::Refused,
             };
             o.phase = phase;
-            if let Some(auth) = session::auth_refusal(&model.session, stamp.credential, &f) {
+            if let Some(auth) = session::auth_refusal(&model.session, stamp.identity, &f) {
                 return session::refused(model, auth);
             }
             let failure = super::owner_error(

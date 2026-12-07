@@ -41,7 +41,7 @@ tasks:
       mergeArgs: replace
       internal: false
   # dx compiles the Tailwind input with the brand tokens and bundles the app.
-  # WEB_API_URL, WEB_AUTH_URL, and WEB_SUPABASE_PUBLISHABLE_KEY set its services.
+  # The release bundle uses the page origin and has no build-time services.
   # The dogsled binary embeds the output folder by its path in the workspace.
   # dx writes under CARGO_TARGET_DIR when it is set, so the task pins it, over
   # the shell's value too (envOverride).
@@ -55,9 +55,6 @@ tasks:
     deps: [brand:tokens]
     inputs:
       - "/brand/generated/web/**/*"
-      - "$WEB_API_URL"
-      - "$WEB_AUTH_URL"
-      - "$WEB_SUPABASE_PUBLISHABLE_KEY"
     outputs: [/target/dx/dogsled-web/release/web/public]
     options:
       mergeArgs: replace
