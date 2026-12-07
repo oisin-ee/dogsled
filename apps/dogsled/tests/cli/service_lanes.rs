@@ -273,7 +273,9 @@ fn repeated_handoff_warning_prints_once_across_lane_threads() {
     assert_eq!(rig.state(&["done"]), original);
 }
 
-/// A real serve whose lanes and baseline sample have finished, with Herdr events held by the test.
+const OBSERVER_DF: &str = "#!/bin/sh\nprintf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nfixture 1000 500 500 50%% /\n'\n";
+
+/// A real serve with Herdr events held by the test.
 pub(super) struct Observer {
     pub(super) rig: Rig,
     child: Owned,
@@ -295,7 +297,13 @@ impl Observer {
     }
 
     fn start_rig(rig: Rig, interval: &str) -> Self {
-        rig.script("df", "#!/bin/sh\nprintf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nfixture 1000 500 500 50%% /\n'\n");
+        let observer = Self::spawn(rig, interval, |_| {});
+        observer.wait_ready();
+        observer
+    }
+
+    fn spawn(rig: Rig, interval: &str, configure: impl FnOnce(&mut Command)) -> Self {
+        rig.script("df", OBSERVER_DF);
         let (subscribed, subscriptions) = std::sync::mpsc::channel();
         rig.on_herdr("events.subscribe", move |mut stream, request| {
             let filters = request["params"]["subscriptions"].as_array().unwrap();
@@ -309,29 +317,32 @@ impl Observer {
             }
         });
         let mut cmd = rig.cmd(&["serve", "--interval", interval]);
+        configure(&mut cmd);
         cmd.stdout(Stdio::null())
             .stderr(fs::File::create(rig.dir.join("journal")).unwrap());
         let child = Owned::spawn(&mut cmd);
         let (events, subscriptions) = subscriptions
             .recv_timeout(PROCESS_DEADLINE)
             .unwrap_or_else(|error| panic!("Herdr subscription missing: {error}"));
-        let observer = Self {
+        Self {
             rig,
             child,
             events,
             subscriptions,
-        };
+        }
+    }
+
+    fn wait_ready(&self) {
         // Reconciliation samples can satisfy the pinned timestamp below before the
         // one-second baseline. Wait for that scheduled publication, not a quiet window.
-        observer.wait(|_| {
-            observer
-                .rig
+        self.wait(|_| {
+            self.rig
                 .log("journal")
                 .lines()
                 .any(|line| line == "dogsled service: baseline sample published")
         });
-        observer.wait(|_| {
-            let db = observer.rig.database();
+        self.wait(|_| {
+            let db = self.rig.database();
             // The eight action lanes; the observation and producer socket lanes are not passes.
             db.query_row::<i64, _, _>(
                 "SELECT count(*) FROM service_lanes WHERE lane NOT IN ('observation', 'producer')",
@@ -341,8 +352,8 @@ impl Observer {
             .unwrap()
                 == 8
         });
-        observer.wait(|frame| {
-            let samples: i64 = observer
+        self.wait(|frame| {
+            let samples: i64 = self
                 .rig
                 .database()
                 .query_row("SELECT COUNT(*) FROM samples", [], |row| row.get(0))
@@ -350,11 +361,10 @@ impl Observer {
             samples >= 2
                 && frame["local"]["host"]["sampled_ms"]
                     .as_u64()
-                    .is_some_and(|at| at >= observer.rig.origin_ms + 1_000)
+                    .is_some_and(|at| at >= self.rig.origin_ms + 1_000)
                 && frame["local"]["host"]["probe"]["busy"].is_number()
         });
-        observer.quiet();
-        observer
+        self.quiet();
     }
 
     pub(super) fn current(&self) -> Value {
@@ -662,6 +672,164 @@ fn observation_commit_burst_coalesces_after_inflight_collection() {
         db.query_row::<i64, _, _>("SELECT count(*) FROM request_ingress", [], |row| row.get(0))
             .unwrap(),
         12
+    );
+}
+
+/// Take the host snapshot lock after a later refresh enters capacity collection.
+fn hold_lane_observation(observer: &mut Observer) -> (fs::File, Value) {
+    use std::io::Write as _;
+    let ready = Fifo::new(&observer.rig.dir, "refresh.ready");
+    let go = Fifo::new(&observer.rig.dir, "refresh.go");
+    // Rendezvous before taking host.lock. A scheduled refresh might have reached
+    // terminal capture before this helper was called.
+    observer.rig.script(
+        "df",
+        &format!(
+            "#!/bin/sh\nprintf 'ready\\n' > \"$RIG/refresh.ready\"\nread -r go < \"$RIG/refresh.go\"\nprintf 'released\\n' > \"$RIG/refresh.ready\"\n{OBSERVER_DF}"
+        ),
+    );
+    observer.event("pane.updated");
+    read_fifo(ready.path(), "refresh entered capacity collection");
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .open(observer.rig.dir.join("state/host.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    let frame = observer.current();
+    assert!(frame["revision"].is_number(), "{frame}");
+    observer.rig.script("df", OBSERVER_DF);
+    go.hold().write_all(b"go\n").unwrap();
+    read_fifo(ready.path(), "refresh left the capacity barrier");
+    (lock, frame)
+}
+
+fn lane_record(db: &rusqlite::Connection, lane: &str) -> Option<i64> {
+    use rusqlite::OptionalExtension as _;
+    db.query_row(
+        "SELECT last_ms FROM service_lanes WHERE lane = ?1",
+        [lane],
+        |row| row.get(0),
+    )
+    .optional()
+    .unwrap()
+}
+
+struct AdmissionBarrier {
+    ready: Fifo,
+    go: Fifo,
+}
+
+impl AdmissionBarrier {
+    fn new(rig: &Rig) -> Self {
+        Self {
+            ready: Fifo::new(&rig.dir, "admission.ready"),
+            go: Fifo::new(&rig.dir, "admission.go"),
+        }
+    }
+
+    fn configure(&self, cmd: &mut Command) {
+        cmd.env(
+            "DOGSLED_TEST_LAUNCH_PLACEMENT_SERVICE_BEFORE_ADMISSION",
+            self.ready.path().with_extension(""),
+        );
+    }
+
+    fn release(&self) {
+        use std::io::Write as _;
+        self.go.hold().write_all(b"go\n").unwrap();
+    }
+}
+
+#[test]
+fn lane_scheduler_starts_and_records_during_refresh() {
+    let rig = Rig::short("lane-scheduler-refresh");
+    let admission = AdmissionBarrier::new(&rig);
+    let mut observer = Observer::spawn(rig, "1", |cmd| admission.configure(cmd));
+    read_fifo(admission.ready.path(), "first admission pass started");
+    let (refresh, before) = hold_lane_observation(&mut observer);
+    let db = observer.rig.database();
+    assert_eq!(lane_record(&db, "admission"), None);
+
+    admission.release();
+    observer.wait(|_| lane_record(&db, "admission").is_some());
+    let first = lane_record(&db, "admission").unwrap();
+    read_fifo(
+        admission.ready.path(),
+        "next admission pass started during refresh",
+    );
+    assert_eq!(observer.current()["revision"], before["revision"]);
+
+    admission.release();
+    observer.wait(|_| lane_record(&db, "admission").is_some_and(|record| record > first));
+    assert_eq!(observer.current()["revision"], before["revision"]);
+    refresh.unlock().unwrap();
+    observer.wait(|frame| frame["revision"] != before["revision"]);
+}
+
+#[test]
+fn lane_scheduler_does_not_overlap_a_held_lane() {
+    let rig = Rig::short("lane-scheduler-held");
+    let admission = AdmissionBarrier::new(&rig);
+    let mut observer = Observer::spawn(rig, "1", |cmd| admission.configure(cmd));
+    read_fifo(admission.ready.path(), "held admission pass started");
+    let (refresh, before) = hold_lane_observation(&mut observer);
+    let db = observer.rig.database();
+    observer.wait(|_| lane_record(&db, "handoff").is_some());
+    let handoff = lane_record(&db, "handoff").unwrap();
+    observer.wait(|_| lane_record(&db, "handoff").is_some_and(|record| record > handoff));
+    assert!(
+        read_fifo_within(
+            admission.ready.path(),
+            "overlapping admission",
+            Duration::from_secs(1)
+        )
+        .is_none()
+    );
+    assert_eq!(lane_record(&db, "admission"), None);
+    assert_eq!(observer.current()["revision"], before["revision"]);
+
+    admission.release();
+    observer.wait(|_| lane_record(&db, "admission").is_some());
+    refresh.unlock().unwrap();
+}
+
+#[test]
+fn lane_scheduler_restart_drains_the_running_lane() {
+    use std::io::Write as _;
+    let rig = Rig::short("lane-scheduler-restart");
+    let admission = AdmissionBarrier::new(&rig);
+    let restart_ready = Fifo::new(&rig.dir, "restart.ready");
+    let restart_go = Fifo::new(&rig.dir, "restart.go");
+    let mut observer = Observer::spawn(rig, "1", |cmd| {
+        admission.configure(cmd);
+        cmd.env(
+            "DOGSLED_TEST_LAUNCH_SERVICE_RESTART",
+            restart_ready.path().with_extension(""),
+        );
+    });
+    read_fifo(
+        admission.ready.path(),
+        "admission pass started before restart",
+    );
+    read_fifo(restart_ready.path(), "restart request barrier");
+    let db = observer.rig.database();
+    restart_go.hold().write_all(b"go\n").unwrap();
+    observer.wait(|_| {
+        observer
+            .rig
+            .log("journal")
+            .contains("draining action lanes for restart")
+    });
+    assert_eq!(lane_record(&db, "admission"), None);
+
+    admission.release();
+    assert!(observer.child.wait().success());
+    assert!(lane_record(&db, "admission").is_some());
+    assert!(
+        observer
+            .rig
+            .log("journal")
+            .contains("exiting to start the new release")
     );
 }
 
