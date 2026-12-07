@@ -1,6 +1,8 @@
 # Fleet efficiency: Dogsled's own overhead, admission, disk, and worktrees
 
-**Plan, revision 4 · 5 December 2026.** Revision 4 records P1 as merged, adds the P2 design, and holds P2 until a release has run on the hosts.
+**Plan, revision 5 · 7 December 2026.** Revision 5 records the 0.48.0 release and the host checks, and lifts the hold on P2.
+
+**Revision 4.** Revision 4 records P1 as merged, adds the P2 design, and holds P2 until a release has run on the hosts.
 
 **Revision 3.** Revision 3 records that wave 1 is merged, and splits P1 into three units.
 
@@ -122,7 +124,9 @@ They land in this order. Each one depends on the one before it.
 
 P1 is three units that land in order (decision `r-1796406655798-98864-31`): P1a reads the store in pages ([brief](briefs/p1a-history-store-reads.md)), P1b adds the operation to the local socket ([draft](briefs/p1b-history-local-socket.md)), and P1c carries it over the held peer channel ([draft](briefs/p1c-history-peer-channel.md)). The design comes from an architect brief at `40a76e65` (request `r-1796406141204-14742-0`); the lead checked 10 of its anchors. P1a is merged as `18a18916` (#626): 80 unit tests passed on a tree equal to `main`, 17 of them `history_` tests. P1b is merged as `36f9878e` (#639): 33 unit tests passed on a tree equal to `main`, 24 of them `history_` tests. P1c is merged as `fdda6611` (#641): 62 unit tests passed on a tree equal to `main`, 26 of them `history_` tests. P1 is complete and nothing calls it yet. Each pull request carries a research note. No store row is deleted by any unit, and retention does not change.
 
-### P2: designed, and held
+### P2: designed; the hold ended on 7 December
+
+The six units shipped in 0.48.0 and the host checks ran (see "Results on 0.48.0"). The owner told the lead to run the release and to present the work; the lead presented the P2 design on 7 December. The text below is the record of the hold.
 
 Six units of this plan are on `main`: wave 1 (three) and P1a, P1b, P1c. None has run on a host. P2 is the first unit that changes when Dogsled closes work, retires a branch, or reports a resource as released. **No P2 writer starts until a release with those six units is installed on the three hosts and the measurements under "Proof after release" are compared** (decision `r-1796429300756-98864-46`; that record says seven units, and the count is six). A release starts only when the owner asks.
 
@@ -144,6 +148,25 @@ Rules for every P2 unit: read another host outside the item, custody, watchdog, 
 
 - Whether `status --json` keeps its full shape through an explicit read or gets a new version. The lead decides in the P3 brief from the callers that parse it.
 - How long a host keeps answering exact reads for an origin that never returns. Today's 30-day retention stays.
+
+## Results on 0.48.0
+
+The lead ran the release on 7 December 2026 (decisions `r-1796638638111-98864-47` and `r-1796638689202-98864-48`): CI passed on `main` at `04aaebd9` (run 47798762773), release PR #604 merged as `f166659a`, the gate reused that proof, and `v0.48.0` was published at 11:11 UTC with 9 assets. Each host installed it through its own update check and restarted `serve`.
+
+| Check | 4 December, 0.47.2 | 7 December, 0.48.0 | Verdict |
+| --- | --- | --- | --- |
+| Time between admission passes, one 60 s sample | Mac 298 s with 3 to 6 pending; netcup 80 s; momokaya-2 10 s | Mac 17 to 22 s; netcup 55 s; momokaya-2 8 to 19 s; none pending | Better on the Mac and netcup. Netcup is still far from "seconds" |
+| Close: `normalizing` to `normalized` | Median 64 s on the Mac, 7 closes | 3.4 s, one close of the dogsled checkout (1,338 files) with one changed and one new file; whole close 22 s | Works. One sample |
+| Recovery of that close | Not measured | The snapshot held both changes, and `recovery restore` rebuilt them in a new directory | Works |
+| A host resolves its own name | `unknown host netcup`, 35 calls in a week | All three hosts resolve their own hostname | Works. The weekly count needs a week |
+| History reads | Did not exist | A page, an exact miss, and an invalid query answer on each host's socket; the Mac read netcup's and momokaya-2's own tickets over the held channel; an unknown host is `unavailable` | Works |
+| Build output in landed worktrees | Netcup 63.4 GiB, 40.4 GiB tagged | Netcup 56.3 GiB, 33.3 GiB tagged; the sweep removed none | **No gain yet** |
+| `serve` CPU | 1.0 to 2.0 cores, average since start | 1.0 to 1.7 cores over 60 s | Unchanged, as expected: the publication is the same size until P5 |
+
+Two results need follow-up work:
+
+- **Netcup admission.** Unit 1 changed `admit`, the notices, and `settle_failed_jobs`. The rest of the admission lane still reads whole lists: `repair_cancellations` reads the whole queue and takes a lock for each saved cancellation, and `reconcile_finished` lists every item. That is a deduction from the source; nobody has measured where the 55 s goes.
+- **Landed build output.** The lead's estimate of about 40 GiB was wrong: it counted tagged output and did not check whether anything used the checkouts. On netcup every tagged cache in a landed worktree is refused because something still sits in it: two idle shells in Herdr panes, 3 days old, and one dev-stack `node` process, 2 days old. The other 15 of 21 `target` directories have no tag. The 24-hour rule is live and reclaims nothing until those panes and processes end.
 
 ## Kept out
 
