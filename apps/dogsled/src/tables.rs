@@ -316,6 +316,29 @@ pub(crate) fn items(tx: &Transaction<'_>) -> Result<Vec<Item>> {
     Ok(items)
 }
 
+/// Shortlist ordinary closes that may need either completion record reconciled.
+/// The caller checks message provenance before using any candidate as evidence.
+pub(crate) fn finished_item_candidates(tx: &Transaction<'_>) -> Result<Vec<Item>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT i.* FROM items i
+         JOIN admissions a ON a.id = i.id
+         LEFT JOIN launch_progress l
+           ON l.id = i.id AND l.host = i.host AND l.pane = i.pane AND l.confirmed = 1
+         WHERE i.closed_ms IS NOT NULL AND i.resource_closed_ms IS NULL
+           AND (i.kind <> 'job' OR i.job_ended_ms IS NOT NULL)
+           AND a.unit_tool_call_id IS NULL AND a.placement_version IS NULL
+           AND a.launch_message IS NOT NULL AND a.result_message IS NOT NULL
+           AND (a.finished_ms IS NULL OR (l.id IS NOT NULL AND l.closed_ms IS NOT i.closed_ms))
+         ORDER BY i.seq",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut items = Vec::new();
+    while let Some(row) = rows.next()? {
+        items.push(item_row(tx, row)?);
+    }
+    Ok(items)
+}
+
 pub(crate) fn history_items(
     tx: &Transaction<'_>,
     after: Option<&str>,
