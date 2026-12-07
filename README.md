@@ -165,6 +165,10 @@ The portal creates its token at `~/.local/state/dogsled/web/token`, or `$DOGSLED
 Only the owner can read the token file. Older Pi sessions still use the unqualified portal routes with this Bearer credential.
 The private `serve` socket needs no token.
 
+**Pair a phone.** Set `[web] direct_port` to a distinct port, such as 7467. In a private terminal, run `dogsled pair --name phone`.
+The link and QR code contain the phone's credential. Keep both private. Use `dogsled pair --list` to find the device ID and `dogsled pair --revoke ID` to revoke it.
+Pairing records the device but does not start a listener.
+
 For a trusted gateway, set a separate port in the Dogsled host config (`~/.config/dogsled/config.toml` by default):
 
 ```toml

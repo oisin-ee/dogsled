@@ -52,6 +52,7 @@ mod mcp;
 mod metrics;
 mod node;
 mod observation;
+pub mod pairing;
 mod plan;
 mod preparation_retirement;
 mod preparation_store;
@@ -400,6 +401,9 @@ fn run(cli: Cli, budget: budget::Budget) -> Result<ExitCode> {
         Command::Inbox(cmd) => inbox_command(cmd, &ledger, &shell, cli.json)?,
         Command::Sidebar { owner } => sidebar::command(shell, &ledger, &policy, &home, owner)?,
         Command::Web { port } => web::serve(&ledger, &policy, &home, port, &config_path)?,
+        Command::Pair { name, list, revoke } => {
+            pairing::command(&shell, &ledger, &policy.web, &name, list, revoke.as_deref())?;
+        }
         Command::Update { check } => update_command(&shell, &policy, &ledger, check, cli.json)?,
         command @ (Command::Interview { .. } | Command::Review { .. }) => {
             return web::oneshot::command(&shell, &ledger, command);

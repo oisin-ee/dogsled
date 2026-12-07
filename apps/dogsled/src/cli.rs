@@ -133,6 +133,21 @@ pub enum Command {
         #[arg(long)]
         port: Option<u16>,
     },
+    /// Manage paired devices on this host.
+    ///
+    /// Pair a phone: set `[web] direct_port` on the host. Connect the phone to your tailnet.
+    /// Run `dogsled pair` in a private terminal and scan the QR code. Keep the link private.
+    Pair {
+        /// Label for the new device.
+        #[arg(long, value_name = "LABEL", default_value = "device", conflicts_with_all = ["list", "revoke"])]
+        name: String,
+        /// List device IDs, labels, and creation dates.
+        #[arg(long, conflicts_with = "revoke")]
+        list: bool,
+        /// Revoke one device by its public ID.
+        #[arg(long, value_name = "ID")]
+        revoke: Option<String>,
+    },
     /// Print a temporary interview URL to stderr, then print the answers to stdout.
     Interview {
         #[arg(long)]
