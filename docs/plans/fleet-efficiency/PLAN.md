@@ -1,6 +1,8 @@
 # Fleet efficiency: Dogsled's own overhead, admission, disk, and worktrees
 
-**Plan, revision 7 · 7 December 2026.** Revision 7 parks the work on a smaller publication after two design checks, and puts the service loop delay and job-end notices next.
+**Plan, revision 8 · 7 December 2026.** Revision 8 records release 0.49.0 with the job-end notice and the lane scheduler, the first measurements on the hosts, two test defects, and the disk state that blocked work during the release.
+
+**Revision 7.** Revision 7 parks the work on a smaller publication after two design checks, and puts the service loop delay and job-end notices next.
 
 **Revision 6.** Revision 6 records two merges after the release, withdraws P2-A1b and P2-A2, and puts P2-B to P2-D on hold while a simpler P5 is evaluated.
 
@@ -199,6 +201,35 @@ Two results need follow-up work:
 
 - **Netcup admission.** Measured later on 7 December by lock-file events (architect request `r-1796643409218-45306-0`): the worker ran 17.4 s inside a 36.3 s gap between recorded completions. `reconcile_finished` took 1,304 request locks in 5.1 s and changed nothing; the two sweeps of 80 failed jobs took 4.0 s; cancellation repair took 3.8 s, nearly all of it seven unresolved releases that call other hosts. About 19 s of the gap is outside the worker: the service loop publishes before it starts the lanes and records their results after. The lead's first guess, that cancellation repair scanned the queue, was wrong: 242 records took 0.03 s. A writer unit narrows `reconcile_finished` to the items that can still change (decision `r-1796644257351-98864-67`). The lead first wrote here that the 19 s is the publication cost and that P5 removes it. That was not supported: the 19 s is a lane waiting on the thread that also publishes, and the fix is to schedule lanes apart from the publication (see "Next: two measured problems").
 - **Landed build output.** The lead's estimate of about 40 GiB was wrong: it counted tagged output and did not check whether anything used the checkouts. On netcup every tagged cache in a landed worktree is refused because something still sits in it: two idle shells in Herdr panes, 3 days old, and one dev-stack `node` process, 2 days old. The other 15 of 21 `target` directories have no tag. The 24-hour rule is live and reclaims nothing until those panes and processes end.
+
+## Results on 0.49.0
+
+The lead ran the release on 7 December 2026. CI run 47871648910 passed on `b9dd7220`. The release PR #646 merged as `ca12bb2b`; gate run 47876655181 and release run 47876727403 passed. `v0.49.0` was published at 17:49:52 UTC with 9 assets. By 17:59 UTC the three hosts ran 0.49.0 with a restarted `serve`.
+
+It carries four changes of this plan: #648 (admission locks only actionable closed items), #649 (four exact lookups in the host store; three have no caller), #657 (job-end notice), and #658 (lane scheduler).
+
+| Check | Before (0.48.0) | On 0.49.0 | Verdict |
+|---|---|---|---|
+| A remote job's end reaches its owner | Median 327 s from end to delivery (8 jobs); the note said `closed` | 7.7 s to the inbox record and 1.8 s more to delivery (one job); 13.5 s and 13.2 s to the record (two jobs) | Works. Three samples; each time includes the clock difference between two hosts |
+| The notice text | No exit status, request ID, or output | `Job <id> (sh) on netcup ended: exit 7 after 1s.`, the last five of six lines marked as untrusted, and the `dogsled read` command | Works on netcup and momokaya-2 |
+| A local job's end | Median 117 s from end to acknowledgement (33 jobs) | Not measured: the Mac was under its disk floor and admitted no job | **Open** |
+| Netcup admission, gap between recorded completions | 36.3 s and 49.6 s (two passes) | Median 17.5 s, 10.9 to 26.6 s (14 completions in 240 s) | Better. The load was lower in this sample (13 to 21, against 45 in the afternoon) |
+| Other lanes on netcup | Not measured | Watchdog 10.4 s, inbox 10.2 s, children 11.0 s, handoff 12.0 s, quota 10.0 s median; retention 83.2 s | The interval is 10 s. Retention runs about 80 s for one pass |
+
+The first notice arrived while both services were restarting. The job's own `dogsled send` had failed with `observation unavailable` 7 seconds into netcup's restart; the notice still carried its exit status and output.
+
+Not measured yet: the time from a job's end to the watchdog event apart from the clock difference, the delivery time to a working owner, and the admission worker's own run time on 0.49.0.
+
+### Test defects found during acceptance
+
+Both are in tests, not in the product. Neither is fixed.
+
+- `jobs::settled_remote_job_releases_holds_on_both_hosts` (`apps/dogsled/tests/cli/jobs.rs`) reads `host snapshot` for the peer and only afterwards waits for the peer's publication. It failed 1 of 22 runs on netcup at a load of 45, and passed 10 of 10 with and without #657.
+- `watchdog::doctor_lists_all_classes_without_mutations_and_remote_uses_ssh` (`apps/dogsled/tests/cli/watchdog.rs`) names its fake peer `netcup`. On a machine whose hostname is `netcup`, `doctor --host netcup` resolves to the machine itself since #622, so the test fails there. It passes in CI.
+
+### Disk blocked the fleet during this release
+
+At 17:51 UTC no host admitted work: the Mac had 12.2% free disk and netcup 14.8% against the 15% floor, and momokaya-2 had 2.9 GiB of free memory against 3.0. The lead deleted its own 3.2 GiB test cache on netcup (decision `r-1796665923642-98864-123`), which reopened netcup; the Mac stayed closed. The warm build cache in the lead's check worktree on the Mac had been removed earlier in the day; the likely cause is the rule that reclaims build output of a landed worktree at once under the floor, and it was not traced. The 24-hour rule of 0.48.0 does not keep hosts above the floor: most caches are untagged or sit under idle panes. This is the largest open problem of the plan.
 
 ## Kept out
 
