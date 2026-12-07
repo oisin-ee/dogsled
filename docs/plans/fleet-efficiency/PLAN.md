@@ -1,6 +1,8 @@
 # Fleet efficiency: Dogsled's own overhead, admission, disk, and worktrees
 
-**Plan, revision 6 · 7 December 2026.** Revision 6 records two merges after the release, withdraws P2-A1b and P2-A2, and puts P2-B to P2-D on hold while a simpler P5 is evaluated.
+**Plan, revision 7 · 7 December 2026.** Revision 7 parks the work on a smaller publication after two design checks, and puts the service loop delay and job-end notices next.
+
+**Revision 6.** Revision 6 records two merges after the release, withdraws P2-A1b and P2-A2, and puts P2-B to P2-D on hold while a simpler P5 is evaluated.
 
 **Revision 5.** Revision 5 records the 0.48.0 release and the host checks, and lifts the hold on P2.
 
@@ -148,12 +150,32 @@ Rules for every P2 unit: read another host outside the item, custody, watchdog, 
 
 **P2-A1b and P2-A2 are withdrawn** (decision `r-1796649608831-98864-83`). An architect listed all 37 hold codes at `3e8c9a3b` (request `r-1796646595125-70283-0`). An exact, bounded check for each needs three access paths that do not exist (a checkout by path across jobs, launches, and registered trees; a retained branch by repository and name; a settlement decision for one request), an additive store revision with backfill, and four writer units. The lead then read `prune` (`apps/dogsled/src/commands.rs`, lines 39 to 99 at `434041ca`): it deletes nothing; it retries the lifecycle owners, derives the complete hold list on the holding host, and reports for each claim, whose text names the claim and its request. The hazard in the inventory exists only if the hold list gets shorter. Holds are current claims, about 1 MB of the publication, so P5 keeps the list complete, and P2-E carries the guard that prune never reads a stale list as fresh. The drafts [p2-a1b](briefs/p2-a1b-exact-holds.md) and [p2-a2](briefs/p2-a2-exact-prune.md) stay as a record and are not dispatched.
 
-**P2-B, P2-C, and P2-D are on hold.** The same question applies to them: an architect is evaluating whether each host can keep publishing a job, mark, ticket, or item until its own records show it is settled (request `r-1796649634931-89671-0`). If that holds, the 14 deciding consumers do not change, and only the readers that show history move to the P1 pages.
+**P2-B, P2-C, and P2-D are withdrawn**, and the work on a smaller publication is **designed and not started** (decision `r-1796653551468-98864-87`). Two architects checked a simpler route. Their reports are saved as written:
+
+- [reports/settlement-filter.md](reports/settlement-filter.md): a filter where each host stops publishing a row once its own records show it is settled. With its guards it would keep 1,663 of 7,554 job, mark, ticket, and item rows on the three hosts. It is unsafe for handoff marks: handoff import, branch interest, branch import, branch retirement, and the branch-removed receipt can each be misled by a missing mark.
+- [reports/thinner-publication-design.md](reports/thinner-publication-design.md): a check of the lead's design (keep marks and holds complete; drop certified jobs after 48 hours; thin items and tickets; derive holds on their own schedule). Three claims were tested.
+
+| Claim | Verdict | Why |
+|---|---|---|
+| A. No deciding consumer reads published items or tickets | Holds | The 14 decisions read the local store. But the projection calls the hold assembly a second time for the fleet view, so thinning before projection can bring back a peer's retained-branch hold or hide an owner hold. |
+| B. A certified job older than 48 hours is never needed | **Fails** | With a clock difference the origin's watchdog still owes the job a scan and finds no row. A third host that resolves a job ID searches other hosts' published jobs last and would report the result as unavailable. |
+| C. Holds derived on their own schedule change no decision | **Fails** | The sweep treats the absence of `owner_close_pending` as permission to settle a stopped orphan. Remote prune prints `ownership released` when the resource string is absent. `host snapshot` prints gaps to stderr and exits 0 with the last value, and an old decoder reads a missing `holds` field as an empty list. |
+
+A safe version needs seven units over about 60 files, in the order given in that report: current hold evidence for decisions; job end and location without a bulk row; owner-scoped history pages; CLI history and a strict `host snapshot`; board watch and the Pi Completed jobs list; portal team history; and the producer cutover with the 10,000-row proof. The benefit in bytes and CPU is not measured; only the row counts are. The lead does not start it without the owner, because it changes how the sweep, prune, and the watchdog decide.
+
+Three of the four lookups merged in #649 (`mark_with_session_on_pane`, `native_done_mark`, `pending_owner_close`) were built for the withdrawn units and have no caller. They stay until the owner decides on the seven units, because the first two of them may use these lookups.
 
 ### Not decided here
 
 - Whether `status --json` keeps its full shape through an explicit read or gets a new version. The lead decides in the P3 brief from the callers that parse it.
 - How long a host keeps answering exact reads for an origin that never returns. Today's 30-day retention stays.
+
+## Next: two measured problems
+
+1. **The service loop delay.** On netcup at 0.48.0 the admission worker ran 17.4 s inside a 36.3 s gap ([reports/netcup-admission-pass.md](reports/netcup-admission-pass.md)). About 19 s is outside the worker: a lane starts only after the loop publishes, and its result is recorded only after the loop publishes again. `reconcile_finished` is fixed on `main` (#648). Still open inside the worker: `settle_failed_jobs` runs twice (4.0 s), and seven stuck releases make SSH calls on each pass (3.8 s).
+2. **Job-end notices.** A caller of `dogsled run` learns that its job ended only from a check-in that arrives minutes late and carries no exit status. Agents work around it: 46 hours of shell `sleep` in the baseline week, and in this plan's own work the lead added a `dogsled send` to every job script. The owner of a job gets one message when it ends, with the exit status and the last lines of output.
+
+Each gets a read-only design with pinned briefs before a writer starts.
 
 ## Results on 0.48.0
 
