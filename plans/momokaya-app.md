@@ -150,7 +150,7 @@ Lead, 2026-12-02, after the owner's correction of the first canvas:
 | Revision 3 | Finding on 2026-12-02 | Evidence |
 | --- | --- | --- |
 | The core's stream effect and the gateway forward SSE. | The portal has one WebSocket per tab. Some producer and review routes still answer with SSE. | `src/web/mod.rs:274`, `web/src/api.rs:443`, `src/web/producer.rs:679`, `src/web/reviews.rs:410` |
-| The gateway reaches `dogsled serve` on port 7465. | `dogsled web` serves the portal. `dogsled serve` supplies observations. | `src/web/mod.rs` |
+| The gateway reaches netcup's `dogsled serve` on port 7465. | `dogsled web` is the portal server. It runs only on the Mac. | dotfiles `conf.d/agent-ide/mise.toml` ("Linux hosts get no web service"); `pgrep` on netcup shows only `dogsled serve` |
 | `src/web/guard.rs` does not change. | A read needs no credential. | `src/web/guard.rs:134-142` |
 | `dioxus-primitives` has no Dioxus 0.8 version, so Dogsled owns its primitives. | Upstream has a branch for 0.8.0-alpha.3, and rt100k builds on it. | rt100k `apps/web/Cargo.toml:12`, `Cargo.lock` |
 | dist's workflow takes a new file name. | That breaks npm trusted publishing for five packages. | `.github/workflows/publish-npm.yml:2` |
@@ -534,7 +534,7 @@ Forced HTTP/2 and the off-origin page failed. The old probe did not exercise the
   and `direct_port` on netcup. Use the same user, state and Herdr configuration as its existing `serve`. Pair the owner's phone.
 - Owned paths: dotfiles `conf.d/agent-ide/mise.toml`, netcup's user configuration for Dogsled and the host runbook.
   No cluster deployment, portal token copy or image digest. Expect no infra change unless reachability evidence requires one.
-- Check: on the paired phone, observe netcup, the Mac and momokaya-2 in Home. Read a remote detail and take a live owner action.
+- Check: on the paired phone, observe every fleet host in Home. Read a remote detail and take a live owner action.
   Observe a live update after 60 seconds. A sleeping host shows stale or unavailable data, not an empty fleet.
   Check missing and revoked device refusal, a clean 4401 close and producer refusal. Confirm no public or wildcard listener
   and no off-tailnet access. Review only the host configuration; do not record private addresses.
