@@ -3403,36 +3403,65 @@ fn transient_ssh(error: &Error) -> bool {
     )
 }
 
+fn matching_close_admission(ledger: &Ledger, item: &Item) -> Result<Option<Attempt>> {
+    Ok(crate::admissions::get(ledger, &item.id)?.filter(|attempt| {
+        attempt.unit.is_none()
+            && attempt.placement.is_none()
+            && attempt
+                .launch
+                .as_ref()
+                .is_some_and(|launch| launch.id == item.id && launch.host == item.host)
+            && attempt
+                .result
+                .as_ref()
+                .is_some_and(|result| result["pane"].as_str() == Some(&item.pane))
+    }))
+}
+
+fn launch_close_needs_reconcile(ledger: &Ledger, item: &Item, closed: u64) -> Result<bool> {
+    Ok(
+        crate::launch_store::progress(ledger, &item.id)?.is_some_and(|progress| {
+            progress.request.id == item.id
+            && progress.request.host == item.host
+            && progress.pane.as_ref() == Some(&item.pane)
+            && progress.confirmed
+            // A conflicting time must still reach execution_closed's refusal.
+            && progress.closed_ms != Some(closed)
+        }),
+    )
+}
+
 /// Owner-specific closure evidence remains distinct from unit settlement and resources.
-fn reconcile_finished(ledger: &Ledger) -> Result<()> {
-    for item in items::list(ledger)? {
-        if items::job_needs_completion(&item) {
-            continue;
-        }
-        let Some(closed) = item.closed_ms.filter(|_| item.resource_closed_ms.is_none()) else {
+pub(crate) fn reconcile_finished(ledger: &Ledger) -> Result<()> {
+    for candidate in crate::store::read(ledger, crate::tables::finished_item_candidates)? {
+        let Some(closed) = candidate.closed_ms else {
             continue;
         };
-        jobs::validate_id(&item.id)?;
-        crate::admissions::lock(ledger, &item.id, || {
-            let id = item.id.as_str();
-            let Some(mut attempt) = crate::admissions::get(ledger, id)? else {
+        let id = candidate.id.as_str();
+        jobs::validate_id(id)?;
+        let Some(attempt) = matching_close_admission(ledger, &candidate)? else {
+            continue;
+        };
+        if attempt.finished_ms.is_some()
+            && !launch_close_needs_reconcile(ledger, &candidate, closed)?
+        {
+            continue;
+        }
+
+        crate::admissions::lock(ledger, id, || {
+            // The shortlist is only a hint. Recheck the current item and admission before writing.
+            let Some(item) = crate::store::read(ledger, |tx| crate::tables::item(tx, id))? else {
                 return Ok(());
             };
-            if attempt.unit.is_some() || attempt.placement.is_some() {
-                return Ok(());
-            }
-            let Some(launch) = &attempt.launch else {
+            let Some(closed) = item.closed_ms.filter(|_| item.resource_closed_ms.is_none()) else {
                 return Ok(());
             };
-            if launch.id != item.id
-                || launch.host != item.host
-                || attempt
-                    .result
-                    .as_ref()
-                    .is_none_or(|result| result["pane"].as_str() != Some(&item.pane))
-            {
+            if items::job_needs_completion(&item) {
                 return Ok(());
             }
+            let Some(mut attempt) = matching_close_admission(ledger, &item)? else {
+                return Ok(());
+            };
             // Completion is written once. An ordinary release may already have saved the
             // execution host's own close time, which precedes this host's observation.
             if attempt.finished_ms.is_none() {
@@ -3440,7 +3469,9 @@ fn reconcile_finished(ledger: &Ledger) -> Result<()> {
                 attempt.finished_ms = Some(closed);
                 crate::admissions::put(ledger, id, &attempt)?;
             }
-            crate::launch::execution_closed(ledger, &item)?;
+            if launch_close_needs_reconcile(ledger, &item, closed)? {
+                crate::launch::execution_closed(ledger, &item)?;
+            }
             Ok(())
         })?;
     }

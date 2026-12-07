@@ -37,6 +37,149 @@ fn tick_admits_pending_without_locking_finished_tickets() {
     }
 }
 
+fn save_close_candidate(
+    ledger: &Ledger,
+    item: Item,
+    admitted_ms: Option<u64>,
+    admission_pane: &str,
+) -> work::Launch {
+    let id = &item.id;
+    settlement_admission(ledger, id, false, false);
+    let mut attempt = crate::admissions::get(ledger, id).unwrap().unwrap();
+    attempt.finished_ms = admitted_ms;
+    attempt.result = Some(json!({"pane": admission_pane}));
+    crate::admissions::put(ledger, id, &attempt).unwrap();
+    items::record(ledger, item).unwrap();
+    attempt.launch.unwrap()
+}
+
+fn save_confirmed_progress(ledger: &Ledger, launch: &work::Launch, closed_ms: Option<u64>) {
+    crate::launch_store::put_progress_value(
+        ledger,
+        &launch.id,
+        &json!({
+            "request": launch, "pane": "child", "attempted": true, "confirmed": true,
+            "result": {}, "closed_ms": closed_ms, "finished_ms": closed_ms
+        }),
+    )
+    .unwrap();
+}
+
+#[test]
+fn finished_reconciliation_only_locks_candidates_and_stops_after_completion() {
+    let ledger = Ledger::temporary();
+    let closed = |id: &str| Item {
+        id: id.into(),
+        kind: "agent".into(),
+        host: "local".into(),
+        pane: "child".into(),
+        owner_pane: "owner".into(),
+        created_ms: 100,
+        closed_ms: Some(500),
+        ..Item::default()
+    };
+    let attempt_only = "attempt-only";
+    save_close_candidate(&ledger, closed(attempt_only), None, "child");
+    let launch_only = "launch-only";
+    let launch = save_close_candidate(&ledger, closed(launch_only), Some(400), "child");
+    save_confirmed_progress(&ledger, &launch, None);
+    let settled = "settled";
+    let launch = save_close_candidate(&ledger, closed(settled), Some(400), "child");
+    save_confirmed_progress(&ledger, &launch, Some(500));
+    items::record(&ledger, closed("no-admission")).unwrap();
+    save_close_candidate(&ledger, closed("remote-finished"), Some(400), "child");
+    save_close_candidate(&ledger, closed("wrong-pane"), None, "other-pane");
+    save_close_candidate(
+        &ledger,
+        Item {
+            resource_closed_ms: Some(500),
+            ..closed("resource-close")
+        },
+        None,
+        "child",
+    );
+    save_close_candidate(
+        &ledger,
+        Item {
+            kind: "job".into(),
+            ..closed("unproven-job")
+        },
+        None,
+        "child",
+    );
+
+    work::reconcile_finished(&ledger).unwrap();
+
+    let admissions = ledger.child("admissions");
+    for (id, finished) in [(attempt_only, 500), (launch_only, 400)] {
+        assert!(admissions.lock_path(id).exists(), "{id}");
+        assert_eq!(
+            crate::admissions::get(&ledger, id)
+                .unwrap()
+                .unwrap()
+                .finished_ms,
+            Some(finished),
+            "{id}"
+        );
+        std::fs::remove_file(admissions.lock_path(id)).unwrap();
+    }
+    let progress = crate::launch_store::progress(&ledger, launch_only)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (progress.closed_ms, progress.finished_ms),
+        (Some(500), Some(500))
+    );
+    assert!(!ledger.child("launches").lock_path(attempt_only).exists());
+
+    let before = crate::store::transaction_counts();
+    work::reconcile_finished(&ledger).unwrap();
+    assert_eq!(crate::store::transaction_counts().1, before.1);
+    for id in [
+        attempt_only,
+        launch_only,
+        settled,
+        "no-admission",
+        "remote-finished",
+        "wrong-pane",
+        "resource-close",
+        "unproven-job",
+    ] {
+        assert!(!admissions.lock_path(id).exists(), "{id}");
+    }
+}
+
+#[test]
+fn finished_reconciliation_refuses_conflicting_execution_close_time() {
+    let ledger = Ledger::temporary();
+    let id = "conflicting-close";
+    let launch = save_close_candidate(
+        &ledger,
+        Item {
+            id: id.into(),
+            kind: "agent".into(),
+            host: "local".into(),
+            pane: "child".into(),
+            owner_pane: "owner".into(),
+            created_ms: 100,
+            closed_ms: Some(500),
+            ..Item::default()
+        },
+        Some(400),
+        "child",
+    );
+    save_confirmed_progress(&ledger, &launch, Some(400));
+
+    let error = work::reconcile_finished(&ledger).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("closed execution provenance changed")
+    );
+    let progress = crate::launch_store::progress(&ledger, id).unwrap().unwrap();
+    assert_eq!(progress.closed_ms, Some(400));
+}
+
 fn save_finished_with_cancellation(ledger: &Ledger, notified: bool) -> work::Ticket {
     let mut ticket = settlement_ticket("finished", "admitted");
     ticket.notified = notified;
