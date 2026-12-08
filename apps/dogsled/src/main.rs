@@ -1537,7 +1537,7 @@ fn state(cmd: StateCommand, ledger: &ledger::Ledger) -> Result<()> {
             print(true, &host_store::run(command, ledger)?, String::new)?;
         }
         StateCommand::DoneIdentity { pane } => {
-            print(true, &done::identity(ledger, &pane)?, String::new)?;
+            print(true, &done::identity(ledger, &pane, None)?, String::new)?;
         }
         StateCommand::Admissions => print(true, &admissions::values(ledger)?, String::new)?,
         command @ (StateCommand::Jobs

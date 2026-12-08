@@ -40,13 +40,8 @@ fn finalizable(progress: &Progress, receipt: Option<&Receipt>) -> bool {
 }
 
 /// Only a proven terminal mismatch releases ownership; missing identities remain unresolved.
-/// Started receipts retain ownership regardless of terminal. For several records on one pane,
-/// discard non-owners first: none means Unrecorded, one uses its usual classification, and
-/// several remaining owners mean Unresolved. Locked recovery still rejects competing records.
-fn owns_pane(progress: &Progress, receipt: Option<&Receipt>, current: Option<&str>) -> bool {
-    if matches!(receipt, Some(Receipt::Started(_))) {
-        return true;
-    }
+/// A started receipt proves the launch ran, not that it still owns this pane.
+pub(super) fn owns_pane(progress: &Progress, current: Option<&str>) -> bool {
     match (
         progress.terminal.as_deref().filter(|t| !t.is_empty()),
         current.filter(|t| !t.is_empty()),
@@ -56,24 +51,27 @@ fn owns_pane(progress: &Progress, receipt: Option<&Receipt>, current: Option<&st
     }
 }
 
-fn owned_candidates(
+pub(super) fn owned_candidates(
+    ledger: &Ledger,
+    pane: &str,
+    terminal: Option<&str>,
+) -> Result<Vec<(String, Progress)>> {
+    let mut found = candidates(ledger, Some(pane))?;
+    found.retain(|(_, progress)| owns_pane(progress, terminal));
+    Ok(found)
+}
+
+fn observed_candidates(
     ledger: &Ledger,
     shell: &dyn Shell,
     pane: &str,
 ) -> Result<Vec<(String, Progress)>> {
-    let found = candidates(ledger, Some(pane))?;
-    if found.is_empty() {
-        return Ok(found);
+    let mut found = candidates(ledger, Some(pane))?;
+    if !found.is_empty() {
+        let current = terminal(shell, pane).ok();
+        found.retain(|(_, progress)| owns_pane(progress, current.as_deref()));
     }
-    let current = terminal(shell, pane).ok();
-    let mut owned = Vec::new();
-    for (id, progress) in found {
-        let receipt = crate::launch_store::receipt_as::<Receipt>(ledger, &id)?;
-        if owns_pane(&progress, receipt.as_ref(), current.as_deref()) {
-            owned.push((id, progress));
-        }
-    }
-    Ok(owned)
+    Ok(found)
 }
 
 /// The launch's recorded terminal no longer runs in its pane: the pane is gone or another
@@ -128,11 +126,7 @@ impl Survey {
             let Some(pane) = progress.pane.as_ref() else {
                 continue;
             };
-            if !owns_pane(
-                &progress,
-                receipt.as_ref(),
-                terminals.get(pane).map(String::as_str),
-            ) {
+            if !owns_pane(&progress, terminals.get(pane).map(String::as_str)) {
                 continue;
             }
             let state = if matches!(receipt, Some(Receipt::Started(_))) {
@@ -182,7 +176,7 @@ impl Survey {
 /// Final launches must still own the idle shell. Successful records prevent recordless
 /// age-based cleanup; unresolved ownership also prevents closing by another shell rule.
 pub fn final_pane(ledger: &Ledger, shell: &dyn Shell, pane: &str) -> Result<PaneLaunch> {
-    let found = owned_candidates(ledger, shell, pane)?;
+    let found = observed_candidates(ledger, shell, pane)?;
     if found.is_empty() {
         return Ok(PaneLaunch::Unrecorded);
     }
@@ -226,7 +220,7 @@ fn close(
     pane: &str,
     eligible: fn(&Progress, Option<&Receipt>) -> bool,
 ) -> Result<bool> {
-    let found = candidates(ledger, Some(pane))?;
+    let found = observed_candidates(ledger, shell, pane)?;
     let mut selected = None;
     for (id, progress) in &found {
         if eligible(
@@ -265,7 +259,8 @@ fn close_selected(
     let receipts = ledger.child("launches");
     receipts.with_lock(id, || {
         with_pane(ledger, pane, || {
-            let found = candidates(ledger, Some(pane))?;
+            let current = terminal(shell, pane)?;
+            let found = owned_candidates(ledger, pane, Some(&current))?;
             let [(current_id, progress)] = found.as_slice() else {
                 return Err(Error::Invalid(format!("{pane}: launch ownership changed; nothing was closed")));
             };

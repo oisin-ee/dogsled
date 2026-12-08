@@ -1845,7 +1845,7 @@ pub(crate) fn observed_agent_launch(
     let Some(terminal) = agent.terminal_id.as_deref().filter(|id| !id.is_empty()) else {
         return Ok(None);
     };
-    let mut candidates = recovery::candidates(ledger, Some(&agent.pane))?
+    let mut candidates = recovery::owned_candidates(ledger, &agent.pane, Some(terminal))?
         .into_iter()
         .filter(|(_, progress)| progress.closed_ms.is_none());
     let Some((id, progress)) = candidates.next() else {
@@ -1866,22 +1866,36 @@ pub(crate) fn observed_agent_launch(
 /// An active launch on the live terminal can still name an owner on older records that
 /// do not include the owner's hostname. An unproven terminal match cannot disprove ownership.
 pub(crate) fn has_owned_launch(ledger: &Ledger, agent: &crate::probe::Agent) -> Result<bool> {
-    Ok(recovery::candidates(ledger, Some(&agent.pane))?
-        .into_iter()
-        .any(|(_, progress)| {
-            progress.closed_ms.is_none()
-                && !progress.request.owner.is_empty()
-                && progress
-                    .terminal
-                    .as_ref()
-                    .zip(agent.terminal_id.as_ref())
-                    .is_none_or(|(saved, live)| saved == live)
-        }))
+    Ok(
+        recovery::owned_candidates(ledger, &agent.pane, agent.terminal_id.as_deref())?
+            .into_iter()
+            .any(|(_, progress)| {
+                progress.closed_ms.is_none() && !progress.request.owner.is_empty()
+            }),
+    )
 }
 
-/// Find the durable launch identity for a pane, independent of Herdr's terminal ids.
-pub fn identity(ledger: &Ledger, pane: &str) -> Result<Option<String>> {
-    let found = recovery::candidates(ledger, Some(pane))?;
+/// A saved launch can disprove an item's claim to the live pane. Without a mismatch the
+/// item still needs the ordinary close or handoff checks.
+pub fn item_owns_pane(
+    ledger: &Ledger,
+    id: &str,
+    pane: &str,
+    terminal: Option<&str>,
+) -> Result<bool> {
+    if terminal.is_none_or(str::is_empty) {
+        return Ok(true);
+    }
+    Ok(
+        crate::launch_store::progress(ledger, id)?.is_none_or(|progress| {
+            progress.pane.as_deref() != Some(pane) || recovery::owns_pane(&progress, terminal)
+        }),
+    )
+}
+
+/// Find the durable launch identity for the observed pane terminal.
+pub fn identity(ledger: &Ledger, pane: &str, terminal: Option<&str>) -> Result<Option<String>> {
+    let found = recovery::owned_candidates(ledger, pane, terminal)?;
     match found.as_slice() {
         [] => Ok(None),
         [(id, _)] => Ok(Some(id.clone())),
@@ -1924,8 +1938,8 @@ impl LaunchProgress {
 }
 
 /// The launch progress this host recorded for `pane`.
-pub fn progress(ledger: &Ledger, pane: &str) -> Result<LaunchProgress> {
-    let found = recovery::candidates(ledger, Some(pane))?;
+pub fn progress(ledger: &Ledger, pane: &str, terminal: Option<&str>) -> Result<LaunchProgress> {
+    let found = recovery::owned_candidates(ledger, pane, terminal)?;
     Ok(match found.as_slice() {
         [(_, progress)] => {
             if progress.confirmed {
@@ -1948,8 +1962,8 @@ pub fn progress(ledger: &Ledger, pane: &str) -> Result<LaunchProgress> {
 
 /// A seeded worker's end-of-turn hook must persist its immutable terminal evidence before
 /// its process closes. This is host-local and does not wait for the owner's acknowledgement.
-pub fn handoff_ready(ledger: &Ledger, pane: &str) -> Result<bool> {
-    Ok(recovery::candidates(ledger, Some(pane))?
+pub fn handoff_ready(ledger: &Ledger, pane: &str, terminal: Option<&str>) -> Result<bool> {
+    Ok(recovery::owned_candidates(ledger, pane, terminal)?
         .iter()
         .all(|(_, progress)| {
             progress.request.unit.is_none() || progress.terminal_receipt.is_some()
@@ -1975,10 +1989,11 @@ pub fn execution(
     item: Option<&str>,
     agent: &crate::probe::Agent,
 ) -> Result<Execution> {
-    let seeded: Vec<_> = recovery::candidates(ledger, Some(&agent.pane))?
-        .into_iter()
-        .filter(|(_, progress)| progress.request.unit.is_some())
-        .collect();
+    let seeded: Vec<_> =
+        recovery::owned_candidates(ledger, &agent.pane, agent.terminal_id.as_deref())?
+            .into_iter()
+            .filter(|(_, progress)| progress.request.unit.is_some())
+            .collect();
     let [(id, progress)] = seeded.as_slice() else {
         if !seeded.is_empty() {
             return Err(crate::unit_transport::conflict(&format!(
@@ -2093,8 +2108,12 @@ pub fn with_legacy_unreturned<T>(
 }
 
 /// A seeded result uses the acknowledged transcript branch, not its newest message.
-pub fn handoff_reply(ledger: &Ledger, pane: &str) -> Result<Option<String>> {
-    Ok(recovery::candidates(ledger, Some(pane))?
+pub fn handoff_reply(
+    ledger: &Ledger,
+    pane: &str,
+    terminal: Option<&str>,
+) -> Result<Option<String>> {
+    Ok(recovery::owned_candidates(ledger, pane, terminal)?
         .into_iter()
         .find_map(|(_, progress)| progress.terminal_receipt.map(|receipt| receipt.text)))
 }
@@ -2174,7 +2193,7 @@ pub fn validate_checkout_owner(
     request: Option<&str>,
     terminal: Option<&str>,
 ) -> std::result::Result<(), CheckoutOwnerError> {
-    let captured: Vec<_> = recovery::candidates(ledger, Some(pane))?
+    let captured: Vec<_> = recovery::owned_candidates(ledger, pane, terminal)?
         .into_iter()
         .filter(|(_, progress)| progress.result.get("checkout").is_some())
         .collect();
@@ -2200,8 +2219,12 @@ pub fn validate_checkout_owner(
 }
 
 /// Saved administrative identity survives checkout and preparation retirement.
-pub fn checkout_for_pane(ledger: &Ledger, pane: &str) -> Result<Option<crate::cleanup::Tree>> {
-    let candidates = recovery::candidates(ledger, Some(pane))?;
+pub fn checkout_for_pane(
+    ledger: &Ledger,
+    pane: &str,
+    terminal: Option<&str>,
+) -> Result<Option<crate::cleanup::Tree>> {
+    let candidates = recovery::owned_candidates(ledger, pane, terminal)?;
     let mut captured = None;
     for (_, progress) in candidates {
         if let Some(value) = progress.result.get("checkout") {
@@ -3634,20 +3657,23 @@ mod receipt_tests {
             .unwrap();
         }
         assert_eq!(
-            progress(&ledger, "w2:p2").unwrap(),
+            progress(&ledger, "w2:p2", Some("term_shell")).unwrap(),
             LaunchProgress::Ambiguous
         );
         // One record names the pane: the launch is proved.
         crate::launch_store::remove(&ledger, crate::launch_store::Record::Progress, "second")
             .unwrap();
         assert_eq!(
-            progress(&ledger, "w2:p2").unwrap(),
+            progress(&ledger, "w2:p2", Some("term_shell")).unwrap(),
             LaunchProgress::Confirmed
         );
         // No record names the pane: no launch is proved.
         crate::launch_store::remove(&ledger, crate::launch_store::Record::Progress, "first")
             .unwrap();
-        assert_eq!(progress(&ledger, "w2:p2").unwrap(), LaunchProgress::None);
+        assert_eq!(
+            progress(&ledger, "w2:p2", Some("term_shell")).unwrap(),
+            LaunchProgress::None
+        );
         std::fs::remove_dir_all(dir).ok();
     }
 
