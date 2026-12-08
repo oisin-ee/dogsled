@@ -1,154 +1,166 @@
 package ee.dogsled.android
 
-import app.AuthOperation
-import app.AuthResult
+import androidx.annotation.MainThread
 import app.Effect
 import app.Event
+import app.HomeEvent
 import app.HttpError
-import app.HttpHeader
 import app.HttpRequest
-import app.HttpResponse
 import app.HttpResult
+import app.LiveResult
 import app.Requests
 import app.ViewModel
-import com.novi.serde.Bytes
+import ee.dogsled.android.pairing.DirectOrigin
+import ee.dogsled.android.pairing.PairStore
 import ee.dogsled.core.CoreFfi
-import io.github.jan.supabase.SupabaseClient
-import io.github.jan.supabase.auth.auth
-import io.github.jan.supabase.auth.providers.builtin.OTP
-import io.github.jan.supabase.exceptions.RestException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import okhttp3.Call
-import okhttp3.Callback
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
-import java.io.IOException
-import kotlin.coroutines.resume
 
-/** All bridge calls run on Main. Effects suspend without blocking the core. */
-class CoreRuntime(
-    private val supabase: SupabaseClient,
+internal enum class LocalPair { LOADING, MISSING, STORED, STORAGE_FAILURE, CONFIGURATION_FAILURE }
+
+/** All bridge calls run on Main. No credential, request, response or frame is copied into diagnostics. */
+@MainThread
+internal class CoreRuntime(
+    private val origin: DirectOrigin?,
+    private val store: PairStore,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val ffi = CoreFfi()
-    private val http = OkHttpClient()
+    private val client = directClient()
+    private val pending = mutableMapOf<UInt, Job>()
+    private var storage: Job? = null
+    private val live = LiveTransport(origin, client, ::deliver, ::resolveLive)
     private val mutableView = MutableStateFlow(ViewModel.bincodeDeserialize(ffi.view()))
-    private val mutableFailure = MutableStateFlow<String?>(null)
+    private val mutablePair = MutableStateFlow(LocalPair.LOADING)
+    private val mutableFailure = MutableStateFlow(false)
     val view = mutableView.asStateFlow()
-    val failure = mutableFailure.asStateFlow()
+    val pair = mutablePair.asStateFlow()
+    val failed = mutableFailure.asStateFlow()
 
-    fun dispatch(event: Event) {
-        scope.launch { bridge { ffi.update(event.bincodeSerialize()) } }
+    init {
+        restore()
     }
+
+    fun restore() = begin { store.restore(it) }
+
+    fun acceptPair(link: String): Boolean {
+        if (origin?.credential(link) == null) return false
+        begin { store.save(it, link) }
+        return true
+    }
+
+    fun forget() =
+        begin {
+            store.forget()
+            null
+        }
+
+    /** Each storage operation starts a new identity. Only its displayed restore may receive the result. */
+    private fun begin(read: (DirectOrigin) -> String?) {
+        val approved = origin
+        if (approved == null) {
+            mutablePair.value = LocalPair.CONFIGURATION_FAILURE
+            return
+        }
+        if (storage?.isActive == true) return
+        mutablePair.value = LocalPair.LOADING
+        dispatch(Event.Start(approved.apiUrl))
+        val start = view.value.restore ?: return
+        storage =
+            scope.launch {
+                val result =
+                    withContext(Dispatchers.IO) {
+                        try {
+                            Result.success(read(approved))
+                        } catch (failure: Exception) {
+                            Result.failure(failure)
+                        }
+                    }
+                if (view.value.restore != start) return@launch
+                val credential = result.getOrNull()
+                mutablePair.value =
+                    when {
+                        result.isFailure -> LocalPair.STORAGE_FAILURE
+                        credential == null -> LocalPair.MISSING
+                        else -> LocalPair.STORED
+                    }
+                dispatch(Event.Session(start, credential))
+            }
+    }
+
+    fun dispatch(event: Event) = bridge { ffi.update(event.bincodeSerialize()) }
+
+    fun resume() {
+        clock()
+        live.resume()
+    }
+
+    private fun clock() = dispatch(Event.Home(HomeEvent.Clock(System.currentTimeMillis().toULong())))
+
+    private fun deliver(
+        id: UInt,
+        result: LiveResult,
+    ) {
+        clock()
+        resolveLive(id, result)
+    }
+
+    private fun resolveLive(
+        id: UInt,
+        result: LiveResult,
+    ) = bridge { ffi.resolve(id, result.bincodeSerialize()) }
 
     private fun bridge(call: () -> ByteArray) {
+        if (failed.value) return
         try {
-            Requests.bincodeDeserialize(call()).value.forEach { request ->
+            val requests = Requests.bincodeDeserialize(call()).value
+            if (requests.any { it.effect is Effect.Render }) {
+                val next = ViewModel.bincodeDeserialize(ffi.view())
+                if (view.value.identity != next.identity) retire()
+                mutableView.value = next
+            }
+            for (request in requests) {
                 when (val effect = request.effect) {
-                    is Effect.Render -> mutableView.value = ViewModel.bincodeDeserialize(ffi.view())
-                    is Effect.Auth ->
-                        scope.launch {
-                            val result = auth(effect.value)
-                            bridge { ffi.resolve(request.id, result.bincodeSerialize()) }
-                        }
-                    is Effect.Http ->
-                        scope.launch {
-                            val result = send(effect.value)
-                            bridge { ffi.resolve(request.id, result.bincodeSerialize()) }
-                        }
+                    is Effect.Render -> Unit
+                    is Effect.Http -> send(request.id, effect.value.value)
+                    is Effect.Live -> live.perform(request.id, effect.value)
                 }
             }
-        } catch (failure: Exception) {
-            mutableFailure.value = "The core bridge failed: ${failure::class.simpleName}."
+        } catch (_: Exception) {
+            mutableFailure.value = true
+            retire()
         }
     }
 
-    private suspend fun auth(operation: AuthOperation): AuthResult =
-        try {
-            when (operation) {
-                is AuthOperation.SendMagicLink ->
-                    supabase.auth.signInWith(OTP, redirectUrl = "dogsled://auth/callback") {
-                        email = operation.email
-                    }
-                is AuthOperation.SignOut -> supabase.auth.signOut()
-            }
-            AuthResult.Ok
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: RestException) {
-            AuthResult.Err(failure.error)
-        } catch (failure: Exception) {
-            AuthResult.Err("Authentication failed (${failure::class.simpleName}). Try again.")
+    private fun retire() {
+        live.retire()
+        val retired = pending.toMap()
+        pending.clear()
+        for ((id, job) in retired) {
+            job.cancel()
+            // Release the old one-shot bridge handle without delivering a late response.
+            scope.launch { bridge { ffi.resolve(id, HttpResult.Err(HttpError.Io("Aborted.")).bincodeSerialize()) } }
         }
+    }
 
-    /** Preserve the core's method, body, headers, status, and response bytes. */
-    private suspend fun send(request: HttpRequest): HttpResult =
-        try {
-            val body = request.body.content.takeIf { it.isNotEmpty() || request.method in setOf("POST", "PUT", "PATCH") }
-            val call =
-                http.newCall(
-                    Request
-                        .Builder()
-                        .url(request.url)
-                        .apply { request.headers.forEach { addHeader(it.name, it.value) } }
-                        .method(request.method, body?.toRequestBody())
-                        .build(),
-                )
-            call.await().use { response ->
-                val bytes = withContext(Dispatchers.IO) { response.body.bytes() }
-                HttpResult.Ok(
-                    HttpResponse(
-                        response.code.toUShort(),
-                        response.headers.map { (name, value) ->
-                            HttpHeader(name, value)
-                        },
-                        Bytes(bytes),
-                    ),
-                )
+    private fun send(
+        id: UInt,
+        request: HttpRequest,
+    ) {
+        val approved = checkNotNull(origin)
+        val identity = view.value.identity
+        pending[id] =
+            scope.launch {
+                val result = client.exchange(approved, request)
+                if (identity == view.value.identity && pending.remove(id) != null) {
+                    bridge { ffi.resolve(id, result.bincodeSerialize()) }
+                }
             }
-        } catch (failure: IllegalArgumentException) {
-            HttpResult.Err(HttpError.Url("Invalid HTTP request."))
-        } catch (failure: IOException) {
-            HttpResult.Err(HttpError.Io("The HTTP request failed."))
-        }
-
-    fun close() {
-        scope.cancel()
-        ffi.close()
-        http.dispatcher.executorService.shutdown()
-        http.connectionPool.evictAll()
     }
 }
-
-private suspend fun Call.await(): Response =
-    suspendCancellableCoroutine { continuation ->
-        continuation.invokeOnCancellation { cancel() }
-        enqueue(
-            object : Callback {
-                override fun onResponse(
-                    call: Call,
-                    response: Response,
-                ) {
-                    continuation.resume(response) { _, value, _ -> value.close() }
-                }
-
-                override fun onFailure(
-                    call: Call,
-                    e: IOException,
-                ) {
-                    continuation.resumeWith(Result.failure(e))
-                }
-            },
-        )
-    }
