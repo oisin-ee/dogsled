@@ -83,7 +83,12 @@ private fun AnswerOption(
         if (multi) {
             Modifier.toggleable(option.selected, enabled, Role.Checkbox) { choose() }
         } else {
-            Modifier.selectable(option.selected, enabled, Role.RadioButton, choose)
+            Modifier.selectable(
+                selected = option.selected,
+                enabled = enabled,
+                role = Role.RadioButton,
+                onClick = choose,
+            )
         }
     Row(
         Modifier.fillMaxWidth().then(select),
