@@ -94,7 +94,7 @@ tasks:
   lint:
     command: cargo clippy -p dogsled --all-targets -- -D warnings
     description: Run Clippy with warnings as errors, on every target.
-    tags: [precommit]
+    # Compiles Rust, so it is not a commit-hook check. CI runs it before a release.
     inputs:
       - "apps/dogsled/src/**/*"
       - "apps/dogsled/tests/**/*"
@@ -162,9 +162,9 @@ tasks:
     description: Typecheck the Pi extension.
     toolchain: node
     # packages/pi-dogsled/pi/index.ts imports packages/pi-dogsled/pi/todo, whose wasm.ts imports the generated bindings.
+    # The generation compiles Rust, so this is not a commit-hook check. CI runs it before a release.
     deps:
       - pi-todo:generate
-    tags: [precommit]
     inputs:
       - "packages/pi-dogsled/pi/**/*"
       - "packages/pi-dogsled/package.json"
@@ -175,9 +175,9 @@ tasks:
     command: pnpm --dir packages/pi-dogsled run --silent test
     description: Run the Pi extension tests.
     toolchain: node
+    # The generation compiles Rust, so this is not a commit-hook check. CI runs it before a release.
     deps:
       - pi-todo:generate
-    tags: [precommit]
     inputs:
       - "packages/pi-dogsled/pi/**/*"
       - "packages/pi-dogsled/package.json"
