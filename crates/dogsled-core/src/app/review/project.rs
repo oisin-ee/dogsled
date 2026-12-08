@@ -147,6 +147,8 @@ pub struct ReviewView {
     pub write: Submission,
     pub upload_remaining: Option<u32>,
     pub feedback: Option<Feedback>,
+    /// The core's words for `feedback`. Native shells show this text and never write their own.
+    pub feedback_message: Option<String>,
     pub actions: Vec<Actions>,
 }
 /// List reads can fail before the resolver has an ID for a review.
@@ -461,6 +463,7 @@ pub(in crate::app) fn view(model: &Model) -> Option<ReviewView> {
         },
         upload_remaining: write.and_then(super::writes::Pending::uploads),
         feedback: s.feedback,
+        feedback_message: s.feedback.map(|f| f.message().to_owned()),
         actions: actions(model, t, status),
     })
 }
