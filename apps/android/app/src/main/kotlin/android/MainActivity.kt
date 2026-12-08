@@ -13,22 +13,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.BoardRegion
 import app.Entrance
 import app.Event
-import app.Freshness
-import app.LiveConnection
 import app.RequestError
 import ee.dogsled.android.designsystem.components.EmptyContent
 import ee.dogsled.android.designsystem.components.LoadingContent
-import ee.dogsled.android.designsystem.components.SectionHeading
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.screenGutter
 import ee.dogsled.android.designsystem.theme.sectionGap
 import ee.dogsled.android.pairing.PairScreen
 import ee.dogsled.android.shell.BrandScaffold
+import ee.dogsled.android.shell.PortalScreen
 
 class MainActivity : ComponentActivity() {
     private val core get() = (application as DogsledApplication).core
@@ -50,6 +49,10 @@ private fun EntranceScreen(core: CoreRuntime) {
     val view by core.view.collectAsStateWithLifecycle()
     val pair by core.pair.collectAsStateWithLifecycle()
     val failed by core.failed.collectAsStateWithLifecycle()
+    if (!failed && pair == LocalPair.STORED && view.entrance == Entrance.PORTAL) {
+        key(view.identity) { PortalScreen(view, core::dispatch, core::forget) }
+        return
+    }
     BrandScaffold(
         title = stringResource(R.string.app_name),
         actions = {
@@ -78,20 +81,7 @@ private fun EntranceScreen(core: CoreRuntime) {
                         when (view.entrance) {
                             Entrance.RESTORING, Entrance.CHECKING -> LoadingContent(stringResource(R.string.loading))
                             Entrance.DENIED, Entrance.UNAVAILABLE -> BoardContent(view.board, core::dispatch)
-                            Entrance.PORTAL -> {
-                                BoardContent(view.board, core::dispatch)
-                                val ended = view.live.connection as? LiveConnection.Ended
-                                if (ended != null) {
-                                    RequestErrorNotice(ended.value, core::dispatch)
-                                } else {
-                                    when (val board = view.live.board) {
-                                        is Freshness.Stale -> RequestErrorNotice(board.value, core::dispatch)
-                                        is Freshness.Unavailable -> RequestErrorNotice(board.value, core::dispatch)
-                                        Freshness.Waiting, Freshness.Current -> Unit
-                                    }
-                                }
-                            }
-                            Entrance.PAIRDEVICE -> Unit // PairScreen above.
+                            Entrance.PORTAL, Entrance.PAIRDEVICE -> Unit // Handled above.
                         }
                 }
             }
@@ -107,12 +97,6 @@ private fun BoardContent(
     when (board) {
         BoardRegion.Loading -> LoadingContent(stringResource(R.string.loading))
         is BoardRegion.Failed -> RegionFailure(board.value, dispatch)
-        is BoardRegion.Ready -> {
-            SectionHeading(stringResource(R.string.board_summary))
-            Text(stringResource(R.string.host_count, board.data.hosts.toLong()))
-            Text(stringResource(R.string.repository_count, board.data.repositories.toLong()))
-            Text(stringResource(R.string.row_count, board.data.rows.toLong()))
-            RefreshNotice(board.refresh, dispatch)
-        }
+        is BoardRegion.Ready -> RefreshNotice(board.refresh, dispatch)
     }
 }

@@ -18,6 +18,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import app.Event
+import app.Freshness
+import app.LiveConnection
+import app.LiveView
 import app.Refresh
 import app.RequestError
 import app.Submission
@@ -140,7 +143,29 @@ private fun RecoveryActions(
     }
 }
 
-private fun RequestError.view(): ViewError =
+/** One connection loss can affect several visible lanes. Announce the same error only once. */
+internal fun LiveView.failures(vararg lanes: Freshness): List<RequestError> =
+    buildList {
+        (connection as? LiveConnection.Ended)?.let { add(it.value) }
+        for (lane in lanes) {
+            when (lane) {
+                is Freshness.Stale -> add(lane.value)
+                is Freshness.Unavailable -> add(lane.value)
+                Freshness.Waiting, Freshness.Current -> Unit
+            }
+        }
+    }.distinct()
+
+@Composable
+internal fun LiveFailure(
+    error: RequestError,
+    retained: Boolean,
+    dispatch: (Event) -> Unit,
+) {
+    if (retained) RequestErrorNotice(error, dispatch) else RegionFailure(error, dispatch)
+}
+
+internal fun RequestError.view(): ViewError =
     when (this) {
         is RequestError.SignedOut -> view
         is RequestError.NotFound -> view
