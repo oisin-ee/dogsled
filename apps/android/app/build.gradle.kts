@@ -250,7 +250,12 @@ abstract class VerifyReleaseArtifact : DefaultTask() {
         host: String,
     ) {
         // Resolve the compiled resource, rejecting aliases and configuration-specific replacements.
-        val tool = aapt2.get().executable.get().asFile
+        val tool =
+            aapt2
+                .get()
+                .executable
+                .get()
+                .asFile
         val table = inspect(tool, "dump", "resources", apk).lines()
         val resource = Regex("""    resource 0x[0-9a-f]+ xml/direct_entrance(?: .*)?""")
         val index = table.indices.singleOrNull { resource.matches(table[it]) }
