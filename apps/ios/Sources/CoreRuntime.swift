@@ -66,7 +66,9 @@ enum LocalPair { case loading, missing, stored, storageFailure, configurationFai
         live.checkDeadline()
     }
 
-    private func clock() { dispatch(.home(.clock(nowMs: UInt64(Date.now.timeIntervalSince1970 * 1000)))) }
+    func clock() { dispatch(.home(.clock(nowMs: UInt64(Date.now.timeIntervalSince1970 * 1000)))) }
+
+    func recover(_ action: Recovery) { dispatch(.recover(action)) }
 
     func dispatch(_ event: Event) { process { try ffi.update(data: Data(event.bincodeSerialize())) } }
 
