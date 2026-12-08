@@ -37,7 +37,7 @@ import ee.dogsled.android.designsystem.theme.contentGap
 
 /** A failed write, refresh, or validation, beside the content it concerns. */
 @Composable
-fun RegionError(
+fun InlineErrorNotice(
     error: ViewError,
     dispatch: (Event) -> Unit,
     enabled: Boolean = true,
@@ -100,7 +100,7 @@ fun RequestErrorNotice(
     dispatch: (Event) -> Unit,
     enabled: Boolean = true,
 ) {
-    RegionError(error.view(), dispatch, enabled)
+    InlineErrorNotice(error.view(), dispatch, enabled)
 }
 
 @Composable
