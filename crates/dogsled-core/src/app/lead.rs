@@ -13,6 +13,9 @@ mod picker;
 #[cfg(test)]
 mod tests;
 
+pub use LeadDemand as Demand;
+pub use LeadEvent as Event;
+
 use super::{
     AgentKey, Effect, Entrance, Event as AppEvent, Model, draft, lead_start, render, session,
 };
@@ -49,7 +52,7 @@ use serde::{Deserialize, Serialize};
 type Cmd = Command<Effect, AppEvent>;
 type Reply<T, D = NoError> = Result<T, RequestFailure<D>>;
 #[derive(Facet, Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Demand {
+pub struct LeadDemand {
     pub composer: bool,
     pub opening: Option<u64>,
     pub agent: Option<AgentKey>,
@@ -58,7 +61,7 @@ pub struct Demand {
 }
 #[derive(Facet, Clone, Serialize, Deserialize)]
 #[repr(C)]
-pub enum Event {
+pub enum LeadEvent {
     Observe(Demand),
     Draft {
         identity: u64,
@@ -76,6 +79,7 @@ pub enum Event {
         generation: u64,
         window: Option<PickerWindow>,
     },
+    #[facet(rename = "SetAutonomy")] // `switch` is a Swift keyword.
     Switch {
         identity: u64,
         target: Option<AgentKey>,

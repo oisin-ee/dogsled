@@ -1,8 +1,10 @@
 use super::*;
+pub use MetricsTool as Tool;
 use dogsled_contract::{
     endpoints::{GetMetrics, MetricsQuery},
     metrics::{self as wire, Histogram, ToolRow, WaitKind},
 };
+
 use std::cmp::Ordering;
 macro_rules! options { ($name:ident,$default:ident,$($v:ident),+) => {
 #[derive(Facet,Default,Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)] #[repr(C)] pub enum $name {#[default] $default,$($v),+}
@@ -74,7 +76,7 @@ pub struct ErrorRate {
     pub highlight: bool,
 }
 #[derive(Facet, Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Tool {
+pub struct MetricsTool {
     pub tool: String,
     pub group: Option<String>,
     pub calls: u64,

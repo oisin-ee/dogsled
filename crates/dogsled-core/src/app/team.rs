@@ -7,6 +7,9 @@ mod repository;
 #[cfg(test)]
 mod tests;
 
+pub use TeamEvent as Event;
+pub use TeamRegion as Region;
+
 use super::{
     AgentKey, Effect, Entrance, Event as AppEvent, Model, home, inbox, lead_start, render, thread,
 };
@@ -45,7 +48,7 @@ pub enum Panel {
 #[derive(Facet, Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
 /// Report the visible region, not a mounted tab or the presence of the desktop sidebar.
-pub enum Region {
+pub enum TeamRegion {
     #[default]
     Hidden,
     Home,
@@ -58,7 +61,7 @@ pub enum Region {
 
 #[derive(Facet, Clone, Serialize, Deserialize)]
 #[repr(C)]
-pub enum Event {
+pub enum TeamEvent {
     Observe {
         region: Region,
     },

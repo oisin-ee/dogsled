@@ -1,4 +1,6 @@
 //! The shell sees the latest visible revision, never the producer session or the host list.
+pub use ReviewImage as Image;
+
 use super::{
     AgentKey, Control, Entrance, Model, Tab, Target,
     media::AttachmentState,
@@ -115,7 +117,7 @@ pub struct Editor {
     pub note: Note,
 }
 #[derive(Facet, Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Image {
+pub struct ReviewImage {
     pub name: String,
     pub state: AttachmentState,
 }

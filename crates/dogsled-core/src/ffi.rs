@@ -1,4 +1,4 @@
-use crate::Sample;
+use crate::Dogsled;
 use crux_core::{
     Core,
     bridge::{Bridge, EffectId},
@@ -6,7 +6,7 @@ use crux_core::{
 
 /// The byte-oriented interface used by every shell.
 pub struct CoreFfi {
-    core: Bridge<Sample>,
+    core: Bridge<Dogsled>,
 }
 
 impl std::fmt::Debug for CoreFfi {
