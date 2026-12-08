@@ -4,7 +4,7 @@ import SwiftUI
 /// The stack and the covering Hosts sheet share one observation, including on an interactive dismissal.
 struct HomeStack: View {
     let core: CoreRuntime
-    @State private var path: [AgentKey] = []
+    @State private var path: [HomeDestination] = []
     @State private var hostsOpen = false
     @State private var detailHost: String?
     @Environment(\.scenePhase) private var phase
@@ -12,8 +12,11 @@ struct HomeStack: View {
     var body: some View {
         NavigationStack(path: $path) {
             NeedsYouScreen(core: core)
-                .navigationDestination(for: AgentKey.self) { target in
-                    AgentMessageScreen(core: core, target: target)
+                .navigationDestination(for: HomeDestination.self) { destination in
+                    switch destination {
+                    case let .message(target): AgentMessageScreen(core: core, target: target)
+                    case .question, .prompt, .review: InboxDetailScreen(core: core, destination: destination)
+                    }
                 }
                 .toolbar {
                     Button("Hosts", systemImage: "cpu") { hostsOpen = true }
@@ -40,13 +43,13 @@ struct HomeStack: View {
     }
 
     private enum Demand: Equatable {
-        case needs, hosts(String?), message(AgentKey), hidden
+        case needs, hosts(String?), detail(HomeDestination), hidden
     }
 
     private var demand: Demand {
         if phase == .background { return .hidden }
         if hostsOpen { return .hosts(detailHost) }
-        if let target = path.last { return .message(target) }
+        if let destination = path.last { return .detail(destination) }
         return .needs
     }
 
@@ -54,15 +57,18 @@ struct HomeStack: View {
         switch demand {
         case .needs: core.view?.home?.list?.needs.isEmpty == false
         case let .hosts(id): id != nil
-        case .hidden, .message: false
+        case .detail(.question): core.view?.inbox?.question?.form != nil
+        case .hidden, .detail: false
         }
     }
 
     private func observe(_ demand: Demand) {
         let host: String? = if case let .hosts(id) = demand { id } else { nil }
-        let target: AgentKey? = if case let .message(key) = demand { key } else { nil }
+        let detail: HomeDestination? = if case let .detail(route) = demand { route } else { nil }
+        let message: AgentKey? = if case let .message(key) = detail { key } else { nil }
         core.dispatch(.home(.observe(listVisible: demand == .needs, detailHost: host)))
-        if core.view?.selection != target { core.dispatch(.select(target)) }
-        core.dispatch(.thread(.observe(target: target, regions: target == nil ? [] : [.header, .composer])))
+        if core.view?.selection != detail?.target { core.dispatch(.select(detail?.target)) }
+        core.dispatch(.inbox(.observe(demand: detail?.inbox ?? .none)))
+        core.dispatch(.thread(.observe(target: message, regions: message == nil ? [] : [.header, .composer])))
     }
 }
