@@ -42,25 +42,17 @@ tasks:
     env:
       MOMOKAYA_APPLE_VARIANT: simulator
       DOGSLED_STACK_API_URL: null
-      DOGSLED_STACK_AUTH_URL: null
     deps: [project-files, core:pack-apple-simulator, workspace:env]
     inputs:
       - "Packages/DogsledCore/Generated/bridge-simulator/**/*"
       - "$DOGSLED_STACK_API_URL"
-      - "$DOGSLED_STACK_AUTH_URL"
     outputs:
       - /target/ios/Products/standard/Debug-iphonesimulator/Dogsled.app
     options:
       internal: false
       mutex: ios-build
       envFile: [/.env.dev, /.dev-environment/.env]
-      envOverride:
-        [
-          MOMOKAYA_APPLE_VARIANT,
-          DOGSLED_STACK_API_URL,
-          DOGSLED_STACK_AUTH_URL,
-          SUPABASE_PUBLISHABLE_KEY,
-        ]
+      envOverride: [MOMOKAYA_APPLE_VARIANT, DOGSLED_STACK_API_URL]
   build-hot:
     extends: ios-hot-base
     args:
@@ -78,25 +70,17 @@ tasks:
     env:
       MOMOKAYA_APPLE_VARIANT: simulator
       DOGSLED_STACK_API_URL: null
-      DOGSLED_STACK_AUTH_URL: null
     deps: [project-files, core:pack-apple-simulator, workspace:env]
     inputs:
       - "Packages/DogsledCore/Generated/bridge-simulator/**/*"
       - "$DOGSLED_STACK_API_URL"
-      - "$DOGSLED_STACK_AUTH_URL"
     outputs:
       - /target/ios/Products/hot/Debug-iphonesimulator/DogsledHot.app
     options:
       internal: false
       mutex: ios-build
       envFile: [/.env.dev, /.dev-environment/.env]
-      envOverride:
-        [
-          MOMOKAYA_APPLE_VARIANT,
-          DOGSLED_STACK_API_URL,
-          DOGSLED_STACK_AUTH_URL,
-          SUPABASE_PUBLISHABLE_KEY,
-        ]
+      envOverride: [MOMOKAYA_APPLE_VARIANT, DOGSLED_STACK_API_URL]
   # Hostless binding tests use the same owned simulator lifecycle as E2E.
   test:
     command:
@@ -193,7 +177,7 @@ tasks:
     inputs:
       - "Packages/DogsledCore/Generated/bridge-release/**/*"
       - "$DEPLOY_API_URL"
-      - "$DEPLOY_AUTH_URL"
+      - "$DEPLOY_API_HOST"
       - "$CODE_SIGN_IDENTITY"
       - "$DEVELOPMENT_TEAM"
       - "$PROVISIONING_PROFILE_SPECIFIER"
@@ -235,6 +219,8 @@ tasks:
     command: swift
     args:
       - $workspaceRoot/.config/momokaya/ios/check-release.swift
+      - --approved-origin
+      - $DEPLOY_API_URL
       - --app
       - $workspaceRoot/target/ios/Products/release-check/Release-iphoneos/Dogsled.app
       - --bundle-id
@@ -261,6 +247,7 @@ tasks:
     inputs:
       - /.config/momokaya/ios/check-release.swift
       - Config/Release.entitlements
+      - "$DEPLOY_API_URL"
     options:
       cache: false
       shell: false

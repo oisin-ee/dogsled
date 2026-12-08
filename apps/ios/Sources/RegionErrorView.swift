@@ -76,31 +76,6 @@ extension RequestError {
         }
     }
 
-    var requiresSignIn: Bool {
-        switch self {
-        case .signedOut: return true
-        case .notFound, .denied, .badInput, .rateLimited, .unavailable, .offline, .invalidReply:
-            return false
-        }
-    }
-}
-
-extension Refresh {
-    var requiresSignIn: Bool {
-        switch self {
-        case .idle, .refreshing: return false
-        case let .failed(error): return error.requiresSignIn
-        }
-    }
-}
-
-extension Submission {
-    var requiresSignIn: Bool {
-        switch self {
-        case .idle, .pending: return false
-        case let .failed(error): return error.requiresSignIn
-        }
-    }
 }
 
 struct RefreshNotice: View {
@@ -113,22 +88,6 @@ struct RefreshNotice: View {
             EmptyView()
         case .refreshing:
             ProgressView().accessibilityLabel("Refreshing")
-        case let .failed(error):
-            RequestErrorView(error: error, presentation: .inline, recover: recover)
-        }
-    }
-}
-
-struct SubmissionStatus: View {
-    let submission: Submission
-    let recover: (Recovery) -> Void
-
-    var body: some View {
-        switch submission {
-        case .idle:
-            EmptyView()
-        case .pending:
-            ProgressView().accessibilityLabel("Loading")
         case let .failed(error):
             RequestErrorView(error: error, presentation: .inline, recover: recover)
         }
