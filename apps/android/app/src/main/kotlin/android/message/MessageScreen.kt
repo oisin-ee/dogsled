@@ -25,9 +25,9 @@ import app.ThreadEvent
 import app.ThreadIntent
 import app.ThreadRegion
 import app.ViewModel
+import ee.dogsled.android.InlineErrorNotice
 import ee.dogsled.android.LiveFailure
 import ee.dogsled.android.R
-import ee.dogsled.android.RegionError
 import ee.dogsled.android.RequestErrorNotice
 import ee.dogsled.android.designsystem.components.InlineFailure
 import ee.dogsled.android.designsystem.components.LoadingContent
@@ -96,8 +96,8 @@ internal fun MessageScreen(
             item {
                 when (error) {
                     is ThreadError.Common -> RequestErrorNotice(error.value, dispatch)
-                    is ThreadError.BlockedNonReply -> RegionError(error.value, dispatch)
-                    is ThreadError.NotSent -> RegionError(error.value, dispatch)
+                    is ThreadError.BlockedNonReply -> InlineErrorNotice(error.value, dispatch)
+                    is ThreadError.NotSent -> InlineErrorNotice(error.value, dispatch)
                 }
             }
         }

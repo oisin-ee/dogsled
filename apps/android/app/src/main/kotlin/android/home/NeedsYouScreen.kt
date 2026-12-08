@@ -11,13 +11,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import app.AgentKey
 import app.Event
 import app.Freshness
 import app.HomeView
 import app.ListState
 import app.LiveStatus
 import app.LiveView
+import app.NeedItem
 import app.NeedKind
 import app.NeedsBadge
 import ee.dogsled.android.LiveFailure
@@ -36,6 +36,7 @@ import ee.dogsled.android.view
 internal fun NeedsYouScreen(
     home: HomeView,
     live: LiveView,
+    open: (NeedItem) -> Unit,
     dispatch: (Event) -> Unit,
 ) {
     val list = home.list
@@ -71,16 +72,12 @@ internal fun NeedsYouScreen(
             }
         }
         for (card in list.needs) {
-            item { SectionHeading(card.title) }
-            items(card.items) { need ->
-                val open = need.kind != NeedKind.QUESTION && need.kind != NeedKind.REVIEW
+            items(card.items, key = { listOf(it.kind.name, it.host, it.pane, it.id, it.revision.toString()) }) { need ->
                 ListItem(
-                    modifier = if (open) Modifier.clickable { dispatch(Event.Select(AgentKey(need.host, need.pane))) } else Modifier,
+                    modifier = Modifier.clickable { open(need) },
                     overlineContent = { Text(stringResource(R.string.kind_age, stringResource(kindLabel(need.kind)), need.age)) },
                     headlineContent = { Text(need.title) },
-                    supportingContent = {
-                        Text(stringResource(R.string.item_revision, need.host, need.pane, need.id, need.revision.toString()))
-                    },
+                    supportingContent = { Text(stringResource(R.string.lead_host, card.title, need.host)) },
                 )
             }
         }
