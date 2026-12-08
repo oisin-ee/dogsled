@@ -58,10 +58,7 @@ impl Pending {
 }
 fn start(model: &mut Model, key: &Key, operation: Operation) -> Stamp {
     let state = &mut model.review;
-    let stamp = state.stamp(
-        model.session.credential(),
-        super::Owner::Review(key.clone()),
-    );
+    let stamp = state.stamp(model.session.identity(), super::Owner::Review(key.clone()));
     state.writes.insert(
         key.clone(),
         Pending {

@@ -981,40 +981,6 @@ fn a_late_older_board_read_does_not_change_home() {
 }
 
 #[test]
-fn a_refusal_of_a_superseded_credential_does_not_end_the_renewed_session() {
-    let mut shell = Shell::new();
-    shell.admit(Some(test_shell::TOKEN));
-    shell.opened(1);
-    let hosts = json!([host("local", true, None), host("peer", false, None)]);
-    shell.text(1, snapshot(1, &hosts, &json!([]), &json!([]), &json!([])));
-    shell.event(AppEvent::Home(Event::Observe {
-        list_visible: false,
-        detail_host: Some("peer-id".into()),
-    }));
-    let mut request = http(shell.event(AppEvent::Home(Event::CheckHost {
-        id: "peer-id".into(),
-    })));
-    shell.refresh("renewed-token");
-    let session = shell.core.view().session;
-    let effects = shell.answer(&mut request, reply(401, b""));
-    assert!(
-        effects
-            .iter()
-            .all(|effect| !matches!(effect, Effect::Http(_))),
-        "no replay"
-    );
-    let view = shell.core.view();
-    assert_eq!(view.session, session, "the renewed session stays");
-    assert!(view.session.is_some(), "still signed in");
-    let check = home(&shell)
-        .host_details
-        .and_then(|details| details.check)
-        .expect("a peer check");
-    assert_eq!(check.state, CheckState::Idle, "the old check settles");
-    assert!(check.enabled, "and the current credential may check again");
-}
-
-#[test]
 fn an_old_identitys_receipts_are_ignored() {
     let mut shell = shown();
     let old = home(&shell).identity;

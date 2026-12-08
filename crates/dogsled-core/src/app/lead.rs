@@ -96,7 +96,6 @@ pub enum Event {
 pub struct Stamp {
     selection: u64,
     identity: u64,
-    credential: u64,
     id: u64,
 }
 #[derive(Clone)]
@@ -119,7 +118,6 @@ fn stamp(model: &mut Model) -> Stamp {
     model.lead.serial += 1;
     Stamp {
         identity: model.session.identity(),
-        credential: model.session.credential(),
         id: model.lead.serial,
         selection: model.live.selection.id,
     }
@@ -132,10 +130,10 @@ fn path(t: &AgentKey) -> AgentPath {
 }
 fn refusal<D>(model: &mut Model, stamp: Stamp, result: &Reply<impl Sized, D>) -> Option<Cmd> {
     let f = result.as_ref().err()?;
-    session::auth_refusal(&model.session, stamp.credential, f).map(|a| session::refused(model, a))
+    session::auth_refusal(&model.session, stamp.identity, f).map(|a| session::refused(model, a))
 }
 fn available(m: &Model) -> bool {
-    m.session.entrance == Entrance::Portal && !m.session.signing_out()
+    m.session.entrance == Entrance::Portal
 }
 fn session_key(m: &Model) -> Option<draft::Key> {
     let target = m.lead.demand.agent.as_ref()?;
@@ -193,9 +191,7 @@ impl State {
     }
 }
 pub(super) fn update(m: &mut Model, e: Event) -> Cmd {
-    // Let issued work settle during sign-out: the SDK may refuse sign-out. No
-    // new owner intent is admitted until then, and teardown fences all results.
-    if !available(m) && !matches!(&e, Event::Completed { .. }) {
+    if !available(m) {
         return Cmd::done();
     }
     match e {

@@ -1,11 +1,11 @@
 //! The Dioxus web shell of Dogsled.
-mod auth;
 mod config;
+mod entrance;
 mod http;
 mod live;
+mod pairing;
 mod receipts;
 mod shell;
-mod sign_in;
 mod status;
 mod styles;
 
@@ -16,9 +16,10 @@ use dogsled_core::app::Entrance;
 use dogsled_web::Screen;
 use dogsled_web::component_styles::ComponentStyles;
 use dogsled_web::frame::FrameStyles;
+use dogsled_web::frame::LocalDevice;
 use dogsled_web::routes::Route;
+use entrance::{DeviceEntrance, PairingProblem};
 use shell::Shell;
-use sign_in::{Denied, SignIn};
 use status::{Checking, Unavailable};
 use styles::Styles;
 
@@ -32,9 +33,16 @@ fn main() {
 
 #[component]
 fn App() -> Element {
-    // The shell removes a sign-in callback from the address before the router reads it.
+    // Consume a pairing link before the router can read the address.
     let shell = use_hook(Shell::start);
-    let entrance = shell.regions().entrance;
+    let regions = shell.regions();
+    use_context_provider(|| LocalDevice {
+        stored: regions.stored_device,
+        forget: Callback::new({
+            let shell = shell.clone();
+            move |()| shell.forget()
+        }),
+    });
     use_context_provider(|| shell);
     rsx! {
         document::Link { rel: "icon", href: FAVICON }
@@ -43,13 +51,14 @@ fn App() -> Element {
         FrameStyles {}
         document::Script { src: UNREAD_JS }
         // The core's entrance gates every route, so a deep link cannot skip it.
-        match entrance() {
+        if let Some(problem) = (regions.pairing_problem)() {
+            PairingProblem { problem }
+        } else { match (regions.entrance)() {
             Entrance::Portal => rsx! { Portal {} },
-            Entrance::SignIn => rsx! { SignIn {} },
-            Entrance::Denied => rsx! { Denied {} },
+            Entrance::PairDevice | Entrance::Denied => rsx! { DeviceEntrance {} },
             Entrance::Unavailable => rsx! { Unavailable {} },
             Entrance::Restoring | Entrance::Checking => rsx! { Checking {} },
-        }
+        } }
     }
 }
 

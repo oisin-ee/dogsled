@@ -105,7 +105,7 @@ impl Stamp {
     fn current(&self, model: &Model) -> bool {
         model.thread.key() == Some(&self.key)
             && model.thread.binding_generation == self.generation
-            && model.session.credential() == self.credential
+            && model.session.identity() == self.credential
     }
 }
 
@@ -349,7 +349,7 @@ pub(crate) fn sync(model: &mut Model) -> Cmd {
             selection: model.live.selection.id,
             key,
             writable,
-            credential: model.session.credential(),
+            credential: model.session.identity(),
         })
     });
     if model.thread.target != selected {

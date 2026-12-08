@@ -196,16 +196,16 @@ fn settle(m: &mut Model) -> Cmd {
 }
 pub(super) fn sync(m: &mut Model) -> Cmd {
     let mut c = settle(m);
-    let cred = m.session.credential();
+    let cred = m.session.identity();
     let d = &mut m.lead.draft;
-    if d.upload.is_some_and(|s| s.credential != cred) {
+    if d.upload.is_some_and(|s| s.identity != cred) {
         d.upload = None;
         d.notice = Some("Sign-in changed. The new image was not attached.".into());
         d.revision += 1;
         c = render()
     }
     if d.preview.as_ref().is_some_and(|(id, s, _)| {
-        !m.lead.demand.composer || s.credential != cred || !d.images.iter().any(|i| i.id == *id)
+        !m.lead.demand.composer || s.identity != cred || !d.images.iter().any(|i| i.id == *id)
     }) {
         d.preview = None;
         c = render()
@@ -271,7 +271,7 @@ pub(super) fn sync(m: &mut Model) -> Cmd {
     .and(c)
 }
 pub(super) fn models(m: &mut Model, s: Stamp, r: Reply<ModelCatalogue>) -> Cmd {
-    if m.lead.draft.models_read != Some(s) || s.credential != m.session.credential() {
+    if m.lead.draft.models_read != Some(s) || s.identity != m.session.identity() {
         return Cmd::done();
     }
     if let Some(c) = refusal(m, s, &r) {
@@ -425,7 +425,7 @@ pub(super) fn act(m: &mut Model, i: DraftIntent) -> Cmd {
     render()
 }
 pub(super) fn uploaded(m: &mut Model, s: Stamp, r: Reply<String>) -> Cmd {
-    if m.lead.draft.upload != Some(s) || s.credential != m.session.credential() {
+    if m.lead.draft.upload != Some(s) || s.identity != m.session.identity() {
         return Cmd::done();
     }
     if let Some(c) = refusal(m, s, &r) {
@@ -452,7 +452,7 @@ pub(super) fn previewed(m: &mut Model, s: Stamp, r: media::Fetched) -> Cmd {
     let Some((_, stamp, state)) = &mut m.lead.draft.preview else {
         return Cmd::done();
     };
-    if *stamp != s || s.credential != m.session.credential() {
+    if *stamp != s || s.identity != m.session.identity() {
         return Cmd::done();
     }
     *state = match r {

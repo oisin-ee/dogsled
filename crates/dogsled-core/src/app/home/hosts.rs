@@ -180,7 +180,6 @@ pub(super) fn check(model: &mut Model, wanted: String) -> Command<Effect, AppEve
         wanted.clone(),
         Check {
             request,
-            credential: model.session.credential(),
             state: CheckState::Requesting,
         },
     );
@@ -243,9 +242,7 @@ fn check_failed(label: &str, failure: &RequestFailure<NoError>) -> RequestError 
     }
 }
 
-/// The answer of a check, for the current identity and the newest request of that host. A
-/// 401 or 403 ends the identity only for the credential that is current now: a refresh may
-/// have replaced the one that the request carried.
+/// Only the newest check of the current identity can settle or refuse access.
 pub(super) fn finished(
     model: &mut Model,
     identity: u64,
@@ -253,27 +250,20 @@ pub(super) fn finished(
     wanted: &str,
     outcome: Result<RetryToken, RequestFailure<NoError>>,
 ) -> Command<Effect, AppEvent> {
-    let current = model.session.credential();
-    let home = &mut model.home;
-    let fenced = identity == home.identity;
-    let Some(check) = home
-        .checks
-        .get_mut(wanted)
-        .filter(|check| fenced && check.request == request)
-    else {
+    if identity != model.home.identity
+        || model
+            .home
+            .checks
+            .get(wanted)
+            .is_none_or(|check| check.request != request)
+    {
         return Command::done();
-    };
+    }
     let failure = match outcome {
         // The acknowledgment is not a health result: the meter waits for the live feed.
         Ok(_) => None,
         Err(failure @ (RequestFailure::SignedOut { .. } | RequestFailure::Denied { .. })) => {
-            if check.credential == current {
-                return session::refused(model, failure);
-            }
-            // A superseded credential's refusal says nothing of the peer: settle, no replay.
-            check.state = CheckState::Idle;
-            project(model);
-            return render();
+            return session::refused(model, failure);
         }
         Err(failure) => Some(failure),
     };

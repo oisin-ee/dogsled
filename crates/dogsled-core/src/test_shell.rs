@@ -1,7 +1,8 @@
 //! A test shell for the `Dogsled` app: a real core, real contract payloads, no mocks.
 
+use crate::app::PortalHttp;
 use crux_core::{Core, Request};
-use crux_http::protocol::{HttpRequest, HttpResponse, HttpResult};
+use crux_http::protocol::{HttpResponse, HttpResult};
 use dogsled_contract::{
     BoardView, PORTAL_VERSION, PortalEvent, PortalSnapshot, endpoints,
     inbox::InboxView,
@@ -10,7 +11,7 @@ use dogsled_contract::{
 use serde_json::json;
 
 use crate::{
-    app::{Credentials, Dogsled, Effect, Event},
+    app::{Dogsled, Effect, Event},
     live::{LiveOperation, LiveResult},
 };
 
@@ -86,7 +87,7 @@ pub(crate) fn conversation(id: u64, update: ConversationUpdate) -> String {
     })
 }
 
-pub(crate) fn header(request: &Request<HttpRequest>, name: &str) -> Option<String> {
+pub(crate) fn header(request: &Request<PortalHttp>, name: &str) -> Option<String> {
     request
         .operation
         .headers
@@ -146,15 +147,6 @@ pub(crate) fn http_requests(effects: &[Effect]) -> usize {
         .count()
 }
 
-/// Credentials of the test owner, expiring at `expires_at`.
-pub(crate) fn credentials(token: &str, expires_at: u64) -> Credentials {
-    Credentials {
-        token: token.into(),
-        subject: "owner".into(),
-        expires_at: Some(expires_at),
-    }
-}
-
 /// A 200 board reply stamped with its publication, as `dogsled web` sends it.
 pub(crate) fn board_reply(board: &BoardView, epoch: &str, revision: u64) -> HttpResult {
     HttpResult::Ok(
@@ -175,8 +167,6 @@ pub(crate) struct Shell {
     pub(crate) streams: Vec<Request<LiveOperation>>,
     /// Every live operation that the core emitted, in order.
     pub(crate) live: Vec<LiveOperation>,
-    /// The SDK's last rotation sequence.
-    rotation: u64,
 }
 
 impl Shell {
@@ -185,7 +175,6 @@ impl Shell {
             core: Core::new(),
             streams: Vec::new(),
             live: Vec::new(),
-            rotation: 0,
         }
     }
 
@@ -234,12 +223,11 @@ impl Shell {
     }
 
     /// Start, then restore a session; returns the first read.
-    pub(crate) fn session(&mut self, token: Option<&str>) -> Request<HttpRequest> {
+    pub(crate) fn session(&mut self, token: Option<&str>) -> Request<PortalHttp> {
         http(self.restart(token))
     }
 
-    /// Start again, as the shell does for an identity change that the SDK reports, and
-    /// restore the SDK's session for that start. Returns the restore's effects.
+    /// Restore the new identity and return the board read.
     pub(crate) fn restart(&mut self, token: Option<&str>) -> Vec<Effect> {
         self.event(Event::Start {
             api_url: ORIGIN.into(),
@@ -251,24 +239,13 @@ impl Shell {
             .expect("the start waits for its session");
         self.event(Event::Session {
             start,
-            credentials: token.map(|token| credentials(token, 1_000)),
-        })
-    }
-
-    /// The SDK's next rotation of the current session, to `token`.
-    pub(crate) fn refresh(&mut self, token: &str) -> Vec<Effect> {
-        let session = self.core.view().session.expect("a signed-in session");
-        self.rotation += 1;
-        self.event(Event::CredentialsRefreshed {
-            session,
-            rotation: self.rotation,
-            credentials: credentials(token, 1_000),
+            credential: token.map(str::to_owned),
         })
     }
 
     pub(crate) fn answer(
         &mut self,
-        request: &mut Request<HttpRequest>,
+        request: &mut Request<PortalHttp>,
         result: HttpResult,
     ) -> Vec<Effect> {
         let effects = self.core.resolve(request, result).expect("an HTTP reply");
@@ -302,7 +279,7 @@ impl Shell {
 }
 
 #[track_caller]
-pub(crate) fn http(effects: Vec<Effect>) -> Request<HttpRequest> {
+pub(crate) fn http(effects: Vec<Effect>) -> Request<PortalHttp> {
     effects
         .into_iter()
         .find_map(|effect| match effect {

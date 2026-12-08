@@ -165,7 +165,7 @@ fn trigger(m: &Model) -> Option<Trigger> {
         .flatten();
     Some(Trigger {
         key,
-        credential: m.session.credential(),
+        credential: m.session.identity(),
         selection: m.live.selection.id,
         state,
         revision,
@@ -303,7 +303,7 @@ pub(super) fn received(
         if s.trigger.as_ref().is_none_or(|t| &t.key != key) {
             return Cmd::done();
         }
-        if m.session.credential() != stamp.credential || m.live.selection.id != stamp.selection {
+        if m.session.identity() != stamp.identity || m.live.selection.id != stamp.selection {
             return read(m);
         }
     } else if s.read != Some(stamp) {
