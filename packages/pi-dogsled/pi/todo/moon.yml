@@ -5,8 +5,13 @@ toolchains:
   default: javascript
 dependsOn: [todo-wasm, todo-core]
 tasks:
+  # The type-aware lint reads the generated bindings, and generating them compiles Rust.
+  # So it is not a commit-hook check: drop the inherited precommit tag. CI runs it before a release.
   lint:
     deps: [generate]
+    tags: []
+    options:
+      mergeTags: replace
   test:
     deps: [generate]
   wasm:
