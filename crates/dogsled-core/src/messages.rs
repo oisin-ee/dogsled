@@ -4,6 +4,7 @@ use crate::{
     request_failure::RequestFailure,
 };
 
+#[cfg(test)]
 pub const LINK_SENT: &str = "Check your email for a sign-in link.";
 
 pub(crate) fn error(title: &str, description: &str, recovery: Option<Recovery>) -> ViewError {
@@ -33,6 +34,7 @@ pub(crate) fn error(title: &str, description: &str, recovery: Option<Recovery>) 
     }
 }
 
+#[cfg(test)]
 pub(crate) fn request_error<D, F>(
     failure: RequestFailure<D>,
     at: Region,
@@ -219,6 +221,7 @@ pub(crate) enum LiveEnd {
     Unpublished,
 }
 
+#[cfg(test)]
 pub(crate) fn auth(at: Region, message: String) -> RequestError {
     RequestError::Unavailable {
         view: error(

@@ -17,8 +17,6 @@ tasks:
       - "$ANDROID_SDK_ROOT"
       - "$ANDROID_NDK_HOME"
       - "$ANDROID_API_URL"
-      - "$ANDROID_SUPABASE_URL"
-      - "$SUPABASE_PUBLISHABLE_KEY"
       - "/.config/android/**/*"
     options:
       cache: local
