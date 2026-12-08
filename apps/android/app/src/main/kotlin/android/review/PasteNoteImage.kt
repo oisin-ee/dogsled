@@ -49,11 +49,7 @@ internal fun PasteNoteImage(
                             val stream = context.contentResolver.openInputStream(uri) ?: throw IOException()
                             stream.use { it.readImage() }
                         }
-                    if (bytes == null) {
-                        error = R.string.image_too_large
-                    } else if (allowed) {
-                        upload(bytes)
-                    }
+                    if (allowed) upload(bytes)
                 } catch (_: IOException) {
                     error = R.string.image_read_failed
                 } catch (_: SecurityException) {
@@ -67,14 +63,14 @@ internal fun PasteNoteImage(
     error?.let { InlineFailure(title = stringResource(it)) }
 }
 
+/** Read at most one byte past the core limit, so the core refuses an oversized image in its own words. */
 @OptIn(ExperimentalUnsignedTypes::class)
-private fun InputStream.readImage(): List<UByte>? {
+private fun InputStream.readImage(): List<UByte> {
     val result = ByteArrayOutputStream()
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-    while (true) {
-        val count = read(buffer)
+    while (result.size() <= MAX_IMAGE_BYTES) {
+        val count = read(buffer, 0, minOf(buffer.size, MAX_IMAGE_BYTES + 1 - result.size()))
         if (count < 0) break
-        if (result.size() + count > MAX_IMAGE_BYTES) return null
         result.write(buffer, 0, count)
     }
     return result.toByteArray().asUByteArray().asList()

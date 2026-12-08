@@ -85,7 +85,10 @@ internal fun NoteEditor(
                 TextButton(enabled = Actions.QUOTE in actions, onClick = { act(ReviewIntent.Quote(instance)) }) {
                     Text(stringResource(R.string.quote_note))
                 }
-                ReviewFeedback(review.feedback, dispatchRetry = if (Actions.RETRY in actions) ({ act(ReviewIntent.Retry) }) else null)
+                ReviewFeedback(
+                    review.feedbackMessage,
+                    dispatchRetry = if (Actions.RETRY in actions) ({ act(ReviewIntent.Retry) }) else null,
+                )
                 SubmissionStatus(review.write, dispatch)
             }
         },

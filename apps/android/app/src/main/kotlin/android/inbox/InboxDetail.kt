@@ -65,6 +65,9 @@ internal fun InboxDetail(
             inbox == null || view.selection != agent -> LoadingContent(stringResource(R.string.loading))
             demand is InboxDemand.Question && question != null && (question.id == demand.id || question.form?.question?.id == demand.id) ->
                 QuestionScreen(question, inbox.generation, inbox.attachments, dispatch)
+            // A lead demand opens the pane's pending work in the core's order: its review, its question, then its prompt.
+            demand is InboxDemand.Lead && review != null -> PlanReviewScreen(review, dispatch)
+            demand is InboxDemand.Lead && question != null -> QuestionScreen(question, inbox.generation, inbox.attachments, dispatch)
             demand is InboxDemand.Lead && prompt != null -> PromptScreen(prompt, inbox.generation, dispatch)
             demand is InboxDemand.Review && review != null && review.control.key.id == demand.id -> PlanReviewScreen(review, dispatch)
             listError != null -> Unit

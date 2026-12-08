@@ -24,7 +24,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
 import app.Actions
 import app.Event
-import app.Feedback
 import app.Outcome
 import app.ReviewEvent
 import app.ReviewIntent
@@ -107,7 +106,10 @@ internal fun PlanReviewScreen(
             }
             if (review.editor == null) {
                 item {
-                    ReviewFeedback(review.feedback, dispatchRetry = if (Actions.RETRY in actions) ({ act(ReviewIntent.Retry) }) else null)
+                    ReviewFeedback(
+                        review.feedbackMessage,
+                        dispatchRetry = if (Actions.RETRY in actions) ({ act(ReviewIntent.Retry) }) else null,
+                    )
                 }
                 item { SubmissionStatus(review.write, dispatch) }
             }
@@ -148,17 +150,10 @@ internal fun PlanReviewScreen(
 
 @Composable
 internal fun ReviewFeedback(
-    feedback: Feedback?,
+    message: String?,
     dispatchRetry: (() -> Unit)?,
 ) {
-    if (feedback != null) {
-        val title =
-            when (feedback) {
-                Feedback.REFUSED -> R.string.refused
-                Feedback.UNCONFIRMED -> R.string.not_confirmed
-                Feedback.INVALIDIMAGE -> R.string.invalid_image
-            }
-        InlineFailure(title = stringResource(title))
-    }
+    // The core owns the words for a refused, unconfirmed or invalid change.
+    message?.let { InlineFailure(title = it) }
     if (dispatchRetry != null) TextButton(onClick = dispatchRetry) { Text(stringResource(R.string.retry)) }
 }

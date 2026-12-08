@@ -77,8 +77,6 @@
     <string name="changes_requested">Changes requested</string>
     <string name="no_outcome">No decision recorded</string>
     <string name="waiting_changes">Waiting for changes</string>
-    <string name="refused">Change refused</string>
-    <string name="invalid_image">Invalid image</string>
     <string name="add_note">Add note to selection</string>
     <string name="select_passage">Select a passage to add a note.</string>
     <string name="edit_note">Edit note</string>
@@ -88,6 +86,5 @@
     <string name="quote_note">Quote in message</string>
     <string name="paste_image">Paste image</string>
     <string name="remove_image">Remove image %1$d</string>
-    <string name="image_too_large">Select an image no larger than 10 MiB.</string>
     <string name="image_read_failed">Cannot read the selected image.</string>
 </resources>
