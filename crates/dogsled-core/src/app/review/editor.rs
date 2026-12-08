@@ -232,7 +232,7 @@ pub(super) fn sync_images(model: &mut Model) -> Cmd {
     };
     let key = t.key.clone();
     let host = key.host.as_str();
-    let cred = model.session.credential();
+    let cred = model.session.identity();
     let readable = reads::readable(model, host, t.recorded);
     let mut cmd = Cmd::done();
     let keys: Vec<_> = model.review.images.keys().cloned().collect();

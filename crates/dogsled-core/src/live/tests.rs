@@ -11,8 +11,6 @@ use dogsled_contract::{
 };
 use serde_json::{Value, json};
 
-use crux_http::{HttpError, protocol::HttpResult};
-
 use super::{
     Freshness, LiveConnection, LiveOperation, LiveResult, MAX_UNPROVEN_RECONNECTS, selection::Gap,
 };
@@ -109,26 +107,6 @@ fn without_a_token_nothing_is_written_before_the_first_publication() {
     let open = only_frame(&shell.text(1, portal("serve", 1)), 1);
     assert!(open["address"].is_null());
     assert_eq!(shell.core.view().live.connection, LiveConnection::Connected);
-}
-
-#[test]
-fn a_refresh_authenticates_the_open_socket_and_keeps_the_selection() {
-    let mut shell = Shell::new();
-    shell.admit(Some(TOKEN));
-    shell.event(Event::Select(Some(key("w1"))));
-    shell.opened(1);
-    shell.text(1, portal("serve", 1));
-    let effects = shell.refresh("renewed");
-    assert_eq!(
-        only_frame(&effects, 1),
-        json!({"type": "authenticate", "token": "renewed"})
-    );
-    assert_eq!(closes(&effects), 0, "the socket stays");
-    assert!(reconnects(&effects).is_empty());
-    assert_eq!(shell.opens(), 1);
-    assert!(test_shell::http_requests(&effects) == 0, "no new read");
-    assert_eq!(shell.core.view().selection, Some(key("w1")));
-    assert!(writes(&shell.text(1, portal("serve", 2))).is_empty());
 }
 
 #[test]
@@ -264,61 +242,21 @@ fn a_late_result_of_an_old_socket_changes_nothing() {
 }
 
 #[test]
-fn a_refused_socket_probes_then_signs_in_or_reconnects() {
-    let refused = |shell: &mut Shell, socket: u64, code: Option<u16>| {
-        let auth = only_frame(&shell.opened(socket), socket);
-        assert_eq!(auth["type"], "authenticate");
-        shell.lost(socket, code)
-    };
-
-    // 4401, and the current credential is rejected: sign in, no further connection.
-    let mut shell = Shell::new();
-    shell.admit(Some(TOKEN));
-    let effects = refused(&mut shell, 1, Some(CLOSE_UNAUTHENTICATED));
-    assert!(reconnects(&effects).is_empty(), "the read decides first");
-    let mut read = test_shell::http(effects);
-    assert_eq!(
-        test_shell::header(&read, "Authorization").as_deref(),
-        Some("Bearer owner-session-token")
-    );
-    let effects = shell.answer(&mut read, reply(401, b""));
-    assert_eq!(shell.core.view().entrance, Entrance::SignIn);
-    assert_eq!(closes(&effects), 1);
-    assert!(reconnects(&effects).is_empty());
-
-    // No code, lost after `Authenticate` before any publication: the same read. A 200 counts
-    // only until the next refusal, which probes again.
-    let mut shell = Shell::new();
-    shell.admit(Some(TOKEN));
-    let mut read = test_shell::http(refused(&mut shell, 1, None));
-    let effects = shell.answer(&mut read, board_reply(&board(), "serve", 1));
-    assert_eq!(reconnects(&effects), [1]);
-    let effects = refused(&mut shell, 2, None);
-    assert_eq!(test_shell::http_requests(&effects), 1, "a new probe");
-    assert!(reconnects(&effects).is_empty(), "the probe decides first");
-
-    // An ordinary loss after a publication reads nothing and keeps the session.
-    let mut shell = Shell::new();
-    shell.admit(Some(TOKEN));
-    shell.opened(1);
-    shell.text(1, portal("serve", 1));
-    let effects = shell.lost(1, None);
-    assert_eq!(test_shell::http_requests(&effects), 0);
-    assert_eq!(reconnects(&effects), [1]);
-    assert_eq!(shell.core.view().entrance, Entrance::Portal);
-
-    // 4403: this identity is not an owner.
-    let mut shell = Shell::new();
-    shell.admit(Some(TOKEN));
-    let effects = refused(&mut shell, 1, Some(CLOSE_FORBIDDEN));
-    assert_eq!(closes(&effects), 1, "the stream ends");
-    assert_eq!(test_shell::http_requests(&effects), 0);
-    let view = shell.core.view();
-    assert_eq!(view.entrance, Entrance::Denied);
-    assert!(matches!(
-        view.board,
-        BoardRegion::Failed(RequestError::Denied { .. })
-    ));
+fn an_auth_close_ends_the_current_identity_without_a_probe_or_reconnect() {
+    for (code, entrance) in [
+        (CLOSE_UNAUTHENTICATED, Entrance::PairDevice),
+        (CLOSE_FORBIDDEN, Entrance::Denied),
+    ] {
+        let mut shell = Shell::new();
+        shell.admit(Some(TOKEN));
+        shell.opened(1);
+        shell.text(1, portal("serve", 1));
+        let effects = shell.lost(1, Some(code));
+        assert_eq!(shell.core.view().entrance, entrance);
+        assert_eq!(closes(&effects), 1);
+        assert_eq!(http_requests(&effects), 0);
+        assert!(reconnects(&effects).is_empty());
+    }
 }
 
 /// Drive the app's own reducer on an owned model: `Core` does not lend its model, and the
@@ -506,15 +444,11 @@ fn each_step_writes_once_so_a_fifo_shell_keeps_the_core_order() {
     step(effects, &mut shell);
     let effects = shell.opened(1);
     step(effects, &mut shell);
-    let effects = shell.refresh("second");
-    step(effects, &mut shell);
     let effects = shell.event(Event::Select(Some(key("w2"))));
     step(effects, &mut shell);
     let effects = shell.text(1, portal("serve", 1));
     step(effects, &mut shell);
     let effects = shell.event(Event::Select(Some(key("w3"))));
-    step(effects, &mut shell);
-    let effects = shell.refresh("third");
     step(effects, &mut shell);
     let kinds: Vec<(String, Value)> = sent
         .iter()
@@ -534,10 +468,8 @@ fn each_step_writes_once_so_a_fifo_shell_keeps_the_core_order() {
         kinds,
         [
             ("authenticate".to_owned(), json!(TOKEN)),
-            ("authenticate".to_owned(), json!("second")),
             ("open".to_owned(), json!("w2")),
             ("open".to_owned(), json!("w3")),
-            ("authenticate".to_owned(), json!("third")),
         ]
     );
     let ops = shell
@@ -545,7 +477,7 @@ fn each_step_writes_once_so_a_fifo_shell_keeps_the_core_order() {
         .iter()
         .filter(|op| matches!(op, LiveOperation::Write { .. }))
         .count();
-    assert_eq!(ops, 5, "every write was recorded");
+    assert_eq!(ops, 3, "every write was recorded");
 }
 
 #[test]
@@ -783,10 +715,6 @@ fn a_large_history_is_spliced_in_place_and_the_view_stays_small() {
     assert!(matches!(view.board, BoardRegion::Ready { .. }));
 }
 
-fn bearer(request: &crux_core::Request<crux_http::protocol::HttpRequest>) -> Option<String> {
-    test_shell::header(request, "Authorization")
-}
-
 #[test]
 fn a_live_board_older_than_the_retained_one_keeps_it() {
     let mut shell = Shell::new();
@@ -830,106 +758,6 @@ fn a_live_board_older_than_the_retained_one_keeps_it() {
         Some(8),
         "the live board of the new epoch stays"
     );
-}
-
-#[test]
-fn a_refresh_during_a_probe_replaces_it_and_its_answer_releases_one_reconnect() {
-    for stale in [401, 403] {
-        let mut shell = Shell::new();
-        shell.admit(Some(TOKEN));
-        shell.opened(1);
-        let mut first = http(shell.lost(1, Some(CLOSE_UNAUTHENTICATED)));
-        let effects = shell.refresh("second");
-        assert_eq!(
-            http_requests(&effects),
-            1,
-            "one probe of the new credential"
-        );
-        let mut second = http(effects);
-        assert_eq!(bearer(&second).as_deref(), Some("Bearer second"));
-        let effects = shell.answer(&mut first, reply(stale, b""));
-        assert!(effects.is_empty(), "the old probe's {stale} does nothing");
-        assert_eq!(shell.core.view().entrance, Entrance::Portal);
-        let effects = shell.answer(&mut second, board_reply(&board(), "serve", 1));
-        assert_eq!(reconnects(&effects), [1], "one reconnect");
-        assert_eq!(http_requests(&effects), 0);
-        // The next attempt authenticates with the new credential.
-        let auth = only_frame(&shell.opened(2), 2);
-        assert_eq!(auth["token"], "second");
-    }
-}
-
-#[test]
-fn a_probe_answer_counts_until_the_next_refusal_and_retry_revalidates() {
-    // A 200, then the token expires and the gateway drops the socket without a code: probe.
-    let mut shell = Shell::new();
-    shell.admit(Some(TOKEN));
-    shell.opened(1);
-    let mut probe = http(shell.lost(1, None));
-    let effects = shell.answer(&mut probe, board_reply(&board(), "serve", 1));
-    assert_eq!(reconnects(&effects), [1]);
-    shell.opened(2);
-    let mut probe = http(shell.lost(2, None));
-    shell.answer(&mut probe, reply(401, b""));
-    assert_eq!(shell.core.view().entrance, Entrance::SignIn);
-
-    // 503 and I/O prove nothing: each refusal probes, the reconnects are bounded, and the
-    // retry probes before it opens.
-    let mut shell = Shell::new();
-    shell.admit(Some(TOKEN));
-    for socket in 1..=u64::from(MAX_UNPROVEN_RECONNECTS) {
-        shell.opened(socket);
-        let mut probe = http(shell.lost(socket, Some(CLOSE_UNAUTHENTICATED)));
-        let failure = if socket % 2 == 1 {
-            reply(503, b"")
-        } else {
-            HttpResult::Err(HttpError::Io("reset".into()))
-        };
-        let effects = shell.answer(&mut probe, failure);
-        assert_eq!(reconnects(&effects), [socket], "an unproven reconnect");
-    }
-    let last = u64::from(MAX_UNPROVEN_RECONNECTS) + 1;
-    shell.opened(last);
-    let mut probe = http(shell.lost(last, Some(CLOSE_UNAUTHENTICATED)));
-    let effects = shell.answer(&mut probe, reply(503, b""));
-    assert!(reconnects(&effects).is_empty(), "the bound is spent");
-    assert_eq!(closes(&effects), 1);
-    let LiveConnection::Ended(RequestError::Unavailable { view, .. }) =
-        shell.core.view().live.connection
-    else {
-        panic!("the stream ends");
-    };
-    assert_eq!(view.actions[0].recovery, Recovery::Retry(Region::Live));
-    let mut probe = http(shell.event(Event::Recover(Recovery::Retry(Region::Live))));
-    assert_eq!(
-        bearer(&probe).as_deref(),
-        Some("Bearer owner-session-token")
-    );
-    assert_eq!(shell.opens(), 1, "no stream before the probe answers");
-    assert!(matches!(
-        shell.core.view().live.connection,
-        LiveConnection::Verifying(_)
-    ));
-    shell.answer(&mut probe, board_reply(&board(), "serve", 1));
-    assert_eq!(shell.opens(), 2, "a 200 opens the new stream");
-}
-
-#[test]
-fn an_auth_close_of_a_superseded_credential_probes_the_current_one() {
-    let mut shell = Shell::new();
-    shell.admit(Some(TOKEN));
-    shell.opened(1);
-    shell.text(1, portal("serve", 1));
-    let renewed = only_frame(&shell.refresh("second"), 1);
-    assert_eq!(renewed["token"], "second");
-    // The gateway's 4403 for the first token was in flight.
-    let mut probe = http(shell.lost(1, Some(CLOSE_FORBIDDEN)));
-    assert_eq!(bearer(&probe).as_deref(), Some("Bearer second"));
-    assert_eq!(shell.core.view().entrance, Entrance::Portal);
-    let effects = shell.answer(&mut probe, board_reply(&board(), "serve", 2));
-    assert_eq!(reconnects(&effects), [1]);
-    assert_eq!(shell.core.view().entrance, Entrance::Portal);
-    assert_eq!(only_frame(&shell.opened(2), 2)["token"], "second");
 }
 
 #[test]
@@ -1039,182 +867,6 @@ fn a_rejected_live_board_keeps_the_board_lane_and_its_failed_refresh() {
 }
 
 #[test]
-fn a_refusal_after_an_accepted_probe_probes_again_and_a_new_credential_reopens_the_stream() {
-    // A probe accepts the token; it expires before the next attempt, which is refused.
-    let mut shell = Shell::new();
-    shell.admit(Some(TOKEN));
-    shell.opened(1);
-    let mut probe = http(shell.lost(1, Some(CLOSE_UNAUTHENTICATED)));
-    let effects = shell.answer(&mut probe, board_reply(&board(), "serve", 1));
-    assert_eq!(reconnects(&effects), [1]);
-    shell.opened(2);
-    let effects = shell.lost(2, Some(CLOSE_UNAUTHENTICATED));
-    assert_eq!(
-        http_requests(&effects),
-        1,
-        "the accepted token is probed again"
-    );
-    assert_eq!(closes(&effects), 0);
-    let mut probe = http(effects);
-    shell.answer(&mut probe, reply(401, b""));
-    assert_eq!(shell.core.view().entrance, Entrance::SignIn);
-
-    // The same token is refused for ever: each 200 releases one reconnect inside the budget.
-    let mut shell = Shell::new();
-    shell.admit(Some(TOKEN));
-    for socket in 1..=u64::from(MAX_UNPROVEN_RECONNECTS) {
-        shell.opened(socket);
-        let mut probe = http(shell.lost(socket, Some(CLOSE_UNAUTHENTICATED)));
-        let effects = shell.answer(&mut probe, board_reply(&board(), "serve", 1));
-        assert_eq!(reconnects(&effects), [socket]);
-    }
-    let last = u64::from(MAX_UNPROVEN_RECONNECTS) + 1;
-    shell.opened(last);
-    let mut probe = http(shell.lost(last, Some(CLOSE_UNAUTHENTICATED)));
-    let effects = shell.answer(&mut probe, board_reply(&board(), "serve", 1));
-    assert!(reconnects(&effects).is_empty(), "the budget is spent");
-    assert_eq!(closes(&effects), 1);
-    assert!(matches!(
-        shell.core.view().live.connection,
-        LiveConnection::Ended(_)
-    ));
-    // The SDK renews the token: the stream opens again without a click.
-    shell.refresh("second");
-    assert_eq!(shell.opens(), 2, "a new stream for the new credential");
-    assert_eq!(only_frame(&shell.opened(1), 1)["token"], "second");
-
-    // A stream that the shell stopped stays stopped.
-    let mut shell = Shell::new();
-    shell.admit(Some(TOKEN));
-    shell.opened(1);
-    shell.deliver(LiveResult::Stopped);
-    shell.refresh("second");
-    assert_eq!(shell.opens(), 1, "no new stream");
-}
-
-#[test]
-fn a_new_credential_gets_a_full_budget_and_its_own_probe() {
-    for code in [CLOSE_UNAUTHENTICATED, CLOSE_FORBIDDEN] {
-        let mut shell = Shell::new();
-        shell.admit(Some(TOKEN));
-        // T1 spends its budget on reconnects that never publish.
-        for socket in 1..=u64::from(MAX_UNPROVEN_RECONNECTS) {
-            shell.opened(socket);
-            let mut probe = http(shell.lost(socket, Some(CLOSE_UNAUTHENTICATED)));
-            let effects = shell.answer(&mut probe, reply(503, b""));
-            assert_eq!(reconnects(&effects), [socket]);
-        }
-        // The next attempt opens with T1, and T2 arrives before it publishes.
-        let last = u64::from(MAX_UNPROVEN_RECONNECTS) + 1;
-        shell.opened(last);
-        assert_eq!(
-            only_frame(&shell.refresh("second"), last)["token"],
-            "second"
-        );
-        let effects = shell.lost(last, Some(code));
-        assert_eq!(http_requests(&effects), 1, "{code}: one probe of T2");
-        assert_eq!(closes(&effects), 0, "{code}: no stop before the probe");
-        let mut probe = http(effects);
-        assert_eq!(bearer(&probe).as_deref(), Some("Bearer second"));
-        let effects = shell.answer(&mut probe, board_reply(&board(), "serve", 1));
-        assert_eq!(
-            reconnects(&effects),
-            [last],
-            "{code}: T2's own budget releases a reconnect"
-        );
-        assert_eq!(shell.core.view().entrance, Entrance::Portal);
-    }
-}
-
-#[test]
-fn a_parked_probe_offers_the_board_retry_and_each_shell_bound_has_a_result() {
-    // The restore does not answer in time: the shell reports no session, and the core reads.
-    let mut shell = Shell::new();
-    let mut read = shell.session(None);
-    shell.answer(&mut read, reply(401, b""));
-    assert_eq!(shell.core.view().entrance, Entrance::SignIn);
-
-    // A dial past its bound, and an opened socket that publishes nothing in time: the shell
-    // reports a loss without a code, and the core reconnects.
-    let mut shell = Shell::new();
-    shell.admit(None);
-    assert_eq!(reconnects(&shell.lost(1, None)), [1]);
-    shell.opened(2);
-    assert_eq!(reconnects(&shell.lost(2, None)), [2]);
-
-    // With a token the silent socket is a refusal. Its probe parks the stream, and the view
-    // offers the board retry, which replaces the probe read.
-    let mut shell = Shell::new();
-    shell.admit(Some(TOKEN));
-    shell.opened(1);
-    let mut stuck = http(shell.lost(1, None));
-    let LiveConnection::Verifying(view) = shell.core.view().live.connection else {
-        panic!("the parked stream offers a retry");
-    };
-    assert_eq!(view.actions[0].recovery, Recovery::Retry(Region::Board));
-    let mut retry = http(shell.event(Event::Recover(Recovery::Retry(Region::Board))));
-    assert!(
-        shell
-            .answer(&mut stuck, board_reply(&board(), "serve", 1))
-            .is_empty(),
-        "the replaced read does nothing"
-    );
-    // The shell bounds the new read too.
-    let effects = shell.answer(&mut retry, HttpResult::Err(HttpError::Timeout));
-    assert_eq!(reconnects(&effects), [1], "the parked socket reconnects");
-    assert_eq!(
-        shell.core.view().live.connection,
-        LiveConnection::Reconnecting
-    );
-    let BoardRegion::Ready {
-        refresh: Refresh::Failed(RequestError::Offline { view }),
-        ..
-    } = shell.core.view().board
-    else {
-        panic!("a failed refresh beside the board");
-    };
-    assert_eq!(view.actions[0].recovery, Recovery::Retry(Region::Board));
-}
-
-#[test]
-fn a_rejected_frame_reconnects_at_once_and_the_next_attempt_finds_the_refusal() {
-    // The shell reports one end per socket, from its close event: one probe.
-    let mut shell = Shell::new();
-    shell.admit(Some(TOKEN));
-    shell.opened(1);
-    shell.text(1, portal("serve", 1));
-    let effects = shell.lost(1, Some(CLOSE_UNAUTHENTICATED));
-    assert_eq!(http_requests(&effects), 1);
-    assert!(reconnects(&effects).is_empty());
-    assert!(
-        shell
-            .deliver(LiveResult::InvalidReply { socket: 1 })
-            .is_empty(),
-        "the socket is retired"
-    );
-
-    // The core rejects a frame: it retires the socket and reconnects at once. The gateway's
-    // later 4401 for that socket is ignored.
-    let mut shell = Shell::new();
-    shell.admit(Some(TOKEN));
-    shell.opened(1);
-    shell.text(1, portal("serve", 1));
-    let effects = shell.text(1, "not a frame".into());
-    assert_eq!(reconnects(&effects), [1]);
-    assert_eq!(http_requests(&effects), 0);
-    assert!(
-        shell.lost(1, Some(CLOSE_UNAUTHENTICATED)).is_empty(),
-        "a later close of that socket is ignored"
-    );
-    // The next attempt authenticates with the same token, is refused before its first
-    // publication, and probes.
-    assert_eq!(only_frame(&shell.opened(2), 2)["type"], "authenticate");
-    let effects = shell.lost(2, None);
-    assert_eq!(http_requests(&effects), 1, "the refusal is found again");
-    assert!(reconnects(&effects).is_empty());
-}
-
-#[test]
 fn a_retired_epoch_never_wins_again_after_many_restarts() {
     let mut shell = Shell::new();
     shell.admit(None);
@@ -1257,10 +909,6 @@ fn every_failed_start_of_a_socket_spends_the_budget_and_ends_with_a_retry() {
     ];
     for token in [None, Some(TOKEN)] {
         for (name, opens, failure) in failures {
-            // With a token, a loss after `Authenticate` is a refusal: its probe charges it.
-            if token.is_some() && name == "close code" {
-                continue;
-            }
             let mut shell = Shell::new();
             shell.admit(token);
             for socket in 1..=u64::from(MAX_UNPROVEN_RECONNECTS) {

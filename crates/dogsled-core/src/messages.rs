@@ -108,19 +108,12 @@ where
     common.into()
 }
 
-/// The portal's first read decides the entrance, so a denial names the account, not an item.
+/// The portal's first read decides the entrance, so a denial names the device, not an item.
 /// The `Dogsled` app keeps no server text: every `message` is empty.
 pub(crate) fn board_error(failure: RequestFailure<dogsled_contract::NoError>) -> RequestError {
     match failure {
         RequestFailure::Denied { .. } => denied(),
-        RequestFailure::SignedOut { .. } => RequestError::SignedOut {
-            view: error(
-                "Sign in required",
-                "Sign in to continue.",
-                Some(Recovery::SignIn),
-            ),
-            message: String::new(),
-        },
+        RequestFailure::SignedOut { .. } => pair_device(),
         RequestFailure::Declared(never) => match never {},
         RequestFailure::NotFound
         | RequestFailure::BadInput { .. }
@@ -150,14 +143,22 @@ pub(crate) fn board_error(failure: RequestFailure<dogsled_contract::NoError>) ->
     }
 }
 
-/// This identity may not open the portal: from a 403 reply or a gateway close.
+/// A 401 or 4401 requires a fresh pairing link from the host.
+pub(crate) fn pair_device() -> RequestError {
+    RequestError::SignedOut {
+        view: error(
+            "Pair this device",
+            "Run dogsled pair on the host. Open the link or scan the QR code on this device.",
+            None,
+        ),
+        message: String::new(),
+    }
+}
+
+/// The host refused access to this device.
 pub(crate) fn denied() -> RequestError {
     RequestError::Denied {
-        view: error(
-            "No access",
-            "This account cannot open this portal.",
-            Some(Recovery::SignOut),
-        ),
+        view: error("No access", "This device cannot open this portal.", None),
         message: String::new(),
     }
 }
@@ -180,22 +181,6 @@ pub(crate) fn live_ended(reason: LiveEnd) -> RequestError {
                 Some(Recovery::Retry(Region::Live)),
             ),
         },
-        LiveEnd::Refused => RequestError::Unavailable {
-            view: error(
-                "Live updates were refused",
-                "The service did not accept this session for live updates.",
-                Some(Recovery::Retry(Region::Live)),
-            ),
-            message: String::new(),
-        },
-        LiveEnd::Unverified => RequestError::Unavailable {
-            view: error(
-                "Live updates did not start",
-                "The service could not confirm this session.",
-                Some(Recovery::Retry(Region::Live)),
-            ),
-            message: String::new(),
-        },
         LiveEnd::Unpublished => RequestError::Unavailable {
             view: error(
                 "Live updates did not start",
@@ -205,16 +190,6 @@ pub(crate) fn live_ended(reason: LiveEnd) -> RequestError {
             message: String::new(),
         },
     }
-}
-
-/// A refusal parked the live stream until a board read checks the session. The read may be
-/// slow: `Retry(Board)` replaces it.
-pub(crate) fn verifying() -> ViewError {
-    error(
-        "Checking your session",
-        "Live updates resume after the check.",
-        Some(Recovery::Retry(Region::Board)),
-    )
 }
 
 /// The server published that it cannot observe a lane or a projection: the portal, the
@@ -240,25 +215,8 @@ pub(crate) enum LiveEnd {
     Unsupported,
     /// The shell ended the stream without a `Close`.
     Stopped,
-    /// The reconnects that the probes of one credential generation released did not publish.
-    Refused,
-    /// The probe of `Retry(Live)` got no answer about the credential.
-    Unverified,
-    /// The connections of one credential generation failed before their first publication,
-    /// without a refusal to probe, until the budget was spent.
+    /// The connection attempts failed before the first publication.
     Unpublished,
-}
-
-/// A failed Auth SDK call of the `Dogsled` app. The SDK's text stays out of the view.
-pub(crate) fn auth_failed(at: Region) -> RequestError {
-    RequestError::Unavailable {
-        view: error(
-            "Authentication failed",
-            "Try again.",
-            Some(Recovery::Retry(at)),
-        ),
-        message: String::new(),
-    }
 }
 
 pub(crate) fn auth(at: Region, message: String) -> RequestError {

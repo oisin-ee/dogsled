@@ -1,5 +1,6 @@
 //! Drive the real core with accepted live frames and resolve its actual HTTP effects.
 use super::*;
+use crate::app::PortalHttp;
 use crate::{
     app::{
         MessageDraft,
@@ -8,7 +9,6 @@ use crate::{
     test_shell::{self, Shell, reply},
 };
 use crux_core::Request;
-use crux_http::protocol::HttpRequest;
 use dogsled_contract::{
     agents::Turn,
     live::{ConversationCursor, ConversationUpdate},
@@ -57,7 +57,7 @@ fn edit(s: &mut Shell, text: &str) {
 fn none(e: Vec<Effect>) {
     assert!(requests(e).is_empty(), "no HTTP request")
 }
-fn upload(s: &mut Shell) -> Request<HttpRequest> {
+fn upload(s: &mut Shell) -> Request<PortalHttp> {
     let bytes = b"\x89PNG\r\n\x1a\n";
     let r = one(act(
         s,
@@ -274,7 +274,7 @@ fn failures_restore_only_empty_input_and_a_block_is_not_a_terminal_reply() {
     assert_eq!(c.outbox[0].delivery, Delivery::NotConfirmed);
 }
 #[test]
-fn back_refresh_reconnect_and_late_completions_never_replay_owner_sends() {
+fn back_reconnect_and_late_completions_never_replay_owner_sends() {
     let (mut s, id) = open();
     edit(&mut s, "original");
     let mut sent = one(send(&mut s));
@@ -283,8 +283,7 @@ fn back_refresh_reconnect_and_late_completions_never_replay_owner_sends() {
     let mut late = upload(&mut s);
     let stale = draft(&s);
     none(s.event(AppEvent::Select(None)));
-    none(s.refresh("new token"));
-    none(s.answer(&mut sent, reply(401, b"")));
+    none(s.answer(&mut sent, reply(503, b"")));
     none(s.answer(&mut late, reply(200, br#"{"path":"/store/late.png"}"#)));
     let next = select(&mut s, &target());
     none(s.text(1, agent_event(next, "w1", "native", None)));

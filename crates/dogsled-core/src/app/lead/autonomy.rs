@@ -74,7 +74,7 @@ fn facts(m: &Model, agent: bool) -> Facts {
         cause: None,
         locked: Some("Autonomy unavailable"),
         unsupported: Vec::new(),
-        credential: m.session.credential(),
+        credential: m.session.identity(),
     };
     if !agent {
         if let Some(v) = fleet {

@@ -32,9 +32,6 @@ two-face = { version = "=0.5.2", default-features = false, features = [
   "syntect-fancy",
 ] }
 reqwest = { version = "0.12", default-features = false }
-serde_json.workspace = true
-# Unlike `supabase-auth` 0.10, it sends the sign-out scope where Auth reads it.
-supabase-client-auth = "=0.2.2"
 tracing = "0.1"
 web-sys = { version = "0.3", features = [
   "BinaryType",

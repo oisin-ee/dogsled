@@ -63,7 +63,6 @@ struct Card {
 pub struct Write {
     id: u64,
     identity: u64,
-    credential: u64,
     repo: String,
     index: usize,
 }
@@ -90,10 +89,7 @@ pub(super) fn home(model: &Model) -> bool {
 }
 fn authority(model: &Model) -> bool {
     let lanes = &model.live.publications.lanes;
-    home(model)
-        && !model.session.signing_out()
-        && lanes.portal == Freshness::Current
-        && lanes.board == Freshness::Current
+    home(model) && lanes.portal == Freshness::Current && lanes.board == Freshness::Current
 }
 fn records(model: &Model) -> &[RepositoryDecision] {
     model
@@ -184,7 +180,7 @@ pub(super) fn sync(model: &mut Model) {
                 || op
                     .pending
                     .as_ref()
-                    .is_some_and(|w| w.credential != model.session.credential());
+                    .is_some_and(|w| w.identity != model.session.identity());
         }
     }
     model.team.repository.drops = drops;
@@ -348,7 +344,6 @@ fn issue(model: &mut Model, repo: &str) -> Cmd {
         index: op.confirmed,
         repo: repo.into(),
         identity: model.session.identity(),
-        credential: model.session.credential(),
     };
     op.status = DropStatus::Dropping;
     op.pending = Some(stamp.clone());
@@ -382,7 +377,7 @@ pub(super) fn finished(
         return Cmd::done();
     };
     if let Err(f) = &result
-        && let Some(auth) = session::auth_refusal(&model.session, stamp.credential, f)
+        && let Some(auth) = session::auth_refusal(&model.session, stamp.identity, f)
     {
         return session::refused(model, auth);
     }
@@ -431,8 +426,7 @@ pub(super) fn finished(
             status
         }
     };
-    if op.status != DropStatus::Stopped || op.stop || stamp.credential != model.session.credential()
-    {
+    if op.status != DropStatus::Stopped || op.stop || stamp.identity != model.session.identity() {
         return render();
     }
     if model

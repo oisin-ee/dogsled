@@ -520,8 +520,6 @@ pub(crate) struct Home {
 
 struct Check {
     request: u64,
-    /// The credential generation that the request was sent with.
-    credential: u64,
     state: CheckState,
 }
 

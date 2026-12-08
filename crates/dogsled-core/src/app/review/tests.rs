@@ -1,5 +1,6 @@
 //! Drive the real core and inspect the owner HTTP effects at the shell boundary.
 use super::{Actions, Control, Diff, Event, Feedback, Intent, ReviewView, Status, Tab};
+use crate::app::PortalHttp;
 use crate::{
     app::{
         Effect, Event as AppEvent,
@@ -15,7 +16,7 @@ use crate::{
     test_shell::{self, Shell, reply},
 };
 use crux_core::Request;
-use crux_http::protocol::{HttpRequest, HttpResponse, HttpResult};
+use crux_http::protocol::{HttpResponse, HttpResult};
 use serde_json::{Value, json};
 
 const ID: &str = "plan /é";
@@ -29,7 +30,7 @@ fn list(rows: &[Value]) -> Value {
 fn doc(id: &str, n: u32) -> Value {
     json!({"id":id,"pane":"w1","session":"producer","cwd":"/work","path":"plan.md","revisions":(1..=n).map(|rev|json!({"n":rev,"content":format!("# Plan **{rev}**\nA passage.\nA second line."),"submitted_ms":rev})).collect::<Vec<_>>(),"general":"","annotations":[]})
 }
-fn answer(shell: &mut Shell, mut req: Request<HttpRequest>, value: &Value) -> Vec<Effect> {
+fn answer(shell: &mut Shell, mut req: Request<PortalHttp>, value: &Value) -> Vec<Effect> {
     shell.answer(&mut req, reply(200, &serde_json::to_vec(value).unwrap()))
 }
 fn shown(shell: &Shell) -> ReviewView {
@@ -47,12 +48,12 @@ fn approve() -> Intent {
 fn none(e: Vec<Effect>) {
     assert_eq!(test_shell::http_requests(&e), 0);
 }
-fn get(e: Vec<Effect>, path: &str) -> Request<HttpRequest> {
+fn get(e: Vec<Effect>, path: &str) -> Request<PortalHttp> {
     let r = one(e);
     assert_eq!(summary(&r), ("GET".into(), path.into(), Value::Null));
     r
 }
-fn split(e: Vec<Effect>, path: &str) -> (Request<HttpRequest>, Request<HttpRequest>) {
+fn split(e: Vec<Effect>, path: &str) -> (Request<PortalHttp>, Request<PortalHttp>) {
     let mut rs = requests(e);
     assert_eq!(rs.len(), 2);
     let i = rs
@@ -128,7 +129,7 @@ fn begin(shell: &mut Shell) -> u64 {
     ));
     shown(shell).editor.unwrap().instance
 }
-fn verify(req: &Request<HttpRequest>, method: &str, suffix: &str, body: &Value) {
+fn verify(req: &Request<PortalHttp>, method: &str, suffix: &str, body: &Value) {
     assert_eq!(
         summary(req),
         (method.into(), format!("{PATH}{suffix}"), body.clone())
@@ -294,11 +295,9 @@ fn revision_and_live_session_retire_the_read_editor_and_general_permit() {
         },
     ));
     let publication = inbox(&json!([item("peer", "w1", "review", ID, 2)]));
-    let (mut late_list, mut late) = split(s.text(1, publication), PATH);
+    let (r, fresh) = split(s.text(1, publication), PATH);
     assert_eq!(shown(&s).status, Status::Stale);
     none(act_at(&mut s, old, approve()));
-    let (r, fresh) = split(s.refresh("new credential"), PATH);
-    none(s.answer(&mut late_list, reply(401, b"retired")));
     none(answer(&mut s, r, &list(&[row(ID, 2)])));
     let mut d = doc(ID, 2);
     none(answer(&mut s, fresh, &d));
@@ -306,7 +305,6 @@ fn revision_and_live_session_retire_the_read_editor_and_general_permit() {
     assert_ne!(editor, replacement);
     none(answer(&mut s, upload, &json!({"path":"/store/old.jpg"})));
     assert!(shown(&s).editor.unwrap().note.images.is_empty());
-    none(s.answer(&mut late, reply(401, b"")));
     none(act(&mut s, Intent::Cancel { editor }));
     assert_eq!(shown(&s).editor.unwrap().instance, replacement);
     none(act(
