@@ -1,4 +1,5 @@
-import App
+import enum App.BoardRegion
+import struct App.ViewModel
 import Inject
 import SwiftUI
 
@@ -7,32 +8,40 @@ struct DogsledView: View {
     @ObserveInjection var injection
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if core.failed {
-                    Text("The Dogsled core is unavailable.")
-                } else {
-                    switch core.pair {
-                    case .loading: ProgressView("Loading device pair")
-                    case .configurationFailure: Text("This app has no valid Dogsled server address.")
-                    case .storageFailure:
-                        Section {
-                            Text("Dogsled cannot read or save the pair in the Keychain.")
-                            Button("Retry", action: core.restore)
-                        }
-                    case .missing: pairScreen
-                    case .stored:
-                        if let view = core.view { entrance(view) }
-                    }
-                    if core.pair == .stored || core.pair == .storageFailure {
-                        Section { Button("Forget this device", role: .destructive, action: core.forget) }
-                    }
-                }
+        Group {
+            if !core.failed, core.pair == .stored, let view = core.view, view.entrance == .portal {
+                HomeStack(core: core)
+                    .id(view.identity)
+            } else {
+                NavigationStack { admission.navigationTitle("Dogsled") }
             }
-            .navigationTitle("Dogsled")
         }
         .tint(Color.brandPrimary)
         .enableInjection()
+    }
+
+    private var admission: some View {
+        Form {
+            if core.failed {
+                Text("The Dogsled core is unavailable.")
+            } else {
+                switch core.pair {
+                case .loading: ProgressView("Loading device pair")
+                case .configurationFailure: Text("This app has no valid Dogsled server address.")
+                case .storageFailure:
+                    Section {
+                        Text("Dogsled cannot read or save the pair in the Keychain.")
+                        Button("Retry", action: core.restore)
+                    }
+                case .missing: pairScreen
+                case .stored:
+                    if let view = core.view { entrance(view) }
+                }
+                if core.pair == .stored || core.pair == .storageFailure {
+                    Section { Button("Forget this device", role: .destructive, action: core.forget) }
+                }
+            }
+        }
     }
 
     private var pairScreen: some View {
@@ -48,17 +57,7 @@ struct DogsledView: View {
         case .restoring, .checking: ProgressView("Checking device pair")
         case .pairDevice: pairScreen
         case .denied, .unavailable: board(view.board)
-        case .portal:
-            board(view.board)
-            if case let .ended(error) = view.live.connection {
-                RequestErrorView(error: error, presentation: .inline, recover: recover)
-            } else {
-                switch view.live.board {
-                case let .stale(error), let .unavailable(error):
-                    RequestErrorView(error: error, presentation: .inline, recover: recover)
-                case .waiting, .current: EmptyView()
-                }
-            }
+        case .portal: EmptyView() // The paired navigation owns this entrance.
         }
     }
 
@@ -66,15 +65,13 @@ struct DogsledView: View {
         Section("Board summary") {
             switch region {
             case .loading: ProgressView("Loading board")
-            case let .failed(error): RequestErrorView(error: error, recover: recover)
+            case let .failed(error): RequestErrorView(error: error, recover: core.recover)
             case let .ready(data, refresh):
                 LabeledContent("Hosts", value: data.hosts.formatted())
                 LabeledContent("Repositories", value: data.repositories.formatted())
                 LabeledContent("Rows", value: data.rows.formatted())
-                RefreshNotice(refresh: refresh, recover: recover)
+                RefreshNotice(refresh: refresh, recover: core.recover)
             }
         }
     }
-
-    private func recover(_ action: Recovery) { core.dispatch(.recover(action)) }
 }

@@ -1,4 +1,10 @@
-import App
+import enum App.Freshness
+import enum App.Recovery
+import enum App.Refresh
+import enum App.RequestError
+import enum App.ThreadError
+import struct App.LiveView
+import struct App.ViewError
 import SwiftUI
 
 /// A failed read without usable content. The core supplies copy and actions.
@@ -75,7 +81,32 @@ extension RequestError {
             return view
         }
     }
+}
 
+extension ThreadError {
+    var viewError: ViewError {
+        switch self {
+        case let .common(error): error.viewError
+        case let .blockedNonReply(view), let .notSent(view): view
+        }
+    }
+}
+
+extension LiveView {
+    /// A stopped stream owns recovery for all its lanes. Otherwise show the relevant lane failure.
+    func failure(in lanes: Freshness...) -> RequestError? {
+        if case let .ended(error) = connection { return error }
+        return portal.failure ?? lanes.lazy.compactMap(\.failure).first
+    }
+}
+
+private extension Freshness {
+    var failure: RequestError? {
+        switch self {
+        case let .stale(error), let .unavailable(error): error
+        case .waiting, .current: nil
+        }
+    }
 }
 
 struct RefreshNotice: View {
