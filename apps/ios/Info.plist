@@ -11,13 +11,18 @@
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>UILaunchScreen</key><dict/>
     <key>AppAPIURL</key><string>$(APP_API_URL)</string>
-    <key>AppAuthURL</key><string>$(APP_AUTH_URL)</string>
-    <key>AppPublishableKey</key><string>$(SUPABASE_PUBLISHABLE_KEY)</string>
-    <key>CFBundleURLTypes</key><array><dict>
-        <key>CFBundleURLSchemes</key><array><string>dogsled</string></array>
-    </dict></array>
+    <key>NSCameraUsageDescription</key><string>Scan the Dogsled pairing code for this device.</string>
 #if DEBUG
     <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+#else
+    <key>NSAppTransportSecurity</key><dict>
+        <key>NSExceptionDomains</key><dict>
+            <key>DOGSLED_API_IPV4</key><dict>
+                <key>NSExceptionAllowsInsecureHTTPLoads</key><true/>
+                <key>NSIncludesSubdomains</key><false/>
+            </dict>
+        </dict>
+    </dict>
 #endif
 </dict>
 </plist>

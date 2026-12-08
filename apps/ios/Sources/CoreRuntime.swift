@@ -1,108 +1,126 @@
+import App
+import DogsledCore
 import Foundation
 import Observation
-import Supabase
-import DogsledCore
-import App
 
-/// The core owns policy. This main-actor adapter executes platform effects.
-@MainActor
-@Observable
-final class CoreRuntime {
-    private(set) var view: ViewModel
-    private(set) var failure: String?
-    @ObservationIgnored private let ffi: CoreFfi
-    @ObservationIgnored private let auth: AuthClient
-    @ObservationIgnored private let apiURL: String
-    @ObservationIgnored private let http = URLSession(configuration: .ephemeral)
+enum LocalPair { case loading, missing, stored, storageFailure, configurationFailure }
+
+/// The core owns admission and recovery. No address, credential, payload or bridge error enters diagnostics.
+@MainActor @Observable final class CoreRuntime {
+    private(set) var view: ViewModel?
+    private(set) var pair = LocalPair.loading
+    private(set) var failed = false
+    private let ffi = CoreFfi()
+    private let origin = DirectOrigin(Bundle.main.object(forInfoDictionaryKey: "AppAPIURL") as? String)
+    private let store = PairStore()
+    private let http = HttpTransport()
     @ObservationIgnored private var pending: [UInt32: Task<Void, Never>] = [:]
-
-    init(auth: AuthClient, apiURL: String) throws {
-        self.auth = auth
-        self.apiURL = apiURL
-        ffi = CoreFfi()
-        view = try ViewModel.bincodeDeserialize(input: Array(ffi.view()))
-        dispatch(.start(apiUrl: apiURL))
+    @ObservationIgnored private var storage: Task<Void, Never>?
+    @ObservationIgnored private lazy var live = LiveTransport(origin: origin) { [weak self] id, result in
+        self?.clock()
+        self?.resolveLive(id, result)
     }
 
-    static func live() -> CoreRuntime {
-        func setting(_ key: String) -> String {
-            guard let value = Bundle.main.object(forInfoDictionaryKey: key) as? String, !value.isEmpty else {
-                preconditionFailure("Missing build setting: \(key)")
+    init() { restore() }
+
+    func restore() { begin { try await $0.restore($1) } }
+
+    func accept(_ link: String) -> Bool {
+        guard origin?.credential(in: link) != nil, storage == nil, !failed else { return false }
+        begin { try await $0.save(link, origin: $1) }
+        return true
+    }
+
+    func forget() {
+        begin { store, _ in
+            try await store.forget()
+            return nil
+        }
+    }
+
+    private func begin(_ read: @escaping (PairStore, DirectOrigin) async throws -> String?) {
+        guard let origin else { pair = .configurationFailure; return }
+        guard storage == nil, !failed else { return }
+        pair = .loading
+        dispatch(.start(apiUrl: origin.apiURL))
+        guard let start = view?.restore else { return }
+        storage = Task {
+            defer { storage = nil }
+            let credential: String?
+            let state: LocalPair
+            do {
+                credential = try await read(store, origin)
+                state = credential == nil ? .missing : .stored
+            } catch {
+                credential = nil
+                state = .storageFailure
             }
-            return value
-        }
-        guard let url = URL(string: setting("AppAuthURL")) else { preconditionFailure("Invalid Auth URL") }
-        let supabase = SupabaseClient(supabaseURL: url, supabaseKey: setting("AppPublishableKey"))
-        do { return try CoreRuntime(auth: supabase.auth, apiURL: setting("AppAPIURL")) }
-        catch { preconditionFailure("Core initialization failed: \(error)") }
-    }
-
-    func observeSession() async {
-        for await (_, session) in auth.authStateChanges {
-            guard !Task.isCancelled else { return }
-            dispatch(.session(token: session?.accessToken, apiUrl: apiURL))
+            guard view?.restore == start, !failed else { return }
+            pair = state
+            dispatch(.session(start: start, credential: credential))
         }
     }
 
-    func receiveCallback(_ url: URL) async {
-        do { _ = try await auth.session(from: url) }
-        catch { failure = "Sign-in callback failed: \(error.localizedDescription)" }
+    func resume() {
+        clock()
+        live.checkDeadline()
     }
 
-    func dispatch(_ event: Event) {
-        process { try ffi.update(data: Data(event.bincodeSerialize())) }
+    private func clock() { dispatch(.home(.clock(nowMs: UInt64(Date.now.timeIntervalSince1970 * 1000)))) }
+
+    func dispatch(_ event: Event) { process { try ffi.update(data: Data(event.bincodeSerialize())) } }
+
+    private func resolveLive(_ id: UInt32, _ result: LiveResult) {
+        process { try ffi.resolve(id: id, data: Data(result.bincodeSerialize())) }
+    }
+
+    private func resolveHttp(_ id: UInt32, _ result: HttpResult) {
+        process { try ffi.resolve(id: id, data: Data(result.bincodeSerialize())) }
     }
 
     private func process(_ call: () throws -> Data) {
+        guard !failed else { return }
         do {
-            for request in try Requests.bincodeDeserialize(input: Array(call())).value {
+            let requests = try Requests.bincodeDeserialize(input: Array(call())).value
+            if requests.contains(where: { if case .render = $0.effect { return true }; return false }) {
+                let next = try ViewModel.bincodeDeserialize(input: Array(ffi.view()))
+                if view?.identity != next.identity { retire() }
+                view = next
+            }
+            for request in requests {
                 switch request.effect {
-                case .render:
-                    view = try ViewModel.bincodeDeserialize(input: Array(ffi.view()))
-                case let .auth(operation):
-                    answer(request.id) { try await self.performAuth(operation).bincodeSerialize() }
-                case let .http(operation):
-                    answer(request.id) { try await self.send(operation).bincodeSerialize() }
+                case .render: break
+                case let .http(operation): send(operation.value, id: request.id)
+                case let .live(operation):
+                    if let ack = live.perform(operation, effect: request.id) { resolveLive(request.id, ack) }
                 }
             }
-        } catch { failure = "Core bridge failed: \(error.localizedDescription)" }
-    }
-
-    private func answer(_ id: UInt32, _ work: @escaping @MainActor () async throws -> [UInt8]) {
-        pending[id] = Task {
-            defer { pending[id] = nil }
-            do {
-                let bytes = try await work()
-                guard !Task.isCancelled else { return }
-                process { try ffi.resolve(id: id, data: Data(bytes)) }
-            } catch { failure = "Core response failed: \(error.localizedDescription)" }
+        } catch {
+            failed = true
+            retire()
         }
     }
 
-    private func performAuth(_ operation: AuthOperation) async -> AuthResult {
-        do {
-            switch operation {
-            case let .sendMagicLink(email):
-                try await auth.signInWithOTP(email: email, redirectTo: URL(string: "dogsled://auth/callback"))
-            case .signOut:
-                try await auth.signOut(scope: .local)
-            }
-            return .ok
-        } catch { return .err(error.localizedDescription) }
+    private func send(_ request: HttpRequest, id: UInt32) {
+        guard let origin else { return }
+        let identity = view?.identity
+        pending[id] = Task {
+            guard !Task.isCancelled else { return }
+            let result = await http.send(request, origin: origin)
+            guard !Task.isCancelled, view?.identity == identity else { return }
+            pending[id] = nil
+            resolveHttp(id, result)
+        }
     }
 
-    private func send(_ request: HttpRequest) async -> HttpResult {
-        guard let url = URL(string: request.url) else { return .err(.url("Invalid HTTP URL")) }
-        var outgoing = URLRequest(url: url)
-        outgoing.httpMethod = request.method
-        for header in request.headers { outgoing.addValue(header.value, forHTTPHeaderField: header.name) }
-        if !request.body.isEmpty { outgoing.httpBody = Data(request.body) }
-        do {
-            let (data, response) = try await http.data(for: outgoing)
-            guard let response = response as? HTTPURLResponse else { return .err(.io("Not an HTTP response")) }
-            let headers = response.allHeaderFields.map { HttpHeader(name: String(describing: $0.key), value: String(describing: $0.value)) }
-            return .ok(HttpResponse(status: UInt16(clamping: response.statusCode), headers: headers, body: Array(data)))
-        } catch let error as URLError where error.code == .timedOut { return .err(.timeout) }
-        catch { return .err(.io(error.localizedDescription)) }
+    private func retire() {
+        live.retire()
+        let old = pending
+        pending.removeAll()
+        for (id, task) in old {
+            task.cancel()
+            // Release the one-shot handle after this render, without delivering a late response.
+            Task { resolveHttp(id, .err(.io("Aborted."))) }
+        }
     }
 }
