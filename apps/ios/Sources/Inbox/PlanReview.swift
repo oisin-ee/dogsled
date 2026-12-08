@@ -1,6 +1,5 @@
 import enum App.Actions
 import enum App.Diff
-import enum App.Feedback
 import enum App.Outcome
 import enum App.ReviewIntent
 import struct App.ReviewView
@@ -48,9 +47,8 @@ extension InboxDetailScreen {
             Text(verbatim: source).textSelection(.enabled)
         }
         submission(review.write, pending: "Saving…")
-        if let feedback = review.feedback {
-            // Native bindings carry the feedback case, not the Rust message() method.
-            InlineErrorView(title: feedback.label) { EmptyView() }
+        if let message = review.feedbackMessage {
+            InlineErrorView(title: message) { EmptyView() }
         }
         if review.actions.contains(.retry) {
             Button("Try again") { act(.retry, in: review, requiring: .retry) }
@@ -109,16 +107,6 @@ extension InboxDetailScreen {
                         .font(.system(.body, design: .monospaced)).textSelection(.enabled)
                 }
             }
-        }
-    }
-}
-
-private extension Feedback {
-    var label: String {
-        switch self {
-        case .refused: "Refused"
-        case .unconfirmed: "Not confirmed"
-        case .invalidImage: "Invalid image"
         }
     }
 }
