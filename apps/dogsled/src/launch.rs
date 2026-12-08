@@ -1375,7 +1375,7 @@ fn remove_family(ledger: &Ledger, id: &str) -> Result<bool> {
 }
 
 /// Refuse the whole directory before removing anything if it contains unexpected entries.
-fn remove_files(ledger: &Ledger, id: &str) -> Result<bool> {
+pub(crate) fn remove_files(ledger: &Ledger, id: &str) -> Result<bool> {
     let files = crate::launch_files::path(ledger, id);
     match std::fs::symlink_metadata(&files) {
         Ok(metadata) if metadata.is_dir() => (),

@@ -131,6 +131,18 @@ impl StatusDeclared for endpoints::LeadStartError {
     fn from_status(status: u16) -> Option<Self> {
         (status == 409).then_some(Self::LeadKeyConflict(endpoints::LeadKeyConflict {}))
     }
+    fn classify(status: u16, body: Option<&[u8]>) -> Option<Self> {
+        if status != 503 {
+            return Self::from_status(status);
+        }
+        let body = body.filter(|b| b.len() <= 4096)?;
+        match dogsled_contract::Failure::<Self>::decode(status, Some(body)) {
+            Ok(dogsled_contract::Failure::Declared(refusal @ Self::LeadNotAccepted(_))) => {
+                Some(refusal)
+            }
+            _ => None,
+        }
+    }
 }
 impl StatusDeclared for endpoints::RecordedDropError {
     fn from_status(status: u16) -> Option<Self> {

@@ -57,7 +57,6 @@ struct Batch {
     files: VecDeque<FileData>,
     reading: bool,
     awaiting: Option<(FileData, Option<u64>)>,
-    host: Option<String>,
 }
 impl Batch {
     fn busy(&self) -> bool {
@@ -79,11 +78,10 @@ fn use_images(screen: Screen, identity: u64) -> Images {
         if files.is_empty() || batch.peek().busy() {
             return;
         }
-        if let Some(c) = composer.peek().as_ref().filter(|c| c.can_attach) {
+        if composer.peek().as_ref().is_some_and(|c| c.can_attach) {
             error.set(None);
             batch.set(Batch {
                 files: files.into(),
-                host: c.location.clone(),
                 ..Default::default()
             });
         }
@@ -105,7 +103,7 @@ fn use_images(screen: Screen, identity: u64) -> Images {
         if !batch.read().busy() || c.uploading || batch.peek().reading {
             return;
         }
-        if batch.peek().host != c.location || !c.can_attach {
+        if !c.can_attach {
             batch.set(Batch::default());
             return;
         }
@@ -143,7 +141,7 @@ fn use_images(screen: Screen, identity: u64) -> Images {
                 let current = composer
                     .peek()
                     .as_ref()
-                    .filter(|c| c.can_attach && c.location == batch.peek().host)
+                    .filter(|c| c.can_attach && *screen.lead.identity.peek() == Some(identity))
                     .map(|c| (c.revision, c.images.last().map(|i| i.id)));
                 let Some((revision, previous)) = current else {
                     batch.set(Batch::default());
@@ -257,13 +255,13 @@ fn LaunchForm(identity: u64, c: Composer, focus: bool, phone: bool) -> Element {
             div { class: "composer-toolbar",
                 Repository { selected: c.repository.clone(), query: c.repository_query, choices: c.repositories, edit }
                 ModelPicker { id: "launch-model-list", side: ContentSide::Bottom, picker: c.picker, busy: false, default_model, browse: move |w| edit(DraftIntent::BrowseModels(w)), change: move |s| edit(DraftIntent::Select(s)) }
-                CompactSelect::<Option<String>> { label: "Location", display: c.location.clone().unwrap_or_else(|| "Auto".into()), selected, disabled: c.location_locked || files.busy,
+                CompactSelect::<Option<String>> { label: "Location", display: c.location.clone().unwrap_or_else(|| "Auto".into()), selected, disabled: false,
                     on_change: move |value| edit(DraftIntent::Location(value)),
                     SelectOption::<Option<String>> { index: 0usize, value: None, text_value: "Auto", "Auto · most room" }
                     for (i,h) in c.locations.iter().enumerate() { SelectOption::<Option<String>> { key: "{h.label}", index: i+1, value: Some(h.label.clone()), text_value: h.label.clone(), disabled: !h.reachable, "{h.label}" if !h.reachable { " · offline" } } }
                 }
                 div { class: "composer-actions",
-                    Button { class: "icon-button attach-button", variant: ButtonVariant::Ghost, r#type: "button", aria_label: "Attach images", title: if c.location.is_none() { "Select a Location before attaching images" } else { "Attach images" }, disabled: !attach,
+                    Button { class: "icon-button attach-button", variant: ButtonVariant::Ghost, r#type: "button", aria_label: "Attach images", title: "Attach images", disabled: !attach,
                         onclick: move |_| { document::eval("document.getElementById('launch-images')?.click()"); }, Paperclip { size: 16, "aria-hidden": "true" } }
                     Button { class: "icon-button send-button", r#type: "button", aria_label: "Send message", title: "Send message", tabindex: "-1", disabled: !can_send, onclick: move |_| send(), ArrowUp { size: 16, "aria-hidden": "true" } }
                 }
@@ -287,8 +285,6 @@ fn LaunchForm(identity: u64, c: Composer, focus: bool, phone: bool) -> Element {
                 if let Some((busy,total)) = load { p { class: "fact-note", "{busy} of {total} cores busy" } }
             }
         } }
-        if c.location_locked { p { class: "fact-note", "Location is locked while uploading or holding images." } }
-        else if c.location.is_none() { p { class: "fact-note", "To attach images, choose a Location." } }
         if !phone && let Some(slug) = c.repository.filter(|_| !c.running.is_empty()) {
             section { class: "new-lead-running", aria_label: "Already running", h2 { "Already running in {slug.rsplit('/').next().unwrap_or(&slug)}" }
                 ul { for row in c.running { li { span { class: "agent-dot", "data-status": if matches!(row.state.as_str(),"running"|"working") { "running" } else { "muted" }, aria_hidden: "true" } span { class: "running-title", "{row.title}" } span { class: "running-state", "{row.state}" } code { "{row.host}" } } } }

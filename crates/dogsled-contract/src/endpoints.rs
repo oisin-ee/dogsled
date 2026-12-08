@@ -158,6 +158,37 @@ crate::endpoint!(
     NoError
 );
 
+/// A server-issued name for an image stored at the portal origin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DraftAttachmentPath {
+    pub name: String,
+}
+
+crate::endpoint!(
+    /// Stage one image without choosing an execution host. Returns its name for preview or Send.
+    StageLeadAttachment,
+    Post,
+    "/api/lead-attachments",
+    (),
+    (),
+    Vec<u8>,
+    DraftAttachmentPath,
+    NoError
+);
+
+crate::endpoint!(
+    /// Read a staged image at the origin. Like `GetHostAttachment`, the body is raw bytes.
+    GetDraftAttachment,
+    Get,
+    "/api/attachments/{name}",
+    DraftAttachmentPath,
+    (),
+    (),
+    Attachment,
+    NoError
+);
+
 crate::endpoint!(
     UploadHostAttachment,
     Post,
@@ -381,7 +412,18 @@ impl Default for LeadKeyConflict {
         Self::new()
     }
 }
-crate::endpoint_errors!(LeadStartError { LeadKeyConflict });
+// Only the accepting service can confirm it refused the request before recording it.
+// A generic 503, including one from a gateway, cannot establish this.
+crate::error_body!(LeadNotAccepted, status: 503, {});
+impl Default for LeadNotAccepted {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+crate::endpoint_errors!(LeadStartError {
+    LeadKeyConflict,
+    LeadNotAccepted
+});
 crate::error_body!(BranchDropRefused, status: 409, {});
 impl Default for BranchDropRefused {
     fn default() -> Self {

@@ -73,6 +73,7 @@ pub const OWNER_ROUTES: &[(Verb, &str)] = &[
     (Verb::Get, "/api/metrics"),
     // agents.rs, branches.rs, autonomy.rs, hosts.rs: owner commands.
     (Verb::Post, "/api/leads"),
+    (Verb::Post, "/api/lead-attachments"),
     (Verb::Post, "/api/branches/drop"),
     (Verb::Post, "/api/autonomy/fleet"),
     (Verb::Post, "/api/hosts/{host}/retry"),
