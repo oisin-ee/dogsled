@@ -212,13 +212,15 @@ It carries four changes of this plan: #648 (admission locks only actionable clos
 |---|---|---|---|
 | A remote job's end reaches its owner | Median 327 s from end to delivery (8 jobs); the note said `closed` | 7.7 s to the inbox record and 1.8 s more to delivery (one job); 13.5 s and 13.2 s to the record (two jobs) | Works. Three samples; each time includes the clock difference between two hosts |
 | The notice text | No exit status, request ID, or output | `Job <id> (sh) on netcup ended: exit 7 after 1s.`, the last five of six lines marked as untrusted, and the `dogsled read` command | Works on netcup and momokaya-2 |
-| A local job's end | Median 117 s from end to acknowledgement (33 jobs) | Not measured: the Mac was under its disk floor and admitted no job | **Open** |
+| A local job's end | Median 117 s from end to acknowledgement (33 jobs); 10.4 s of that to the watchdog event | 7.5 s from the saved end to the inbox record, on one clock (one job on the Mac, 8 December 08:31 UTC). Delivery followed 14.2 s later, when the owner's running tool call returned | Works. One sample |
 | Netcup admission, gap between recorded completions | 36.3 s and 49.6 s (two passes) | Median 17.5 s, 10.9 to 26.6 s (14 completions in 240 s) | Better. The load was lower in this sample (13 to 21, against 45 in the afternoon) |
 | Other lanes on netcup | Not measured | Watchdog 10.4 s, inbox 10.2 s, children 11.0 s, handoff 12.0 s, quota 10.0 s median; retention 83.2 s | The interval is 10 s. Retention runs about 80 s for one pass |
 
 The first notice arrived while both services were restarting. The job's own `dogsled send` had failed with `observation unavailable` 7 seconds into netcup's restart; the notice still carried its exit status and output.
 
-Not measured yet: the time from a job's end to the watchdog event apart from the clock difference, the delivery time to a working owner, and the admission worker's own run time on 0.49.0.
+Not measured yet: the delivery time to an idle owner, and the admission worker's own run time on 0.49.0.
+
+That local job waited 14.5 hours in the queue (52,268 s) before the Mac admitted it, because the Mac stayed under its disk floor overnight. On 8 December at 08:32 UTC the Mac and netcup each had 19% free.
 
 ### Test defects found during acceptance
 
