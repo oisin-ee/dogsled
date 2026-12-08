@@ -1,0 +1,3 @@
+# The momokaya template crate uses Clippy's default limits, as in the template.
+# Clippy uses the first clippy.toml above a crate, so without this file the
+# Dogsled limits of crates/clippy.toml would apply here.

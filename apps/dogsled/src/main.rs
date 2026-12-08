@@ -1,6 +1,7 @@
 //! Host status, local service, and capacity reservations for Herdr agents.
 
 mod activity;
+mod address;
 mod admissions;
 mod autonomy;
 mod backoff;
@@ -21,6 +22,7 @@ mod done;
 mod drop;
 mod error;
 mod facts;
+mod fd_budget;
 mod gate;
 mod git_status;
 mod herdr_socket;
@@ -33,6 +35,7 @@ mod items;
 mod job_store;
 mod jobs;
 mod launch;
+mod launch_files;
 mod launch_store;
 mod lead_history;
 mod lead_receipts;
@@ -49,6 +52,7 @@ mod mcp;
 mod metrics;
 mod node;
 mod observation;
+mod pairing;
 mod plan;
 mod preparation_retirement;
 mod preparation_store;
@@ -217,7 +221,7 @@ fn done_command(ledger: &Ledger, shell: &System, json: bool) -> Result<()> {
 }
 
 /// The `--questions` form: JSON text, or the path of a JSON file.
-fn questions_arg(value: &str) -> Result<portal_types::questions::QuestionSet> {
+fn questions_arg(value: &str) -> Result<dogsled_contract::questions::QuestionSet> {
     let text = if value.trim_start().starts_with('{') {
         value.to_owned()
     } else {
@@ -279,7 +283,7 @@ fn autonomy_command(
             question,
             alternatives,
         } => {
-            use portal_types::autonomy::{DecideBody, DecisionSource};
+            use dogsled_contract::autonomy::{DecideBody, DecisionSource};
             let body = DecideBody {
                 title,
                 decision,
@@ -312,7 +316,7 @@ fn autonomy_command(
     }
 }
 
-fn decision_block(view: &portal_types::autonomy::DecisionView) -> String {
+fn decision_block(view: &dogsled_contract::autonomy::DecisionView) -> String {
     let mut lines = vec![
         format!("{} ({}, {})", view.title, view.pane, view.id),
         format!("Decision: {}", view.decision),
@@ -397,12 +401,16 @@ fn run(cli: Cli, budget: budget::Budget) -> Result<ExitCode> {
         Command::Inbox(cmd) => inbox_command(cmd, &ledger, &shell, cli.json)?,
         Command::Sidebar { owner } => sidebar::command(shell, &ledger, &policy, &home, owner)?,
         Command::Web { port } => web::serve(&ledger, &policy, &home, port, &config_path)?,
+        Command::Pair { name, list, revoke } => {
+            pairing::command(&shell, &ledger, &policy.web, &name, list, revoke.as_deref())?;
+        }
         Command::Update { check } => update_command(&shell, &policy, &ledger, check, cli.json)?,
         command @ (Command::Interview { .. } | Command::Review { .. }) => {
             return web::oneshot::command(&shell, &ledger, command);
         }
         Command::Unit(command) => return unit_request::run(&fleet, command),
-        Command::Mcp => mcp::serve(policy, ledger, home, config_path)?,
+        Command::Mcp { worker: true } => mcp::serve(policy, ledger, home, config_path)?,
+        Command::Mcp { worker: false } => mcp::supervise()?,
 
         Command::Transfer(command) => transfer_command(&fleet, command, cli.json)?,
         Command::Drop { id, host } => {
@@ -459,15 +467,23 @@ fn lead_command(
     })
 }
 
-/// The peer side of a transfer: the envelope arrives on stdin, and the reply is one JSON value.
-fn host_transfer_put(node: &Node<'_>) -> Result<()> {
+/// Both kinds of file delivery take an envelope on stdin and return one JSON reply.
+fn host_file_put(node: &Node<'_>, command: HostCommand) -> Result<()> {
     let mut input = Vec::new();
     std::io::Read::read_to_end(&mut std::io::stdin().lock(), &mut input)?;
-    print(
-        true,
-        &transfer::peer::receive(node.shell, node.ledger, &input),
-        String::new,
-    )
+    match command {
+        HostCommand::TransferPut { launch, .. } => print(
+            true,
+            &transfer::peer::receive(node.shell, node.ledger, &input, launch.as_deref()),
+            String::new,
+        ),
+        HostCommand::LaunchFilesPut { request, .. } => print(
+            true,
+            &launch_files::receive(node.ledger, &request, &input)?,
+            String::new,
+        ),
+        _ => Err(Error::Invalid("not a file delivery command".into())),
+    }
 }
 
 fn host_lead(node: &Node<'_>, config_path: &std::path::Path) -> Result<()> {
@@ -486,7 +502,7 @@ fn host_lead(node: &Node<'_>, config_path: &std::path::Path) -> Result<()> {
 fn repo_command(client: &observation::ipc::Client, json: bool) -> Result<()> {
     let published = client.current(&observation::ipc::Select::views(["repos"]))?;
     observation::read::report(&published, None);
-    let list: portal_types::agents::RepoList = observation::read::view(&published, "repos")?;
+    let list: dogsled_contract::agents::RepoList = observation::read::view(&published, "repos")?;
     print(json, &list, || repos::render(&list))
 }
 
@@ -1743,6 +1759,9 @@ fn route_host(
             &drop::drop_recorded(fleet, &item, &branch)?,
             String::new,
         )?,
+        cmd @ (HostCommand::LaunchFilesPut { .. } | HostCommand::TransferPut { .. }) => {
+            host_file_put(&node, cmd)?;
+        }
         cmd => return host(cmd, &node),
     }
     Ok(ExitCode::SUCCESS)
@@ -1750,14 +1769,13 @@ fn route_host(
 
 fn host(cmd: HostCommand, node: &Node<'_>) -> Result<ExitCode> {
     match cmd {
-        HostCommand::TransferPut { .. } => host_transfer_put(node)?,
         HostCommand::Lead { .. }
         | HostCommand::DropRecorded { .. }
         | HostCommand::AgentDetail { .. }
+        | HostCommand::TransferPut { .. }
+        | HostCommand::LaunchFilesPut { .. }
         | HostCommand::Channel => {
-            return Err(Error::Invalid(
-                "this host command is dispatched before host routing".into(),
-            ));
+            return Err(Error::Invalid("host routing is required".into()));
         }
         HostCommand::InboxPut { .. } | HostCommand::InboxState { .. } => {
             inbox::host(node.ledger, node.shell, cmd)?;

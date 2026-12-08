@@ -1,0 +1,22 @@
+$schema: https://moonrepo.dev/schemas/project.json
+language: typescript
+tags: [javascript]
+toolchains:
+  default: system
+tasks:
+  # Every consumer reads `generated/`: the web and site styles, Android, and
+  # iOS. Style Dictionary 5 has no themes, so the dark theme is a second build
+  # (https://github.com/style-dictionary/style-dictionary/issues/1590).
+  tokens:
+    script: pnpm exec style-dictionary build --config style-dictionary.config.ts && pnpm exec style-dictionary build --config style-dictionary.dark.config.ts
+    deps: [workspace:install]
+    inputs: ["tokens/**/*", "style-dictionary*.ts", package.json]
+    outputs: [generated]
+  test:
+    command: pnpm exec vitest run
+    deps: [tokens]
+    inputs: ["*.test.ts", package.json]
+  check:
+    command: pnpm exec tsc --noEmit
+    deps: [workspace:install]
+    inputs: ["*.ts", package.json, tsconfig.json]

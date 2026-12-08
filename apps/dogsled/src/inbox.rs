@@ -24,6 +24,10 @@ pub const MAX_TEXT: usize = 64 * 1024;
 const MAX_ATTEMPTS: u32 = 8;
 /// Delivered and failed records stay this long, so their senders can read the outcome.
 const KEEP_MS: u64 = 24 * 60 * 60 * 1000;
+/// The file in the host's state directory that readers watch. A commit that makes a record
+/// pending rewrites it. Other writes to the host database leave it alone, so readers do not
+/// claim again for every write the service makes.
+pub const SIGNAL: &str = "inbox.signal";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -264,15 +268,38 @@ fn update<T>(
     change: impl FnOnce(&mut Vec<Record>) -> Result<T>,
 ) -> Result<T> {
     validate_terminal(terminal)?;
-    crate::store::write(ledger, |tx| {
+    let (result, pending) = crate::store::write(ledger, |tx| {
         let before = records_store::records(tx, terminal)?;
         let mut all = before.clone();
         let result = change(&mut all)?;
         if all != before {
             records_store::put_records(tx, terminal, &all)?;
         }
-        Ok(result)
-    })
+        let pending = all.iter().any(|record| {
+            record.state == State::Pending
+                && !before
+                    .iter()
+                    .any(|old| old.id == record.id && old.state == State::Pending)
+        });
+        Ok((result, pending))
+    })?;
+    if pending {
+        signal(ledger);
+    }
+    Ok(result)
+}
+
+/// Wake this host's inbox readers after a commit that made a record pending. A reader that
+/// misses the signal still claims on its periodic refresh, so a failed write only delays
+/// delivery; the committed record stays.
+pub(crate) fn signal(ledger: &Ledger) {
+    let path = ledger.dir.join(SIGNAL);
+    if let Err(error) = std::fs::write(&path, crate::ledger::now_ms().to_string()) {
+        eprintln!(
+            "dogsled inbox: cannot write {}: {error}; readers claim on their next refresh",
+            path.display()
+        );
+    }
 }
 
 pub fn reader(ledger: &Ledger, terminal: &str) -> Result<Option<Reader>> {
@@ -331,7 +358,8 @@ fn put(ledger: &Ledger, record: Record) -> Result<Record> {
 }
 
 /// Put a record from dogsled in the caller's transaction. A record with the same id stays
-/// as it is. The reader of the terminal claims it like every other record.
+/// as it is. The reader of the terminal claims it like every other record. The caller calls
+/// [`signal`] after its commit.
 pub(crate) fn put_in(tx: &rusqlite::Transaction<'_>, record: Record) -> Result<()> {
     validate_terminal(&record.terminal)?;
     let mut all = records_store::records(tx, &record.terminal)?;
@@ -399,6 +427,11 @@ pub(crate) fn deliverable(ledger: &Ledger, record: &Record) -> Result<()> {
     Ok(())
 }
 
+/// A record a claim takes: pending, or claimed with its lease ended.
+fn claimable(record: &Record, now: u64) -> bool {
+    record.state == State::Pending || (record.state == State::Claimed && record.lease.ready(now))
+}
+
 /// Register the reader for `terminal` and claim its deliverable records: pending ones, and
 /// claimed ones whose lease ended. Each claim starts a lease of the backoff delay.
 pub fn claim(ledger: &Ledger, terminal: &str, reader: &Reader, now: u64) -> Result<Vec<Record>> {
@@ -412,9 +445,7 @@ pub fn claim(ledger: &Ledger, terminal: &str, reader: &Reader, now: u64) -> Resu
     })?;
     let claimed = update(ledger, terminal, |all| {
         let mut claimed = Vec::new();
-        for record in all.iter_mut().filter(|r| {
-            r.state == State::Pending || (r.state == State::Claimed && r.lease.ready(now))
-        }) {
+        for record in all.iter_mut().filter(|r| claimable(r, now)) {
             record.state = State::Claimed;
             record.lease.fail(now, &record.id);
             claimed.push(record.clone());
@@ -560,6 +591,7 @@ pub(crate) fn notification_failures(
 pub struct Target {
     pub host: Host,
     pub agent: Agent,
+    pub launch: Option<String>,
 }
 
 /// The one agent named `target` (a pane id or an agent name) on `host`, or on any host.
@@ -606,7 +638,11 @@ pub fn resolve(
                     agent.pane, host.label
                 )));
             }
-            Ok(Target { host, agent })
+            Ok(Target {
+                host,
+                agent,
+                launch: None,
+            })
         }
         _ => Err(Error::Invalid(format!(
             "{target} matches {}; pass a pane and --host",
@@ -648,16 +684,28 @@ pub fn send(
         done_ms: None,
     };
     let stored = if target.host.is_local() {
+        if let Some(id) = &target.launch {
+            check_launch(
+                fleet.ledger,
+                fleet.shell,
+                id,
+                &record.pane,
+                &record.terminal,
+            )?;
+        }
         put_checked(fleet.ledger, fleet.shell, record, None)?
     } else {
-        fleet.remote_setup(
-            &target.host,
-            &[
-                "inbox-put".into(),
-                "--record".into(),
-                serde_json::to_string(&record)?,
-            ],
-        )?
+        let mut args = vec![
+            "inbox-put".into(),
+            "--record".into(),
+            serde_json::to_string(&record)?,
+        ];
+        if let Some(id) = &target.launch {
+            args.extend(["--launch".into(), id.clone()]);
+            put_peer_launch(fleet, &target.host, args, &record.pane)?
+        } else {
+            fleet.remote_setup(&target.host, &args)?
+        }
     };
     let sent = Sent {
         id: stored.id,
@@ -855,6 +903,12 @@ pub fn claim_for(
         pane: pane.into(),
         registered_ms: now,
     };
+    // Most claims find nothing, because a reader claims on every signal and on a timer.
+    // Answer those from one read, with no done lock and no write transaction, so idle
+    // readers never queue behind the service's handoff or behind each other.
+    if quiet(ledger, &agent, &terminal, &reader, now)? {
+        return Ok(Vec::new());
+    }
     crate::done::input(ledger, &agent, crate::done::Input::Claim, || {
         let records = claim(ledger, &terminal, &reader, now)?;
         let received = !records.is_empty();
@@ -864,6 +918,28 @@ pub fn claim_for(
             .map(|record| record.id.clone())
             .collect();
         Ok((records, received, delivered))
+    })
+}
+
+/// Whether a claim would change nothing: the reader is registered as it is, no record is
+/// claimable, and the pane holds no done mark to seal or refuse. A record put after this
+/// read signals the reader, which claims again.
+fn quiet(
+    ledger: &Ledger,
+    agent: &Agent,
+    terminal: &str,
+    reader: &Reader,
+    now: u64,
+) -> Result<bool> {
+    validate_terminal(terminal)?;
+    crate::store::read(ledger, |tx| {
+        let registered = records_store::reader(tx, terminal)?
+            .is_some_and(|known| known.harness == reader.harness && known.pane == reader.pane);
+        Ok(registered
+            && !records_store::records(tx, terminal)?
+                .iter()
+                .any(|record| claimable(record, now))
+            && !crate::done::marked(tx, agent)?)
     })
 }
 
@@ -877,9 +953,8 @@ pub fn ack_for(
     ack(ledger, &terminal_of(&local_agent(shell, pane)?)?, ids, now)
 }
 
-/// The host database a reader watches for committed inbox writes.
-/// Short-lived store connections checkpoint their WAL on close. Watch that checkpoint,
-/// not WAL creation: opening a reader must not wake itself.
+/// The file a reader watches: [`SIGNAL`] in the host's state directory. The file may not
+/// exist until the first record is put, so a reader watches the directory.
 pub fn path_for(
     ledger: &Ledger,
     shell: &dyn crate::shell::Shell,
@@ -887,7 +962,7 @@ pub fn path_for(
 ) -> Result<(String, String)> {
     let terminal = terminal_of(&local_agent(shell, pane)?)?;
     validate_terminal(&terminal)?;
-    Ok((ledger.dir.display().to_string(), "state.db".into()))
+    Ok((ledger.dir.display().to_string(), SIGNAL.into()))
 }
 
 /// What `pane` received and sent.
@@ -1067,8 +1142,65 @@ pub fn send_to(
     send(fleet, &to, caller(fleet.shell), kind, text, now)
 }
 
-/// The agent that `target` names: an open local item's pane, else the one match in the fleet.
+/// Resolve durable IDs before looking for a live pane or name.
 pub fn target(fleet: &Fleet, target: &str, host: Option<&str>) -> Result<Target> {
+    if let Some(id) = crate::address::request_id(fleet.ledger, target)? {
+        let item = crate::store::read(fleet.ledger, |tx| crate::tables::item(tx, &id))?
+            .filter(|item| item.kind == "agent" && item.closed_ms.is_none())
+            .ok_or_else(|| Error::Invalid(format!("{id} is not an open agent item")))?;
+        let route = crate::hosts::request_host(fleet, &id, &item.host)?;
+        if host.is_some_and(|host| host != route.id && host != route.label) {
+            return Err(Error::Invalid(format!(
+                "{id} belongs to host {}",
+                route.label
+            )));
+        }
+        let agent = if route.is_local() {
+            local_agent(fleet.shell, &item.pane).ok()
+        } else {
+            let actions = crate::hosts::ActionFleet::from_fleet(fleet)?;
+            actions
+                .reports()?
+                .into_iter()
+                .find(|report| report.host.id == item.host)
+                .and_then(|report| report.probe)
+                .and_then(|probe| {
+                    probe
+                        .agent_panes
+                        .into_iter()
+                        .find(|agent| agent.pane == item.pane)
+                })
+        };
+        let agent = agent
+            .filter(|agent| agent.terminal_id.as_ref().is_some_and(|id| !id.is_empty()))
+            .ok_or_else(|| launch_refused(&item.pane, &route.label))?;
+        return Ok(Target {
+            host: route,
+            agent,
+            launch: Some(id),
+        });
+    }
+    if let Some(id) = target.strip_prefix("lead-")
+        && host.is_none_or(|host| fleet.find(host).is_ok_and(Host::is_local))
+        && let Some(lead) = crate::leads::resolve_local(fleet.ledger, target)?
+        && lead.id == id
+    {
+        let pane = lead
+            .pane
+            .as_deref()
+            .ok_or_else(|| Error::Invalid(format!("{target} has no pane yet")))?;
+        let agent = local_agent(fleet.shell, pane)?;
+        if !crate::leads::matches_agent(&lead, &agent) {
+            return Err(Error::Invalid(format!(
+                "{target}'s terminal is not running in {pane}; nothing was sent"
+            )));
+        }
+        return Ok(Target {
+            host: Host::local(),
+            agent,
+            launch: None,
+        });
+    }
     let to = if host.is_none_or(|host| fleet.find(host).is_ok_and(crate::hosts::Host::is_local))
         && crate::items::list(fleet.ledger)?.iter().any(|item| {
             item.host == crate::hosts::LOCAL && item.pane == target && item.closed_ms.is_none()
@@ -1076,6 +1208,7 @@ pub fn target(fleet: &Fleet, target: &str, host: Option<&str>) -> Result<Target>
         Target {
             host: crate::hosts::Host::local(),
             agent: local_agent(fleet.shell, target)?,
+            launch: None,
         }
     } else {
         let actions = crate::hosts::ActionFleet::from_fleet(fleet)?;
@@ -1096,6 +1229,94 @@ impl Sent {
     }
 }
 
+/// The launch receipt and the current pane must both name the recipient terminal.
+pub(crate) fn check_launch(
+    ledger: &Ledger,
+    shell: &dyn crate::shell::Shell,
+    id: &str,
+    pane: &str,
+    terminal: &str,
+) -> Result<()> {
+    check_launch_progress(ledger, id, pane, terminal)?;
+    if local_agent(shell, pane).is_ok_and(|agent| agent.terminal_id.as_deref() == Some(terminal)) {
+        return Ok(());
+    }
+    Err(launch_refused(pane, crate::hosts::LOCAL))
+}
+
+fn check_launch_progress(ledger: &Ledger, id: &str, pane: &str, terminal: &str) -> Result<()> {
+    if crate::launch_store::progress(ledger, id)?.is_some_and(|progress| {
+        progress.confirmed
+            && progress.closed_ms.is_none()
+            && progress.pane.as_deref() == Some(pane)
+            && progress.terminal.as_deref() == Some(terminal)
+            && !terminal.is_empty()
+    }) {
+        return Ok(());
+    }
+    Err(launch_refused(pane, crate::hosts::LOCAL))
+}
+
+pub(crate) fn launch_refused(pane: &str, host: &str) -> Error {
+    Error::Refused {
+        code: crate::error::Refusal::ResultUnavailable,
+        detail: format!(
+            "launch terminal could not be verified; use pane {pane} with --host {host} to address the current agent"
+        ),
+    }
+}
+
+pub(crate) fn older_launch_peer(pane: &str, host: &str) -> Error {
+    Error::Invalid(format!(
+        "{host} runs an older dogsled; use pane {pane} with --host {host} to address the current agent"
+    ))
+}
+
+pub(crate) fn launch_flag_unsupported(output: &crate::shell::Output) -> bool {
+    output.status == i32::from(crate::error::EXIT_ERROR)
+        && output
+            .stderr
+            .lines()
+            .any(|line| line == "error: unexpected argument '--launch' found")
+}
+
+fn put_peer_launch(
+    fleet: &Fleet,
+    host: &Host,
+    mut args: Vec<String>,
+    pane: &str,
+) -> Result<Record> {
+    use crate::error::Refusal;
+    let budget = fleet.shell.budget();
+    let timeout = budget.with_limit("ssh", crate::budget::SETUP_LIMIT)?;
+    if budget.deadline.is_some() {
+        args.extend(["--budget-ms".into(), timeout.as_millis().to_string()]);
+    }
+    let output = fleet
+        .shell
+        .run_bounded("ssh", &fleet.remote_argv(host, &args), timeout)?;
+    if launch_flag_unsupported(&output) {
+        return Err(older_launch_peer(pane, &host.label));
+    }
+    if output.ok() {
+        return serde_json::from_str(&output.stdout).map_err(|_| {
+            Error::Invalid(format!("{} returned an unreadable inbox reply", host.label))
+        });
+    }
+    // Only the peer's fixed refusal code crosses this boundary, never its raw output.
+    let refusal = serde_json::from_str::<serde_json::Value>(&output.stdout)
+        .ok()
+        .and_then(|value| value["code"].as_str().and_then(Refusal::from_code));
+    if refusal == Some(Refusal::ResultUnavailable) {
+        return Err(launch_refused(pane, &host.label));
+    }
+    Err(Error::Ssh {
+        target: host.label.clone(),
+        failure: crate::hosts::Failure::RemoteCommandFailed,
+        refusal,
+    })
+}
+
 /// The inbox commands a peer runs on this host over SSH.
 pub fn host(
     ledger: &Ledger,
@@ -1103,12 +1324,13 @@ pub fn host(
     cmd: crate::cli::HostCommand,
 ) -> Result<()> {
     let value = match cmd {
-        crate::cli::HostCommand::InboxPut { record } => serde_json::to_value(put_checked(
-            ledger,
-            shell,
-            serde_json::from_str(&record)?,
-            None,
-        )?)?,
+        crate::cli::HostCommand::InboxPut { record, launch } => {
+            let record: Record = serde_json::from_str(&record)?;
+            if let Some(id) = launch {
+                check_launch(ledger, shell, &id, &record.pane, &record.terminal)?;
+            }
+            serde_json::to_value(put_checked(ledger, shell, record, None)?)?
+        }
         crate::cli::HostCommand::InboxState { terminal, ids } => {
             serde_json::to_value(states(ledger, &terminal, &ids)?)?
         }
@@ -1173,8 +1395,8 @@ pub fn holds(custodian: &Custodian, pane: &str, session: Option<&str>) -> bool {
 /// After typed identity validation, check that this deduplication key still names the
 /// captured event. It cannot discover a subject or grant delivery authority.
 /// A child event names its item in the record id: `reply-{item}-{seq}`,
-/// `blocked-{item}-{seq}`, or `unit-reply-{result}`, whose result carries the item id.
-/// The tail of the first two is a number, so only the item it was built for matches.
+/// `blocked-{item}-{seq}`, `close-{item}-{request time}`, or `unit-reply-{result}`,
+/// whose result carries the item id. The numeric tails keep the item ids exact.
 fn names(id: &str, item: &crate::items::Item) -> bool {
     if let Some(signal) = &item.signal
         && id == format!("signal-{}-{}", item.id, signal.event_id)
@@ -1194,7 +1416,10 @@ fn names(id: &str, item: &crate::items::Item) -> bool {
             .as_ref()
             .is_some_and(|reply| id == format!("reply-{}-{}", item.id, reply.seq));
     }
-    let Some(rest) = id.strip_prefix("blocked-") else {
+    let Some(rest) = id
+        .strip_prefix("blocked-")
+        .or_else(|| id.strip_prefix("close-"))
+    else {
         return false;
     };
     let Some(tail) = rest
@@ -1296,6 +1521,57 @@ pub fn notify_child(
         }
         other => other,
     }
+}
+
+/// Tell a job's owner its result without adding a hold if the owner cannot receive it.
+/// The exact item and unchanged custody grant authority, never an ID prefix.
+pub(crate) fn notify_job_ended(
+    fleet: &Fleet,
+    reports: &[crate::hosts::HostReport],
+    item: &crate::items::Item,
+    expected_custody: Option<&crate::custody::Custody>,
+    text: String,
+    now: u64,
+) -> Result<bool> {
+    crate::custody::locked(fleet.ledger, &item.id, |custody| {
+        let items = crate::items::list(fleet.ledger)?;
+        let mut matches = items.iter().filter(|current| current.id == item.id);
+        let Some(current) = matches.next() else {
+            return Ok(false);
+        };
+        if matches.next().is_some()
+            || item.kind != "job"
+            || current.kind != item.kind
+            || current.host != item.host
+            || current.pane != item.pane
+            || current.created_ms != item.created_ms
+            || current.owner_pane != item.owner_pane
+            || current.owner_session != item.owner_session
+            || custody != expected_custody
+        {
+            return Ok(false);
+        }
+        let mut custodian = custodian_of(
+            custody.map(std::slice::from_ref).unwrap_or_default(),
+            current,
+        );
+        if custody.is_none() {
+            // Jobs normally have no custody row, but can still name their origin session.
+            custodian.session.clone_from(&current.owner_session);
+        }
+        match notify_custodian(
+            fleet,
+            reports,
+            &custodian,
+            &format!("job-ended-{}", item.id),
+            "check-in",
+            text,
+            now,
+        ) {
+            Err(Error::Invalid(_) | Error::Refused { .. }) => Ok(false),
+            other => other,
+        }
+    })
 }
 
 /// The terminal of `owner`, an agent pane on this host, when a reader reads its inbox.
@@ -1446,6 +1722,36 @@ mod tests {
     }
 
     #[test]
+    fn launch_proof_rejects_unconfirmed_closed_and_mismatched_terminals() {
+        let rig = Rig::new(&["term_child"]);
+        let id = "r-child";
+        for (confirmed, closed_ms, terminal) in [
+            (false, None, "term_child"),
+            (true, Some(2), "term_child"),
+            (true, None, "term_replacement"),
+            (true, None, "term_child"),
+        ] {
+            let progress = serde_json::json!({
+                "request": {"id": id,"action":{"type":"agent","kind":"pi","name":"worker","message":"Review"},
+                    "host":"local","cwd":"/tmp","owner":"w9:p1"},
+                "pane":"w1:p0","terminal":terminal,"attempted":true,"confirmed":confirmed,
+                "closed_ms":closed_ms,"result":null,"error":null
+            });
+            crate::launch_store::put_progress_value(&rig.ledger, id, &progress).unwrap();
+            let result = check_launch_progress(&rig.ledger, id, "w1:p0", "term_child");
+            if confirmed && closed_ms.is_none() && terminal == "term_child" {
+                result.unwrap();
+                continue;
+            }
+            let error = result.unwrap_err();
+            assert!(
+                error.to_string().contains("pane w1:p0 with --host local"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
     fn a_terminal_without_a_reader_or_not_running_gets_nothing() {
         let rig = Rig::new(&["term_a"]);
         let error = put(&rig.ledger, Rig::record("term_a", "r1")).unwrap_err();
@@ -1545,6 +1851,18 @@ mod tests {
             outcome.reason.as_deref(),
             Some("not acknowledged after 8 attempts")
         );
+    }
+
+    #[test]
+    fn close_event_names_only_its_exact_child() {
+        let item = crate::items::Item {
+            id: "child-a".into(),
+            ..Default::default()
+        };
+        assert!(names("close-child-a-123", &item));
+        assert!(!names("close-child-a-other-123", &item));
+        assert!(!names("close-child-b-123", &item));
+        assert!(!names("close-child-a-", &item));
     }
 
     #[test]

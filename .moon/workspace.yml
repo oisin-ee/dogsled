@@ -1,9 +1,14 @@
 $schema: https://moonrepo.dev/schemas/workspace.json
+# The shared workspace policy is managed by the momokaya template. This file keeps
+# Dogsled's own settings, which take precedence, and the project mappings.
+extends: ./momokaya-workspace.yml
 versionConstraint: "=2.6.1"
 # The root binary and Pi extension share a workspace with the moved projects.
-defaultProject: dogsled
+# The template's tasks name the root project `workspace`. The root package.json
+# is named `dogsled`, so `dogsled:<task>` targets still resolve through the alias.
+defaultProject: workspace
 projects:
-  dogsled: "."
+  workspace: "."
   todo-core: crates/todo-core
   todo-wasm: crates/todo-wasm
   pi-todo: packages/pi-dogsled/pi/todo
@@ -12,6 +17,15 @@ projects:
   pi-prewalk: packages/pi-prewalk
   pi-tiers: packages/pi-tiers
   pi-guardrails: packages/pi-guardrails
+  # The momokaya-template projects.
+  brand: brand
+  core: crates/dogsled-core
+  contract: crates/dogsled-contract
+  api: apps/api
+  migration: apps/api/migration
+  web: apps/web
+  android: apps/android
+  ios: apps/ios
 vcs:
   defaultBranch: main
   # Moon writes the Git hook scripts and links them on every run.
@@ -22,4 +36,5 @@ vcs:
 pipeline:
   syncProjects: false
   logRunningCommand: true
+  killProcessThreshold: 0
 telemetry: false

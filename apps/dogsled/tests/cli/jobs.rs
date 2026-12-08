@@ -1373,9 +1373,12 @@ fn agent_places_starts_with_its_task_and_tracks_any_kind() {
     ]);
     drop(observer);
     assert_eq!(code, 0, "{result}");
+    // The request ID addresses the child in every later command.
+    let id = result["id"].as_str().unwrap();
+    assert!(id.starts_with("r-"), "{result}");
     assert_eq!(
         result,
-        json!({"host":"local","pane":"w2:p1","name":"worker","launch_confirmed_ms":confirmed})
+        json!({"id":id,"host":"local","pane":"w2:p1","name":"worker","launch_confirmed_ms":confirmed})
     );
     let log = rig.log("herdr.log");
     // The task is read from its file, named on a line that also holds the child contract as
@@ -1511,12 +1514,23 @@ fn queue_admission_is_fifo_and_the_owner_hears_through_its_inbox() {
     assert!(rig.run(&["serve", "--once"]).status.success());
     assert_eq!(rig.tickets()[0]["notified"], true);
     let (_, claimed) = rig.json(&["inbox", "claim", "--harness", "pi"]);
-    assert_eq!(
-        claimed[0]["text"].as_str().unwrap(),
-        format!(
-            "dogsled: ticket {} admitted on local",
-            first["ticket"].as_str().unwrap()
-        )
+    let texts: Vec<&str> = claimed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|record| record["text"].as_str().unwrap())
+        .collect();
+    let admitted = format!(
+        "dogsled: ticket {} admitted on local",
+        first["ticket"].as_str().unwrap()
+    );
+    assert!(texts.contains(&admitted.as_str()), "{claimed}");
+    // The queued job ran to its end, so the owner also hears its result.
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains(" (true) on local ended: exit 0 after ")),
+        "{claimed}"
     );
     assert!(!rig.log("herdr.log").contains("agent prompt"));
     assert_eq!(

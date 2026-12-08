@@ -1,0 +1,9 @@
+include = ["template.toml"]
+
+# BoltFFI compiles its generated C JNI glue with the Cargo linker of the host
+# target, and looks for `clang` only when none is set. It reads this file
+# itself and does not follow `include`, so the setting lives here and not in
+# template.toml. `cc` is a C driver and already the Rust default for this
+# target, so rustc links as before.
+[target.x86_64-unknown-linux-gnu]
+linker = "cc"

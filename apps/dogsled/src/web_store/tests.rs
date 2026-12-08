@@ -1,5 +1,5 @@
-use portal_types::questions::{Pending, Rejection, ResponseItem};
-use portal_types::reviews::{Annotation, Decision, Review, Revision};
+use dogsled_contract::questions::{Pending, Rejection, ResponseItem};
+use dogsled_contract::reviews::{Annotation, Decision, Review, Revision};
 use serde_json::json;
 
 use super::{board, inbox, questions, reviews};

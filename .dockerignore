@@ -1,0 +1,24 @@
+# The context of apps/api/Dockerfile is the repository root. Send only what
+# `cargo build --release --locked -p api --bin api-cli` reads: the workspace
+# manifests, the lockfile, the Cargo configuration and the workspace members.
+# Cargo loads every member to resolve the workspace, so each one is included.
+*
+!Cargo.toml
+!Cargo.lock
+!.cargo/config.toml
+!.cargo/template.toml
+!apps/api/
+!apps/dogsled/
+!apps/web/
+!crates/
+
+# Never build state, generated bundles, dependencies or local secrets. The
+# migration sources in apps/api/migration stay in the context.
+**/.git
+**/.worktrees
+**/target
+**/node_modules
+**/.env*
+**/.dev-environment
+**/dist
+**/public

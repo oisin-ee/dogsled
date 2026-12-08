@@ -1,0 +1,52 @@
+logger:
+  enable: true
+  pretty_backtrace: false
+  level: info
+  format: compact
+server:
+  port: <%= get_env(name="PORT") %>
+  binding: <%= get_env(name="BINDING", default="0.0.0.0") %>
+  host: http://localhost
+  # The Dioxus dev server cannot proxy to a port of the stack, so the web app
+  # calls the API at the API's own address. A same-origin deployment needs no CORS.
+  middlewares:
+    cors:
+      enable: true
+      allow_origins: ['<%= get_env(name="APP_URL") %>']
+      allow_headers: [authorization, content-type]
+      allow_methods: [GET, POST, PUT, PATCH, DELETE]
+workers:
+  mode: BackgroundAsync
+mailer:
+  smtp:
+    enable: true
+    host: <%= get_env(name="SMTP_HOST") %>
+    port: <%= get_env(name="SMTP_PORT") %>
+    secure: false
+    tls: none
+settings:
+  supabase_url: '<%= get_env(name="SUPABASE_URL") %>'
+  publishable_key: '<%= get_env(name="SUPABASE_PUBLISHABLE_KEY") %>'
+  send_email_hook_secret: '<%= get_env(name="SEND_EMAIL_HOOK_SECRET") %>'
+  mail_from: App <no-reply@app.test>
+  # The token-only entrance of the dev stack's `dogsled web`. An empty value
+  # stops the start with an error that names the setting.
+  # `entrance` is an IP socket address: `a.b.c.d:port`, or `[ipv6]:port`. A
+  # host name is refused, and so is port 0.
+  # Write each owner address as the Auth service stores it, in lower case.
+  # The gateway trims it and lowers ASCII letters only; it compares non-ASCII
+  # bytes as they are.
+  gateway:
+    owners: ['<%= get_env(name="DOGSLED_GATEWAY_OWNER", default="") %>']
+    entrance: '127.0.0.1:<%= get_env(name="DOGSLED_GATEWAY_PORT", default="") %>'
+    token_path: '<%= get_env(name="DOGSLED_GATEWAY_TOKEN_PATH", default="") %>'
+database:
+  uri: '<%= get_env(name="DATABASE_URL") %>'
+  enable_logging: false
+  connect_timeout: 5000
+  idle_timeout: 5000
+  min_connections: 1
+  max_connections: 10
+  auto_migrate: false
+  dangerously_truncate: false
+  dangerously_recreate: false

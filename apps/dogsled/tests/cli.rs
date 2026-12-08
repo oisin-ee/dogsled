@@ -1,6 +1,8 @@
 //! Exercise the real commands with private state and fake Herdr/SSH on PATH.
 #![allow(clippy::unwrap_used, clippy::panic)]
 
+#[path = "cli/address.rs"]
+mod address;
 #[path = "cli/claim.rs"]
 mod claim;
 #[path = "cli/close.rs"]
@@ -21,6 +23,8 @@ mod host_store;
 mod inbox;
 #[path = "cli/jobs.rs"]
 mod jobs;
+#[path = "cli/launch_files.rs"]
+mod launch_files;
 #[path = "cli/launch_retry.rs"]
 mod launch_retry;
 #[path = "cli/lead.rs"]
@@ -679,7 +683,7 @@ fn now() -> u64 {
 }
 
 /// What dogsled tells each child at launch: `apps/dogsled/src/done.rs`'s `CONTRACT`, as Herdr logs it.
-const CONTRACT: &str = "End every turn with the end_turn tool. Its kind says how the turn ends: done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else). With ask, give questions: the form your owner answers. The answer comes to your inbox. Your owner reads its message, so put your whole final reply in it and write nothing after it. Use done once, after you commit, in the turn that completes the whole task; dogsled then closes you and keeps your branch. Do not use done if you need an answer, cannot continue, or own open children. If a check-in or reminder needs no action, do not call end_turn again.";
+const CONTRACT: &str = "End every turn with the end_turn tool. Its kind says how the turn ends: done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else). With ask, give questions: the form your owner answers. The answer comes to your inbox. Your owner reads its message: put your whole final reply in it and write nothing after it. Complete any imported unit with todo and its acceptance evidence before done. Use done once, after you commit, when the whole task is complete; dogsled then closes you and keeps your branch. Do not use done if you need an answer, cannot continue, or own open children. If a check-in or reminder needs no action, do not call end_turn again.";
 
 /// SSH to a peer with the host command surface of an older release.
 const SSH_SCRIPT: &str = r#"#!/bin/sh
@@ -1809,6 +1813,32 @@ esac
             "startup": {"version":1,"scope":"non_repository","cwd":self.dir.join("home")},
         });
         self.put_job(id, &job);
+    }
+    /// The owned first ingress an origin sends before it prepares or launches a request:
+    /// `host reserve` binds the request's validity to `owner` on host `origin`. A later
+    /// launch must name the same owner and owner host.
+    fn reserve_request(&self, id: &str, owner: &str, job: bool) {
+        let created = self.origin_ms.to_string();
+        let (validity, version, created_flag) = if job {
+            ("--job-validity", "2", "--job-created-ms")
+        } else {
+            ("--request-validity", "1", "--request-created-ms")
+        };
+        let (code, reserved) = self.json(&[
+            "host",
+            "reserve",
+            "--id",
+            id,
+            validity,
+            version,
+            created_flag,
+            &created,
+            "--owner",
+            owner,
+            "--owner-host",
+            "origin",
+        ]);
+        assert_eq!(code, 0, "{reserved}");
     }
     /// The validity evidence a record of this rig carries: the request's own creation
     /// time, which never moves while the rig lives.

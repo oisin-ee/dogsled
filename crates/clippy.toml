@@ -1,5 +1,6 @@
-# Clippy settings for every crate. Clippy uses the first clippy.toml it finds
-# from the crate folder upwards, so keep this file the only one.
+# Clippy settings for Dogsled's crates. Clippy uses the first clippy.toml it finds
+# from the crate folder upwards, so keep this file the only one for them. The
+# momokaya template crates (dogsled-core, dogsled-contract) have their own file.
 # Lint levels are in the root Cargo.toml.
 # https://doc.rust-lang.org/clippy/lint_configuration.html
 

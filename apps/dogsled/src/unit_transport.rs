@@ -212,6 +212,13 @@ pub struct Delivery {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LatestInput {
+    pub unit_id: String,
+    pub session_id: String,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExecutionInput {
     pub execution: ExecutionRef,

@@ -87,6 +87,8 @@ pub struct Web {
     pub port: u16,
     /// A separate loopback port for a trusted gateway. Unset means disabled.
     pub gateway_port: Option<u16>,
+    /// A port on this host's Tailscale IPv4 address for paired devices. Unset means disabled.
+    pub direct_port: Option<u16>,
 }
 
 impl Default for Web {
@@ -94,6 +96,7 @@ impl Default for Web {
         Self {
             port: 7465,
             gateway_port: None,
+            direct_port: None,
         }
     }
 }
@@ -184,7 +187,18 @@ pub fn load(path: &Path) -> Result<Policy> {
 }
 
 pub fn parse(text: &str) -> std::result::Result<Policy, toml::de::Error> {
-    toml::from_str(text)
+    let policy: Policy = toml::from_str(text)?;
+    if let Some(port) = policy.web.direct_port {
+        if port == 0 {
+            return Err(serde::de::Error::custom("web.direct_port must be nonzero"));
+        }
+        if port == policy.web.port || Some(port) == policy.web.gateway_port {
+            return Err(serde::de::Error::custom(
+                "web.direct_port must differ from web.port and web.gateway_port",
+            ));
+        }
+    }
+    Ok(policy)
 }
 
 #[cfg(test)]
@@ -232,6 +246,17 @@ mod tests {
         assert_eq!(p.web.port, 8080);
         // The rest of the policy keeps its defaults.
         assert_eq!(p.disk_free_min_percent, 15.0);
+    }
+
+    #[test]
+    fn direct_pairing_requires_a_distinct_port() {
+        assert_eq!(parse("").unwrap().web.direct_port, None);
+        assert_eq!(
+            parse("[web]\ndirect_port = 17467").unwrap().web.direct_port,
+            Some(17467)
+        );
+        assert!(parse("[web]\ndirect_port = 7465").is_err());
+        assert!(parse("[web]\ngateway_port = 17467\ndirect_port = 17467").is_err());
     }
 
     #[test]

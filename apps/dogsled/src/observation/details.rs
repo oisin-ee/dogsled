@@ -5,9 +5,9 @@ use crate::error::{Error, Result};
 use crate::herdr_socket::Client;
 use crate::probe::Agent;
 use crate::service::wake;
+use dogsled_contract::agents::{Conversation, DetailRevisions, Screen};
+use dogsled_contract::files::FilesState;
 use notify::{Event, RecursiveMode, Watcher as _};
-use portal_types::agents::{Conversation, DetailRevisions, Screen};
-use portal_types::files::FilesState;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::watch;
 
-/// Match the open-agent refresh cadence in `web/src/agent_view.rs::POLL`.
+/// Retains the open-agent refresh cadence from `3705fa1e:web/src/agent_view.rs` (`POLL_MS`).
 const DETAIL_TICK: Duration = Duration::from_secs(5);
 
 /// A JSON control byte can become six bytes (`\\u00XX`). The envelope allowance covers
@@ -162,7 +162,7 @@ pub(crate) struct DetailFrame {
     pub found: bool,
     #[serde(default)]
     pub parts: Option<DetailRevisions>,
-    pub agent: Option<portal_types::agents::AgentView>,
+    pub agent: Option<dogsled_contract::agents::AgentView>,
     pub detail: Detail,
 }
 

@@ -4,6 +4,20 @@ A transfer stores files or changes for another agent and puts one notice in its 
 A transfer never changes the recipient's checkout. The recipient applies changes with a separate command.
 A transfer does not push a branch, complete a task, or close an agent.
 
+## Carry files at launch
+
+Use `--file PATH` with `dogsled run`. Repeat the option for each file.
+MCP `run` takes `files`, a list of paths. Relative paths start at the caller’s working directory, not `--cwd`.
+
+Dogsled stores the files on the execution host before the job command starts.
+The job gets their directory in `DOGSLED_FILES`.
+A child gets no launch files. Name repository files in its brief, or send other files with a transfer.
+
+The same 10 MiB per-file limit and file rules apply as for a transfer.
+Launch files stay outside the checkout and expire with the launch records.
+An older peer refuses launches that carry files. Upgrade Dogsled on that peer before retrying.
+Launch files do not send commits or apply changes.
+
 ## Send
 
 ```sh
@@ -14,7 +28,8 @@ dogsled transfer send worker --changes --include-worktree
 dogsled transfer send w9:p1 --host netcup --changes
 ```
 
-The target is an agent name or a Herdr pane, as for `dogsled send`.
+The target is an agent on any host. Use the spawn request ID, its ticket, an agent name, or a Herdr pane.
+Use a request ID or ticket on the issuing host without `--host`.
 The recipient must have an inbox reader. Without one, the command fails and stores nothing.
 The transfer belongs to the recipient's terminal. If another terminal reuses the pane, it does not see the transfer.
 

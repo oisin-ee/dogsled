@@ -3,7 +3,7 @@ use axum::Router;
 use axum::extract::{Query, State};
 use axum::response::{IntoResponse as _, Response};
 use axum::routing::get;
-use portal_types::metrics::{HostCoverage, MetricsReport};
+use dogsled_contract::metrics::{HostCoverage, MetricsReport};
 
 use super::AppState;
 use super::agents::PeerOperation;

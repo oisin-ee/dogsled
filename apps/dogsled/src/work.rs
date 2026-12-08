@@ -4,6 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod placement;
 
+#[cfg(test)]
+#[path = "work_tests/ticket_update.rs"]
+mod ticket_update_tests;
+
 fn placement(
     fleet: &ActionFleet,
     request: &Request,
@@ -578,7 +582,22 @@ fn ticket_terminal(ledger: &Ledger, ticket: &Ticket) -> Result<bool> {
 }
 
 pub fn queue(ledger: &Ledger) -> Result<Vec<Ticket>> {
-    let mut tickets = crate::store::read(ledger, crate::tables::tickets)?;
+    read_tickets(ledger, crate::tables::tickets)
+}
+
+fn tickets_in_states(ledger: &Ledger, states: &[&str]) -> Result<Vec<Ticket>> {
+    read_tickets(ledger, |tx| crate::tables::tickets_in_states(tx, states))
+}
+
+fn unnotified_tickets(ledger: &Ledger) -> Result<Vec<Ticket>> {
+    read_tickets(ledger, crate::tables::unnotified_tickets)
+}
+
+fn read_tickets(
+    ledger: &Ledger,
+    read: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<Vec<Ticket>>,
+) -> Result<Vec<Ticket>> {
+    let mut tickets = crate::store::read(ledger, read)?;
     for ticket in &mut tickets {
         end_expired_wait(ticket);
     }
@@ -592,6 +611,15 @@ pub(crate) fn queued(ledger: &Ledger, id: &str) -> Result<Option<Ticket>> {
         end_expired_wait(&mut ticket);
         ticket
     }))
+}
+
+/// Read one ticket by the request it admitted or is waiting to admit.
+pub(crate) fn ticket_for_request(ledger: &Ledger, id: &str) -> Result<Option<Ticket>> {
+    let mut ticket = crate::store::read(ledger, |tx| crate::tables::ticket_by_request(tx, id))?;
+    if let Some(ticket) = &mut ticket {
+        end_expired_wait(ticket);
+    }
+    Ok(ticket)
 }
 
 fn end_expired_wait(ticket: &mut Ticket) {
@@ -1120,10 +1148,12 @@ fn project_ticket(tickets: &mut [Ticket], saved: &Cancellation) -> Result<bool> 
 
 pub fn cancel(ledger: &Ledger, id: &str) -> Result<Value> {
     let original = queued_ticket(ledger, id)?;
+    let id = original.id.as_str();
     launch_test_barrier("CANCEL_BEFORE_ADMISSION")?;
     crate::admissions::lock(ledger, &original.request.id, || {
         launch_test_barrier("CANCEL_ENTERED_ADMISSION")?;
-        let ticket = queued_ticket(ledger, id)?;
+        let ticket =
+            queued(ledger, id)?.ok_or_else(|| Error::Invalid(format!("unknown ticket {id}")))?;
         if serde_json::to_value(&original.request)? != serde_json::to_value(&ticket.request)? {
             return Err(crate::unit_transport::conflict(
                 "ticket changed while cancelling",
@@ -1902,10 +1932,14 @@ fn launch_job(
     claim.state = jobs::PENDING.into();
     jobs::publish_claim(ledger, &claim)?;
     let executable = std::env::current_exe()?.display().to_string();
+    let files = crate::launch_files::directory(ledger, &launch.id)?
+        .map_or_else(String::new, |dir| {
+            format!("DOGSLED_FILES={} ", quote(&dir.display().to_string()))
+        });
     // The wrapper carries the protocol it speaks and the request's own creation time, so
     // the wrapper checks the same age the launch checked.
     let command = format!(
-        "DOGSLED_STATE={} {} exec --job-validity {} {} -- {}",
+        "{files}DOGSLED_STATE={} {} exec --job-validity {} {} -- {}",
         quote(&ledger.dir.display().to_string()),
         quote(&executable),
         crate::jobs::VALIDITY_PROTOCOL_VERSION,
@@ -3049,6 +3083,7 @@ fn finish(
             }),
         )
     } else {
+        crate::launch_files::push(fleet, host, &request.id)?;
         let mut args = vec![
             "launch".into(),
             "--preparation-protocol".into(),
@@ -3186,31 +3221,36 @@ fn item(
     })
 }
 
-/// One ticket by its ticket id.
+/// The ticket addressed by a request ID or ticket ID on this host.
 fn queued_ticket(ledger: &Ledger, id: &str) -> Result<Ticket> {
-    queue(ledger)?
-        .into_iter()
-        .find(|t| t.id == id)
-        .ok_or_else(|| Error::Invalid(format!("unknown ticket {id}")))
+    if let Some(request) = crate::address::request_id(ledger, id)?
+        && let Some(ticket) = ticket_for_request(ledger, &request)?
+    {
+        return Ok(ticket);
+    }
+    Err(Error::Invalid(format!("unknown ticket {id}")))
 }
 
 fn update_ticket(ledger: &Ledger, id: &str, update: impl FnOnce(&mut Ticket)) -> Result<Ticket> {
     let floor = jobs::clock_floor(ledger)?;
-    change_queue(ledger, |tx, tickets| {
-        let ticket = tickets
-            .iter_mut()
-            .find(|t| t.id == id)
+    crate::store::write(ledger, |tx| {
+        let mut ticket = crate::tables::ticket(tx, id)?
             .ok_or_else(|| Error::Invalid(format!("unknown ticket {id}")))?;
-        let before = ticket.state.clone();
-        update(ticket);
-        if before != ticket.state
+        let before = serde_json::to_vec(&ticket)?;
+        end_expired_wait(&mut ticket);
+        let state = ticket.state.clone();
+        update(&mut ticket);
+        if state != ticket.state
             && matches!(ticket.state.as_str(), "admitted" | "failed" | "cancelled")
             && cancellation(ledger, &ticket.request)?.is_none_or(|saved| saved.release != "pending")
         {
             jobs::finish_once_in(tx, floor, &mut ticket.finished_ms, Some(ticket.created_ms))?;
-            ticket_completion_in(ledger, tx, ticket)?;
+            ticket_completion_in(ledger, tx, &ticket)?;
         }
-        Ok((ticket.clone(), true))
+        if serde_json::to_vec(&ticket)? != before {
+            crate::tables::put_ticket(tx, &ticket)?;
+        }
+        Ok(ticket)
     })
 }
 
@@ -3256,11 +3296,11 @@ fn admit(fleet: &ActionFleet, now: u64) -> Result<()> {
     // Hosts that had no room for an earlier ticket in this pass. A later ticket that can use
     // only these hosts waits, so it cannot pass an earlier one; any other ticket is still served.
     let mut full: Vec<String> = Vec::new();
-    for ticket in queue(fleet.ledger)? {
+    // Finished tickets that were already notified are projected by repair_cancellations.
+    for ticket in tickets_in_states(fleet.ledger, &["pending", "admitting"])? {
         let expected_request = serde_json::to_value(&ticket.request)?;
         let result = crate::admissions::lock(fleet.ledger, &ticket.request.id, || {
-            let Some(mut ticket) = queue(fleet.ledger)?.into_iter().find(|t| t.id == ticket.id)
-            else {
+            let Some(mut ticket) = queued(fleet.ledger, &ticket.id)? else {
                 return Ok(());
             };
             if serde_json::to_value(&ticket.request)? != expected_request {
@@ -3363,36 +3403,65 @@ fn transient_ssh(error: &Error) -> bool {
     )
 }
 
+fn matching_close_admission(ledger: &Ledger, item: &Item) -> Result<Option<Attempt>> {
+    Ok(crate::admissions::get(ledger, &item.id)?.filter(|attempt| {
+        attempt.unit.is_none()
+            && attempt.placement.is_none()
+            && attempt
+                .launch
+                .as_ref()
+                .is_some_and(|launch| launch.id == item.id && launch.host == item.host)
+            && attempt
+                .result
+                .as_ref()
+                .is_some_and(|result| result["pane"].as_str() == Some(&item.pane))
+    }))
+}
+
+fn launch_close_needs_reconcile(ledger: &Ledger, item: &Item, closed: u64) -> Result<bool> {
+    Ok(
+        crate::launch_store::progress(ledger, &item.id)?.is_some_and(|progress| {
+            progress.request.id == item.id
+            && progress.request.host == item.host
+            && progress.pane.as_ref() == Some(&item.pane)
+            && progress.confirmed
+            // A conflicting time must still reach execution_closed's refusal.
+            && progress.closed_ms != Some(closed)
+        }),
+    )
+}
+
 /// Owner-specific closure evidence remains distinct from unit settlement and resources.
-fn reconcile_finished(ledger: &Ledger) -> Result<()> {
-    for item in items::list(ledger)? {
-        if items::job_needs_completion(&item) {
-            continue;
-        }
-        let Some(closed) = item.closed_ms.filter(|_| item.resource_closed_ms.is_none()) else {
+pub(crate) fn reconcile_finished(ledger: &Ledger) -> Result<()> {
+    for candidate in crate::store::read(ledger, crate::tables::finished_item_candidates)? {
+        let Some(closed) = candidate.closed_ms else {
             continue;
         };
-        jobs::validate_id(&item.id)?;
-        crate::admissions::lock(ledger, &item.id, || {
-            let id = item.id.as_str();
-            let Some(mut attempt) = crate::admissions::get(ledger, id)? else {
+        let id = candidate.id.as_str();
+        jobs::validate_id(id)?;
+        let Some(attempt) = matching_close_admission(ledger, &candidate)? else {
+            continue;
+        };
+        if attempt.finished_ms.is_some()
+            && !launch_close_needs_reconcile(ledger, &candidate, closed)?
+        {
+            continue;
+        }
+
+        crate::admissions::lock(ledger, id, || {
+            // The shortlist is only a hint. Recheck the current item and admission before writing.
+            let Some(item) = crate::store::read(ledger, |tx| crate::tables::item(tx, id))? else {
                 return Ok(());
             };
-            if attempt.unit.is_some() || attempt.placement.is_some() {
-                return Ok(());
-            }
-            let Some(launch) = &attempt.launch else {
+            let Some(closed) = item.closed_ms.filter(|_| item.resource_closed_ms.is_none()) else {
                 return Ok(());
             };
-            if launch.id != item.id
-                || launch.host != item.host
-                || attempt
-                    .result
-                    .as_ref()
-                    .is_none_or(|result| result["pane"].as_str() != Some(&item.pane))
-            {
+            if items::job_needs_completion(&item) {
                 return Ok(());
             }
+            let Some(mut attempt) = matching_close_admission(ledger, &item)? else {
+                return Ok(());
+            };
             // Completion is written once. An ordinary release may already have saved the
             // execution host's own close time, which precedes this host's observation.
             if attempt.finished_ms.is_none() {
@@ -3400,7 +3469,9 @@ fn reconcile_finished(ledger: &Ledger) -> Result<()> {
                 attempt.finished_ms = Some(closed);
                 crate::admissions::put(ledger, id, &attempt)?;
             }
-            crate::launch::execution_closed(ledger, &item)?;
+            if launch_close_needs_reconcile(ledger, &item, closed)? {
+                crate::launch::execution_closed(ledger, &item)?;
+            }
             Ok(())
         })?;
     }
@@ -3410,8 +3481,8 @@ fn reconcile_finished(ledger: &Ledger) -> Result<()> {
 /// Failed ordinary jobs with a saved pre-dispatch witness use the same durable
 /// prohibition and preparation-release protocol as cancelled requests.
 pub(crate) fn settle_failed_jobs(ledger: &Ledger) -> Result<()> {
-    for ticket in queue(ledger)? {
-        if ticket.state != "failed" || !matches!(ticket.request.action, Action::Job { .. }) {
+    for ticket in tickets_in_states(ledger, &["failed"])? {
+        if !matches!(ticket.request.action, Action::Job { .. }) {
             continue;
         }
         crate::admissions::lock(ledger, &ticket.request.id, || {
@@ -3867,7 +3938,20 @@ pub fn tick(
         crate::preparation_retirement::recover(fleet)?;
         crate::unit_request::recover(fleet.ledger, now)?;
         admit(fleet, now)?;
-        for ticket in queue(fleet.ledger)? {
+        for ticket in unnotified_tickets(fleet.ledger)? {
+            let projected = crate::admissions::lock(fleet.ledger, &ticket.request.id, || {
+                if let Some(saved) = cancellation(fleet.ledger, &ticket.request)? {
+                    project_cancellation(fleet.ledger, &saved)?;
+                }
+                Ok(())
+            });
+            if let Err(error) = projected {
+                report_admission_failure(fleet.ledger, &ticket, &error)?;
+                continue;
+            }
+            let Some(ticket) = queued(fleet.ledger, &ticket.id)? else {
+                continue;
+            };
             if ticket.waiting
                 || ticket.notified
                 || !matches!(ticket.state.as_str(), "admitted" | "failed")

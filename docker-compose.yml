@@ -1,0 +1,154 @@
+x-postgres: &postgres
+  image: postgres:18
+
+# Host ports come from the stack's environment (`.dev-environment/.env`, which
+# `packages/dev-environment/src/env.ts` derives from the worktree). The
+# defaults are the main checkout's ports: the Rust API at 5150, then Auth,
+# the Mailpit UI and SMTP, Postgres, and OpenFGA HTTP and gRPC.
+services:
+  db:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: dogsled
+      POSTGRES_PASSWORD: dogsled
+      POSTGRES_USER: dogsled
+    ports:
+      - "127.0.0.1:${DOGSLED_DB_PORT:-5154}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dogsled -d dogsled"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Supabase Auth (GoTrue) runs on its own Postgres. The Auth database stays separate from the
+  # application database. compose/auth-db-init.sql creates the role and
+  # schema that GoTrue's migrations need; GoTrue runs them at start.
+  auth-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - auth-db:/var/lib/postgresql
+      - ./compose/auth-db-init.sql:/docker-entrypoint-initdb.d/auth.sql:ro
+
+  # Credentials and the Send Email hook secret come from `.env.dev`. The
+  # issuer (`iss` of every token) is the front door's address with the
+  # `/auth/v1` prefix: the Rust API's `SUPABASE_URL` is that address, and it
+  # verifies `iss` against `SUPABASE_URL` + `/auth/v1`. The release-built
+  # shell reaches Auth through its own origin, the front door
+  # (`RELEASE_APP_URL`), the iOS Simulator through 127.0.0.1, and the
+  # Android emulator through 10.0.2.2. The hook calls this stack's API through
+  # host.docker.internal. Auth uses 10-minute tokens, refresh token rotation, email
+  # confirmation, secure email change, 8-character passwords.
+  auth:
+    image: supabase/auth:v2.197.0
+    depends_on:
+      auth-db:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      API_EXTERNAL_URL: ${SUPABASE_URL:-http://127.0.0.1:5151}/auth/v1
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:auth@auth-db:5432/postgres
+      GOTRUE_SITE_URL: ${RELEASE_APP_URL:-http://127.0.0.1:5151}
+      # The front door's exact origin, then the hosted and hot-reload origins.
+      GOTRUE_URI_ALLOW_LIST: ${RELEASE_APP_URL:-http://127.0.0.1:5151},${RELEASE_APP_URL:-http://127.0.0.1:5151}/**,https://dogsled.localhost,https://*.dogsled.localhost/**,https://dogsled.momokaya.ee,https://*.dogsled.momokaya.ee/**,https://dogsled.localhost/**,https://dogsled.momokaya.ee/**,http://dogsled.localhost:1355/**,http://*.dogsled.localhost:1355/**,https://dogsled-e2e.localhost/**,https://*.dogsled-e2e.localhost/**,http://dogsled-e2e.localhost:1355/**,http://*.dogsled-e2e.localhost:1355/**,dogsled://auth/callback,dogsled://auth/callback?**,dogsled://auth,dogsled://auth?**
+      GOTRUE_DISABLE_SIGNUP: "false"
+      # The Dioxus app calls Auth from the browser with the publishable key in
+      # the `apikey` header. GoTrue's CORS allows only the headers it lists.
+      GOTRUE_CORS_ALLOWED_HEADERS: apikey
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED: "false"
+      GOTRUE_PASSWORD_MIN_LENGTH: "8"
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_EXP: "600"
+      GOTRUE_JWT_ISSUER: ${SUPABASE_URL:-http://127.0.0.1:5151}/auth/v1
+      GOTRUE_JWT_SECRET: ${JWT_SECRET}
+      GOTRUE_JWT_KEYS: ${GOTRUE_JWT_KEYS}
+      # ES256 signs sessions; generated anon and service-role keys use HS256.
+      GOTRUE_JWT_VALID_METHODS: HS256,ES256
+      GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED: "true"
+      GOTRUE_SECURITY_REFRESH_TOKEN_REUSE_INTERVAL: "10"
+      GOTRUE_MAILER_AUTOCONFIRM: "false"
+      GOTRUE_MAILER_SECURE_EMAIL_CHANGE_ENABLED: "true"
+      GOTRUE_MAILER_OTP_LENGTH: "6"
+      GOTRUE_MAILER_OTP_EXP: "3600"
+      GOTRUE_MAILER_URLPATHS_CONFIRMATION: /auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_INVITE: /auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_RECOVERY: /auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE: /auth/v1/verify
+      GOTRUE_SMTP_HOST: mailpit
+      GOTRUE_SMTP_PORT: "1025"
+      GOTRUE_SMTP_ADMIN_EMAIL: admin@dogsled.test
+      GOTRUE_SMTP_SENDER_NAME: Dogsled
+      GOTRUE_SMTP_MAX_FREQUENCY: 1s
+      GOTRUE_HOOK_SEND_EMAIL_ENABLED: "true"
+      GOTRUE_HOOK_SEND_EMAIL_URI: http://host.docker.internal:${DOGSLED_API_PORT:-5150}/api/auth/send-email
+      GOTRUE_HOOK_SEND_EMAIL_SECRETS: ${SEND_EMAIL_HOOK_SECRET}
+      GOTRUE_EXTERNAL_GOOGLE_ENABLED: ${SUPABASE_AUTH_EXTERNAL_GOOGLE_ENABLED:-false}
+      GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID: ${SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID:-}
+      GOTRUE_EXTERNAL_GOOGLE_SECRET: ${SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET:-}
+      GOTRUE_EXTERNAL_GOOGLE_SKIP_NONCE_CHECK: "false"
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://localhost:9999/health",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # The front door (compose/auth.Caddyfile): GoTrue below `/auth/v1`, so
+  # every client uses one URL shape, `<origin>/auth/v1`, and the stack's API
+  # on the host at every other path. The API starts after the containers, so
+  # no health check waits for it.
+  auth-gateway:
+    image: caddy:2.11.7-alpine
+    depends_on:
+      auth:
+        condition: service_healthy
+    environment:
+      DOGSLED_API_PORT: ${DOGSLED_API_PORT:-5150}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - ./compose/auth.Caddyfile:/etc/caddy/Caddyfile:ro
+    ports:
+      - "127.0.0.1:${DOGSLED_AUTH_PORT:-5151}:9999"
+
+  # The local inbox of Auth's and the API's development mail.
+  mailpit:
+    image: axllent/mailpit:v1.31.3
+    ports:
+      - "127.0.0.1:${DOGSLED_MAILPIT_HTTP_PORT:-5152}:8025"
+      - "127.0.0.1:${DOGSLED_MAILPIT_SMTP_PORT:-5153}:1025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  db-data: {}
+  auth-db: {}

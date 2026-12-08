@@ -1,12 +1,5 @@
-//! The portal's own assets: the Dioxus bundle the browser loads.
-//!
-//! `dx bundle --web --release` writes the bundle to `web/public`
-//! (`moon run :web-build`). The server embeds that folder, so the page and
-//! the files it names travel with the binary.
-//!
-//! The bundle is a single-page app. A path that names no file is a route of
-//! the app, and the app answers such a path with the page. A path under
-//! `/api` is not a route of the app, so an unknown API path stays a 404.
+//! Both listeners serve the embedded `apps/web` shell after their guards admit a request.
+//! App routes fall back to the shell index. Unknown API paths stay 404s.
 
 use axum::http::{HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
@@ -47,26 +40,41 @@ const CONTENT_TYPES: [(&str, &str); 18] = [
 /// The type of a file whose extension the table does not name.
 const DEFAULT_TYPE: &str = "application/octet-stream";
 
-// Lint the real handler and embedding code without producing the portal. All binary
-// builds still require a complete bundle, including the entry point.
-#[cfg(all(portal_index_missing, not(clippy)))]
+// Clippy can lint the handler without building the shell. A binary needs the index.
+#[cfg(all(shell_index_missing, not(clippy)))]
 compile_error!(
-    "web/public/index.html is missing; run 'moon run :web-build' before building dogsled"
+    "target/dx/dogsled-web/release/web/public/index.html is missing; run 'proto run moon -- run workspace:portal-bundles' before building dogsled"
 );
 
-/// The embedded bundle.
+/// The release output of `web:build`.
 #[derive(RustEmbed)]
 #[cfg_attr(clippy, allow_missing = true)]
-#[folder = "../../web/public/"]
-struct Bundle;
+#[folder = "../../target/dx/dogsled-web/release/web/public/"]
+struct Shell;
 
-/// Serve one asset, or the page for a route of the app.
+/// Serve one asset, or the index for an app route.
 pub async fn serve(uri: Uri) -> Response {
-    respond(uri.path())
+    get(uri.path())
 }
 
-/// The answer for a request path, read from the embedded bundle.
-fn respond(request_path: &str) -> Response {
+/// Only pages and embedded files are public. Reserved namespaces never fall back to the page.
+pub(super) async fn direct(method: axum::http::Method, uri: Uri) -> Response {
+    let Some(path) = normalise(uri.path()) else {
+        return not_found();
+    };
+    if matches!(
+        path.split('/').next(),
+        Some("api" | "auth" | "_readiness" | "_health" | "_ping" | "_dev")
+    ) {
+        return not_found();
+    }
+    if !matches!(method, axum::http::Method::GET | axum::http::Method::HEAD) {
+        return StatusCode::METHOD_NOT_ALLOWED.into_response();
+    }
+    get(uri.path())
+}
+
+fn get(request_path: &str) -> Response {
     let Some(name) = normalise(request_path) else {
         return not_found();
     };
@@ -75,13 +83,13 @@ fn respond(request_path: &str) -> Response {
     } else {
         name.as_str()
     };
-    if let Some(file) = Bundle::get(name) {
+    if let Some(file) = Shell::get(name) {
         return file_response(name, &file);
     }
     if is_api(request_path) {
         return not_found();
     }
-    match Bundle::get(INDEX) {
+    match Shell::get(INDEX) {
         Some(file) => file_response(INDEX, &file),
         None => not_found(),
     }
@@ -166,10 +174,6 @@ fn not_found() -> Response {
 mod tests {
     use super::*;
 
-    fn get(path: &str) -> Response {
-        respond(path)
-    }
-
     fn header_of(response: &Response, name: header::HeaderName) -> String {
         response
             .headers()
@@ -188,38 +192,14 @@ mod tests {
 
     /// The first file of the bundle whose name ends with `suffix`.
     fn embedded(suffix: &str) -> Option<String> {
-        Bundle::iter()
+        Shell::iter()
             .find(|name| name.ends_with(suffix))
             .map(std::borrow::Cow::into_owned)
     }
 
-    /// The path of the file the page loads the app from.
-    fn script_of(page: &str) -> String {
-        let marker = "src=\"";
-        let start = page.find(marker).expect("the page loads a script") + marker.len();
-        let end = page[start..].find('"').expect("the path ends") + start;
-        page[start..end].to_owned()
-    }
-
-    /// The path of the wasm file the app's script loads. The script names the
-    /// wasm file twice: once as a file name next to the script, and once as
-    /// the path the browser fetches. The path is the one that starts at the
-    /// root of the server.
-    fn wasm_of(script: &str) -> String {
-        let marker = ".wasm";
-        let mut offset = 0;
-        while let Some(found) = script[offset..].find(marker) {
-            let end = offset + found + marker.len();
-            let before = &script[..end];
-            if let Some(start) = before.rfind('"') {
-                let candidate = &before[start + 1..];
-                if candidate.starts_with('/') {
-                    return candidate.to_owned();
-                }
-            }
-            offset = end;
-        }
-        panic!("the script loads the wasm file");
+    fn quoted_value_after<'a>(text: &'a str, marker: &str) -> &'a str {
+        let (_, value) = text.split_once(marker).expect(marker);
+        value.split_once('"').expect("closing quote").0
     }
 
     #[tokio::test]
@@ -276,18 +256,33 @@ mod tests {
     #[tokio::test]
     async fn the_page_loads_the_app_and_its_wasm() {
         let page = text(get("/")).await;
-        let script_path = script_of(&page);
-        let script = text(get(&script_path)).await;
-        let wasm_path = wasm_of(&script);
-        // The wasm file of the bundle is served as wasm, so the browser can
-        // run the app the page starts.
-        let response = get(&wasm_path);
+        let (_, module) = page
+            .split_once("<script type=\"module\"")
+            .expect("module script");
+        let script = get(quoted_value_after(module, "src=\""));
+        assert_eq!(script.status(), StatusCode::OK);
+        assert_eq!(
+            header_of(&script, header::CONTENT_TYPE),
+            "text/javascript; charset=utf-8"
+        );
+        assert_eq!(header_of(&script, header::CACHE_CONTROL), IMMUTABLE);
+
+        let script = text(script).await;
+        let wasm_path = quoted_value_after(&script, "module_or_path:\"");
+        let response = get(wasm_path);
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(
             header_of(&response, header::CONTENT_TYPE),
             "application/wasm"
         );
         assert_eq!(header_of(&response, header::CACHE_CONTROL), IMMUTABLE);
+        let expected = Shell::get(wasm_path.trim_start_matches('/').trim_start_matches("./"))
+            .expect("the wasm named by the loader");
+        let body = axum::body::to_bytes(response.into_body(), expected.data.len())
+            .await
+            .unwrap();
+        assert!(body.starts_with(b"\0asm"));
+        assert_eq!(body.as_ref(), expected.data.as_ref());
     }
 
     #[test]

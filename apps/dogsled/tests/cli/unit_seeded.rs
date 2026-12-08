@@ -76,9 +76,14 @@ fn quiet_observer(rig: &Rig) -> Background {
         .unwrap();
     let observer = super::place::placement_observer_every(rig, "3600");
     let deadline = Instant::now() + PROCESS_DEADLINE;
+    // The action lanes only: the observation and producer socket lanes record at startup.
     let lanes = || -> i64 {
         rig.database()
-            .query_row("SELECT count(*) FROM service_lanes", [], |row| row.get(0))
+            .query_row(
+                "SELECT count(*) FROM service_lanes WHERE lane NOT IN ('observation', 'producer')",
+                [],
+                |row| row.get(0),
+            )
             .unwrap()
     };
     while lanes() < 8 {
@@ -501,17 +506,25 @@ fn refusal_requires_final_consistent_host_provenance() {
 
 fn prepare_refusal_workspace(rig: &Rig) {
     let repo = rig.dir.join("home");
+    let origin = rig.dir.join("origin.git");
     close::git(&repo, &["init", "-q", "-b", "main"]);
+    close::git(&repo, &["commit", "-q", "--allow-empty", "-m", "init"]);
     close::git(
         &repo,
         &[
-            "remote",
-            "add",
-            "origin",
-            "https://example.invalid/repo.git",
+            "init",
+            "-q",
+            "--bare",
+            "-b",
+            "main",
+            origin.to_str().unwrap(),
         ],
     );
-    close::git(&repo, &["commit", "-q", "--allow-empty", "-m", "init"]);
+    close::git(
+        &repo,
+        &["remote", "add", "origin", origin.to_str().unwrap()],
+    );
+    close::git(&repo, &["push", "-q", "origin", "main"]);
     let tree = repo.join(".worktrees/proof");
     rig.put("herdr-worktrees", &json!({"result":{"worktrees":[{"path":repo,"open_workspace_id":"w1","is_linked_worktree":false}]}}));
     rig.put("prepared-workspace.json", &json!({"result":{"workspace":{"workspace_id":"w2"},"root_pane":{"pane_id":"w2:p1","terminal_id":"term_child"},"worktree":{"path":tree}}}));
@@ -727,22 +740,7 @@ fn refusal_release_recovers_each_boundary_through_symlinked_home() {
         let actual = rig.dir.join("actual-home");
         fs::rename(&repo, &actual).unwrap();
         std::os::unix::fs::symlink(&actual, &repo).unwrap();
-        close::git(&repo, &["init", "-q", "-b", "main"]);
-        close::git(
-            &repo,
-            &[
-                "remote",
-                "add",
-                "origin",
-                "https://example.invalid/repo.git",
-            ],
-        );
-        close::git(&repo, &["commit", "-q", "--allow-empty", "-m", "init"]);
-        let tree = repo.join(".worktrees/proof");
-        rig.put("herdr-worktrees", &json!({"result":{"worktrees":[{"path":repo,"open_workspace_id":"w1","is_linked_worktree":false}]}}));
-        rig.put("prepared-workspace.json", &json!({"result":{"workspace":{"workspace_id":"w2"},"root_pane":{"pane_id":"w2:p1","terminal_id":"term_child"},"worktree":{"path":tree}}}));
-        let script = fs::read_to_string(rig.dir.join("bin/herdr")).unwrap();
-        rig.script("herdr", &script.replace("case \"$*\" in", "case \"$*\" in\n  'worktree open'*) cat \"$RIG/prepared-workspace.json\" ;;").replace("  'agent start'*|", "  'agent start'*) echo '{\"error\":{\"code\":\"invalid_agent_name\",\"message\":\"native refusal\"}}' >&2; exit 1 ;;\n  "));
+        prepare_refusal_workspace(&rig);
         let prepare_input =
             json!({"origin":exported(0)["contract"]["ref"],"placement":{"branch":"proof"}});
         let (code, execution) = rig.json(&[

@@ -31,7 +31,7 @@ pub struct Session {
     /// The `end_turn` kind that pinned the final reply. A turn that ended without `end_turn`
     /// has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ended: Option<portal_types::agents::EndTurnKind>,
+    pub ended: Option<dogsled_contract::agents::EndTurnKind>,
 }
 
 impl Session {
@@ -326,7 +326,7 @@ fn transcript(agent: &Agent, old: Option<&Agent>) -> Session {
 
 fn reply_line(reply: &str) -> Option<String> {
     const LIMIT: usize = 160;
-    let mut line = reply.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut line = dogsled_contract::reviews::markdown_line(reply);
     let mut chars = line.char_indices();
     if let Some((last, _)) = chars.nth(LIMIT - 1)
         && chars.next().is_some()
@@ -380,6 +380,10 @@ mod tests {
                 (
                     json!({"type":"message","message":{"role":"user","content":"Next task."}}),
                     None,
+                ),
+                (
+                    json!({"type":"message","message":{"role":"assistant","content":"# **Reviewed** `feat/reads`\n\n- [Merged](https://example.com/pr)\n- Tested\n\n| Branch | Result |\n| --- | --- |\n| reads | Passed |"}}),
+                    Some("Reviewed feat/reads Merged Tested Branch Result reads Passed"),
                 ),
             ],
         )

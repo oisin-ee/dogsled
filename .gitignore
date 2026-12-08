@@ -13,4 +13,13 @@ packages/pi-guardrails/dist/
 .moon/cache/
 .moon/docker/
 .moon/hooks/
-/web/public
+# The momokaya template projects. Never commit `.env.dev`: it holds this
+# checkout's development credentials.
+.env.dev
+.dev-environment/
+# Cargo target folders.
+target/
+apps/web/generated/
+apps/web/dist/
+# Style Dictionary output. `moon run brand:tokens` writes it.
+brand/generated/

@@ -88,7 +88,7 @@ pub fn origin_allowed(method: &Method, origin: Option<&str>, port: u16) -> bool 
 
 /// The token of an `Authorization: Bearer <token>` header, if the request has
 /// a non-empty one.
-fn bearer(headers: &HeaderMap) -> Option<&str> {
+pub(super) fn bearer(headers: &HeaderMap) -> Option<&str> {
     let value = headers
         .get(axum::http::header::AUTHORIZATION)?
         .to_str()

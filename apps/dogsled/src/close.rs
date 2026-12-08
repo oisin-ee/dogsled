@@ -275,6 +275,9 @@ pub fn with_request<T>(
                     reconcile(closed)
                 });
             }
+            if options.guard == Guard::Clean && pane_gone(shell, pane)? {
+                return close_stale(shell, ledger, pane, caller, options, reconcile);
+            }
         }
         existing
     } else {
@@ -289,6 +292,133 @@ pub fn with_request<T>(
         existing.as_ref(),
         reconcile,
     )
+}
+
+fn pane_gone(shell: &dyn crate::shell::Shell, pane: &str) -> Result<bool> {
+    let (panes, _) = crate::cleanup::pane_snapshot(shell)?;
+    Ok(panes.iter().all(|target| target.pane_id != pane))
+}
+
+/// Every preservation step rechecks the original pane, so an unfinished owner close whose
+/// pane is gone can never resume. Withdraw it and close the checkout under the ordinary loss
+/// rule, which removes only work that refs already hold. Its recovery refs stay pinned, so
+/// content that an interrupted normalization cleared stays restorable.
+fn close_stale<T>(
+    shell: &dyn crate::shell::Shell,
+    ledger: &Ledger,
+    pane: &str,
+    caller: &Caller,
+    options: Options<'_>,
+    reconcile: impl FnOnce(Closed) -> Result<T>,
+) -> Result<T> {
+    let found = crate::preservation::operation(ledger, pane, options.request)?
+        .ok_or_else(|| refuse("preservation operation disappeared"))?;
+    let repo = found.expectation.tree.repo.clone();
+    worktree::with_lifecycle(shell, ledger, Path::new(&repo), |lifecycle| {
+        let mut operation = crate::preservation::operation(ledger, pane, options.request)?
+            .filter(|saved| saved.id == found.id)
+            .ok_or_else(|| found.refusal("preservation operation changed"))?;
+        if options.rerun_teardown {
+            operation.request_teardown_rerun(ledger)?;
+        }
+        // An unknown teardown outcome still needs the owner's inspection first.
+        operation.check_retry(&crate::preservation::CloseMode::Owner)?;
+        if !pane_gone(shell, pane)? {
+            return Err(operation.refusal("pane reappeared"));
+        }
+        if local_owners(ledger, pane)?.iter().any(|item| {
+            !operation
+                .expectation
+                .owners
+                .contains(&crate::preservation::CloseRequest::of(item))
+        }) {
+            return Err(operation.refusal("checkout item ownership changed"));
+        }
+        let planned = operation.expectation.tree.clone();
+        let closed = if worktree::verified_absent(lifecycle, shell, &planned) {
+            operation.withdraw(ledger)?;
+            crate::cleanup::forget_matching(ledger, &planned)?;
+            Closed {
+                pane: pane.into(),
+                worktree: Some(Worktree {
+                    path: planned.path,
+                    branch: planned.branch,
+                    workspace: None,
+                    branch_deleted: false,
+                    anchor_closed: None,
+                }),
+                pane_closed: false,
+                already_closed: false,
+                retained_branch: None,
+                recovery: None,
+            }
+        } else {
+            remove_stale(shell, ledger, lifecycle, &operation, caller)?
+        };
+        reconcile(closed)
+    })
+}
+
+fn remove_stale(
+    shell: &dyn crate::shell::Shell,
+    ledger: &Ledger,
+    lifecycle: &worktree::Guard,
+    operation: &crate::preservation::Operation,
+    caller: &Caller,
+) -> Result<Closed> {
+    let planned = &operation.expectation.tree;
+    let tree = worktree::linked_or_detached(shell, &planned.path)?
+        .ok_or_else(|| operation.refusal("checkout identity is unreadable"))?;
+    // HEAD may have moved since the close began; the loss rule judges the current content.
+    if planned.identity.is_none()
+        || tree.identity != planned.identity
+        || tree.branch != planned.branch
+        || !worktree::same(&tree.path, &planned.path)
+    {
+        return Err(operation.refusal("worktree identity changed"));
+    }
+    if worktree::lock_reason(shell, &tree.checkout, &tree.path)?.as_deref() != Some(AGENT_LOCK) {
+        return Err(operation.refusal("checkout is not a locked agent worktree"));
+    }
+    outside(&tree, caller)?;
+    let evidence = unsaved(shell, ledger, &tree, caller, Guard::Clean)?;
+    let retained_branch = retained_branch(shell, &tree, Guard::Clean)?;
+    let workspace = worktree::workspace(shell, &tree.checkout, &tree.path)?;
+    let panes = crate::cleanup::current_panes(shell)?;
+    let holders = worktree::holders(&panes, &tree.path, workspace.as_deref());
+    let pane = operation.expectation.pane.as_str();
+    if shared(shell, ledger, pane, &holders)? {
+        return Err(refuse("shared checkout ownership; checkout remains"));
+    }
+    operation.withdraw(ledger)?;
+    let removed = worktree::remove(
+        shell,
+        ledger,
+        &tree,
+        worktree::Removal {
+            guard: lifecycle,
+            workspace: workspace.as_deref(),
+            holders: &holders,
+            caller_workspace: caller.workspace.as_deref(),
+            evidence: &evidence,
+        },
+    )?;
+    let closed = Closed {
+        pane: pane.into(),
+        worktree: Some(Worktree {
+            path: tree.path,
+            branch: tree.branch,
+            workspace,
+            branch_deleted: removed.branch_deleted,
+            anchor_closed: removed.anchor_closed,
+        }),
+        pane_closed: false,
+        already_closed: false,
+        retained_branch,
+        recovery: None,
+    };
+    save_branch_facts(ledger, &closed, None, true)?;
+    Ok(closed)
 }
 
 struct CapturedClose {
@@ -722,11 +852,7 @@ fn establish_close_identity(
     }
     // Saved identity stays launch-bound; HEAD is the close request's observation.
     if let Some(now) = lifecycle.observe(shell, &planned.path)? {
-        match planned.drift(&now.tree()) {
-            crate::cleanup::Drift::Identity => return Err(refuse("worktree identity changed")),
-            crate::cleanup::Drift::HeadMoved => return Err(refuse("HEAD moved before close")),
-            crate::cleanup::Drift::Same => (),
-        }
+        validate_close_tree(&planned, &now.tree())?;
     }
     Ok(planned)
 }
@@ -803,6 +929,33 @@ fn validate_absent_target(
     Ok(())
 }
 
+fn validate_close_tree(expected: &crate::cleanup::Tree, now: &crate::cleanup::Tree) -> Result<()> {
+    if !expected.same_worktree(now) {
+        return Err(refuse("worktree identity changed"));
+    }
+    if now.branch != expected.branch {
+        if expected.branch.is_empty() {
+            return Err(refuse(&format!(
+                "checkout left detached HEAD for branch {}; detach HEAD again, then close",
+                now.branch
+            )));
+        }
+        let current = if now.branch.is_empty() {
+            format!("HEAD is detached at {:.7}", now.head)
+        } else {
+            format!("HEAD is on branch {}", now.branch)
+        };
+        return Err(refuse(&format!(
+            "checkout left branch {branch} ({current}); switch it back to {branch}, then close",
+            branch = expected.branch
+        )));
+    }
+    if now.head != expected.head {
+        return Err(refuse("HEAD moved before close"));
+    }
+    Ok(())
+}
+
 /// Repeat the captured-resource check before entering any close effect.
 fn validate_checkout(
     shell: &dyn crate::shell::Shell,
@@ -811,16 +964,10 @@ fn validate_checkout(
 ) -> Result<worktree::Linked> {
     let now = worktree::linked_or_detached(shell, &expected.path)?
         .ok_or_else(|| refuse("checkout identity is unreadable"))?;
-    if expected.identity.is_none()
-        || now.identity != expected.identity
-        || now.branch != expected.branch
-        || !worktree::same(&now.path, &expected.path)
-    {
+    if expected.identity.is_none() {
         return Err(refuse("worktree identity changed"));
     }
-    if now.head != expected.head {
-        return Err(refuse("HEAD moved before close"));
-    }
+    validate_close_tree(expected, &now.tree())?;
     if let Some(target) = target {
         worktree::validate_pane_checkout(shell, target, &now)?;
     }
@@ -1115,7 +1262,9 @@ fn execute_removal(
     let pane = pane.as_str();
     let mut operation = begin_preservation(shell, ledger, &tree, pane, caller, context)?;
     if let Some(operation) = &mut operation {
-        operation.capture_initial(shell, ledger)?;
+        operation
+            .capture_initial(shell, ledger)
+            .map_err(|error| withdraw_untouched(ledger, operation, error))?;
         operation.result = Some(Closed {
             pane: pane.into(),
             worktree: Some(Worktree {
@@ -1162,14 +1311,15 @@ fn execute_removal(
                 .ok_or_else(|| refuse("original directory protection missing"))?,
         )
         .map_err(|error| {
-            if error
+            let error = if error
                 .diagnostic()
                 .is_some_and(|d| d.operation == crate::diagnostic::Operation::Close)
             {
                 error
             } else {
                 operation.refusal(error)
-            }
+            };
+            withdraw_untouched(ledger, operation, error)
         })?
     } else {
         worktree::remove(shell, ledger, &tree, removal)?
@@ -1198,6 +1348,26 @@ fn execute_removal(
     }
     save_branch_facts(ledger, &closed, operation.as_ref(), true)?;
     Ok(closed)
+}
+
+/// A refusal before teardown changed nothing, so its operation must not hold the checkout.
+/// Withdraw it and keep its pinned recovery; the next close begins a new operation. After
+/// teardown is entered, the record stays so that close can resume it.
+fn withdraw_untouched(
+    ledger: &Ledger,
+    operation: &crate::preservation::Operation,
+    error: Error,
+) -> Error {
+    if !operation.untouched() {
+        return error;
+    }
+    match operation.withdraw(ledger) {
+        Ok(()) => error,
+        Err(recording) => Error::CloseRecording {
+            source: Box::new(error),
+            recording: Box::new(recording),
+        },
+    }
 }
 
 fn save_branch_facts(

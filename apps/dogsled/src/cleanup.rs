@@ -14,6 +14,7 @@ use crate::shell::Shell;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::time::{Duration, UNIX_EPOCH};
 
 const DAY: u64 = 86_400_000;
 
@@ -40,14 +41,16 @@ pub(crate) enum Drift {
 }
 
 impl Tree {
+    pub(crate) fn same_worktree(&self, now: &Tree) -> bool {
+        crate::worktree::same(&self.repo, &now.repo)
+            && crate::worktree::same(&self.path, &now.path)
+            && self.identity == now.identity
+    }
+
     /// Compare `now`, a fresh listing, with this planned tree. Every recheck uses this, so a new
     /// commit is a skip and an identity change is a failure on each path.
     pub(crate) fn drift(&self, now: &Tree) -> Drift {
-        if !crate::worktree::same(&self.repo, &now.repo)
-            || !crate::worktree::same(&self.path, &now.path)
-            || self.branch != now.branch
-            || self.identity != now.identity
-        {
+        if !self.same_worktree(now) || self.branch != now.branch {
             Drift::Identity
         } else if self.head != now.head {
             Drift::HeadMoved
@@ -1121,6 +1124,7 @@ pub fn survey(node: &Node<'_>, scope: Scope, now: u64) -> Result<Plan> {
         Ok(found)
     });
     let mut removed = BTreeSet::new();
+    let mut landed = BTreeSet::new();
     for (tree, found) in trees.iter().zip(found) {
         let found = match found {
             Ok(found) => found,
@@ -1148,6 +1152,9 @@ pub fn survey(node: &Node<'_>, scope: Scope, now: u64) -> Result<Plan> {
                 continue;
             }
         };
+        if found.loss.landed() {
+            landed.insert(tree.path.clone());
+        }
         if found.removable {
             removed.insert(tree.path.clone());
             closing.workspaces.extend(found.usage.workspace.clone());
@@ -1169,8 +1176,37 @@ pub fn survey(node: &Node<'_>, scope: Scope, now: u64) -> Result<Plan> {
         e.tree = Some(tree.clone());
         plan.entries.push(e);
     }
-    for repo in &repos {
-        if let Err(error) = branches(node, repo, &seen.evidence[repo], &seen.launches, &mut plan) {
+    survey_branches(node, &repos, &seen, ownership.as_ref(), &mut plan);
+    idle(node, now, &seen, &closing, &mut plan)?;
+    // An unreadable disk probe cannot authorize automatic cache removal beyond landed trees.
+    // Below the disk gate, every unused linked worktree qualifies without an age check.
+    let all_targets = scope == Scope::Prune
+        || crate::probe::disk_free_percent(node.shell, node.home)
+            .is_ok_and(|free| free < node.thresholds.disk_free_min_percent);
+    if all_targets || !landed.is_empty() {
+        // A worktree that this plan removes takes its build output with it.
+        let eligible = trees.iter().filter_map(|tree| {
+            let is_landed = landed.contains(&tree.path);
+            (!removed.contains(&tree.path) && (all_targets || is_landed))
+                .then_some((tree, (!all_targets).then_some(now)))
+        });
+        targets(node, scope, &repos, &trees, eligible, &seen, &mut plan)?;
+    }
+    if scope == Scope::Prune {
+        prune_only(node, &seen, now, &mut plan)?;
+    }
+    Ok(plan)
+}
+
+fn survey_branches(
+    node: &Node<'_>,
+    repos: &BTreeSet<String>,
+    seen: &Seen,
+    ownership: Option<&Ownership>,
+    plan: &mut Plan,
+) {
+    for repo in repos {
+        if let Err(error) = branches(node, repo, &seen.evidence[repo], &seen.launches, plan) {
             plan.entries.push(entry(
                 "repositories",
                 repo.clone(),
@@ -1179,7 +1215,7 @@ pub fn survey(node: &Node<'_>, scope: Scope, now: u64) -> Result<Plan> {
             ));
         }
     }
-    if let Some(ownership) = &ownership {
+    if let Some(ownership) = ownership {
         for candidate in plan.entries.iter_mut().filter(|e| e.class == "branches") {
             if let Some(tree) = &candidate.tree
                 && let Some(reason) = ownership.sweep_hold(tree)
@@ -1190,13 +1226,6 @@ pub fn survey(node: &Node<'_>, scope: Scope, now: u64) -> Result<Plan> {
             }
         }
     }
-    idle(node, now, &seen, &closing, &mut plan)?;
-    if scope == Scope::Sweep {
-        return Ok(plan);
-    }
-    targets(node, &repos, &trees, &removed, &seen, &mut plan)?;
-    prune_only(node, &seen, now, &mut plan)?;
-    Ok(plan)
 }
 
 /// The classes the sweep never applies: expired jobs, disk, and processes.
@@ -1234,58 +1263,119 @@ fn cache_dir(path: &Path) -> bool {
             .is_ok_and(|tag| tag.starts_with(CACHEDIR_SIGNATURE))
 }
 
+// This kind marks sweep candidates whose age must still hold at removal.
+const LANDED_CACHE: &str = "landed_cache";
+
+fn landed_cache_idle(path: &Path, now: u64) -> std::io::Result<bool> {
+    let cutoff = UNIX_EPOCH + Duration::from_millis(now) - Duration::from_millis(DAY);
+    let root = std::fs::symlink_metadata(path)?;
+    if !root.is_dir() || root.modified()? > cutoff {
+        return Ok(false);
+    }
+    let mut dirs = vec![path.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for child in std::fs::read_dir(dir)? {
+            // DirEntry::metadata does not follow symlinks. A cache entry cannot authorize
+            // scanning files outside the cache.
+            let child = child?;
+            let metadata = child.metadata()?;
+            if metadata.modified()? > cutoff {
+                return Ok(false);
+            }
+            if metadata.is_dir() {
+                dirs.push(child.path());
+            }
+        }
+    }
+    Ok(true)
+}
+
 /// Build output: a directory tagged with `CACHEDIR.TAG` directly under a main checkout or a
-/// linked worktree, such as Rust's `target/`. Removal loses only what a build makes again, so it
-/// is removable when no pane, workspace, or process uses the checkout. Only `prune` removes it.
-fn targets(
+/// linked worktree, such as Rust's `target/`. Prune can remove it from either checkout.
+/// Above the disk gate, the sweep considers landed linked worktrees after 24 hours without a
+/// write. Below the gate, it considers every linked worktree without an age check. Both
+/// modes require that nothing uses the checkout.
+fn targets<'a>(
     node: &Node<'_>,
+    scope: Scope,
     repos: &BTreeSet<String>,
     trees: &[Tree],
-    removed: &BTreeSet<String>,
+    eligible: impl Iterator<Item = (&'a Tree, Option<u64>)>,
     seen: &Seen,
     plan: &mut Plan,
 ) -> Result<()> {
     let mut checkouts = Vec::new();
-    for repo in repos {
-        checkouts.extend(listed(node.shell, repo)?.into_iter().take(1));
+    if scope == Scope::Prune {
+        for repo in repos {
+            checkouts.extend(
+                listed(node.shell, repo)?
+                    .into_iter()
+                    .take(1)
+                    .map(|tree| (tree, None)),
+            );
+        }
     }
-    // A worktree that this plan removes takes its build output with it.
-    checkouts.extend(trees.iter().filter(|t| !removed.contains(&t.path)).cloned());
+    checkouts.extend(eligible.map(|(tree, idle_at)| (tree.clone(), idle_at)));
     // Work in a linked worktree uses that worktree, even when it sits inside the main checkout.
     let linked: Vec<std::path::PathBuf> = trees
         .iter()
         .map(|t| crate::worktree::resolved(Path::new(&t.path)))
         .collect();
-    for checkout in checkouts {
+    for (checkout, idle_at) in checkouts {
         let Ok(children) = std::fs::read_dir(&checkout.path) else {
             continue;
         };
         let mut found: Vec<_> = children
             .flatten()
-            .map(|child| child.path())
-            .filter(|path| cache_dir(path))
+            .filter_map(|child| {
+                let path = child.path();
+                let tagged = cache_dir(&path);
+                (tagged
+                    || (scope == Scope::Prune
+                        && child.file_name() == "target"
+                        && child.file_type().is_ok_and(|kind| kind.is_dir())))
+                .then_some((path, tagged))
+            })
             .collect();
-        if found.is_empty() {
-            continue;
-        }
         found.sort();
-        let users = checkout_users(node, &checkout, &linked, seen)?;
-        for path in found {
+        let users = if found.iter().any(|(_, tagged)| *tagged) {
+            checkout_users(node, &checkout, &linked, seen)?
+        } else {
+            Vec::new()
+        };
+        for (path, tagged) in found {
+            // The age check reads the whole cache, so it runs only when nothing uses the
+            // checkout. A cache in use is listed as refused without that read.
+            if let Some(now) = idle_at
+                && users.is_empty()
+                && !landed_cache_idle(&path, now).unwrap_or(false)
+            {
+                continue;
+            }
+            let detail = if !tagged {
+                format!(
+                    "untagged build output in {}: no CACHEDIR.TAG, so dogsled never removes it; Cargo writes the tag only when it creates target/ itself",
+                    checkout.path
+                )
+            } else if users.is_empty() {
+                format!("build output in {}; nothing uses it", checkout.path)
+            } else {
+                format!(
+                    "build output in {}; refused: {}",
+                    checkout.path,
+                    users.join("; ")
+                )
+            };
             let mut e = entry(
                 "targets",
                 path.display().to_string(),
-                if users.is_empty() {
-                    format!("build output in {}; nothing uses it", checkout.path)
-                } else {
-                    format!(
-                        "build output in {}; refused: {}",
-                        checkout.path,
-                        users.join("; ")
-                    )
-                },
-                users.is_empty(),
+                detail,
+                tagged && users.is_empty(),
             );
             e.tree = Some(checkout.clone());
+            if idle_at.is_some() {
+                e.kind = Some(LANDED_CACHE.into());
+            }
             plan.entries.push(e);
         }
     }
@@ -1337,15 +1427,44 @@ fn checkout_users(
     Ok(users)
 }
 
-fn remove_target(path: &str) -> Result<String> {
+fn remove_target(node: &Node<'_>, candidate: &Entry, scope: Scope, now: u64) -> Result<Outcome> {
+    let path = &candidate.id;
+    if scope == Scope::Sweep {
+        // Unlike prune, the sweep applies its own survey without taking a second one.
+        let checkout = candidate
+            .tree
+            .as_ref()
+            .ok_or_else(|| Error::Invalid("a build output entry has no checkout".into()))?;
+        let cwds = process_cwds(node.shell);
+        let seen = Seen::load(node, cwds, BTreeMap::new())?;
+        let linked: Vec<_> = repository_trees(node.shell, &checkout.repo)?
+            .iter()
+            .map(|tree| crate::worktree::resolved(Path::new(&tree.path)))
+            .collect();
+        let users = checkout_users(node, checkout, &linked, &seen)?;
+        if !users.is_empty() {
+            return Ok(Outcome::Skipped(format!(
+                "refuse {path}: {}",
+                users.join("; ")
+            )));
+        }
+    }
     // A symlink or a directory that lost its tag is not the build output the plan saw.
     if !cache_dir(Path::new(path)) {
         return Err(Error::Invalid(format!(
             "refuse {path}: no longer a tagged cache directory"
         )));
     }
+    if scope == Scope::Sweep
+        && candidate.kind.as_deref() == Some(LANDED_CACHE)
+        && !landed_cache_idle(Path::new(path), now).unwrap_or(false)
+    {
+        return Ok(Outcome::Skipped(format!(
+            "refuse {path}: cannot verify 24 hours without a write"
+        )));
+    }
     std::fs::remove_dir_all(path)?;
-    Ok(format!("removed build output {path}"))
+    Ok(Outcome::Done(format!("removed build output {path}")))
 }
 
 /// `f` over `items` on a few threads, in order. Each item spawns Git processes, which run
@@ -1927,6 +2046,27 @@ fn caller_hold(usage: &Usage, tree: &Tree, caller: &crate::close::Caller) -> Opt
     })
 }
 
+fn queued_holds(ledger: &Ledger, tree: &Tree) -> Result<Vec<Hold>> {
+    let root = crate::worktree::resolved(Path::new(&tree.path));
+    let mut holds = Vec::new();
+    for ticket in crate::work::queue(ledger)? {
+        let cwd = &ticket.request.cwd;
+        if matches!(ticket.state.as_str(), "pending" | "admitting")
+            && (crate::worktree::same(cwd, &tree.path)
+                || crate::worktree::resolved(Path::new(cwd)).starts_with(&root))
+        {
+            holds.push(Hold::new(
+                format!(
+                    "queued request {} from {} will run in this checkout; cancel it with dogsled cancel {}",
+                    ticket.id, ticket.request.owner, ticket.id
+                ),
+                Holder::new(HolderKind::Launch),
+            ));
+        }
+    }
+    Ok(holds)
+}
+
 fn held(
     node: &Node<'_>,
     tree: &Tree,
@@ -2018,6 +2158,7 @@ fn held(
             Holder::new(HolderKind::Launch),
         ));
     }
+    held.extend(queued_holds(node.ledger, tree)?);
     if let Some(lock) = crate::worktree::lock_reason(node.shell, Path::new(&tree.repo), &tree.path)?
         && lock != crate::worktree::AGENT_LOCK
     {
@@ -2549,12 +2690,13 @@ impl Applied {
 }
 
 /// The classes the sweep applies. Everything else waits for `prune`.
-pub const SWEPT: [&str; 5] = [
+pub const SWEPT: [&str; 6] = [
     "worktrees",
     "branches",
     "workspaces",
     "panes",
     "repositories",
+    "targets",
 ];
 
 /// The `serve` sweep: survey in `Sweep` scope and apply each removable entry with the same
@@ -2708,7 +2850,7 @@ fn apply_scoped(
         "panes" => close_pane(node, &candidate.id, now),
         "repositories" => drop_repository(node, &candidate.id).map(Outcome::Done),
         "jobs" => remove_job(node, &candidate.id, now).map(Outcome::Done),
-        "targets" => remove_target(&candidate.id).map(Outcome::Done),
+        "targets" => remove_target(node, candidate, scope, now),
         _ => Err(Error::Invalid("unknown cleanup class".into())),
     }
 }
@@ -2994,6 +3136,168 @@ mod tests {
         ));
         assert!(!target.exists());
         assert!(repo.exists());
+    }
+
+    /// Keep a survey inside its disposable repositories and supply an empty Herdr view.
+    #[derive(Debug)]
+    struct CacheSurveyShell {
+        herdr: Fake,
+        root: std::path::PathBuf,
+    }
+
+    impl Shell for CacheSurveyShell {
+        fn run(&self, program: &str, args: &[String]) -> Result<crate::shell::Output> {
+            match program {
+                "herdr" => self.herdr.run(program, args),
+                // The survey discovers the test runner's cwd as well as the saved repository.
+                "git"
+                    if !args
+                        .get(1)
+                        .is_some_and(|p| Path::new(p).starts_with(&self.root)) =>
+                {
+                    Err(Error::Invalid("outside the disposable repository".into()))
+                }
+                _ => crate::shell::System::default().run(program, args),
+            }
+        }
+    }
+
+    fn cache_survey_repo(root: &Path) -> std::path::PathBuf {
+        let repo = root.join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        let run_git = |cwd: &Path, args: &[&str]| {
+            let out = crate::shell::command("git")
+                .current_dir(cwd)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .args([
+                    "-c",
+                    "user.name=Dogsled",
+                    "-c",
+                    "user.email=test@example.com",
+                ])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        run_git(&repo, &["init", "-q", "-b", "main", "--template="]);
+        run_git(&repo, &["commit", "-qm", "initial", "--allow-empty"]);
+        std::fs::create_dir_all(repo.join(".git/info")).unwrap();
+        std::fs::write(repo.join(".git/info/exclude"), "/target/\n").unwrap();
+        for branch in ["landed", "unlanded", "untagged"] {
+            let tree = root.join(branch);
+            run_git(
+                &repo,
+                &["worktree", "add", "-qb", branch, tree.to_str().unwrap()],
+            );
+            if branch != "untagged" {
+                std::fs::write(tree.join(branch), branch).unwrap();
+                run_git(&tree, &["add", "--", branch]);
+                run_git(&tree, &["commit", "-qm", branch]);
+            }
+            if branch == "landed" {
+                run_git(&repo, &["merge", "--ff-only", "--quiet", branch]);
+            }
+            let target = tree.join("target");
+            std::fs::create_dir(&target).unwrap();
+            if branch != "untagged" {
+                std::fs::write(target.join("CACHEDIR.TAG"), CACHEDIR_SIGNATURE).unwrap();
+            }
+        }
+        let main_target = repo.join("target");
+        std::fs::create_dir(&main_target).unwrap();
+        std::fs::write(main_target.join("CACHEDIR.TAG"), CACHEDIR_SIGNATURE).unwrap();
+        repo
+    }
+
+    #[test]
+    fn sweep_plans_tagged_build_output_by_landing_disk_and_last_write() {
+        let ledger = Ledger::temporary();
+        let root = ledger.dir.parent().unwrap().canonicalize().unwrap();
+        let repo = cache_survey_repo(&root);
+        let landed = root.join("landed/target");
+        let nested = landed.join("debug/deps");
+        std::fs::create_dir_all(&nested).unwrap();
+        let artifact = nested.join("output");
+        std::fs::write(&artifact, "first build").unwrap();
+        let written_at = DAY;
+        for path in [
+            landed.clone(),
+            landed.join("CACHEDIR.TAG"),
+            landed.join("debug"),
+            nested,
+            artifact.clone(),
+        ] {
+            std::fs::File::open(path)
+                .unwrap()
+                .set_modified(UNIX_EPOCH + Duration::from_millis(written_at))
+                .unwrap();
+        }
+
+        let shell = CacheSurveyShell {
+            herdr: Fake::new(),
+            root: root.clone(),
+        };
+        let repo = repo.display().to_string();
+        shell
+            .herdr
+            .on("herdr pane list", r#"{"result":{"panes":[]}}"#)
+            .on("herdr agent list", r#"{"result":{"agents":[]}}"#)
+            .on("herdr workspace list", r#"{"result":{"workspaces":[]}}"#)
+            .on(
+                &format!("herdr worktree list --cwd {repo}"),
+                r#"{"result":{"worktrees":[]}}"#,
+            );
+        crate::host_store::put_repositories(&ledger, &BTreeSet::from([repo])).unwrap();
+        let policy = crate::config::Policy::default();
+        let sweep_at = |home: &Path, floor, now| {
+            let mut node = Node::new(&shell, &ledger, &policy, home.to_str().unwrap());
+            node.thresholds.disk_free_min_percent = floor;
+            survey(&node, Scope::Sweep, now).unwrap()
+        };
+        let targets = |plan: &Plan| {
+            plan.entries
+                .iter()
+                .filter(|e| e.class == "targets")
+                .map(|e| {
+                    assert!(e.removable, "{}", e.detail);
+                    e.id.clone()
+                })
+                .collect::<BTreeSet<_>>()
+        };
+        let target = |branch| root.join(branch).join("target").display().to_string();
+        let cutoff = written_at + DAY;
+        assert!(targets(&sweep_at(&root, 0.0, cutoff - 1)).is_empty());
+        assert_eq!(
+            targets(&sweep_at(&root, 101.0, cutoff - 1)),
+            BTreeSet::from([target("landed"), target("unlanded")])
+        );
+        let plan = sweep_at(&root, 0.0, cutoff);
+        let landed_only = BTreeSet::from([target("landed")]);
+        assert_eq!(targets(&plan), landed_only);
+        assert_eq!(
+            targets(&sweep_at(&root.join("missing"), 101.0, cutoff)),
+            landed_only
+        );
+        assert_eq!(
+            targets(&sweep_at(&root, 101.0, cutoff)),
+            BTreeSet::from([target("landed"), target("unlanded")])
+        );
+
+        std::fs::write(&artifact, "next build").unwrap();
+        let node = Node::new(&shell, &ledger, &policy, root.to_str().unwrap());
+        let candidate = plan.entries.iter().find(|e| e.class == "targets").unwrap();
+        assert!(matches!(
+            apply_scoped(&node, &plan, candidate, cutoff, Scope::Sweep).unwrap(),
+            Outcome::Skipped(reason) if reason.contains("24 hours without a write")
+        ));
+        assert!(artifact.exists());
+        assert!(targets(&sweep_at(&root, 0.0, cutoff)).is_empty());
     }
 
     #[test]

@@ -13,6 +13,7 @@ import {
   parse,
   protect,
   releasable,
+  renew,
   settle,
 } from "./wasm.ts";
 import { branchSnapshot, entryTasks, saveState } from "./state.ts";
@@ -167,6 +168,11 @@ class TaskProvider {
       imported: () => respond(() => this.#imported()),
       inspect: (id) => respond(() => inspect(branchSnapshot(this.#session().branch()), id)),
       releasable: () => respond(() => releasable(branchSnapshot(this.#session().branch()))),
+      renew: (id, attempted) =>
+        respond(() => {
+          this.#save((before, sessionId) => renew(before, id, sessionId, attempted));
+          return inspect(branchSnapshot(this.#session().branch()), id).ref;
+        }),
       settle: (input) =>
         respond(
           () =>

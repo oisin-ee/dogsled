@@ -17,7 +17,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use portal_types::agents::{ActivityCode, ProducerEvidence, PublishActivity, RegisterProducer};
+use dogsled_contract::agents::{ActivityCode, ProducerEvidence, PublishActivity, RegisterProducer};
 use tokio_stream::StreamExt as _;
 use tokio_util::sync::CancellationToken;
 
@@ -47,11 +47,11 @@ pub(crate) enum Interactive {
     Reviews,
     Answer {
         id: String,
-        body: portal_types::questions::AnswerBody,
+        body: dogsled_contract::questions::AnswerBody,
     },
     Reject {
         id: String,
-        body: portal_types::questions::Rejection,
+        body: dogsled_contract::questions::Rejection,
     },
     Show {
         id: String,
@@ -62,15 +62,15 @@ pub(crate) enum Interactive {
     },
     Annotations {
         id: String,
-        body: portal_types::reviews::AnnotationsBody,
+        body: dogsled_contract::reviews::AnnotationsBody,
     },
     General {
         id: String,
-        body: portal_types::reviews::GeneralBody,
+        body: dogsled_contract::reviews::GeneralBody,
     },
     Approve {
         id: String,
-        body: portal_types::reviews::ApproveBody,
+        body: dogsled_contract::reviews::ApproveBody,
     },
     RequestChanges {
         id: String,
@@ -223,34 +223,122 @@ pub fn router() -> Router<Producer> {
         .layer(axum::extract::DefaultBodyLimit::max(settings::MAX_BODY))
 }
 
-/// Host-qualified owner routes. The portal's outer guard checks origin and bearer access.
-pub(super) fn owner_routes() -> Router<super::AppState> {
-    Router::new()
-        .route("/api/hosts/{host}/{*resource}", axum::routing::any(owner))
-        .layer(axum::extract::DefaultBodyLimit::max(10 * 1024 * 1024 + 1))
+/// Host-qualified owner commands. Each method and path selects its command without
+/// decoding and reparsing a wildcard. Keep the original upload limit and JSON errors.
+pub(super) fn owner_routes(direct: bool) -> Router<super::AppState> {
+    use Interactive as I;
+    use axum::routing::MethodFilter as Verb;
+    let router = Router::new()
+        .route(
+            "/api/hosts/{host}/questions",
+            row(Verb::GET, |host, _, _| Ok((host, I::Questions))),
+        )
+        .route(
+            "/api/hosts/{host}/questions/{id}/answer",
+            json_row(Verb::POST, |id, body| I::Answer { id, body }),
+        )
+        .route(
+            "/api/hosts/{host}/questions/{id}/reject",
+            json_row(Verb::POST, |id, body| I::Reject { id, body }),
+        )
+        .route(
+            "/api/hosts/{host}/reviews",
+            row(Verb::GET, |host, _, _| Ok((host, I::Reviews))),
+        )
+        .route(
+            "/api/hosts/{host}/reviews/{id}",
+            row(Verb::GET, |(host, id), _, _| Ok((host, I::Show { id }))),
+        )
+        .route(
+            "/api/hosts/{host}/reviews/{id}/diff",
+            row(Verb::GET, |(host, id), query, _| {
+                Ok((host, I::Diff { id, query }))
+            }),
+        )
+        .route(
+            "/api/hosts/{host}/reviews/{id}/annotations",
+            json_row(Verb::PUT, |id, body| I::Annotations { id, body }),
+        )
+        .route(
+            "/api/hosts/{host}/reviews/{id}/general",
+            json_row(Verb::PUT, |id, body| I::General { id, body }),
+        )
+        .route(
+            "/api/hosts/{host}/reviews/{id}/approve",
+            json_row(Verb::POST, |id, body| I::Approve { id, body }),
+        )
+        .route(
+            "/api/hosts/{host}/reviews/{id}/request-changes",
+            row(Verb::POST, |(host, id), _, _| {
+                Ok((host, I::RequestChanges { id }))
+            }),
+        )
+        .route(
+            "/api/hosts/{host}/attachments",
+            row(Verb::POST, |host, _, body| {
+                Ok((
+                    host,
+                    I::Upload {
+                        bytes: body.to_vec(),
+                    },
+                ))
+            }),
+        )
+        .route(
+            "/api/hosts/{host}/attachments/{name}",
+            row(Verb::GET, |(host, name), _, _| {
+                Ok((host, I::Attachment { name }))
+            }),
+        )
+        .layer(axum::extract::DefaultBodyLimit::max(10 * 1024 * 1024 + 1));
+    if direct {
+        router
+    } else {
+        router.method_not_allowed_fallback(|| async { StatusCode::NOT_FOUND })
+    }
 }
 
-async fn owner(
-    State(state): State<super::AppState>,
-    Path((host, resource)): Path<(String, String)>,
-    request: Request,
-) -> Response {
-    let method = request.method().as_str().to_owned();
-    let query = request.uri().query().map(str::to_owned);
-    let Ok(bytes) = axum::body::to_bytes(request.into_body(), 10 * 1024 * 1024 + 1).await else {
-        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
-    };
-    let command = match owner_command(&method, &resource, query, &bytes) {
-        Ok(Some(command)) => command,
-        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
-        Err(error) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({"error": error.to_string()})),
-            )
-                .into_response();
-        }
-    };
+fn json_row<B: serde::de::DeserializeOwned + 'static>(
+    method: axum::routing::MethodFilter,
+    command: fn(String, B) -> Interactive,
+) -> axum::routing::MethodRouter<super::AppState> {
+    row(method, move |(host, id), _, body| {
+        Ok((host, command(id, serde_json::from_slice(&body)?)))
+    })
+}
+
+fn row<P: serde::de::DeserializeOwned + Send + 'static>(
+    method: axum::routing::MethodFilter,
+    build: impl Fn(P, Option<String>, axum::body::Bytes) -> serde_json::Result<(String, Interactive)>
+    + Send
+    + Sync
+    + Copy
+    + 'static,
+) -> axum::routing::MethodRouter<super::AppState> {
+    axum::routing::on(
+        method,
+        move |State(state),
+              Path(params): Path<P>,
+              uri: axum::http::Uri,
+              method: axum::http::Method,
+              bytes: axum::body::Bytes| async move {
+            let path = uri.path().to_ascii_lowercase();
+            if method == axum::http::Method::HEAD || path.contains("%2f") || path.contains("%5c") {
+                return StatusCode::NOT_FOUND.into_response();
+            }
+            match build(params, uri.query().map(str::to_owned), bytes) {
+                Ok((host, command)) => owner(state, host, command).await,
+                Err(error) => (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({"error":error.to_string()})),
+                )
+                    .into_response(),
+            }
+        },
+    )
+}
+
+async fn owner(state: super::AppState, host: String, command: Interactive) -> Response {
     let attachment = match &command {
         Interactive::Attachment { name } => Some(name.clone()),
         _ => None,
@@ -322,54 +410,6 @@ async fn owner_execute(
     .map_err(|error| Error::Invalid(error.to_string()))?
 }
 
-fn owner_command(
-    method: &str,
-    resource: &str,
-    query: Option<String>,
-    bytes: &[u8],
-) -> serde_json::Result<Option<Interactive>> {
-    let parts: Vec<_> = resource.split('/').collect();
-    Ok(Some(match (method, parts.as_slice()) {
-        ("GET", ["questions"]) => Interactive::Questions,
-        ("GET", ["reviews"]) => Interactive::Reviews,
-        ("POST", ["questions", id, "answer"]) => Interactive::Answer {
-            id: (*id).into(),
-            body: serde_json::from_slice(bytes)?,
-        },
-        ("POST", ["questions", id, "reject"]) => Interactive::Reject {
-            id: (*id).into(),
-            body: serde_json::from_slice(bytes)?,
-        },
-        ("GET", ["reviews", id]) => Interactive::Show { id: (*id).into() },
-        ("GET", ["reviews", id, "diff"]) => Interactive::Diff {
-            id: (*id).into(),
-            query,
-        },
-        ("PUT", ["reviews", id, "annotations"]) => Interactive::Annotations {
-            id: (*id).into(),
-            body: serde_json::from_slice(bytes)?,
-        },
-        ("PUT", ["reviews", id, "general"]) => Interactive::General {
-            id: (*id).into(),
-            body: serde_json::from_slice(bytes)?,
-        },
-        ("POST", ["reviews", id, "approve"]) => Interactive::Approve {
-            id: (*id).into(),
-            body: serde_json::from_slice(bytes)?,
-        },
-        ("POST", ["reviews", id, "request-changes"]) => {
-            Interactive::RequestChanges { id: (*id).into() }
-        }
-        ("POST", ["attachments"]) => Interactive::Upload {
-            bytes: bytes.to_vec(),
-        },
-        ("GET", ["attachments", name]) => Interactive::Attachment {
-            name: (*name).into(),
-        },
-        _ => return Ok(None),
-    }))
-}
-
 fn owner_reply(reply: super::agents::PeerReply, attachment: Option<&str>) -> Response {
     let status = StatusCode::from_u16(reply.status).unwrap_or(StatusCode::BAD_GATEWAY);
     if let Some(name) = attachment.filter(|_| status == StatusCode::OK) {
@@ -432,18 +472,27 @@ fn serve_router() -> Router<Producer> {
 }
 
 /// Answer the producer routes on `listener` until `producer.stop` is cancelled.
-pub async fn run(listener: tokio::net::UnixListener, producer: Producer, state: super::AppState) {
+pub(crate) async fn run(
+    listener: crate::service::accept::Capped<tokio::net::UnixListener>,
+    producer: Producer,
+    state: super::AppState,
+) -> std::io::Result<()> {
     let stop = producer.stop.clone();
     let app = serve_router()
         .with_state(producer)
-        .merge(super::questions::routes().with_state(state.clone()))
-        .merge(super::reviews::routes().with_state(state));
-    if let Err(error) = axum::serve(listener, app)
+        .merge(
+            super::questions::owner_routes()
+                .merge(super::questions::producer_routes())
+                .with_state(state.clone()),
+        )
+        .merge(
+            super::reviews::owner_routes()
+                .merge(super::reviews::producer_routes())
+                .with_state(state),
+        );
+    axum::serve(listener, app)
         .with_graceful_shutdown(stop.cancelled_owned())
         .await
-    {
-        eprintln!("dogsled producer endpoint stopped: {error}");
-    }
 }
 
 fn unauthorized(producer: &Producer, headers: &axum::http::HeaderMap) -> bool {
@@ -720,6 +769,45 @@ mod tests {
         (status, body)
     }
 
+    #[tokio::test]
+    async fn service_fd_producer_connection_cap_releases_on_disconnect() {
+        use crate::test_support::WAIT_DEADLINE;
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        const REQUEST: &[u8] = b"GET /not-found HTTP/1.1\r\nHost: localhost\r\n\r\n";
+        let ledger = crate::ledger::Ledger::temporary();
+        let publisher = crate::observation::Publisher::new().unwrap();
+        let mut server = ipc::Server::new(&ledger.dir).unwrap();
+        let mut budget = crate::fd_budget::FdBudget::current().unwrap();
+        budget.producer = 1;
+        let (events, _receive) = std::sync::mpsc::channel();
+        server.supervise(budget, events);
+        server.bind(publisher.subscribe()).unwrap();
+        let path = crate::observation::socket_path(&ledger.dir, SOCKET).unwrap();
+        let mut first = tokio::net::UnixStream::connect(&path).await.unwrap();
+        let mut status = [0; 12];
+        first.write_all(REQUEST).await.unwrap();
+        tokio::time::timeout(WAIT_DEADLINE, first.read_exact(&mut status))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&status, b"HTTP/1.1 404");
+
+        let mut second = tokio::net::UnixStream::connect(&path).await.unwrap();
+        second.write_all(REQUEST).await.unwrap();
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(100), second.readable())
+                .await
+                .is_err()
+        );
+        drop(first);
+        tokio::time::timeout(WAIT_DEADLINE, second.read_exact(&mut status))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&status, b"HTTP/1.1 404");
+    }
+
     struct InteractiveHost {
         _server: ipc::Server,
         _publisher: crate::observation::Publisher,
@@ -786,7 +874,7 @@ mod tests {
             .as_mut()
             .unwrap()
             .hosts
-            .push(portal_types::HostView {
+            .push(dogsled_contract::HostView {
                 label: "offline-host".into(),
                 host_id: None,
                 sampled_ms: None,
@@ -801,8 +889,8 @@ mod tests {
                 retry_ms: None,
             });
         // `serve` merges the inbox and publishes the unreachable host's gap.
-        publication.snapshot.as_mut().unwrap().inbox = Some(portal_types::inbox::InboxView {
-            gaps: vec![portal_types::inbox::HostGap {
+        publication.snapshot.as_mut().unwrap().inbox = Some(dogsled_contract::inbox::InboxView {
+            gaps: vec![dogsled_contract::inbox::HostGap {
                 host: "offline-host".into(),
                 error: "connection refused".into(),
             }],
@@ -825,7 +913,7 @@ mod tests {
             let origin = format!("http://127.0.0.1:{port}");
             let (status, inbox) = portal_exchange(port, "GET", "/api/inbox", "", &origin);
             assert_eq!(status, 200);
-            let inbox: portal_types::inbox::InboxView = serde_json::from_str(&inbox).unwrap();
+            let inbox: dogsled_contract::inbox::InboxView = serde_json::from_str(&inbox).unwrap();
             assert_eq!(inbox.gaps[0].host, "offline-host");
             assert_eq!(inbox.gaps[0].error, "connection refused");
             let body = serde_json::json!({"questions":{"questions":[]}}).to_string();
@@ -886,7 +974,7 @@ mod tests {
             .to_owned();
         let operation = super::super::agents::PeerOperation::Interactive(Interactive::Answer {
             id: peer_id.clone(),
-            body: portal_types::questions::AnswerBody {
+            body: dogsled_contract::questions::AnswerBody {
                 responses: Vec::new(),
             },
         });
@@ -934,15 +1022,15 @@ mod tests {
             let command = if rejected {
                 Interactive::Reject {
                     id: id.clone(),
-                    body: portal_types::questions::Rejection {
+                    body: dogsled_contract::questions::Rejection {
                         reason: "Use the other plan".into(),
                     },
                 }
             } else {
                 Interactive::Answer {
                     id: id.clone(),
-                    body: portal_types::questions::AnswerBody {
-                        responses: vec![portal_types::questions::ResponseItem {
+                    body: dogsled_contract::questions::AnswerBody {
+                        responses: vec![dogsled_contract::questions::ResponseItem {
                             id: "q".into(),
                             value: serde_json::json!("B"),
                             attachments: None,
@@ -1031,7 +1119,7 @@ mod tests {
             assert_eq!(
                 host.command(Interactive::Annotations {
                     id: id.clone(),
-                    body: portal_types::reviews::AnnotationsBody {
+                    body: dogsled_contract::reviews::AnnotationsBody {
                         annotations: Vec::new()
                     }
                 })
@@ -1041,7 +1129,7 @@ mod tests {
             assert_eq!(
                 host.command(Interactive::General {
                     id: id.clone(),
-                    body: portal_types::reviews::GeneralBody {
+                    body: dogsled_contract::reviews::GeneralBody {
                         general: "Please simplify".into()
                     }
                 })
@@ -1069,7 +1157,7 @@ mod tests {
             let command = if approve {
                 Interactive::Approve {
                     id: id.clone(),
-                    body: portal_types::reviews::ApproveBody::default(),
+                    body: dogsled_contract::reviews::ApproveBody::default(),
                 }
             } else {
                 Interactive::RequestChanges { id: id.clone() }
@@ -1166,7 +1254,7 @@ mod tests {
             "",
         );
         assert_eq!(status, 200, "{reply}");
-        let view: portal_types::agents::ActivityView = serde_json::from_str(&reply).unwrap();
+        let view: dogsled_contract::agents::ActivityView = serde_json::from_str(&reply).unwrap();
         assert_eq!(view.pane, "w1:p1");
     }
 }

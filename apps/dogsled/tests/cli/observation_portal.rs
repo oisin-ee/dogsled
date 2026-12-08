@@ -137,8 +137,17 @@ impl Http {
         (Self { reader }, status, headers)
     }
 
-    fn json(mut self, headers: &BTreeMap<String, String>) -> Value {
-        let bytes = if headers
+    fn json(self, headers: &BTreeMap<String, String>) -> Value {
+        let bytes = self.body(headers);
+        if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        }
+    }
+
+    fn body(mut self, headers: &BTreeMap<String, String>) -> Vec<u8> {
+        if headers
             .get("transfer-encoding")
             .is_some_and(|value| value == "chunked")
         {
@@ -156,11 +165,6 @@ impl Http {
             let mut bytes = vec![0; length];
             self.reader.read_exact(&mut bytes).unwrap();
             bytes
-        };
-        if bytes.is_empty() {
-            Value::Null
-        } else {
-            serde_json::from_slice(&bytes).unwrap()
         }
     }
 
@@ -677,9 +681,10 @@ printf '[{"full_name":"owner/repo","description":"Published choice","pushed_at":
     let mut failed = collect();
     fs::remove_file(rig.dir.join("catalogue-failure")).unwrap();
     let mut recovered = collect();
-    // Freeze unrelated producer views, supplying only the real catalogue projections
-    // from the later startups. Supplied transports catalogue-only changes in one epoch.
-    for (frame, revision) in [(&mut failed, 2), (&mut recovered, 3)] {
+    // The live observer may already be past revision 1. Advance from its captured
+    // revision so Supplied sends only catalogue changes on the same subscription.
+    let base = good["revision"].as_u64().unwrap();
+    for (frame, revision) in [(&mut failed, base + 1), (&mut recovered, base + 2)] {
         let catalogue = frame["views"]["repos"].clone();
         let measured = frame["sources"]["local"]["repos"].clone();
         *frame = good.clone();
@@ -696,10 +701,17 @@ printf '[{"full_name":"owner/repo","description":"Published choice","pushed_at":
             );
         }
     }
+    assert!(
+        failed["views"]["repos"]["data"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("connection failed")
+    );
+    assert!(recovered["views"]["repos"]["data"]["error"].is_null());
     assert_eq!(good["version"], 2);
     assert_eq!(
         good["views"]["portal"]["data"]["version"],
-        portal_types::PORTAL_VERSION
+        dogsled_contract::PORTAL_VERSION
     );
     assert_eq!(rig.log("catalogue-calls"), "call\ncall\ncall\n");
     let supplied = Supplied::start(&rig, good.clone());
@@ -717,16 +729,6 @@ printf '[{"full_name":"owner/repo","description":"Published choice","pushed_at":
         }
         let expected = &frame["views"]["repos"]["data"];
         assert_eq!(frame["views"]["portal"]["data"]["repos"], *expected);
-        if frame["revision"] == 2 {
-            assert!(
-                expected["error"]
-                    .as_str()
-                    .unwrap()
-                    .contains("connection failed")
-            );
-        } else {
-            assert!(expected["error"].is_null());
-        }
         let (status, headers, body) = portal.get("/api/repos");
         assert_eq!(status, 200);
         assert_eq!(headers["cache-control"], "no-store");
@@ -1008,6 +1010,35 @@ fn gateway_requires_the_portal_token_for_http_and_upgrades() {
     };
     assert_eq!(upgrade(None), 401);
     assert_eq!(upgrade(Some(&token)), 101);
+
+    let shell = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/dx/dogsled-web/release/web/public");
+    let index = fs::read(shell.join("index.html")).unwrap();
+    let script = page_script(&index);
+    assert!(script.contains("-dxh"), "{script} carries a content hash");
+    let loader = fs::read(shell.join(script.trim_start_matches('/'))).unwrap();
+    for (port, token) in [(portal.port, None), (gateway, Some(token.as_str()))] {
+        for (path, expected) in [
+            ("/", &index),
+            ("/leads/local/w1:p1", &index),
+            (&script, &loader),
+        ] {
+            let (http, status, headers) = Http::request_with_token(port, "GET", path, token);
+            assert_eq!(status, 200, "{path} on port {port}");
+            assert_eq!(&http.body(&headers), expected, "{path} on port {port}");
+        }
+    }
+}
+
+/// The path of the script a bundle's page loads, such as
+/// `/./assets/web-dxhc0b87d56cd4e880.js`.
+fn page_script(page: &[u8]) -> String {
+    let page = String::from_utf8_lossy(page);
+    let marker = "src=\"";
+    let start = page.find("<script").unwrap();
+    let from = start + page[start..].find(marker).unwrap() + marker.len();
+    let to = from + page[from..].find('"').unwrap();
+    page[from..to].to_owned()
 }
 
 #[test]

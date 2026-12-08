@@ -2,11 +2,11 @@
 
 use super::super::{Availability, PeerSource};
 use crate::hosts::{HostReport, LOCAL};
-use portal_types::agents::AgentView;
-use portal_types::inbox::{HostGap, InboxItem, InboxKind, InboxView};
-use portal_types::questions::Pending;
-use portal_types::reviews::{Review, plan_title};
-use portal_types::{BoardView, RowView};
+use dogsled_contract::agents::AgentView;
+use dogsled_contract::inbox::{HostGap, InboxItem, InboxKind, InboxView};
+use dogsled_contract::questions::Pending;
+use dogsled_contract::reviews::{Review, plan_title};
+use dogsled_contract::{BoardView, RowView};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -111,7 +111,7 @@ pub(super) fn add_blocked(
 ) {
     let blocked = agents
         .iter()
-        .filter(|agent| agent.ending == Some(portal_types::agents::EndTurnKind::Blocked));
+        .filter(|agent| agent.ending == Some(dogsled_contract::agents::EndTurnKind::Blocked));
     view.items.extend(blocked.map(|agent| InboxItem {
         host: agent.host.clone(),
         kind: InboxKind::Blocked,
@@ -273,7 +273,7 @@ fn review_title(review: &Review) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use portal_types::agents::EndTurnKind;
+    use dogsled_contract::agents::EndTurnKind;
 
     #[test]
     fn a_blocked_ending_is_one_inbox_item_with_its_message() {

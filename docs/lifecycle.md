@@ -118,7 +118,7 @@ A lead can end with `ask`. Dogsled posts the form and records no signal for the 
 When the owner answers or rejects the form, Dogsled puts one inbox record of kind `answer` for the agent.
 It does this in the same transaction as the answer.
 The record text is the text that the `interview` tool returns.
-If the agent starts a new turn of the same session before the answer, Dogsled removes the form.
+The form stays open until the owner answers or rejects it, someone withdraws it, or a later `end_turn ask` from the same pane replaces it.
 
 ### End states on the portal
 
@@ -161,6 +161,11 @@ If preservation cannot prove that content is saved, the checkout remains.
 The orphan rule protects `working`, `waiting`, `asking`, `blocked`, `finishing`, `unknown`, and `lost` agents.
 Ordinary recorded `done` handoffs use their own closure rules.
 
+The sweep removes tagged build output from unused linked worktrees whose branches have landed, but only after 24 hours without a write.
+If free disk space is below the admission gate, the sweep removes tagged build output from every unused linked worktree without an age check.
+Before removal, it checks the checkout and tag again. It also checks the age again for build output that it selected by the 24-hour rule.
+It does not remove build output from the main checkout. Doctor reports untagged `target/` directories without offering removal.
+
 Source: [`src/watchdog.rs`](../src/watchdog.rs), [`src/sweep.rs`](../src/sweep.rs), and [`src/close.rs`](../src/close.rs).
 
 ## Close and inspect recovery
@@ -173,7 +178,9 @@ dogsled recovery restore RECOVERY_ID --repo /path/to/repo --to /path/to/new-chec
 dogsled recovery restore RECOVERY_ID --repo /path/to/repo --to /path/to/new-checkout --branch recovered/work
 ```
 
-`close` refuses busy work and removal that loses unsaved content.
+`dogsled close` waits for the result. Close refuses busy work and removal that loses unsaved content.
+
+For an owned child, the `close` tool can return `closing` after 30 seconds. The service sends the result to your inbox. A `closing` child still counts as open for `done`.
 
 If the owner closes the same child again by ID, name, or pane, Dogsled returns the saved pane, retained branch, and recovery.
 The JSON result sets `already_closed`. Dogsled does not contact the execution host or run teardown again.
@@ -286,6 +293,10 @@ Source: [`src/jobs.rs`](../src/jobs.rs) and [`src/work.rs`](../src/work.rs).
 
 ## Preparation dispositions and placement replay
 
+For each preparation with an `origin/<branch>` base, Dogsled fetches that branch before it resolves the base.
+If the fetch fails, Dogsled refuses preparation instead of using a cached ref.
+A local branch or commit does not trigger a fetch.
+
 A disposition records what happens to one preparation claim.
 The versioned receipt binds the request, checkout identity, claim, policy, and execution outcome.
 The host validates that identity before it writes a startup fence.
@@ -314,10 +325,18 @@ Completed replay only reads the saved result.
 
 Source: [`src/prepare/disposition.rs`](../src/prepare/disposition.rs), [`src/work/placement.rs`](../src/work/placement.rs), and [`src/work.rs`](../src/work.rs).
 
+## Address a child or job
+
+`spawn` and `run` return the request ID as `id`. A queued response also contains `ticket`.
+On the issuing host, use either address with `read`, `send`, `transfer_send`, `close`, `drop`, or `cancel`. Omit `host`: the item names its execution host.
+Before admission, `read` reports `queued` or `starting`. After admission, it reads the item. If the ticket fails, `read` returns the saved error.
+For a message or transfer by ID or ticket, the execution host checks the live terminal against the confirmed launch record.
+If the check fails, Dogsled refuses delivery and shows the pane-and-host form for addressing the current agent explicitly.
+
 ## Cancellation and retirement
 
 ```sh
-dogsled cancel TICKET
+dogsled cancel REQUEST_ID  # or TICKET
 dogsled retire-preparation REQUEST_ID --host HOST --reason "Historical claim no longer has an owner."
 ```
 
@@ -435,6 +454,10 @@ The rollout plan requires compatible peers before callers use the new protocol a
 After retirement fences exist, the plan prohibits downgrade to versions that ignore those fences.
 Deployment and cleanup of existing host state require separate approval.
 Rollback must retain receipts, fences, and recovery refs.
+
+## Socket limits
+
+At startup, `dogsled serve` raises its soft open file limit toward the hard limit, up to the macOS per-process ceiling. It caps observation and producer connections to leave file descriptors for other service work. The portal and gateway also cap their connections. If a socket cannot bind or a server exits before a stop request, the command exits with an error. Accept errors cause a retry, not an exit. The observation and producer lanes show accept failures, and the timing logs show connection and accept-error counts.
 
 ## In progress
 

@@ -26,6 +26,7 @@ pub(super) struct Client {
     /// The thread that reads the server's output. It ends when the server's output
     /// closes.
     reader: Option<std::thread::JoinHandle<()>>,
+    notifications: Vec<String>,
     next: u64,
 }
 
@@ -38,6 +39,10 @@ impl Client {
     pub(super) fn start_with(rig: &Rig, env: &[(&str, &Path)]) -> Self {
         let mut command = rig.cmd(&["mcp"]);
         command.envs(env.iter().copied());
+        Self::connect(command)
+    }
+
+    fn connect(mut command: Command) -> Self {
         command.stdin(Stdio::piped()).stdout(Stdio::piped());
         let mut owned = Owned::spawn(&mut command);
         let stdout = owned.child_mut().stdout.take().unwrap();
@@ -63,6 +68,7 @@ impl Client {
             owned,
             lines: receiver,
             reader: Some(reader),
+            notifications: Vec::new(),
             next: 0,
         };
         let init = client.request(
@@ -95,6 +101,11 @@ impl Client {
             let message: Value = serde_json::from_str(&line).unwrap();
             if message["id"] == id {
                 return message["result"].clone();
+            }
+            if let Some(method) = message["method"].as_str() {
+                self.notifications.push(method.to_owned());
+            } else {
+                panic!("unexpected MCP response: {message}");
             }
         }
     }
@@ -149,6 +160,49 @@ impl Drop for Client {
             let _ = reader.join();
         }
     }
+}
+
+#[test]
+fn replaced_executable_serves_the_next_call_without_a_new_client_handshake() {
+    let rig = Rig::new("mcp-update");
+    rig.put("agents.json", &json!({"result":{"agents":[{"pane_id":"w1:p1","agent":"pi","name":"lead","terminal_id":"term_lead"}]}}));
+    let binary = rig.dir.join("dogsled");
+    let replacement = rig.dir.join("dogsled.new");
+    fs::copy(env!("CARGO_BIN_EXE_dogsled"), &binary).unwrap();
+    fs::copy(&binary, &replacement).unwrap();
+    let mut command = isolated(&binary);
+    rig.rig_env(&mut command);
+    command.arg("mcp");
+    let mut client = Client::connect(command);
+    let supervisor = client.owned.pid.to_string();
+    let workers = || {
+        let output = Command::new("pgrep")
+            .args(["-P", &supervisor])
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let inbox = |client: &mut Client| {
+        let (reply, failed) = client.call("inbox", &json!({}));
+        assert!(!failed && reply["sent"].is_array(), "{reply}");
+    };
+    inbox(&mut client);
+    let original = workers();
+    assert_eq!(original.len(), 1, "{original:?}");
+    fs::rename(replacement, binary).unwrap();
+    inbox(&mut client);
+    let new = workers()
+        .into_iter()
+        .find(|pid| !original.contains(pid))
+        .expect("replacement worker");
+    inbox(&mut client);
+    assert!(workers().contains(&new));
+    assert_eq!(client.notifications, ["notifications/tools/list_changed"]);
+    assert_eq!(client.next, 4, "one initialize and three tool calls");
 }
 
 #[test]
@@ -473,7 +527,12 @@ fn mcp_end_turn_ends_a_reply_turn_and_refuses_an_unknown_kind() {
 fn p3_close_and_read_keep_the_same_recovery_without_task_completion() {
     let (rig, tree) = preservation::p3_rig("p3-mcp-close");
     fs::write(tree.join("draft"), b"abandoned work\n").unwrap();
-    let mut client = Client::start(&rig);
+    // The tool saves the close and returns; the service runs it, and a repeat replays it.
+    let mut client = super::close::no_wait_close_client(&rig);
+    let (closing, failed) = client.call("close", &json!({"pane":"w2:p1"}));
+    assert!(!failed, "{closing}");
+    assert_eq!(closing["state"], "closing", "{closing}");
+    super::close::serve_close_once(&rig);
     let (closed, failed) = client.call("close", &json!({"pane":"w2:p1"}));
     assert!(!failed, "{closed}");
     assert!(closed["recovery"]["id"].is_string(), "{closed}");

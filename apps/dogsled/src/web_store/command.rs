@@ -28,6 +28,7 @@ fn inbox_state(ledger: &Ledger, command: StateCommand) -> Result<Value> {
             if put {
                 let records = input::<Vec<crate::inbox::Record>>()?;
                 crate::store::write(ledger, |tx| inbox::put_records(tx, &terminal, &records))?;
+                crate::inbox::signal(ledger);
             } else if delete {
                 crate::store::write(ledger, |tx| inbox::remove_terminal(tx, &terminal))?;
             }

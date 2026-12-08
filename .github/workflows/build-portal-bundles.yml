@@ -1,0 +1,56 @@
+# release.yml calls this workflow as a dist plan job. dist makes
+# build-local-artifacts wait for it. Each dist runner downloads the same shell
+# bundle through .github/build-setup.yml.
+name: Build portal shell
+
+on:
+  workflow_call:
+    inputs:
+      # dist 0.32.0 calls a plan job without `with:`, so the plan is optional here.
+      plan:
+        required: false
+        type: string
+
+# The apps/web shell reads the brand tokens, whose packages install from GitHub
+# Packages. The job token reads them; no other token is needed.
+permissions:
+  contents: read
+  packages: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  bundles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          # Moon diffs against main, so it needs the full history, as in ci.yml.
+          fetch-depth: 0
+      # rustup owns the Rust toolchain; see the checks job of ci.yml.
+      - run: rustup toolchain install
+      # proto installs the tools that .prototools pins, with dx 0.8.0-alpha.3.
+      - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
+        with:
+          auto-install: true
+      - name: Install dependencies
+        env:
+          PNPM_CONFIG__AUTH: '{"https://npm.pkg.github.com":{"@oisin-ee":{"authToken":"${{ github.token }}"}}}'
+        run: moon run dogsled:install
+      # The distributed shell uses its page's origin, so WEB_API_URL, WEB_AUTH_URL
+      # and WEB_SUPABASE_PUBLISHABLE_KEY stay unset.
+      - name: Build shell bundle
+        run: moon run workspace:portal-bundles
+      # dist downloads artifacts-* for publication, not this binary build input.
+      - name: Upload shell bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: portal-shell-bundle
+          path: target/dx/dogsled-web/release/web/public
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7

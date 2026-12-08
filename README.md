@@ -53,7 +53,7 @@ herdr plugin install oisin-ee/dogsled --ref release --yes
 
 The `release` branch points at the newest published release. The release workflow moves it forward before it announces each release. Tags never move.
 
-The Claude and Codex plugins use the binary on `PATH`. The Herdr plugin's build step (`plugin/fetch.sh`) installs its own binary at `bin/dogsled`: the release archive for the manifest version, checked against its published SHA-256. When that release has no archive for the platform, it runs `cargo build --release --locked` instead, which needs Rust at the crate's `rust-version` or newer. A checksum mismatch stops the install. `DOGSLED_RELEASES` replaces the download base, such as a mirror. `herdr plugin link` skips build steps, so run `sh plugin/fetch.sh` in a linked checkout. No plugin starts host services.
+The Claude and Codex plugins use the binary on `PATH`. The Herdr plugin's build step (`plugin/fetch.sh`) installs its own binary at `bin/dogsled`: the release archive for the manifest version, checked against its published SHA-256. When that release has no archive for the platform, it builds from source instead. It builds the shell bundle before running `cargo build --release --locked`. That needs Rust at the crate's `rust-version` or newer, [proto](https://moonrepo.dev/docs/proto/install), and a GitHub token that can read packages, because pnpm installs the `@oisin-ee` brand packages from GitHub Packages. A checksum mismatch stops the install. `DOGSLED_RELEASES` replaces the download base, such as a mirror. `herdr plugin link` skips build steps, so run `sh plugin/fetch.sh` in a linked checkout. No plugin starts host services.
 
 ## Updates
 
@@ -147,7 +147,7 @@ A partial publication can leave conflicting assets and requires review before a 
 ## Web portal
 
 Run the portal with `dogsled web`, then open `http://127.0.0.1:7465`.
-The browser entrance listens only on the loopback address.
+The local browser entrance listens only on the loopback address and needs no sign-in.
 The port defaults to 7465. Set `[web] port` in the Dogsled host config, or pass `dogsled web --port PORT`.
 If the portal uses another port, set `DOGSLED_WEB_PORT` for Pi so its links open the correct portal.
 
@@ -165,6 +165,10 @@ The portal creates its token at `~/.local/state/dogsled/web/token`, or `$DOGSLED
 Only the owner can read the token file. Older Pi sessions still use the unqualified portal routes with this Bearer credential.
 The private `serve` socket needs no token.
 
+**Pair a phone.** Set `[web] direct_port` to a distinct port, such as 7467. In a private terminal, run `dogsled pair --name phone`.
+The link and QR code contain the phone's credential. Keep both private. Use `dogsled pair --list` to find the device ID and `dogsled pair --revoke ID` to revoke it.
+With `direct_port` set, `dogsled web` listens on the host’s tailnet IPv4 address. A paired device can use the owner API there.
+
 For a trusted gateway, set a separate port in the Dogsled host config (`~/.config/dogsled/config.toml` by default):
 
 ```toml
@@ -174,7 +178,7 @@ gateway_port = 7466
 
 Leave `gateway_port` unset to disable this entrance. When set, `dogsled web` also listens on `127.0.0.1:7466` in this example.
 The gateway must send `Authorization: Bearer <token>` on every request, including the `/api/live` WebSocket upgrade.
-Missing or invalid credentials get HTTP 401. The browser entrance keeps its existing Host and Origin checks.
+Both listeners serve the same shell. Missing or invalid gateway credentials get HTTP 401. The local browser entrance keeps its Host and Origin checks.
 Keep the gateway listener private. Use an encrypted private transport for any traffic that leaves the host.
 
 Release archives include `dev.dogsled.web.plist` for the macOS login service.
@@ -222,6 +226,7 @@ When every host is full, `place`, `agent`, and `run` print `{"queued":true,"tick
 dogsled run --wait -- sh -c 'echo hi; exit 3'
 dogsled run --host netcup --cwd /tmp --timeout 1h --idle-timeout 10m -- make test
 dogsled run --branch feat/job --base main --cwd /path/to/repo -- cargo test
+dogsled run --host netcup --file check.sh -- sh -c 'sh "$DOGSLED_FILES/check.sh"'
 dogsled ps --all
 dogsled logs JOB --follow
 dogsled stop JOB
@@ -233,8 +238,14 @@ dogsled read api-dups
 dogsled send api-dups --message 'Also cover the empty case.'
 dogsled track netcup w1:p2 --name child
 dogsled items --owner "$HERDR_PANE_ID" --json
-dogsled cancel TICKET
+dogsled cancel REQUEST_ID
 ```
+
+Use repeatable `--file PATH` with `run` to carry local files to the execution host.
+MCP `run` accepts a `files` list. Each file can be up to 10 MiB.
+Dogsled stores the files before the command starts, and the job gets their directory in `DOGSLED_FILES`.
+To give a child a file, name it in the brief or send it with a transfer.
+See [files at launch](docs/transfer.md#carry-files-at-launch).
 
 With `--branch`, an agent uses the pane of the worktree's new Herdr workspace.
 Other work in a repository opens a new tab where that repository is shown: the workspace of its worktree, else the main checkout's workspace.
@@ -351,7 +362,7 @@ See [Agent lifecycle and recovery](docs/lifecycle.md) for the state signals and 
 ```sh
 dogsled close w2:p1
 dogsled close w9:p1 --host netcup --json
-dogsled drop <item-id> --host netcup
+dogsled drop REQUEST_ID
 dogsled end-turn --kind done --message "Merged in #12."  # managed agents use the native end_turn tool
 dogsled end-turn --kind ask --message "I need one choice." --questions questions.json  # JSON text or a file
 dogsled done                       # the same signals for scripts
@@ -376,7 +387,9 @@ A claim refuses a wrong host, a live custodian, an unproven orphan, a stale revi
 
 Both commands support `--json`. MCP exposes `claim` and `accept`, named `mcp__dogsled__claim` and `mcp__dogsled__accept` in Pi. Pi stores successful receipts with the custom type `dogsled.custody.v1`. These entries are audit receipts only. They do not call todo or its provider, and they do not change task state.
 
-`close` ends a child now, for an owner who does not want to wait for the sweep. `--host` defaults to the host of the pane's open item, else local.
+`dogsled close` waits for the result. `--host` defaults to the host of the pane's open item, or local if there is no open item.
+
+For an owned child, the `close` tool can return `closing` after 30 seconds. The service sends the result to your inbox. A `closing` child still counts as open for `done`.
 
 If the owner closes the same child again by ID, name, or pane, Dogsled returns the saved pane, retained branch, and recovery.
 The JSON result sets `already_closed`. Dogsled does not contact the execution host or run teardown again.
@@ -648,7 +661,8 @@ See [Retention](docs/lifecycle.md#retention) for the current rules and pending r
 Disk usage above 90% lists the largest known Dogsled-owned paths.
 A `targets` entry is build output: a directory with a `CACHEDIR.TAG` that starts with the cache-directory signature, directly under a main checkout or a linked worktree, such as Rust's `target/`.
 It is removable when no Herdr workspace shows the checkout and no pane or process works in it. Work in a linked worktree inside the main checkout uses that worktree, not the main checkout.
-Prune removes it after it checks the tag again. A worktree that the same plan removes takes its build output with it, so that output is not listed.
+Prune checks the tag again before removal. Doctor reports an untagged `target/`, but Dogsled never removes it as build output.
+A worktree that the same plan removes takes its build output with it, so that output is not listed.
 Processes above 100% CPU outside Herdr pane ancestry are report-only. Prune never kills processes or frees arbitrary disk paths.
 
 Prune displays a plan and asks before removal. `--yes` skips that question, not safety checks.
@@ -679,6 +693,7 @@ Each requested pass builds the doctor plan in sweep scope. It applies only entri
 
 - `panes` and `workspaces`: the shared pane rule above. A workspace closes whole only when every pane qualifies. Final launch panes close separately under their launch locks.
 - `worktrees` and `branches`: the shared loss rule and holds described above, identical to prune.
+- `targets`: remove tagged build output from unused linked worktrees whose branches have landed, but only after 24 hours without a write. If free disk space is below the admission gate, remove tagged build output from every unused linked worktree without an age check.
 - Stale repository and worktree registrations: remove only records whose paths are absent, with the same locked recheck as prune.
 - Orphaned children: a child that called `done`, whose owner is gone, and whose checkout passes the shared loss rule. Close runs teardown and removes its workspace, checkout, and item.
 
@@ -847,6 +862,8 @@ With `--branch`, `place`, `agent`, and `run` use the branch's worktree on the se
 
 1. Dogsled refuses an invalid branch name, `--base` for a branch that exists, a branch checked out in the main checkout, and a worktree that has another lock. It needs a reachable Herdr server.
 2. A branch that has a worktree reuses it without `setup`. Otherwise `git worktree add` makes `<dir>/<branch>` with each `/` as `-`. A new branch starts from `--base`, else the remote default branch's local name (else `main`).
+   For each preparation with an `origin/<branch>` base, Dogsled fetches that branch before it resolves the base.
+   If the fetch fails, Dogsled refuses preparation instead of using a cached ref.
 3. The worktree is locked with the reason `agent:worktree`. The lock marks it as agent-owned, and `git worktree remove` refuses it until close or prune unlocks it.
 4. `setup` runs in a new worktree. If a command fails, dogsled removes the new worktree and the branch it made, and placement fails. The reservation stays.
 5. `herdr worktree open --no-focus` opens the worktree as a Herdr workspace linked to the repository. When the main checkout had no open workspace, Herdr opens one as the anchor, and dogsled records its id in the Git common directory as `agent-worktree-anchor`. A workspace that already showed the worktree may belong to a running child, so that is an error.
@@ -862,7 +879,6 @@ The object contains the operation, a stable cause code, validated context, and a
 Known causes include an unavailable base, an existing branch with `--base`, an occupied workspace, a checkout identity mismatch, and clone or setup failure.
 Admission records, failed tickets, unit responses, and owner notifications retain the safe cause.
 Unknown or malformed peer diagnostics state why Dogsled withheld the detail. Host-health summaries remain categorical.
-A missing-base check never fetches commits or changes branches or worktrees.
 After a fresh clone, dogsled checks mise configuration. If mise reports missing trust, dogsled trusts only that new checkout's configuration.
 For peers, a checkout under the local home maps to the same relative path under the peer's home.
 The peer reads its own host policy.
@@ -920,7 +936,11 @@ Plugin commands end with `|| true`. Pi also leaves the prompt unchanged if the b
 ### Tools
 
 `dogsled mcp` serves the dogsled commands as MCP tools over stdio: `status`, `spawn`, `run`, `send`, `inbox`, `read`, `close`, `drop`, `end_turn`, `decide`, `stop`, `cancel`, and `place`.
-Tools share the CLI action code. `spawn` returns a durable queued ticket, even when a host has room.
+After an update, the next tool call uses the new build without reconnecting the harness.
+Tools share the CLI action code. `spawn` and `run` return the request ID as `id`, plus a ticket when queued.
+On the issuing host, use either address with `read`, `send`, `transfer_send`, `close`, `drop`, and `cancel`. No `host` argument is necessary.
+Each command still requires the correct target type and state. For example, `send` requires an open agent, and `drop` requires a closed child with a retained branch.
+Dogsled sends by ID or ticket only to the terminal that the execution host recorded for the launch.
 
 For [todo units](docs/todo-workflows.md), `scope.repositoryId` is optional. Pi-todo derives it from the checkout origin if you omit it.
 If a repeat `spawn` refuses a placement change for the same revision, follow the earlier request's state:
@@ -977,21 +997,19 @@ All three harness packages share `packages/pi-dogsled/plugins/dogsled/skills/dog
 
 The shell does not activate Proto, so a bare `moon`, `pnpm`, or `node` does not use the version that `.prototools` pins. Run a pinned tool with `proto run <tool> -- <arguments>`. Every `moon run` and `moon ci` in this README means `proto run moon -- run` and `proto run moon -- ci`. Run any other command that needs the pinned tools with `proto exec --tools-from-config -- <command>`.
 
-Build this branch with the repository's pinned Rust toolchain:
+The binary embeds the shell in `apps/web` for both listeners. Build the shell before you run Cargo.
+`workspace:portal-bundles` runs `web:build`, which writes `target/dx/dogsled-web/release/web/public`.
+The shell's packages install from GitHub Packages, so pnpm needs a GitHub token that can read packages.
+Leave `WEB_API_URL`, `WEB_AUTH_URL`, and `WEB_SUPABASE_PUBLISHABLE_KEY` unset for a bundle you distribute: the shell then uses its page's origin.
 
 ```sh
-cargo build --release
 proto run pnpm -- install --frozen-lockfile
+proto run moon -- run workspace:portal-bundles
+cargo build --release --locked
 ```
 
-The server embeds the Dioxus portal UI, so the web bundle must exist before the binary builds.
-`moon run :web-build` runs `dx bundle --web --release` and writes the bundle to `web/public`.
-Run it before a plain `cargo build`:
-
-```sh
-proto run moon -- run :web-build
-cargo build --release
-```
+If the shell output lacks `index.html`, the binary build fails and names the missing file.
+The dist plan job `build-portal-bundles` builds the shell once. Each binary build downloads `portal-shell-bundle`.
 
 Proto and moon own the development tooling. `proto install` installs the versions in `.prototools`, and `moon run` runs the checks:
 
@@ -1000,7 +1018,7 @@ proto install
 proto run moon -- run :fmt-check :lint :test :typecheck :test-shim
 ```
 
-Clippy runs without a web bundle. The `test` task still builds the bundle because the asset tests serve its files.
+Clippy runs without the bundle. The `test` task builds the bundle because the asset tests serve its files.
 
 The executable is `target/release/dogsled`.
 Release archives include the binary and three service templates from `plugin/services/`: `dogsled.service`, `dev.dogsled.plist`, and `dev.dogsled.web.plist`.
@@ -1015,3 +1033,34 @@ If the binary is at a different path, change the executable path in the template
 The pre-commit hook runs `moon run :#precommit --affected --status staged`: Rust format, Clippy, TypeScript typecheck, and Pi extension tests. The Rust tests run in CI and in `moon run :check`, not at commit.
 CLI behavior tests use private state and fake Herdr/SSH executables. Time-sensitive unit tests inject timestamps.
 See [the design](docs/design.md) for watchdog delivery guarantees and cleanup scope.
+
+## Template projects
+
+Dogsled is a Copier project of [momokaya-template](https://github.com/oisin-ee/momokaya-template) (`.copier-answers.yml` records the version and the answers). The template supplies the projects below, including the shell that the `dogsled` binary serves.
+
+| Project | Path | Contents |
+| --- | --- | --- |
+| `core` | `crates/dogsled-core` | Crux core: application state and the authenticated API request |
+| `contract` | `crates/dogsled-contract` | API types that the core and the API share |
+| `api` | `apps/api` | Loco API, with its migrations in `apps/api/migration` |
+| `web` | `apps/web` | Dioxus 0.8 web shell |
+| `ios` | `apps/ios` | SwiftUI shell (macOS only) |
+| `android` | `apps/android` | Android Compose shell |
+| `brand` | `brand` | Brand tokens for every shell |
+
+The template's root tasks belong to the root project `workspace`. `dogsled:<task>` names the same project. Configure GitHub Packages authentication in `~/.npmrc` with `read:packages` access before `pnpm install`: the project `.npmrc` maps `@oisin-ee` to GitHub Packages, and the template's tools come from there. The Pi packages still publish to npmjs (`publishConfig.registry`).
+
+Start the development stack (Docker must run). Portless prints the web address, and Mailpit receives the sign-in email:
+
+```sh
+proto run moon -- run workspace:bootstrap
+proto run moon -- run dev
+```
+
+Press Ctrl-C to stop the stack and keep its data. `proto run moon -- run dev-reset` deletes this checkout's development and test data.
+
+### Dev stack
+
+`moon run dev` also runs a disposable Dogsled publication: a private Herdr, the checkout's `target/debug/dogsled serve`, and `dogsled web` with its gateway entrance. `scripts/dev-dogsled.sh` gives them an empty HOME, a private Herdr socket, and the ledger and policy in `target/dev-serve/<stack>/`, with no variable of the caller's Herdr or SSH agent. They never read the operator's Dogsled state or reach the operator's Herdr. The stack removes these files when it stops.
+
+The front door is `http://127.0.0.1:$DOGSLED_AUTH_PORT` (`RELEASE_APP_URL` in `.dev-environment/.env`): Auth at `/auth/v1`, and the API at every other path. The API forwards the owner's `/api` requests and `/` to that `dogsled web`, so the front door serves the release-built shell. Sign in as `owner@example.test` and open the sign-in link of its mail in Mailpit (`MAILPIT_URL`). Every other account gets 403. The Portless address of `dx serve` is the hot-reload screen. Native development, the brand guide, and the template's checks are in [AGENTS.md](AGENTS.md), [brand/README.md](brand/README.md), [apps/ios/README.md](apps/ios/README.md), and [apps/android/README.md](apps/android/README.md).

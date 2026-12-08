@@ -40,7 +40,7 @@ pub use import::{ImportReceipt, ImportedUnit, Seal, Seed, import_unit, imported,
 pub use operations::{Change, DraftItem, Item, LeafItem, Operation, Request, apply};
 pub use provider::{
     ActiveUnit, ClaimChange, ClaimInput, ClaimResult, SettlementChange, SettlementResult, active,
-    claim, inspect, parse_claim, parse_settlement, protect, settle,
+    claim, inspect, parse_claim, parse_settlement, protect, renew, settle,
 };
 pub use release::{
     ReleaseDisposition, ReleaseMarker, acknowledge_release, adopt_release, releasable,
@@ -128,7 +128,7 @@ pub enum TodoError {
     MissingTask,
     TaskNotFound(String),
     OpenChildren(String),
-    InvalidRequest,
+    InvalidRequest(&'static str),
     Contract(String),
 }
 
@@ -136,6 +136,7 @@ impl fmt::Display for TodoError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Contract(message) => f.write_str(message),
+            Self::InvalidRequest(reason) => f.write_str(reason),
             Self::MissingItems => f.write_str("Missing items for init or append operation"),
             Self::EmptyTask => f.write_str("Missing task content"),
             Self::DuplicateTask(content) => write!(f, "Duplicate task \"{content}\" in list"),
@@ -146,9 +147,6 @@ impl fmt::Display for TodoError {
             Self::OpenChildren(content) => write!(
                 f,
                 "Task \"{content}\" has open subtasks; close them before integration review"
-            ),
-            Self::InvalidRequest => f.write_str(
-                "Invalid arguments for todo operation; children accept string items only",
             ),
         }
     }

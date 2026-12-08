@@ -1,4 +1,15 @@
 # Dogsled worktree setup for this repository. The Pi shim checks (`moon run :typecheck`)
 # and the pre-commit hook need the locked TypeScript toolchain in each new worktree.
+# Trust the root config so Proto can load its tool plugins.
 [worktree]
-setup = ["proto trust .prototools", "proto run pnpm -- install --frozen-lockfile"]
+dir = ".worktrees"
+setup = [
+  "proto trust .prototools",
+  "proto run pnpm -- install --frozen-lockfile",
+  # The momokaya template's bootstrap: development credentials (written once)
+  # and the environment files of the dev and e2e stacks. It starts no service.
+  "proto run moon -- run workspace:bootstrap",
+]
+# Placement and teardown preserve this checkout's credentials and stack data.
+# Run `moon run workspace:dev-reset` explicitly to delete development data.
+teardown = []

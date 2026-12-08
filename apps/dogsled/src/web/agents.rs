@@ -12,7 +12,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use portal_types::agents::{AgentEvent, AgentView, KeysBody, PromptBody};
+use dogsled_contract::agents::{AgentEvent, AgentView, KeysBody, PromptBody};
 use serde_json::{Value, json};
 
 use crate::herdr_socket::Client;
@@ -59,7 +59,7 @@ const ALLOWED_KEYS: &[&str] = &[
 /// The lines of a screen the portal reads.
 const SCREEN_LINES: u32 = 200;
 
-/// SSH carries only published detail or a bounded activity command, never foreign paths.
+/// Peer operations carry bounded requests, never foreign paths.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(
     tag = "operation",
@@ -74,14 +74,15 @@ pub(crate) enum PeerOperation {
     Event,
     Activity,
     Settings,
-    ChangeSettings(portal_types::models::SettingsChange),
-    SetFleetAutonomy(portal_types::autonomy::SwitchBody),
-    SetAgentAutonomy(portal_types::autonomy::SwitchBody),
+    ChangeSettings(dogsled_contract::models::SettingsChange),
+    SetFleetAutonomy(dogsled_contract::autonomy::SwitchBody),
+    SetAgentAutonomy(dogsled_contract::autonomy::SwitchBody),
     Interactive(super::producer::Interactive),
     Inbox,
     Metrics(crate::metrics::Options),
-    Register(portal_types::agents::RegisterProducer),
-    Publish(portal_types::agents::PublishActivity),
+    History(crate::observation::history::Query),
+    Register(dogsled_contract::agents::RegisterProducer),
+    Publish(dogsled_contract::agents::PublishActivity),
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -241,6 +242,21 @@ pub(crate) fn event_reply(
     })
 }
 
+async fn local_history(
+    client: ipc::Client,
+    query: crate::observation::history::Query,
+) -> crate::error::Result<PeerReply> {
+    tokio::task::spawn_blocking(move || {
+        let reply = ipc::HistoryReply::from(client.history(&query));
+        Ok(PeerReply {
+            status: 200,
+            body: serde_json::to_value(reply)?,
+        })
+    })
+    .await
+    .map_err(|error| crate::error::Error::Invalid(error.to_string()))?
+}
+
 /// Execute on the named peer, with the same serve-owned read boundary as local HTTP.
 pub(crate) async fn peer_read(
     state: AppState,
@@ -254,6 +270,7 @@ pub(crate) async fn peer_read(
                 .await
                 .map_err(|error| crate::error::Error::Invalid(error.to_string()))?;
         }
+        PeerOperation::History(query) => return local_history(client, query).await,
         PeerOperation::Inbox => Json(super::inbox::published(client).await?).into_response(),
         PeerOperation::Metrics(options) => {
             Json(crate::metrics::local(&state.web, &options)?).into_response()
@@ -280,7 +297,7 @@ pub(crate) async fn peer_read(
             detail_response(
                 state,
                 pane,
-                |detail| matches!(detail.files, portal_types::files::FilesState::Pending),
+                |detail| matches!(detail.files, dogsled_contract::files::FilesState::Pending),
                 |detail| Json(&detail.files).into_response(),
             )
             .await
@@ -445,7 +462,7 @@ pub(super) async fn peer_conversation(
     state: AppState,
     host: String,
     pane: String,
-) -> std::result::Result<portal_types::agents::Conversation, String> {
+) -> std::result::Result<dogsled_contract::agents::Conversation, String> {
     let unavailable = format!("host {host}: agent detail unavailable");
     let reply = read_peer(state, host, pane, PeerOperation::Conversation)
         .await
@@ -645,7 +662,7 @@ async fn repos(State(state): State<AppState>) -> Response {
     let directory = state.web.dir.clone();
     match tokio::task::spawn_blocking(move || {
         let published = ipc::Client::at(&directory).current(&ipc::Select::views(["repos"]))?;
-        crate::observation::read::view::<portal_types::agents::RepoList>(&published, "repos")
+        crate::observation::read::view::<dogsled_contract::agents::RepoList>(&published, "repos")
     })
     .await
     {
@@ -660,7 +677,9 @@ async fn models(State(state): State<AppState>) -> Response {
     let directory = state.web.dir.clone();
     match tokio::task::spawn_blocking(move || {
         let published = ipc::Client::at(&directory).current(&ipc::Select::views(["models"]))?;
-        crate::observation::read::view::<portal_types::models::ModelCatalogue>(&published, "models")
+        crate::observation::read::view::<dogsled_contract::models::ModelCatalogue>(
+            &published, "models",
+        )
     })
     .await
     {
@@ -675,18 +694,14 @@ async fn create_lead(
     State(state): State<AppState>,
     headers: HeaderMap,
     body: std::result::Result<
-        Json<portal_types::agents::CreateLeadBody>,
+        Json<dogsled_contract::agents::CreateLeadBody>,
         axum::extract::rejection::JsonRejection,
     >,
 ) -> Response {
     use crate::leads::requests::{self, AcceptFailure};
 
     let Some(launch) = state.leads else {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"error": "this server cannot start leads"})),
-        )
-            .into_response();
+        return lead_not_accepted();
     };
     let mut keys = headers.get_all("idempotency-key").iter();
     let Some(key) = keys.next().and_then(|value| value.to_str().ok()) else {
@@ -711,17 +726,9 @@ async fn create_lead(
             home: &launch.home,
             herdr: None,
         };
-        requests::accept(
-            &context,
-            &key,
-            &body.repo,
-            &body.prompt,
-            body.model,
-            body.thinking,
-            body.host.as_deref(),
-        )?
-        .view()
-        .map_err(AcceptFailure::Store)
+        requests::accept(&context, &key, &body)?
+            .view()
+            .map_err(AcceptFailure::Store)
     })
     .await;
     match outcome {
@@ -733,10 +740,10 @@ async fn create_lead(
             .into_response(),
         Ok(Err(error)) => {
             let status = match error {
-                AcceptFailure::InvalidKey => StatusCode::BAD_REQUEST,
+                AcceptFailure::InvalidKey | AcceptFailure::Images(_) => StatusCode::BAD_REQUEST,
                 AcceptFailure::Conflict => StatusCode::CONFLICT,
                 AcceptFailure::Store(_) => StatusCode::INTERNAL_SERVER_ERROR,
-                AcceptFailure::Placement(failure) => return lead_error_response(&failure),
+                AcceptFailure::Placement(failure) => return lead_placement_failure(&failure),
             };
             (status, Json(json!({"error": error.to_string()}))).into_response()
         }
@@ -748,14 +755,22 @@ async fn create_lead(
     }
 }
 
-fn lead_error_response(failure: &crate::leads::Failure) -> Response {
-    let status = match failure.kind {
-        crate::leads::FailureKind::Invalid => StatusCode::BAD_REQUEST,
-        crate::leads::FailureKind::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
-        crate::leads::FailureKind::Launch => StatusCode::BAD_GATEWAY,
-    };
+fn lead_not_accepted() -> Response {
+    use dogsled_contract::endpoints::{LeadNotAccepted, LeadStartError};
+
     (
-        status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(LeadStartError::LeadNotAccepted(LeadNotAccepted::new())),
+    )
+        .into_response()
+}
+
+fn lead_placement_failure(failure: &crate::leads::Failure) -> Response {
+    if failure.kind != crate::leads::FailureKind::Invalid {
+        return lead_not_accepted();
+    }
+    (
+        StatusCode::BAD_REQUEST,
         Json(json!({
             "error": failure.error.to_string(),
             "id": failure.id,
@@ -780,7 +795,7 @@ async fn list(State(state): State<AppState>) -> Response {
         snapshot
             .agents
             .clone()
-            .map(|agents| portal_types::agents::AgentList { agents })
+            .map(|agents| dogsled_contract::agents::AgentList { agents })
     })
 }
 
@@ -788,7 +803,7 @@ fn view_of(
     agent: &Value,
     title: Option<String>,
     repository: Option<String>,
-    blocked: Option<portal_types::agents::BlockedPrompt>,
+    blocked: Option<dogsled_contract::agents::BlockedPrompt>,
 ) -> AgentView {
     AgentView {
         host: crate::hosts::LOCAL.into(),
@@ -858,7 +873,7 @@ async fn files(
     detail_response(
         state,
         pane,
-        |detail| matches!(detail.files, portal_types::files::FilesState::Pending),
+        |detail| matches!(detail.files, dogsled_contract::files::FilesState::Pending),
         |detail| Json(&detail.files).into_response(),
     )
     .await
@@ -1080,12 +1095,12 @@ pub(super) fn agent_event(
     let agent = publication.agent.as_ref();
     Ok(AgentEvent {
         revisions: publication.parts.clone(),
-        pending: Some(portal_types::agents::PendingParts {
+        pending: Some(dogsled_contract::agents::PendingParts {
             conversation: matches!(publication.detail.conversation, Content::Pending),
             screen: matches!(publication.detail.screen, Content::Pending),
             files: matches!(
                 publication.detail.files,
-                portal_types::files::FilesState::Pending
+                dogsled_contract::files::FilesState::Pending
             ),
         }),
         kind: "pane.agent_status_changed".into(),
@@ -1096,9 +1111,9 @@ pub(super) fn agent_event(
         )),
         blocked: agent.and_then(|agent| agent.blocked.clone()),
         session: if publication.detail.session.is_some() {
-            portal_types::agents::DetailSession::Available(publication.detail.key()?)
+            dogsled_contract::agents::DetailSession::Available(publication.detail.key()?)
         } else {
-            portal_types::agents::DetailSession::Unavailable
+            dogsled_contract::agents::DetailSession::Unavailable
         },
     })
 }
@@ -1224,8 +1239,8 @@ mod tests {
     use crate::herdr_socket::fake;
     use axum::body::Body;
     use axum::http::{Method, Request};
-    use portal_types::agents::AgentAddress;
-    use portal_types::live::ServerFrame;
+    use dogsled_contract::agents::AgentAddress;
+    use dogsled_contract::live::ServerFrame;
     use std::sync::Arc;
     use tokio::sync::watch;
     use tower::ServiceExt;
@@ -1265,10 +1280,18 @@ mod tests {
     }
 
     async fn post_lead(state: AppState, body: &str) -> (StatusCode, serde_json::Value) {
+        post_keyed_lead(state, "test-key", body).await
+    }
+
+    async fn post_keyed_lead(
+        state: AppState,
+        key: &str,
+        body: &str,
+    ) -> (StatusCode, serde_json::Value) {
         let mut request = request(Method::POST, "/api/leads", Some(body));
         request
             .headers_mut()
-            .insert("idempotency-key", "test-key".parse().unwrap());
+            .insert("idempotency-key", key.parse().unwrap());
         let response = super::test_request(state, request).await;
         let status = response.status();
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
@@ -1295,6 +1318,7 @@ mod tests {
         // A one-shot server has no lead capability.
         let (status, body) = post_lead(with_socket(&server), r#"{"repo":"r","prompt":"go"}"#).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+        assert_eq!(body, json!({"LeadNotAccepted": {}}));
         let leads = || launch(with_socket(&server), "");
         let no_key = super::test_request(
             leads(),
@@ -1345,15 +1369,7 @@ mod tests {
         assert!(!server.methods().iter().any(|m| m == "agent.prompt"));
     }
 
-    #[tokio::test]
-    async fn lead_route_accepts_without_launching_and_replays_the_saved_receipt() {
-        let herdr = fake::Server::start(|_, _| json!({"result":{}}));
-        let shell = Arc::new(crate::shell::Fake::new());
-        let state = with_socket(&herdr).with_leads(crate::web::LeadLaunch {
-            config_path: "unused".into(),
-            home: "/".into(),
-            shell: shell.clone(),
-        });
+    fn published_lead_hosts(state: &AppState) -> (ipc::Server, crate::observation::Publisher) {
         let mut publisher = crate::observation::Publisher::new().unwrap();
         publisher.replace(crate::observation::Publication {
             published_ms: crate::ledger::now_ms(),
@@ -1364,7 +1380,7 @@ mod tests {
                 "jobs":[], "headroom":{"host":"local","headroom":5.0,"eligible":true,"live_agents":0}
             },{
                 "id":"peer-id", "label":"peer", "target":"dev@peer", "service":"running", "reachable":true,
-                "jobs":[], "headroom":{"host":"peer-id","headroom":1.0,"eligible":false,"live_agents":3}
+                "jobs":[], "headroom":{"host":"peer-id","headroom":8.0,"eligible":false,"live_agents":3}
             },{
                 "id":"down", "label":"down", "service":"down", "reachable":false, "jobs":[]
             }],"gaps":[]}))]).into(),
@@ -1372,6 +1388,28 @@ mod tests {
         }).unwrap();
         let mut server = ipc::Server::new(&state.web.dir).unwrap();
         server.bind(publisher.subscribe()).unwrap();
+        (server, publisher)
+    }
+
+    async fn upload_png(state: &AppState, bytes: &'static [u8]) -> String {
+        let mut req = request(Method::POST, "/api/lead-attachments", None);
+        *req.body_mut() = Body::from(bytes);
+        let response = super::test_request(state.clone(), req).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        body_json(response).await["name"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    #[tokio::test]
+    async fn lead_route_accepts_without_launching_and_replays_the_saved_receipt() {
+        let state = state(None).with_leads(crate::web::LeadLaunch {
+            config_path: "unused".into(),
+            home: "/".into(),
+            shell: Arc::new(crate::shell::System::default()),
+        });
+        let (server, _publisher) = published_lead_hosts(&state);
         for (host, expected) in [
             ("missing", StatusCode::BAD_REQUEST),
             ("down", StatusCode::SERVICE_UNAVAILABLE),
@@ -1379,6 +1417,9 @@ mod tests {
             let input = json!({"repo":"owner/repo","prompt":"first","host":host});
             let (status, error) = post_lead(state.clone(), &input.to_string()).await;
             assert_eq!(status, expected, "{error}");
+            if expected == StatusCode::SERVICE_UNAVAILABLE {
+                assert_eq!(error, json!({"LeadNotAccepted": {}}));
+            }
         }
         let input = r#"{"repo":"owner/repo","prompt":"first","host":"peer"}"#;
         let (status, accepted) = post_lead(state.clone(), input).await;
@@ -1394,15 +1435,63 @@ mod tests {
                 .as_deref(),
             Some("peer")
         );
+        let png = include_bytes!("../../../../plans/portal-connection-status/meters.png");
+        let first = upload_png(&state, png).await;
+        let second = upload_png(&state, png).await;
+        let source = super::super::reviews::attachments(&state.web);
+        let images = |names: [&str; 2]| {
+            json!({"repo":"owner/repo","prompt":"","attachments":names}).to_string()
+        };
+        for bad in ["missing.png", "../wrong.png"] {
+            let (status, _) =
+                post_keyed_lead(state.clone(), "images", &images([bad, &second])).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+        }
+        // A registered image with the right length but wrong bytes is not accepted.
+        let damaged = upload_png(&state, png).await;
+        std::fs::write(source.join(&damaged), vec![0; png.len()]).unwrap();
+        let (status, _) =
+            post_keyed_lead(state.clone(), "images", &images([&damaged, &second])).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let image_input = images([&second, &first]);
+        let (status, image_receipt) = post_keyed_lead(state.clone(), "images", &image_input).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{image_receipt}");
+        let image_id = image_receipt["id"].as_str().unwrap();
+        assert_eq!(
+            crate::job_store::selection(&state.web, image_id)
+                .unwrap()
+                .as_deref(),
+            Some("peer")
+        );
+        let dir =
+            crate::launch_files::directory(&crate::launch_files::lead_images(&state.web), image_id)
+                .unwrap()
+                .unwrap();
+        for name in [&first, &second] {
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), png.as_slice());
+            std::fs::remove_file(source.join(name)).unwrap();
+        }
+
         drop(server);
-        assert_eq!(post_lead(state.clone(), input).await, (status, accepted));
+        assert_eq!(
+            post_lead(state.clone(), input).await,
+            (StatusCode::ACCEPTED, accepted)
+        );
+        assert_eq!(
+            post_keyed_lead(state.clone(), "images", &image_input).await,
+            (StatusCode::ACCEPTED, image_receipt),
+        );
+        let (status, _) =
+            post_keyed_lead(state.clone(), "images", &images([&first, &second])).await;
+        assert_eq!(status, StatusCode::CONFLICT);
         let (status, _) =
             post_lead(state.clone(), r#"{"repo":"owner/repo","prompt":"first"}"#).await;
         assert_eq!(status, StatusCode::CONFLICT);
-        let (status, _) = post_lead(state, r#"{"repo":"owner/repo","prompt":"second"}"#).await;
+        let (status, _) =
+            post_lead(state.clone(), r#"{"repo":"owner/repo","prompt":"second"}"#).await;
         assert_eq!(status, StatusCode::CONFLICT);
-        assert!(shell.calls.lock().unwrap().is_empty());
-        assert_eq!(herdr.methods(), Vec::<String>::new());
+        assert!(crate::lead_store::list(&state.web).unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -1919,7 +2008,7 @@ mod tests {
     #[tokio::test]
     async fn portal_peer_reads_and_two_tabs_share_the_held_channel() {
         use crate::observation::details::fixture::{Fixture, Repository};
-        use portal_types::live::ConversationUpdate;
+        use dogsled_contract::live::ConversationUpdate;
         use std::io::Write as _;
         use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -2022,7 +2111,7 @@ mod tests {
     async fn peer_conversation_frame(
         socket: &mut live::Socket,
         selection: u64,
-    ) -> portal_types::live::ConversationUpdate {
+    ) -> dogsled_contract::live::ConversationUpdate {
         live::next(socket, |frame| match frame {
             ServerFrame::Conversation { id, update } if id == selection => Some(*update),
             _ => None,
@@ -2147,7 +2236,7 @@ mod tests {
         });
         live::next(&mut stream, |frame| match frame {
             ServerFrame::Portal {
-                event: portal_types::PortalEvent::Status(status),
+                event: dogsled_contract::PortalEvent::Status(status),
             } if status.error == "new portal status" => Some(()),
             _ => None,
         })
@@ -2158,9 +2247,9 @@ mod tests {
     async fn remote_settings_applies_on_the_named_host() {
         let fixture = PeerFixture::new();
         let settings = crate::observation::settings::tests::selection();
-        let change = portal_types::models::SettingsChange {
+        let change = dogsled_contract::models::SettingsChange {
             model: None,
-            thinking: Some(portal_types::models::ThinkingLevel::Low),
+            thinking: Some(dogsled_contract::models::ThinkingLevel::Low),
         };
         let body = serde_json::to_string(&change).unwrap();
         fixture.shell.on(
@@ -2181,9 +2270,9 @@ mod tests {
             body_json(response).await,
             serde_json::to_value(&settings).unwrap()
         );
-        let operation = PeerOperation::ChangeSettings(portal_types::models::SettingsChange {
+        let operation = PeerOperation::ChangeSettings(dogsled_contract::models::SettingsChange {
             model: None,
-            thinking: Some(portal_types::models::ThinkingLevel::High),
+            thinking: Some(dogsled_contract::models::ThinkingLevel::High),
         });
         fixture.shell.on(&fixture.command("w1:p1", &operation), &json!({"status":409,"body":{"code":"settings_refused","error":"no credentials for provider"}}).to_string());
         let response = call(
@@ -2207,24 +2296,24 @@ mod tests {
         let fixture = PeerFixture::new();
         let mut state = fixture.state.clone();
         state.token = crate::web::guard::Token::new("secret".into());
-        let registration = portal_types::agents::RegisterProducer {
+        let registration = dogsled_contract::agents::RegisterProducer {
             version: 1,
             epoch: None,
             expected_generation: 0,
             producer_id: "producer".into(),
-            evidence: portal_types::agents::ProducerEvidence {
+            evidence: dogsled_contract::agents::ProducerEvidence {
                 session_file: "/peer/session".into(),
                 session_id: "native-id".into(),
             },
         };
-        let update = portal_types::agents::PublishActivity {
+        let update = dogsled_contract::agents::PublishActivity {
             version: 1,
             epoch: "peer-serve".into(),
             generation: 1,
             producer_id: "producer".into(),
             session: "peer-session".into(),
             sequence: 1,
-            payload: portal_types::agents::ProducerPayload::Closed,
+            payload: dogsled_contract::agents::ProducerPayload::Closed,
         };
         for (method, route, body, operation) in [
             (
@@ -2868,14 +2957,14 @@ mod tests {
     #[test]
     fn agent_event_serializes_pending_parts_from_detail() {
         use crate::observation::details::Session;
-        use portal_types::files::FilesState;
+        use dogsled_contract::files::FilesState;
 
         let mut publication = DetailFrame {
             version: 1,
             epoch: "serve".into(),
             revision: 1,
             found: true,
-            parts: Some(portal_types::agents::DetailRevisions {
+            parts: Some(dogsled_contract::agents::DetailRevisions {
                 conversation: 1,
                 screen: 1,
                 files: 1,

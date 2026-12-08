@@ -24,6 +24,11 @@ jobs:
     needs: typescript
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # The apps/web shell reads the brand tokens, whose packages install from
+    # GitHub Packages.
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v5
         with:
@@ -44,15 +49,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Format
         run: moon run dogsled:fmt-check todo-core:fmt todo-wasm:fmt prewalk-core:fmt prewalk-wasm:fmt
-      - name: Web lint
-        run: moon run :web-lint
-      - name: Web build
-        run: moon run :web-build
-      - name: Upload web bundle
+      - name: Install dependencies
+        env:
+          PNPM_CONFIG__AUTH: '{"https://npm.pkg.github.com":{"@oisin-ee":{"authToken":"${{ github.token }}"}}}'
+        run: moon run dogsled:install
+      # Both listeners serve the shell at the page's origin. Leave WEB_API_URL,
+      # WEB_AUTH_URL and WEB_SUPABASE_PUBLISHABLE_KEY unset.
+      - name: Build shell bundle
+        run: moon run workspace:portal-bundles
+      - name: Upload shell bundle
         uses: actions/upload-artifact@v7
         with:
-          name: web-bundle
-          path: web/public
+          name: shell-bundle
+          path: target/dx/dogsled-web/release/web/public
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
@@ -79,27 +88,33 @@ jobs:
             tests: dogsled:test-shard-2
             lint: false
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    # The first macOS shard needs about 16 minutes with a warm tool cache and
+    # over 20 with a cold one (run 46997832599: lint and tests passed, and the
+    # cache save was cut off). The limit still stops a hung test.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - name: Download web bundle
-        uses: actions/download-artifact@v8
-        with:
-          name: web-bundle
-          path: web/public
       # rustup installs Rust before proto runs; see the checks job.
       - run: rustup toolchain install
       - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
         with:
           auto-install: true
       - uses: Swatinem/rust-cache@v2
-      # The checks job already satisfied the web-build dependency. Keep the
+      # The shell bundle lives in target/, so it lands after the cache restore.
+      - name: Download shell bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: shell-bundle
+          path: target/dx/dogsled-web/release/web/public
+      # The checks job already satisfied the portal-bundles dependency. Keep the
       # local Moon dependencies, but do not rebuild the downloaded bundle.
       - name: Lint
         if: matrix.lint
-        run: moon run dogsled:lint :clippy --upstream none
+        # Name Dogsled's crates. `:clippy` would also lint the momokaya template
+        # projects, which the `template` job lints, and pass the macOS timeout.
+        run: moon run dogsled:lint todo-core:clippy todo-wasm:clippy prewalk-core:clippy prewalk-wasm:clippy --upstream none
       # Stream test output. A buffered task loses its output when the job
       # timeout cancels it, so a hung test would leave no name in the log.
       - name: Test
@@ -108,6 +123,10 @@ jobs:
   typescript:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # The momokaya template's packages install from GitHub Packages.
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v5
         with:
@@ -126,6 +145,8 @@ jobs:
           key: ${{ runner.os }}-pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: ${{ runner.os }}-pnpm-store-
       - name: Install dependencies
+        env:
+          PNPM_CONFIG__AUTH: '{"https://npm.pkg.github.com":{"@oisin-ee":{"authToken":"${{ github.token }}"}}}'
         run: moon run dogsled:install
       - name: Typecheck
         run: moon run dogsled:typecheck
@@ -137,6 +158,97 @@ jobs:
         run: moon run pi-todo:test pi-prewalk:test pi-tiers:test pi-guardrails:test
       - name: Shim tests
         run: moon run dogsled:test-shim
+
+  # The momokaya template projects: lint, test, and build, with the tool steps of
+  # the template's acceptance.yml (v1.10.0). Moon skips the Apple tasks
+  # (`runInCI: false`); they stay local acceptance on macOS.
+  template:
+    runs-on: ubuntu-24.04
+    # A cold install compiles the cargo tools and can take 15 minutes. The build
+    # of every project then runs one task at a time on two processors.
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: read
+    env:
+      PNPM_CONFIG__AUTH: '{"https://npm.pkg.github.com":{"@oisin-ee":{"authToken":"${{ github.token }}"}}}'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # Moon compares against the base branch, so it needs the history.
+          fetch-depth: 0
+      # GitHub guarantees the standard runner at least 14 GB of free disk
+      # (https://github.com/actions/runner-images/issues/2606). The cold build
+      # of every project needs more. Remove preinstalled toolchains that no
+      # task uses. The Android SDK and Docker stay: the Android and API tasks
+      # use them.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /usr/share/swift /usr/local/share/powershell /opt/hostedtoolcache /opt/az /opt/microsoft /opt/google /usr/local/share/chromium /usr/local/lib/node_modules
+          docker image prune --all --force > /dev/null
+          df -h /
+      # Install the toolchain of rust-toolchain.toml, with its components and
+      # targets, before proto. Proto would install a bare toolchain of the same
+      # name, and parallel cargo tasks would then race to complete it.
+      - name: Install Rust
+        run: rustup toolchain install
+      # Installs every tool of .prototools, including cargo tools, and caches
+      # ~/.proto. Cargo tools compile only on a cache miss.
+      - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
+        with:
+          auto-install: true
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      # The runner image sets ANDROID_NDK_HOME to its default NDK, not the
+      # project's (https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md).
+      # BoltFFI uses ANDROID_NDK_HOME before the ndk_version of boltffi.toml,
+      # and Gradle builds with that ndk_version. Point ANDROID_NDK_HOME at the
+      # pinned NDK, so that every task builds with it and fingerprints it the
+      # same. Install the NDK only when the image does not have it.
+      - name: Select the pinned Android NDK
+        shell: python3 {0}
+        run: |
+          import glob, os, pathlib, subprocess, tomllib
+
+          pins = set()
+          for path in glob.glob("crates/*/boltffi.toml"):
+              android = tomllib.loads(pathlib.Path(path).read_text()).get("targets", {}).get("android", {})
+              if "ndk_version" in android:
+                  pins.add(android["ndk_version"])
+          if len(pins) > 1:
+              raise SystemExit(f"The boltffi.toml files pin different NDKs: {sorted(pins)}")
+          for version in pins:
+              sdk = pathlib.Path(os.environ["ANDROID_HOME"])
+              ndk = sdk / "ndk" / version
+              if not (ndk / "source.properties").is_file():
+                  sdkmanager = sdk / "cmdline-tools" / "latest" / "bin" / "sdkmanager"
+                  subprocess.run([str(sdkmanager), "--install", f"ndk;{version}"], check=True)
+              with open(os.environ["GITHUB_ENV"], "a") as env:
+                  env.write(f"ANDROID_NDK_HOME={ndk}\n")
+              print(f"ANDROID_NDK_HOME={ndk}")
+      # The runner image sets JAVA_HOME to its JDK 17 (same readme as above), and
+      # gradlew runs the JVM of JAVA_HOME before the `java` on PATH. The Android
+      # build logic needs JDK 21, which .prototools pins. Point JAVA_HOME at proto's
+      # JDK, as `proto exec --tools-from-config` does for the template's own
+      # Android gates, so that every Android task builds with it and fingerprints
+      # it the same.
+      - name: Select the pinned JDK
+        run: |
+          home="$(proto exec --tools-from-config -- printenv JAVA_HOME)"
+          "$home/bin/java" -version
+          echo "JAVA_HOME=$home" >> "$GITHUB_ENV"
+      # One task at a time, so a compiler never starves the API tests past their
+      # timeouts.
+      - name: Lint, test, and build
+        run: >-
+          moon run --concurrency 1
+          brand:lint brand:test
+          contract:lint contract:test
+          core:lint core:test
+          migration:lint migration:test
+          api:lint api:test api:build
+          web:lint web:test web:build
+          android:test android:build
 
   # Record the tree this run proved. A release commit changes only release-please's
   # version files, so the release gate reuses this proof for the tree it was merged onto

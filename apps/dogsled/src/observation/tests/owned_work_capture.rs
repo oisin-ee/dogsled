@@ -261,7 +261,7 @@ fn owned_work_wire_capture_matches_current_terminal_and_owned_job() {
 #[test]
 fn owned_worker_clock_uses_the_same_turn_as_conversation_detail() {
     use super::super::{details::Session, live_activity::ActivityPublisher};
-    use portal_types::agents::{ActivityView, LivePhase, TurnClock};
+    use dogsled_contract::agents::{ActivityView, LivePhase, TurnClock};
     use std::io::Write;
     let ledger = Ledger::temporary();
     launch(&ledger, "child", "current-terminal");

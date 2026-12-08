@@ -1,0 +1,53 @@
+language: rust
+tags: [rust]
+dependsOn: [contract, migration]
+toolchains:
+  default: system
+tasks:
+  build:
+    extends: rust-build-base
+    args: [-p, api, --bin, api-cli]
+    inputs: ["$BUILD_SHA", "$GITHUB_SHA"]
+    outputs: [/target/debug/api-cli]
+    options:
+      internal: false
+      runFromWorkspaceRoot: true
+  # Real containers use the checkout's test Compose project.
+  # Stop them with moon run dev-reset after the tests.
+  # The shared task runs `cargo test --locked` on this manifest. A command
+  # here would be appended to it as a test name filter. The gateway tests are
+  # their own target and run only in `test-gateway`.
+  test:
+    args: [--lib, --bins, --test, api]
+    options:
+      cache: false
+      runFromWorkspaceRoot: true
+  # Build the embedded shell before the real binary used by the gateway tests.
+  test-gateway:
+    script: >-
+      cargo build --locked -p dogsled && DOGSLED_TEST_BIN="$workspaceRoot/target/debug/dogsled" cargo test --locked -p api --test gateway
+    deps:
+      - web:build
+    inputs:
+      - "group://sources"
+      - "project://^?group=sources"
+      - "/apps/dogsled/src/**/*"
+      - "/apps/dogsled/build.rs"
+      - "/apps/dogsled/Cargo.toml"
+      - "/target/dx/dogsled-web/release/web/public/**/*"
+    options:
+      cache: false
+      runFromWorkspaceRoot: true
+  # moon run api:fault -- /api/board ServiceUnavailable
+  # moon run dev owns the environment file and the running API.
+  fault:
+    command:
+      - bash
+      - -c
+      - >-
+        exec curl --fail-with-body --silent --show-error --json "$(printf '{"path":"%s","error":"%s"}' "$1" "$2")" "http://127.0.0.1:${DOGSLED_API_PORT}/_dev/faults"
+      - fault
+    preset: utility
+    options:
+      shell: false
+      envFile: /.dev-environment/.env

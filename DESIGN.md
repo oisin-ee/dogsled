@@ -184,7 +184,7 @@ A slate console with three signal colours. Each colour has one meaning.
 
 **Character:** A plain, readable sans for long replies, with a quiet monospace for anything that the owner could copy into a terminal.
 
-Both faces are in `web/assets/fonts/` with their SIL Open Font License files. `web/src/app.rs` declares the faces, because the bundler gives each asset a hashed name.
+Both faces are in `apps/web/assets/fonts/` with their SIL Open Font License files. `apps/web/src/styles.rs` declares the faces, because the bundler gives each asset a hashed name.
 
 ### Hierarchy
 - **Headline** (600, 24px): the New conversation title.

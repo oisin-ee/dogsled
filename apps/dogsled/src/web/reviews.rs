@@ -16,7 +16,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use portal_types::reviews::{
+use dogsled_contract::reviews::{
     Annotation, AnnotationsBody, ApproveBody, Attachment, ChangeKind, Decision, DecisionEvent,
     DiffView, GeneralBody, LineChange, Review, ReviewList, ReviewSummary, Revision, SubmitBody,
     Submitted,
@@ -42,18 +42,24 @@ use crate::web_store::reviews as records;
 /// The digits of a hex number.
 const HEX: &[u8; 16] = b"0123456789abcdef";
 
-/// The routes of the reviews API.
-pub fn routes() -> Router<AppState> {
+/// The owner side of the reviews API.
+pub(super) fn owner_routes() -> Router<AppState> {
     Router::new()
-        .route("/api/reviews", get(list).post(submit))
+        .route("/api/reviews", get(list))
         .route("/api/reviews/{id}", get(show))
         .route("/api/reviews/{id}/diff", get(diff))
         .route("/api/reviews/{id}/annotations", put(annotations))
         .route("/api/reviews/{id}/general", put(general))
         .route("/api/reviews/{id}/approve", post(approve))
         .route("/api/reviews/{id}/request-changes", post(request_changes))
+        .route("/api/lead-attachments", post(stage_lead_attachment))
         .route("/api/attachments", post(attachment))
         .route("/api/attachments/{name}", get(attachment_file))
+}
+
+pub(super) fn producer_routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/reviews", post(submit))
         .route("/api/sessions/{session}/decisions", get(decisions))
         .route("/api/decisions/{review_id}/ack", post(ack))
 }
@@ -74,7 +80,7 @@ struct Delivery {
 }
 
 /// Raw images are outside-process artifacts read by agents, not database records.
-fn attachments(ledger: &Ledger) -> PathBuf {
+pub(crate) fn attachments(ledger: &Ledger) -> PathBuf {
     ledger.dir.join("web").join("attachments")
 }
 
@@ -341,6 +347,28 @@ pub(super) async fn request_changes(
 
 /// An image the owner added to an annotation. The body is the image itself.
 pub(super) async fn attachment(State(state): State<AppState>, body: Body) -> Response {
+    store_upload(&state.web, body, |name| {
+        Json(Attachment {
+            path: attachments(&state.web).join(name).display().to_string(),
+        })
+        .into_response()
+    })
+    .await
+}
+
+/// The draft retains the origin name, not a path on a prospective execution host.
+async fn stage_lead_attachment(State(state): State<AppState>, body: Body) -> Response {
+    store_upload(&state.web, body, |name| {
+        Json(dogsled_contract::endpoints::DraftAttachmentPath { name }).into_response()
+    })
+    .await
+}
+
+async fn store_upload(
+    web: &Ledger,
+    body: Body,
+    saved: impl FnOnce(String) -> Response,
+) -> Response {
     let Ok(bytes) = axum::body::to_bytes(body, MAX_ATTACHMENT_BYTES + 1).await else {
         return too_large();
     };
@@ -351,17 +379,16 @@ pub(super) async fn attachment(State(state): State<AppState>, body: Body) -> Res
         return not_an_image();
     };
     let name = format!("{}.{extension}", random_id());
-    let owned = name.clone();
-    let web = state.web.clone();
-    let written = blocking(move || write_attachment(&web, &owned, &bytes)).await;
-    if let Err(error) = written {
-        return failed(&error);
-    }
-    let path = attachments(&state.web).join(&name);
-    Json(Attachment {
-        path: path.display().to_string(),
+    let web = web.clone();
+    match blocking(move || {
+        write_attachment(&web, &name, &bytes)?;
+        Ok::<_, Error>(name)
     })
-    .into_response()
+    .await
+    {
+        Ok(name) => saved(name),
+        Err(error) => failed(&error),
+    }
 }
 
 /// An image the owner added to an annotation.
@@ -479,8 +506,8 @@ fn plan_decision(
     agent: crate::probe::Agent,
     path: &str,
     now: u64,
-) -> Result<(portal_types::autonomy::DecisionView, String)> {
-    use portal_types::autonomy::{DecideBody, DecisionSource, TITLE_BYTES};
+) -> Result<(dogsled_contract::autonomy::DecisionView, String)> {
+    use dogsled_contract::autonomy::{DecideBody, DecisionSource, TITLE_BYTES};
     let title = format!("Approved its own plan: {}", path.replace(['\r', '\n'], " "));
     let body = DecideBody {
         title: title[..title.floor_char_boundary(TITLE_BYTES)].to_owned(),
@@ -495,7 +522,7 @@ fn plan_decision(
 fn approve_pending(
     tx: &rusqlite::Transaction<'_>,
     id: &str,
-    (mut decision, session): (portal_types::autonomy::DecisionView, String),
+    (mut decision, session): (dogsled_contract::autonomy::DecisionView, String),
 ) -> Result<Option<Review>> {
     let Some(mut record) = records::get(tx, id)? else {
         return Ok(None);
@@ -984,7 +1011,7 @@ pub(crate) fn save_image(
 /// The extension of an image, from its first bytes.
 ///
 /// The bytes decide the type, not the name the caller gave.
-fn image_extension(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn image_extension(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
         return Some("png");
     }
@@ -1012,7 +1039,7 @@ pub(crate) fn valid_id(id: &str) -> bool {
 }
 
 /// Whether an attachment name is one this server made.
-fn valid_attachment_name(name: &str) -> bool {
+pub(crate) fn valid_attachment_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
         && !name.contains("..")
@@ -1199,7 +1226,8 @@ mod tests {
     /// One request against the reviews API.
     async fn call(state: &AppState, request: Request<Body>) -> Response {
         let app = Router::new()
-            .merge(routes())
+            .merge(owner_routes())
+            .merge(producer_routes())
             .layer(axum::middleware::from_fn_with_state(
                 state.clone(),
                 test_guard,
@@ -1307,14 +1335,16 @@ mod tests {
 
     /// The bytes of a small PNG.
     fn png() -> Vec<u8> {
-        let mut bytes = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
-        bytes.extend_from_slice(b"not a real image, but it has the magic bytes");
-        bytes
+        // A one-pixel grayscale PNG.
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x00\x00\x00\x00\x3a\x7e\x9b\x55\
+          \x00\x00\x00\x0aIDAT\x78\x9c\x63\x68\x00\x00\x00\x82\x00\x81\x77\xcd\x72\xb6\
+          \x00\x00\x00\x00IEND\xae\x42\x60\x82"
+            .to_vec()
     }
 
     #[test]
     fn autonomy_approves_the_submitted_review_and_records_one_decision() -> Result<()> {
-        use portal_types::autonomy::DecisionSource;
+        use dogsled_contract::autonomy::DecisionSource;
         let web = Ledger::temporary();
         let _publication = crate::autonomy::test_publication(&web, "w1:p1");
         let shell = crate::shell::Fake::new();
@@ -1712,22 +1742,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_attachment_is_served_back() {
+    async fn a_staged_lead_image_can_be_read_by_its_name() {
         let state = fresh_state();
         let response = call(
             &state,
             Request::builder()
                 .method(Method::POST)
-                .uri("/api/attachments")
+                .uri("/api/lead-attachments")
                 .header(header::HOST, format!("127.0.0.1:{PORT}"))
                 .header(header::ORIGIN, format!("http://127.0.0.1:{PORT}"))
                 .body(Body::from(png()))
                 .expect("the request"),
         )
         .await;
-        let body = json_body(response).await;
-        let path = body["path"].as_str().expect("the path");
-        let name = path.rsplit('/').next().expect("the name");
+        assert_eq!(response.status(), StatusCode::OK);
+        let staged: dogsled_contract::endpoints::DraftAttachmentPath =
+            serde_json::from_value(json_body(response).await).expect("an image name, not a path");
+        let name = staged.name;
         let response = call(
             &state,
             request(Method::GET, &format!("/api/attachments/{name}"), None),
@@ -1741,6 +1772,10 @@ mod tests {
                 .and_then(|value| value.to_str().ok()),
             Some("image/png")
         );
+        let bytes = axum::body::to_bytes(response.into_body(), MAX_ATTACHMENT_BYTES)
+            .await
+            .expect("the preview");
+        assert_eq!(bytes.as_ref(), png().as_slice());
     }
 
     #[tokio::test]

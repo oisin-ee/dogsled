@@ -76,7 +76,7 @@ fn update_sets_and_clears_without_touching_content() {
     assert_eq!(set.tasks[1].description.as_deref(), Some("Added"));
     assert_eq!(set.tasks[1].content, "Plain");
     let kept = run(set.clone(), &json!({"op": "update", "task": task})).unwrap_err();
-    assert_eq!(kept, crate::TodoError::InvalidRequest, "needs a change");
+    assert_eq!(kept.to_string(), "update requires description or contract");
     let cleared = run(
         set,
         &json!({"op": "update", "task": task, "description": "  "}),

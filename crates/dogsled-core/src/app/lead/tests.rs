@@ -1,0 +1,651 @@
+use super::*;
+use crate::{
+    app::{
+        home,
+        inbox::tests::{agent_event, key, one, portal, requests, select, summary},
+        team, thread,
+    },
+    test_shell::{self, Shell, reply},
+};
+use dogsled_contract::{Endpoint, PortalSnapshot, endpoints::StageLeadAttachment};
+use serde_json::{Value, json};
+fn event(s: &mut Shell, e: Event) -> Vec<Effect> {
+    s.event(AppEvent::Lead(e))
+}
+fn observe(s: &mut Shell, d: Demand) -> Vec<Effect> {
+    event(s, Event::Observe(d))
+}
+fn none(e: Vec<Effect>) {
+    assert!(requests(e).is_empty(), "no additional HTTP effect")
+}
+fn publish(s: &mut Shell, f: &mut PortalSnapshot) -> Vec<Effect> {
+    f.revision += 1;
+    s.text(1, test_shell::portal_snapshot(f.clone()))
+}
+fn open() -> (Shell, PortalSnapshot) {
+    let mut s = portal(&json!([]), &json!([]));
+    let mut f = test_shell::snapshot("serve", 2);
+    let mut peer = f.board.as_ref().unwrap().hosts[0].clone();
+    peer.label = "peer".into();
+    f.board.as_mut().unwrap().hosts.push(peer);
+    f.agents=Some(serde_json::from_value(json!([{"host":"local","pane":"w1","state":"idle","agent":"pi"},{"host":"peer","pane":"w1","state":"idle","agent":"pi","autonomous":"owner"}])).unwrap());
+    f.repos = Some(
+        serde_json::from_value(json!({"repos":[{"slug":"owner/repo","private":false}]})).unwrap(),
+    );
+    f.autonomy = Some(Default::default());
+    none(publish(&mut s, &mut f));
+    none(s.event(AppEvent::Home(home::Event::Observe {
+        list_visible: true,
+        detail_host: None,
+    })));
+    (s, f)
+}
+fn composer(s: &mut Shell) {
+    let mut r = one(observe(
+        s,
+        Demand {
+            composer: true,
+            ..Demand::default()
+        },
+    ));
+    assert_eq!(
+        summary(&r),
+        ("GET".into(), "/api/models".into(), Value::Null)
+    );
+    none(s.answer(&mut r, reply(200, br#"{"models":[]}"#)))
+}
+fn view(s: &Shell) -> View {
+    s.core.view().lead.unwrap()
+}
+fn act(s: &Shell, intent: DraftIntent) -> Event {
+    let v = view(s);
+    Event::Draft {
+        identity: v.identity,
+        revision: v.composer.unwrap().revision,
+        intent,
+    }
+}
+fn draft(s: &mut Shell, intent: DraftIntent) -> Vec<Effect> {
+    let e = act(s, intent);
+    event(s, e)
+}
+fn start() -> DraftIntent {
+    DraftIntent::Start {
+        request_nonce: vec![0xab; 16],
+    }
+}
+fn opening(s: &mut Shell, h: u64) {
+    none(observe(
+        s,
+        Demand {
+            opening: Some(h),
+            ..Demand::default()
+        },
+    ))
+}
+#[test]
+fn one_explicit_start_survives_back_and_unknown_delivery() {
+    for response in [
+        reply(202, b"{}"),
+        reply(503, b"{}"),
+        reply(409, b"{}"),
+        crux_http::protocol::HttpResult::Err(crux_http::HttpError::Timeout),
+    ] {
+        let (mut s, mut f) = open();
+        composer(&mut s);
+        none(draft(&mut s, DraftIntent::Text("A real opening".into())));
+        let intent = act(&s, start());
+        let mut post = one(event(&mut s, intent.clone()));
+        assert_eq!(
+            summary(&post),
+            (
+                "POST".into(),
+                "/api/leads".into(),
+                json!({"repo":"owner/repo","prompt":"A real opening"})
+            )
+        );
+        assert_eq!(
+            post.operation
+                .headers
+                .iter()
+                .filter(|h| h.name.eq_ignore_ascii_case("idempotency-key"))
+                .map(|h| &h.value)
+                .collect::<Vec<_>>(),
+            [&"ab".repeat(16)]
+        );
+        none(event(&mut s, intent));
+        let h = view(&s).composer.unwrap().started.unwrap();
+        opening(&mut s, h);
+        let v = view(&s).opening.unwrap();
+        assert_eq!(
+            (v.phase, v.prompt),
+            (StartPhase::Saving, "A real opening".into())
+        );
+        none(observe(&mut s, Demand::default()));
+        none(s.lost(1, None));
+        none(s.opened(2));
+        f.revision += 1;
+        none(s.text(2, test_shell::portal_snapshot(f)));
+        none(s.answer(&mut post, response));
+        opening(&mut s, h);
+        assert_eq!(view(&s).opening.unwrap().phase, StartPhase::NotConfirmed);
+        assert!(s.core.view().selection.is_none());
+        none(observe(
+            &mut s,
+            Demand {
+                composer: true,
+                ..Demand::default()
+            },
+        ));
+        let c = view(&s).composer.unwrap();
+        assert_eq!(c.text, "A real opening");
+        assert!(!c.can_send);
+        none(draft(
+            &mut s,
+            DraftIntent::Start {
+                request_nonce: vec![0xcd; 16],
+            },
+        ));
+        none(draft(&mut s, DraftIntent::Text("A different task".into())));
+        assert!(view(&s).composer.unwrap().can_send);
+        none(draft(&mut s, DraftIntent::Text("A real opening".into())));
+        assert!(!view(&s).composer.unwrap().can_send);
+    }
+}
+#[test]
+fn failed_and_uncertain_receipts_show_only_the_bounded_service_detail() {
+    let detail = "界".repeat(200);
+    for (state, title) in [("failed", "Start failed"), ("uncertain", "Start uncertain")] {
+        let (mut s, _) = open();
+        composer(&mut s);
+        none(draft(&mut s, DraftIntent::Text("Start".into())));
+        let mut post = one(draft(&mut s, start()));
+        let handle = view(&s).composer.unwrap().started.unwrap();
+        opening(&mut s, handle);
+        let receipt = json!({"id":"service","revision":1,"state":state,"created_ms":0,
+            "error":format!(" \u{0}{detail}extra")});
+        none(s.answer(&mut post, reply(202, receipt.to_string().as_bytes())));
+        let opening = view(&s).opening.unwrap();
+        let failure = match (state, opening.phase) {
+            ("failed", StartPhase::Failed(failure)) => failure,
+            ("uncertain", StartPhase::Uncertain(Some(failure))) => {
+                assert_eq!(
+                    opening.status,
+                    "The lead may have started. Dogsled did not retry it."
+                );
+                failure
+            }
+            _ => panic!("expected a {state} receipt"),
+        };
+        let RequestError::Unavailable { view, .. } = failure else {
+            panic!("expected launch failure details")
+        };
+        assert_eq!(view.title, title);
+        assert_eq!(view.description.as_deref(), Some(detail.as_str()));
+        none(observe(
+            &mut s,
+            Demand {
+                composer: true,
+                ..Demand::default()
+            },
+        ));
+        let c = s.core.view().lead.unwrap().composer.unwrap();
+        assert_eq!(c.text, "Start");
+        assert_eq!(c.can_send, state == "failed");
+    }
+}
+#[test]
+fn a_card_uses_the_same_opening_and_only_its_ready_address_can_seed_history() {
+    let (mut s, mut f) = open();
+    f.repository_decisions=Some(serde_json::from_value(json!([{"repository":"github.com/owner/repo","branches":[{"name":"work","host":"local","item":"i","ahead":1}]}])).unwrap());
+    none(publish(&mut s, &mut f));
+    none(s.event(AppEvent::Team(team::Event::Observe {
+        region: team::Region::Home,
+    })));
+    let card = |s: &Shell| {
+        s.core
+            .view()
+            .home
+            .unwrap()
+            .list
+            .unwrap()
+            .decisions
+            .remove(0)
+            .actions
+            .unwrap()
+    };
+    let id = card(&s).instance;
+    let mut post = one(s.event(AppEvent::Team(team::Event::HaveLeadLand {
+        card_instance: id,
+        request_nonce: vec![1; 16],
+    })));
+    let prompt = summary(&post).2["prompt"].as_str().unwrap().to_string();
+    let h = card(&s).start.unwrap();
+    opening(&mut s, h);
+    let receipt = |rev, state, phase: Option<&str>| json!({"id":"service","revision":rev,"state":state,"phase":phase,"created_ms":10,"address":{"host":"peer","pane":"w1"}});
+    f.lead_starts = Some(
+        serde_json::from_value(json!([receipt(2, "dispatching", Some("allocating"))])).unwrap(),
+    );
+    none(publish(&mut s, &mut f));
+    assert_eq!(view(&s).opening.unwrap().phase, StartPhase::Saving);
+    none(s.answer(
+        &mut post,
+        reply(202, receipt(2, "dispatching", None).to_string().as_bytes()),
+    ));
+    assert_eq!(
+        view(&s).opening.unwrap().launch_phase.as_deref(),
+        Some("allocating")
+    );
+    none(observe(&mut s, Demand::default()));
+    f.lead_starts =
+        Some(serde_json::from_value(json!([receipt(3, "ready", Some("ready"))])).unwrap());
+    none(publish(&mut s, &mut f));
+    assert!(s.core.view().selection.is_none());
+    assert_ne!(
+        card(&s).status.as_deref(),
+        Some("Opening the lead's transcript.")
+    );
+    f.repository_decisions.as_mut().unwrap()[0].branches[0].name = "new work".into();
+    none(publish(&mut s, &mut f));
+    assert!(card(&s).can_start);
+    assert!(card(&s).start.is_none());
+    assert!(card(&s).status.is_none());
+    opening(&mut s, h);
+    assert_eq!(view(&s).opening.unwrap().bound, Some(key("peer", "w1")));
+    for (host, count) in [("local", 0), ("peer", 1), ("local", 0), ("peer", 1)] {
+        let t = key(host, "w1");
+        let id = select(&mut s, &t);
+        none(s.text(1, agent_event(id, "w1", "native", None)));
+        none(s.event(AppEvent::Thread(thread::Event::Observe {
+            target: Some(t),
+            regions: vec![thread::Region::Composer],
+        })));
+        let out = s.core.view().thread.unwrap().composer.unwrap().outbox;
+        assert_eq!(out.len(), count);
+        if count > 0 {
+            assert_eq!(out[0].delivery, thread::Delivery::Sent);
+            assert_eq!(out[0].message, prompt)
+        }
+    }
+}
+#[test]
+fn healthy_repository_removal_blocks_send_until_the_repository_is_chosen_again() {
+    let (mut s, mut f) = open();
+    composer(&mut s);
+    none(draft(&mut s, DraftIntent::Text("Keep me".into())));
+    let list = f.repos.take().unwrap();
+    f.repos = Some(Default::default());
+    none(publish(&mut s, &mut f));
+    none(draft(&mut s, start()));
+    f.repos = Some(list);
+    none(publish(&mut s, &mut f));
+    none(draft(&mut s, start()));
+    none(draft(&mut s, DraftIntent::Repository("owner/repo".into())));
+    let post = one(draft(&mut s, start()));
+    assert_eq!(summary(&post).2["prompt"], "Keep me");
+}
+#[test]
+fn draft_images_survive_placement_changes_and_a_confirmed_refusal() {
+    let (mut s, mut f) = open();
+    composer(&mut s);
+    let attach = || DraftIntent::Attach {
+        content_type: "image/png".into(),
+        bytes: b"\x89PNG\r\n\x1a\n".to_vec(),
+    };
+    let mut upload = one(draft(&mut s, attach()));
+    assert_eq!(upload.operation.method, "POST");
+    assert!(upload.operation.url.ends_with("/api/lead-attachments"));
+    assert_eq!(upload.operation.body, b"\x89PNG\r\n\x1a\n");
+    none(draft(&mut s, DraftIntent::Location(Some("peer".into()))));
+    assert_eq!(view(&s).composer.unwrap().location.as_deref(), Some("peer"));
+    none(draft(&mut s, start()));
+    none(s.answer(
+        &mut upload,
+        reply(StageLeadAttachment::SUCCESS, br#"{"name":"one.png"}"#),
+    ));
+    let mut upload = one(draft(&mut s, attach()));
+    none(draft(&mut s, DraftIntent::Location(None)));
+    none(s.answer(
+        &mut upload,
+        reply(StageLeadAttachment::SUCCESS, br#"{"name":"two.png"}"#),
+    ));
+
+    let c = view(&s).composer.unwrap();
+    assert_eq!(c.location, None);
+    assert!(c.can_send);
+    let preview = one(draft(&mut s, DraftIntent::Preview(Some(c.images[0].id))));
+    assert_eq!(preview.operation.method, "GET");
+    assert!(preview.operation.url.ends_with("/api/attachments/one.png"));
+    let mut post = one(draft(&mut s, start()));
+    let body = json!({"repo":"owner/repo","prompt":"","attachments":["one.png","two.png"]});
+    assert_eq!(summary(&post).2, body);
+    none(s.answer(&mut post, reply(503, br#"{"LeadNotAccepted":{}}"#)));
+    let c = view(&s).composer.unwrap();
+    assert!(matches!(c.failure, Some(Failure::Refused(_))));
+    assert!(c.can_send);
+
+    none(draft(&mut s, DraftIntent::Location(Some("peer".into()))));
+    let mut post = one(draft(
+        &mut s,
+        DraftIntent::Start {
+            request_nonce: vec![0xcd; 16],
+        },
+    ));
+    let mut body = body;
+    body["host"] = json!("peer");
+    assert_eq!(summary(&post).2, body);
+    none(s.answer(
+        &mut post,
+        reply(
+            202,
+            br#"{"id":"service","revision":1,"state":"accepted","created_ms":0}"#,
+        ),
+    ));
+    none(draft(&mut s, DraftIntent::Text("Newer text".into())));
+    f.lead_starts = Some(
+        serde_json::from_value(
+            json!([{"id":"service","revision":2,"state":"failed","created_ms":0}]),
+        )
+        .unwrap(),
+    );
+    none(publish(&mut s, &mut f));
+    let c = view(&s).composer.unwrap();
+    assert!(c.can_send);
+    assert_eq!(c.text, "Newer text");
+    assert_eq!(c.location.as_deref(), Some("peer"));
+    assert_eq!(
+        c.images.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(),
+        ["one.png", "two.png"]
+    );
+}
+#[test]
+fn a_ready_start_clears_only_the_unedited_draft() {
+    for edit in [None, Some("Next message")] {
+        let (mut s, _) = open();
+        composer(&mut s);
+        none(draft(&mut s, DraftIntent::Text("First message".into())));
+        let mut post = one(draft(&mut s, start()));
+        if let Some(text) = edit {
+            none(draft(&mut s, DraftIntent::Text(text.into())));
+        }
+        none(s.answer(&mut post, reply(202, br#"{"id":"service","revision":1,"state":"ready","created_ms":0,"address":{"host":"peer","pane":"w1"}}"#)));
+        let c = view(&s).composer.unwrap();
+        assert_eq!(c.text, edit.unwrap_or_default());
+        assert_eq!(c.can_send, edit.is_some());
+    }
+}
+#[test]
+fn home_uses_the_exact_reply_and_launch_choices_belong_only_to_the_new_draft() {
+    let (mut s, mut f) = open();
+    let demand = Demand {
+        composer: true,
+        ..Demand::default()
+    };
+    let mut models = one(observe(&mut s, demand.clone()));
+    none(s.answer(&mut models, reply(503, b"")));
+    none(publish(&mut s, &mut f));
+    none(observe(&mut s, Demand::default()));
+    let mut models = one(observe(&mut s, demand));
+    assert_eq!(
+        summary(&models),
+        ("GET".into(), "/api/models".into(), Value::Null)
+    );
+    let catalog = json!({"models":[{"model":{"provider":"p","id":"a"},"thinking":["high"],"name":"Fast","scoped":true},{"model":{"provider":"p","id":"b"},"thinking":["low"]}]});
+    none(s.answer(&mut models, reply(200, catalog.to_string().as_bytes())));
+    let home = |s: &Shell| s.core.view().home.unwrap();
+    let identity = home(&s).identity;
+    let unread = |s: &Shell| {
+        home(s)
+            .list
+            .unwrap()
+            .since_you_left
+            .unwrap()
+            .into_iter()
+            .map(|r| r.said)
+            .collect::<Vec<_>>()
+    };
+    assert!(home(&s).list.unwrap().since_you_left.is_none());
+    none(s.event(AppEvent::Home(home::Event::StoredReceipts {
+        identity,
+        generation: 1,
+        entries: vec![],
+    })));
+    for (i, word) in [(0, "First"), (1, "Second")] {
+        let a = &mut f.agents.as_mut().unwrap()[i];
+        a.said = Some(word.into());
+        a.reply = Some(dogsled_contract::agents::ReplyStamp {
+            session: "same".into(),
+            id: "edge".into(),
+        });
+        none(publish(&mut s, &mut f))
+    }
+    assert_eq!(unread(&s), ["Second", "First"]);
+    none(s.event(AppEvent::Home(home::Event::StoredReceipts {
+        identity,
+        generation: 2,
+        entries: vec![home::ReceiptKey {
+            host: "peer".into(),
+            pane: "w1".into(),
+            session: "same".into(),
+            id: "edge".into(),
+        }],
+    })));
+    assert_eq!(unread(&s), ["First"]);
+    none(draft(
+        &mut s,
+        DraftIntent::BrowseModels(Some(PickerWindow {
+            query: " FAST ".into(),
+            offset: 0,
+            limit: 10,
+        })),
+    ));
+    let p = view(&s).composer.unwrap().picker;
+    assert_eq!(p.total, 1);
+    assert!(p.choices[0].scoped);
+    none(draft(
+        &mut s,
+        DraftIntent::Select(Selection::Model(p.choices[0].model.clone())),
+    ));
+    none(draft(
+        &mut s,
+        DraftIntent::Select(Selection::Effort("high".into())),
+    ));
+    none(draft(
+        &mut s,
+        DraftIntent::Select(Selection::Model(ModelId {
+            provider: "p".into(),
+            id: "b".into(),
+        })),
+    ));
+    let p = view(&s).composer.unwrap().picker;
+    assert_eq!(p.effort, None);
+    assert!(p.choices.is_empty());
+    none(draft(
+        &mut s,
+        DraftIntent::Select(Selection::Effort("low".into())),
+    ));
+    none(draft(&mut s, DraftIntent::Text("Start".into())));
+    none(draft(
+        &mut s,
+        DraftIntent::Start {
+            request_nonce: vec![],
+        },
+    ));
+    let post = one(draft(&mut s, start()));
+    assert_eq!(
+        summary(&post).2,
+        json!({"repo":"owner/repo","prompt":"Start","model":{"provider":"p","id":"b"},"thinking":"low"})
+    );
+}
+#[test]
+fn settings_show_applied_effort_and_switches_wait_for_publication() {
+    let (mut s, mut f) = open();
+    let t = key("peer", "w1");
+    let id = select(&mut s, &t);
+    none(s.text(1, agent_event(id, "w1", "one", None)));
+    let demand = Demand {
+        fleet: true,
+        agent: Some(t.clone()),
+        ..Demand::default()
+    };
+    let mut old = one(observe(&mut s, demand));
+    assert_eq!(
+        summary(&old),
+        (
+            "GET".into(),
+            "/api/agents/peer/w1/settings".into(),
+            Value::Null
+        )
+    );
+    let mut read = one(s.text(1, agent_event(id, "w1", "two", None)));
+    none(s.answer(&mut old, reply(403, b"")));
+    let settings = |level: &str| {
+        json!({"model":{"provider":"p","id":"m"},"thinking":level,"models":[{"model":{"provider":"p","id":"m"},"thinking":["low","medium","high"]}]}).to_string()
+    };
+    none(s.answer(&mut read, reply(200, settings("low").as_bytes())));
+    let v = view(&s);
+    let a = v.agent_switch.unwrap();
+    assert_eq!(a.label, "Autonomous · from lead");
+    assert!(!a.enabled);
+    none(event(
+        &mut s,
+        Event::Switch {
+            identity: v.identity,
+            generation: a.generation,
+            target: Some(t.clone()),
+            on: false,
+        },
+    ));
+    let e = Event::Settings {
+        identity: v.identity,
+        target: t,
+        generation: v.settings.unwrap().generation,
+        change: Selection::Effort("high".into()),
+    };
+    let mut post = one(event(&mut s, e.clone()));
+    assert_eq!(
+        summary(&post),
+        (
+            "POST".into(),
+            "/api/agents/peer/w1/settings".into(),
+            json!({"thinking":"high"})
+        )
+    );
+    none(event(&mut s, e));
+    none(s.answer(&mut post, reply(200, settings("medium").as_bytes())));
+    assert_eq!(
+        view(&s).settings.unwrap().picker.unwrap().effort.as_deref(),
+        Some("medium")
+    );
+    let e = Event::Switch {
+        identity: v.identity,
+        target: None,
+        generation: v.fleet_switch.unwrap().generation,
+        on: true,
+    };
+    let mut post = one(event(&mut s, e.clone()));
+    assert_eq!(
+        summary(&post),
+        (
+            "POST".into(),
+            "/api/autonomy/fleet".into(),
+            json!({"on":true})
+        )
+    );
+    none(event(&mut s, e));
+    none(s.answer(&mut post, reply(200, br#"{"on":true}"#)));
+    let fleet = view(&s).fleet_switch.unwrap();
+    assert_eq!(fleet.state, SwitchState::AwaitingPublication);
+    assert_eq!(fleet.on, Some(false));
+    f.autonomy.as_mut().unwrap().fleet.push("local".into());
+    none(publish(&mut s, &mut f));
+    assert_eq!(view(&s).fleet_switch.unwrap().on, Some(true));
+    f.autonomy.as_mut().unwrap().fleet.clear();
+    f.agents.as_mut().unwrap()[1].autonomous = None;
+    none(publish(&mut s, &mut f));
+    let switch = view(&s).agent_switch.unwrap();
+    assert!(switch.enabled);
+    let intent = Event::Switch {
+        identity: v.identity,
+        target: switch.target,
+        generation: switch.generation,
+        on: true,
+    };
+    let mut agent_post = one(event(&mut s, intent.clone()));
+    assert_eq!(
+        summary(&agent_post),
+        (
+            "POST".into(),
+            "/api/agents/peer/w1/autonomy".into(),
+            json!({"on":true})
+        )
+    );
+    none(event(&mut s, intent));
+    let mut read = one(s.text(1, agent_event(id, "w1", "three", None)));
+    none(s.answer(&mut agent_post, reply(401, b"")));
+    assert_eq!(s.core.view().entrance, Entrance::Portal);
+    none(s.answer(&mut read, reply(404, br#"{"code":"settings_unavailable"}"#)));
+    assert!(view(&s).settings.unwrap().error.is_none());
+    let mut read = one(s.text(1, agent_event(id, "w1", "four", None)));
+    none(s.answer(&mut read, reply(404, br#"{"code":"another"}"#)));
+    assert!(matches!(
+        view(&s).settings.unwrap().error,
+        Some(Failure::Common(RequestError::NotFound { .. }))
+    ));
+}
+#[test]
+fn metrics_keeps_only_the_requested_report_and_filters_without_http() {
+    let (mut s, _) = open();
+    let mut a = one(observe(
+        &mut s,
+        Demand {
+            metrics: true,
+            ..Demand::default()
+        },
+    ));
+    assert_eq!(
+        summary(&a),
+        (
+            "GET".into(),
+            "/api/metrics?window=week&group=tool&run_group=profile".into(),
+            Value::Null
+        )
+    );
+    let q = Query {
+        window: Window::Day,
+        group: ToolGroup::Host,
+        run_group: RunGroup::Harness,
+    };
+    let mut b = one(event(&mut s, Event::Metrics(MetricsIntent::Query(q))));
+    assert_eq!(
+        summary(&b),
+        (
+            "GET".into(),
+            "/api/metrics?window=day&group=host&run_group=harness".into(),
+            Value::Null
+        )
+    );
+    let report = json!({"version":2,"window":"day","tool_group":"host","run_group":"harness","until_ms":100,"hosts":[],"tools":[{"tool":"read","group":"local","calls":2,"errors":0,"unknown_status":1,"running":1,"result_p50":null,"result_total":0,"duration":dogsled_contract::metrics::Histogram::default(),"result_sizes":dogsled_contract::metrics::CharHistogram::default()}],"injections":[],"owner_waits":[],"runs":[]});
+    none(s.answer(&mut b, reply(200, report.to_string().as_bytes())));
+    none(s.answer(&mut a, reply(503, b"")));
+    let tables = |s: &Shell| match view(s).metrics.unwrap().report {
+        ReportState::Ready(t) => t,
+        _ => panic!("requested report"),
+    };
+    assert_eq!(tables(&s).tools[0].error_rate, None);
+    assert_eq!(tables(&s).waits[0].durations.p50, None);
+    none(event(
+        &mut s,
+        Event::Metrics(MetricsIntent::Filter(" other ".into())),
+    ));
+    assert!(tables(&s).tools.is_empty());
+    none(event(
+        &mut s,
+        Event::Metrics(MetricsIntent::Filter(" RE ".into())),
+    ));
+    assert_eq!(tables(&s).tools.len(), 1);
+    none(event(
+        &mut s,
+        Event::Metrics(MetricsIntent::Sort(Column::Error)),
+    ));
+}

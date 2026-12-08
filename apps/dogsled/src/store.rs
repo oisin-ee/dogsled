@@ -18,7 +18,7 @@ const VERSION: i64 = 10;
 /// same version keeps using an upgraded store and ignores what it does not know. A store
 /// with no revision record is at revision `VERSION`. A higher revision, from a newer
 /// release, is used as it is and never lowered.
-const REVISION: i64 = 16;
+const REVISION: i64 = 18;
 const CLOSE_STAGE_TIMES: &str = "CREATE TABLE IF NOT EXISTS close_stage_times (
     operation TEXT NOT NULL REFERENCES host_operations_entries(row_key) ON DELETE CASCADE,
     stage TEXT NOT NULL,
@@ -47,12 +47,14 @@ pub(crate) fn schema() -> String {
         crate::leads::requests::SCHEMA,
         crate::autonomy::SCHEMA,
         crate::web_store::SCHEMA,
+        crate::pairing::SCHEMA,
         crate::job_store::SCHEMA,
         crate::preparation_store::SCHEMA,
         crate::host_store::SCHEMA,
         crate::host_store::PEER_SCHEMA,
         crate::host_store::BRANCH_PROBE_SCHEMA,
         CLOSE_STAGE_TIMES,
+        crate::tables::CLOSE_REQUESTS_SCHEMA,
         crate::node::SAMPLES_SCHEMA,
         REVISION_SCHEMA,
     ]
@@ -140,6 +142,12 @@ fn revise(connection: &mut Connection, from: i64) -> Result<()> {
     }
     if from < 16 {
         tx.execute_batch(CLOSE_STAGE_TIMES)?;
+    }
+    if from < 17 {
+        tx.execute_batch(crate::tables::CLOSE_REQUESTS_SCHEMA)?;
+    }
+    if from < 18 {
+        tx.execute_batch(crate::pairing::SCHEMA)?;
     }
     tx.execute_batch(REVISION_SCHEMA)?;
     tx.execute(
@@ -270,7 +278,6 @@ thread_local! {
     static OBSERVING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-#[cfg(debug_assertions)]
 fn open_read_only(ledger: &Ledger) -> Result<Connection> {
     let connection = Connection::open_with_flags(
         database(ledger)?,
@@ -291,6 +298,35 @@ fn open_read_only(ledger: &Ledger) -> Result<Connection> {
     }
     connection.execute_batch("PRAGMA query_only=ON;")?;
     Ok(connection)
+}
+
+/// Read retained history without initializing, upgrading or writing to the store.
+pub(crate) fn history<T>(
+    ledger: &Ledger,
+    f: impl FnOnce(&Transaction<'_>) -> Result<T>,
+) -> Result<T> {
+    let mut connection = open_read_only(ledger)?;
+    let tx = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
+    let result = f(&tx);
+    tx.rollback()?;
+    result
+}
+
+/// Visit decoded rows until the page is full. Look ahead without decoding the later row.
+pub(crate) fn history_rows<T>(
+    mut rows: rusqlite::Rows<'_>,
+    decode: impl Fn(&rusqlite::Row<'_>) -> Result<T>,
+    mut visit: impl FnMut(T, bool) -> Result<bool>,
+) -> Result<()> {
+    let mut row = rows.next()?;
+    while let Some(current) = row {
+        let value = decode(current)?;
+        row = rows.next()?;
+        if !visit(value, row.is_some())? {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// The debug fixture projector cannot initialize, repair or modify a store.

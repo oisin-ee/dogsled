@@ -791,7 +791,7 @@ fn put_snapshot_probe_agent_panes(
         value
             .session
             .ended
-            .map(portal_types::agents::EndTurnKind::as_str),
+            .map(dogsled_contract::agents::EndTurnKind::as_str),
     );
     columns.flag("worktree_present", value.worktree.is_some());
     if let Some(value) = &value.worktree {
@@ -2731,92 +2731,242 @@ fn load_marks_entries(
     let mut cursor = statement.query([owner])?;
     let mut values = Vec::new();
     while let Some(row) = cursor.next()? {
-        let id = rows::required(row, "row_key")?;
-        let id = id.as_str();
-        let _ = (tx, id, row);
-        values.push((
-            row.get("position")?,
-            String::new(),
-            crate::done::Mark {
-                pane: rows::required(row, "pane")?,
-                item: rows::text(row, "item")?,
-                session: rows::text(row, "session")?,
-                name: rows::text(row, "name")?,
-                after: optional_number::<u64>(row, "after")?,
-                sealed: optional_number::<u64>(row, "sealed")?,
-                marked_ms: number::<u64>(row, "marked_ms")?,
-                done_turn: if row.get::<_, Option<bool>>("done_turn_present")? == Some(true) {
-                    Some(crate::done::Turn {
-                        state_change_seq: optional_number::<u64>(
-                            row,
-                            "done_turn_state_change_seq",
-                        )?,
-                        state_since_ms: optional_number::<u64>(row, "done_turn_state_since_ms")?,
-                    })
-                } else {
-                    None
-                },
-                signal: if row.get::<_, Option<bool>>("signal_present")? == Some(true) {
-                    Some(crate::done::Signal {
-                        kind: rows::variant(rows::required(row, "signal_kind")?)?,
-                        text: rows::required(row, "signal_text")?,
-                        event_id: rows::required(row, "signal_event_id")?,
-                        turn: crate::done::Turn {
-                            state_change_seq: optional_number::<u64>(
-                                row,
-                                "signal_turn_state_change_seq",
-                            )?,
-                            state_since_ms: optional_number::<u64>(
-                                row,
-                                "signal_turn_state_since_ms",
-                            )?,
-                        },
-                        session: rows::required(row, "signal_session")?,
-                        recorded_ms: number::<u64>(row, "signal_recorded_ms")?,
-                        cleared_ms: optional_number::<u64>(row, "signal_cleared_ms")?,
-                    })
-                } else {
-                    None
-                },
-                signal_history: rows::decoded(row, "signal_history_message")?.unwrap_or_default(),
-                signal_inputs: rows::decoded(row, "signal_inputs_message")?.unwrap_or_default(),
-                signal_delivered: row.get("signal_delivered")?,
-                branch: if row.get::<_, Option<bool>>("branch_present")? == Some(true) {
-                    Some(crate::done::Branch {
-                        repo: rows::required(row, "branch_repo")?,
-                        name: rows::required(row, "branch_name")?,
-                        ahead: number::<u64>(row, "branch_ahead")?,
-                        landed: row.get("branch_landed")?,
-                        gone: optional_number::<u64>(row, "branch_gone")?,
-                    })
-                } else {
-                    None
-                },
-                detached: row.get("detached")?,
-                reply: if row.get::<_, Option<bool>>("reply_present")? == Some(true) {
-                    Some(crate::items::Reply {
-                        seq: number::<u64>(row, "reply_seq")?,
-                        result_id: rows::text(row, "reply_result_id")?,
-                        text: rows::required(row, "reply_text")?,
-                        captured_ms: number::<u64>(row, "reply_captured_ms")?,
-                        reported_ms: optional_number::<u64>(row, "reply_reported_ms")?,
-                        done: row.get("reply_done")?,
-                    })
-                } else {
-                    None
-                },
-                native_done: row.get("native_done")?,
-                end_turn_message: rows::text(row, "end_turn_message")?,
-                closed_ms: optional_number::<u64>(row, "closed_ms")?,
-                dropped_ms: optional_number::<u64>(row, "dropped_ms")?,
-            },
-        ));
+        let mark = mark_row(row)?;
+        values.push((row.get("position")?, crate::done::key(&mark), mark));
     }
-    Ok(values
-        .into_iter()
-        .map(|(position, _, mark)| (position, crate::done::key(&mark), mark))
-        .collect())
+    Ok(values)
 }
+
+const MARKS_OWNER: &str = "local";
+type MarkKey<'a> = (&'a str, Option<&'a str>, Option<&'a str>);
+
+pub(crate) fn history_marks(
+    tx: &Transaction<'_>,
+    pane: Option<&str>,
+    after: Option<MarkKey<'_>>,
+    limit: i64,
+    visit: impl FnMut(crate::done::Mark, bool) -> Result<bool>,
+) -> Result<()> {
+    use rusqlite::params;
+    let mut statement = tx.prepare_cached(match (pane, after) {
+        (None, None) => {
+            "SELECT * FROM host_marks_entries WHERE owner = ?1
+            ORDER BY pane, ifnull(item,''), ifnull(session,'') LIMIT ?2"
+        }
+        (None, Some(_)) => {
+            "SELECT * FROM host_marks_entries WHERE owner = ?1 AND pane >= ?2
+            AND (pane, ifnull(item,''), ifnull(session,'')) > (?2, ?3, ?4)
+            ORDER BY pane, ifnull(item,''), ifnull(session,'') LIMIT ?5"
+        }
+        (Some(_), None) => {
+            "SELECT * FROM host_marks_entries WHERE owner = ?1 AND pane = ?2
+            ORDER BY pane, ifnull(item,''), ifnull(session,'') LIMIT ?3"
+        }
+        (Some(_), Some(_)) => {
+            "SELECT * FROM host_marks_entries WHERE owner = ?1 AND pane = ?2
+            AND ifnull(item,'') >= ?3 AND (ifnull(item,''), ifnull(session,'')) > (?3, ?4)
+            ORDER BY pane, ifnull(item,''), ifnull(session,'') LIMIT ?5"
+        }
+    })?;
+    let rows = match (pane, after) {
+        (None, None) => statement.query(params![MARKS_OWNER, limit])?,
+        (Some(pane), None) => statement.query(params![MARKS_OWNER, pane, limit])?,
+        (pane, Some((anchor, item, session))) => statement.query(params![
+            MARKS_OWNER,
+            pane.unwrap_or(anchor),
+            item.unwrap_or(""),
+            session.unwrap_or(""),
+            limit
+        ])?,
+    };
+    crate::store::history_rows(rows, mark_row, visit)
+}
+
+pub(crate) fn history_mark(
+    tx: &Transaction<'_>,
+    (pane, item, session): MarkKey<'_>,
+) -> Result<Option<crate::done::Mark>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT * FROM host_marks_entries WHERE owner = ?1 AND pane = ?2
+         AND ifnull(item,'') = ifnull(?3,'') AND ifnull(session,'') = ifnull(?4,'')
+         AND item IS ?3 AND session IS ?4",
+    )?;
+    let mut rows = statement.query(rusqlite::params![MARKS_OWNER, pane, item, session])?;
+    rows.next()?.map(mark_row).transpose()
+}
+
+const MARK_WITH_SESSION_ON_PANE_SQL: &str = "SELECT 1 FROM host_marks_entries
+    INDEXED BY host_marks_identity WHERE owner = ?1 AND pane = ?2 AND session IS NOT NULL LIMIT 1";
+const MARK_BY_ITEM_SQL: &str = "SELECT * FROM host_marks_entries INDEXED BY host_marks_identity
+    WHERE owner = ?1 AND ifnull(item,'') = ?2";
+const LEGACY_MARK_ON_PANE_SQL: &str =
+    "SELECT * FROM host_marks_entries INDEXED BY host_marks_identity
+    WHERE owner = ?1 AND pane = ?2 AND ifnull(item,'') = '' AND item IS NULL";
+const NATIVE_DONE_MARK_SQL: &str = "SELECT * FROM host_marks_entries INDEXED BY host_marks_identity
+    WHERE owner = ?1 AND pane = ?2 AND (item = ?3 OR item IS NULL)
+    AND native_done = 1 AND reply_present = 1 LIMIT 1";
+const PENDING_OWNER_CLOSE_SQL: &str = "SELECT * FROM host_operations_entries
+    INDEXED BY host_operation_pane WHERE owner = ?1 AND expectation_pane = ?2
+    AND expectation_mode = 'owner' AND stage <> 'finished'";
+const OPERATIONS_OWNER: &str = "local";
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the first caller is added in P2-A2")
+)]
+pub(crate) fn mark_with_session_on_pane(tx: &Transaction<'_>, pane: &str) -> Result<bool> {
+    let mut statement = tx.prepare_cached(MARK_WITH_SESSION_ON_PANE_SQL)?;
+    let mut rows = statement.query(params![MARKS_OWNER, pane])?;
+    Ok(rows.next()?.is_some())
+}
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the first caller is added in P2-A2")
+)]
+pub(crate) fn mark_for_item(
+    tx: &Transaction<'_>,
+    pane: &str,
+    item_id: &str,
+) -> Result<Option<crate::done::Mark>> {
+    if item_id.is_empty() {
+        return Err(invalid("item ID is empty"));
+    }
+    // The by-item read ranges over the local identity index. SQLite tests the item
+    // expression in the index before fetching a matching table row.
+    let mut by_item = tx.prepare_cached(MARK_BY_ITEM_SQL)?;
+    if let Some(mark) = unique_mark(by_item.query(params![MARKS_OWNER, item_id])?)? {
+        return Ok(Some(mark));
+    }
+    let mut legacy = tx.prepare_cached(LEGACY_MARK_ON_PANE_SQL)?;
+    unique_mark(legacy.query(params![MARKS_OWNER, pane])?)
+}
+
+fn unique_mark(mut rows: rusqlite::Rows<'_>) -> Result<Option<crate::done::Mark>> {
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    let mark = mark_row(row);
+    let mut count = 1;
+    while rows.next()?.is_some() {
+        count += 1;
+    }
+    if count > 1 {
+        return Err(invalid(&format!(
+            "expected one mark, found {count} matches"
+        )));
+    }
+    mark.map(Some)
+}
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the first caller is added in P2-A2")
+)]
+pub(crate) fn native_done_mark(
+    tx: &Transaction<'_>,
+    pane: &str,
+    item_id: &str,
+) -> Result<Option<crate::done::Mark>> {
+    let mut statement = tx.prepare_cached(NATIVE_DONE_MARK_SQL)?;
+    let mut rows = statement.query(params![MARKS_OWNER, pane, item_id])?;
+    rows.next()?.map(mark_row).transpose()
+}
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the first caller is added in P2-A2")
+)]
+pub(crate) fn pending_owner_close(
+    tx: &Transaction<'_>,
+    pane: &str,
+    item_id: &str,
+) -> Result<Option<String>> {
+    let mut statement = tx.prepare_cached(PENDING_OWNER_CLOSE_SQL)?;
+    let mut rows = statement.query(params![OPERATIONS_OWNER, pane])?;
+    let mut starts = tx.prepare_cached(CLOSE_STAGE_TIMES_SQL)?;
+    let mut id = None;
+    while let Some(row) = rows.next()? {
+        let operation = operation_row(row, &mut starts)?;
+        let expectation = &operation.expectation;
+        let item = expectation.request.as_ref().map_or_else(
+            || expectation.launch.as_deref(),
+            |request| Some(request.item.as_str()),
+        );
+        if item == Some(item_id) && id.is_none() {
+            id = Some(operation.id);
+        }
+    }
+    Ok(id)
+}
+
+fn mark_row(row: &Row<'_>) -> Result<crate::done::Mark> {
+    Ok(crate::done::Mark {
+        pane: rows::required(row, "pane")?,
+        item: rows::text(row, "item")?,
+        session: rows::text(row, "session")?,
+        name: rows::text(row, "name")?,
+        after: optional_number::<u64>(row, "after")?,
+        sealed: optional_number::<u64>(row, "sealed")?,
+        marked_ms: number::<u64>(row, "marked_ms")?,
+        done_turn: if row.get::<_, Option<bool>>("done_turn_present")? == Some(true) {
+            Some(crate::done::Turn {
+                state_change_seq: optional_number::<u64>(row, "done_turn_state_change_seq")?,
+                state_since_ms: optional_number::<u64>(row, "done_turn_state_since_ms")?,
+            })
+        } else {
+            None
+        },
+        signal: if row.get::<_, Option<bool>>("signal_present")? == Some(true) {
+            Some(crate::done::Signal {
+                kind: rows::variant(rows::required(row, "signal_kind")?)?,
+                text: rows::required(row, "signal_text")?,
+                event_id: rows::required(row, "signal_event_id")?,
+                turn: crate::done::Turn {
+                    state_change_seq: optional_number::<u64>(row, "signal_turn_state_change_seq")?,
+                    state_since_ms: optional_number::<u64>(row, "signal_turn_state_since_ms")?,
+                },
+                session: rows::required(row, "signal_session")?,
+                recorded_ms: number::<u64>(row, "signal_recorded_ms")?,
+                cleared_ms: optional_number::<u64>(row, "signal_cleared_ms")?,
+            })
+        } else {
+            None
+        },
+        signal_history: rows::decoded(row, "signal_history_message")?.unwrap_or_default(),
+        signal_inputs: rows::decoded(row, "signal_inputs_message")?.unwrap_or_default(),
+        signal_delivered: row.get("signal_delivered")?,
+        branch: if row.get::<_, Option<bool>>("branch_present")? == Some(true) {
+            Some(crate::done::Branch {
+                repo: rows::required(row, "branch_repo")?,
+                name: rows::required(row, "branch_name")?,
+                ahead: number::<u64>(row, "branch_ahead")?,
+                landed: row.get("branch_landed")?,
+                gone: optional_number::<u64>(row, "branch_gone")?,
+            })
+        } else {
+            None
+        },
+        detached: row.get("detached")?,
+        reply: if row.get::<_, Option<bool>>("reply_present")? == Some(true) {
+            Some(crate::items::Reply {
+                seq: number::<u64>(row, "reply_seq")?,
+                result_id: rows::text(row, "reply_result_id")?,
+                text: rows::required(row, "reply_text")?,
+                captured_ms: number::<u64>(row, "reply_captured_ms")?,
+                reported_ms: optional_number::<u64>(row, "reply_reported_ms")?,
+                done: row.get("reply_done")?,
+            })
+        } else {
+            None
+        },
+        native_done: row.get("native_done")?,
+        end_turn_message: rows::text(row, "end_turn_message")?,
+        closed_ms: optional_number::<u64>(row, "closed_ms")?,
+        dropped_ms: optional_number::<u64>(row, "dropped_ms")?,
+    })
+}
+
 fn marks_row(tx: &Transaction<'_>, id: &str) -> Result<Option<Marks>> {
     let mut statement = tx.prepare_cached("SELECT * FROM host_marks WHERE row_key=?1")?;
     let mut cursor = statement.query([id])?;
@@ -3466,6 +3616,9 @@ fn put_operations_entries(
     Ok(())
 }
 
+const CLOSE_STAGE_TIMES_SQL: &str =
+    "SELECT stage, started_ms FROM close_stage_times WHERE operation = ?1";
+
 fn load_operations_entries(
     tx: &Transaction<'_>,
     owner: &str,
@@ -3473,82 +3626,78 @@ fn load_operations_entries(
     let mut statement = tx
         .prepare_cached("SELECT * FROM host_operations_entries WHERE owner=?1 ORDER BY position")?;
     let mut cursor = statement.query([owner])?;
-    let mut starts =
-        tx.prepare_cached("SELECT stage, started_ms FROM close_stage_times WHERE operation = ?1")?;
+    let mut starts = tx.prepare_cached(CLOSE_STAGE_TIMES_SQL)?;
     let mut values = Vec::new();
     while let Some(row) = cursor.next()? {
-        let id: String = rows::required(row, "row_key")?;
-        let mut times = starts.query([&id])?;
-        let mut stage_started_ms = BTreeMap::new();
-        while let Some(time) = times.next()? {
-            stage_started_ms.insert(
-                rows::variant(rows::required(time, "stage")?)?,
-                number(time, "started_ms")?,
-            );
-        }
-        let key: String = rows::required(row, "map_key")?;
-        values.push((
-            row.get("position")?,
-            key.clone(),
-            crate::preservation::Operation {
-                key,
-                id: rows::required(row, "id")?,
-                expectation: crate::preservation::CloseExpectation {
-                    pane: rows::required(row, "expectation_pane")?,
-                    terminal: rows::text(row, "expectation_terminal")?,
-                    request: rows::decoded(row, "expectation_request_message")?,
-                    launch: rows::text(row, "expectation_launch")?,
-                    owners: rows::decoded(row, "expectation_owners_message")?
-                        .ok_or_else(|| invalid("missing evidence message"))?,
-                    tree: crate::cleanup::Tree {
-                        repo: rows::required(row, "expectation_tree_repo")?,
-                        path: rows::required(row, "expectation_tree_path")?,
-                        branch: rows::required(row, "expectation_tree_branch")?,
-                        head: rows::required(row, "expectation_tree_head")?,
-                        identity: if row
-                            .get::<_, Option<bool>>("expectation_tree_identity_present")?
-                            == Some(true)
-                        {
-                            Some(crate::worktree::Identity {
-                                common: rows::required(row, "expectation_tree_identity_common")?
-                                    .into(),
-                                gitdir: rows::required(row, "expectation_tree_identity_gitdir")?
-                                    .into(),
-                                generation: rows::required(
-                                    row,
-                                    "expectation_tree_identity_generation",
-                                )?,
-                            })
-                        } else {
-                            None
-                        },
-                    },
-                    mode: match rows::required(row, "expectation_mode")?.as_str() {
-                        "owner" => crate::preservation::CloseMode::Owner,
-                        "stopped_orphan" => crate::preservation::CloseMode::StoppedOrphan {
-                            episode: rows::decoded(row, "expectation_mode_episode_message")?
-                                .ok_or_else(|| invalid("missing episode"))?,
-                        },
-                        _ => return Err(invalid("invalid preservation mode")),
-                    },
-                    caller: crate::close::Caller {
-                        pane: rows::text(row, "expectation_caller_pane")?,
-                        workspace: rows::text(row, "expectation_caller_workspace")?,
-                        cwd: rows::text(row, "expectation_caller_cwd")?,
-                    },
-                },
-                initial_id: rows::required(row, "initial_id")?,
-                successor_id: rows::text(row, "successor_id")?,
-                initial: rows::decoded(row, "initial_message")?,
-                latest: rows::decoded(row, "latest_message")?,
-                stage: rows::variant(rows::required(row, "stage")?)?,
-                stage_started_ms,
-                blocker: rows::text(row, "blocker")?,
-                result: rows::decoded(row, "result_message")?,
-            },
-        ));
+        let operation = operation_row(row, &mut starts)?;
+        values.push((row.get("position")?, operation.key.clone(), operation));
     }
     Ok(values)
+}
+
+fn operation_row(
+    row: &Row<'_>,
+    starts: &mut rusqlite::Statement<'_>,
+) -> Result<crate::preservation::Operation> {
+    let id: String = rows::required(row, "row_key")?;
+    let mut times = starts.query([&id])?;
+    let mut stage_started_ms = BTreeMap::new();
+    while let Some(time) = times.next()? {
+        stage_started_ms.insert(
+            rows::variant(rows::required(time, "stage")?)?,
+            number(time, "started_ms")?,
+        );
+    }
+    Ok(crate::preservation::Operation {
+        key: rows::required(row, "map_key")?,
+        id: rows::required(row, "id")?,
+        expectation: crate::preservation::CloseExpectation {
+            pane: rows::required(row, "expectation_pane")?,
+            terminal: rows::text(row, "expectation_terminal")?,
+            request: rows::decoded(row, "expectation_request_message")?,
+            launch: rows::text(row, "expectation_launch")?,
+            owners: rows::decoded(row, "expectation_owners_message")?
+                .ok_or_else(|| invalid("missing evidence message"))?,
+            tree: crate::cleanup::Tree {
+                repo: rows::required(row, "expectation_tree_repo")?,
+                path: rows::required(row, "expectation_tree_path")?,
+                branch: rows::required(row, "expectation_tree_branch")?,
+                head: rows::required(row, "expectation_tree_head")?,
+                identity: if row.get::<_, Option<bool>>("expectation_tree_identity_present")?
+                    == Some(true)
+                {
+                    Some(crate::worktree::Identity {
+                        common: rows::required(row, "expectation_tree_identity_common")?.into(),
+                        gitdir: rows::required(row, "expectation_tree_identity_gitdir")?.into(),
+                        generation: rows::required(row, "expectation_tree_identity_generation")?,
+                    })
+                } else {
+                    None
+                },
+            },
+            mode: match rows::required(row, "expectation_mode")?.as_str() {
+                "owner" => crate::preservation::CloseMode::Owner,
+                "stopped_orphan" => crate::preservation::CloseMode::StoppedOrphan {
+                    episode: rows::decoded(row, "expectation_mode_episode_message")?
+                        .ok_or_else(|| invalid("missing episode"))?,
+                },
+                _ => return Err(invalid("invalid preservation mode")),
+            },
+            caller: crate::close::Caller {
+                pane: rows::text(row, "expectation_caller_pane")?,
+                workspace: rows::text(row, "expectation_caller_workspace")?,
+                cwd: rows::text(row, "expectation_caller_cwd")?,
+            },
+        },
+        initial_id: rows::required(row, "initial_id")?,
+        successor_id: rows::text(row, "successor_id")?,
+        initial: rows::decoded(row, "initial_message")?,
+        latest: rows::decoded(row, "latest_message")?,
+        stage: rows::variant(rows::required(row, "stage")?)?,
+        stage_started_ms,
+        blocker: rows::text(row, "blocker")?,
+        result: rows::decoded(row, "result_message")?,
+    })
 }
 fn operations_row(tx: &Transaction<'_>, id: &str) -> Result<Option<Operations>> {
     let mut statement = tx.prepare_cached("SELECT * FROM host_operations WHERE row_key=?1")?;
@@ -3722,7 +3871,7 @@ pub(crate) fn marks(ledger: &Ledger) -> Result<BTreeMap<String, crate::done::Mar
     crate::store::read(ledger, marks_rows)
 }
 pub(crate) fn marks_rows(tx: &Transaction<'_>) -> Result<BTreeMap<String, crate::done::Mark>> {
-    Ok(marks_row(tx, "local")?
+    Ok(marks_row(tx, MARKS_OWNER)?
         .map(|v| v.entries)
         .unwrap_or_default())
 }
@@ -3893,7 +4042,7 @@ pub(crate) fn operations(
 pub(crate) fn operations_rows(
     tx: &Transaction<'_>,
 ) -> Result<BTreeMap<String, crate::preservation::Operation>> {
-    Ok(operations_row(tx, "local")?
+    Ok(operations_row(tx, OPERATIONS_OWNER)?
         .map(|v| v.entries)
         .unwrap_or_default())
 }
@@ -3907,10 +4056,13 @@ pub(crate) fn replace_operations(
     tx: &Transaction<'_>,
     value: &BTreeMap<String, crate::preservation::Operation>,
 ) -> Result<()> {
-    tx.execute("DELETE FROM host_operations WHERE row_key='local'", [])?;
+    tx.execute(
+        "DELETE FROM host_operations WHERE row_key = ?1",
+        [OPERATIONS_OWNER],
+    )?;
     put_operations_row(
         tx,
-        "local",
+        OPERATIONS_OWNER,
         &Operations {
             entries: value.clone(),
         },

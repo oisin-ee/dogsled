@@ -90,12 +90,20 @@ jobs:
           name: artifacts-plan-dist-manifest
           path: plan-dist-manifest.json
 
+  custom-build-portal-bundles:
+    uses: ./.github/workflows/build-portal-bundles.yml
+    secrets: inherit
+    permissions:
+      "contents": "read"
+      "packages": "read"
+
   # Build and packages all the platform-specific things
   build-local-artifacts:
     name: build-local-artifacts (${{ join(matrix.targets, ', ') }})
     # Let the initial task tell us to not run (currently very blunt)
     needs:
       - plan
+      - custom-build-portal-bundles
     if: ${{ fromJson(needs.plan.outputs.val).ci.github.artifacts_matrix.include != null && (needs.plan.outputs.publishing == 'true' || fromJson(needs.plan.outputs.val).ci.github.pr_run_mode == 'upload') || inputs.tag == 'dry-run' }}
     strategy:
       fail-fast: false
@@ -130,19 +138,11 @@ jobs:
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
             echo "$HOME/.cargo/bin" >> $GITHUB_PATH
           fi
-      - name: "Install the wasm target"
-        run: "rustup target add wasm32-unknown-unknown"
-      - name: "Install cargo-binstall"
-        uses: "cargo-bins/cargo-binstall@81df5c23b0dc775b009efdfc9895c5965b7a4e40"
-      - name: "Install dx"
-        run: |
-          if [ "$(uname -s)" = "Linux" ]; then
-            cargo install --locked dioxus-cli@0.7.10
-          else
-            cargo binstall --no-confirm --locked dioxus-cli@0.7.10
-          fi
-      - name: "Bundle the web portal UI"
-        run: "dx bundle --web --release --package web"
+      - name: "Download the shell bundle"
+        uses: "actions/download-artifact@v8"
+        with:
+          "name": "portal-shell-bundle"
+          "path": "target/dx/dogsled-web/release/web/public"
       - name: Install dist
         run: ${{ matrix.install_dist.run }}
       # Get the dist-manifest
@@ -286,6 +286,21 @@ jobs:
     permissions:
       "contents": "read"
       "id-token": "write"
+      "packages": "read"
+
+  custom-publish-gateway-image:
+    needs:
+      - plan
+      - host
+    if: ${{ !fromJson(needs.plan.outputs.val).announcement_is_prerelease || fromJson(needs.plan.outputs.val).publish_prereleases }}
+    uses: ./.github/workflows/publish-gateway-image.yml
+    with:
+      plan: ${{ needs.plan.outputs.val }}
+    secrets: inherit
+    # publish jobs get escalated permissions
+    permissions:
+      "contents": "read"
+      "packages": "write"
 
   custom-advance-release-branch:
     needs:
@@ -306,11 +321,12 @@ jobs:
       - plan
       - host
       - custom-publish-npm
+      - custom-publish-gateway-image
       - custom-advance-release-branch
     # use "always() && ..." to allow us to wait for all publish jobs while
     # still allowing individual publish jobs to skip themselves (for prereleases).
     # "host" however must run to completion, no skipping allowed!
-    if: ${{ always() && needs.host.result == 'success' && (needs.custom-publish-npm.result == 'skipped' || needs.custom-publish-npm.result == 'success') && (needs.custom-advance-release-branch.result == 'skipped' || needs.custom-advance-release-branch.result == 'success') }}
+    if: ${{ always() && needs.host.result == 'success' && (needs.custom-publish-npm.result == 'skipped' || needs.custom-publish-npm.result == 'success') && (needs.custom-publish-gateway-image.result == 'skipped' || needs.custom-publish-gateway-image.result == 'success') && (needs.custom-advance-release-branch.result == 'skipped' || needs.custom-advance-release-branch.result == 'success') }}
     runs-on: "ubuntu-22.04"
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

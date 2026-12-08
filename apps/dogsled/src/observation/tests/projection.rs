@@ -303,7 +303,7 @@ fn catalogue_only_error_changes_publish_without_changing_ipc_version() {
         assert_eq!(frame.revision, previous + 1);
         assert_eq!(
             frame.views["portal"]["data"]["version"],
-            portal_types::PORTAL_VERSION
+            dogsled_contract::PORTAL_VERSION
         );
         assert_eq!(
             frame.views["portal"]["data"]["repos"],
@@ -337,6 +337,37 @@ fn status_display_derives_lifecycle_without_trusting_a_published_label() {
         );
         assert!(text.contains(&format!("({expected} 1)")), "{text}");
     }
+}
+
+#[test]
+fn a_ticket_inside_an_admission_pass_stays_queued() {
+    let ticket = |id: &str, state: &str| -> crate::work::Ticket {
+        serde_json::from_value(json!({
+            "id": id, "created_ms": 1, "state": state, "waiting": false, "notified": false,
+            "request": {"id": format!("request-{id}"), "action": {"type": "place"},
+                "owner": "owner", "cwd": "/checkout"},
+        }))
+        .unwrap()
+    };
+    let status = Status {
+        hosts: Vec::new(),
+        items: Vec::new(),
+        queue: vec![
+            ticket("tried", "admitting"),
+            ticket("next", "pending"),
+            ticket("done", "admitted"),
+            ticket("gone", "cancelled"),
+        ],
+        orphans: Vec::new(),
+        sweep: None,
+        stopped_activity: BTreeMap::new(),
+        holds: Vec::new(),
+    };
+    let display = super::super::display::Display::capture(&status);
+    assert!(display.brief(NOW).contains(" · 2 queued · "));
+    let text = display.render(NOW, false);
+    assert!(text.contains("queued tried owner owner"), "{text}");
+    assert!(text.contains("queued next owner owner"), "{text}");
 }
 
 #[test]
@@ -608,7 +639,7 @@ fn all_views_share_one_capture_and_published_revision() {
     assert_owner_scoped_job_history(&input.views);
     let mut producer = Publisher::new().unwrap();
     let published = producer.replace(input).unwrap();
-    let portal: portal_types::PortalSnapshot =
+    let portal: dogsled_contract::PortalSnapshot =
         serde_json::from_value(published.views["portal"]["data"].clone()).unwrap();
     assert_eq!(portal.epoch, published.epoch);
     assert_eq!(portal.revision, published.revision);

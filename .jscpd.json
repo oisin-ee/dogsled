@@ -1,0 +1,9 @@
+{
+  "path": ["apps/ios/Sources"],
+  "format": ["swift"],
+  "threshold": 0,
+  "minLines": 5,
+  "minTokens": 50,
+  "failOnEmpty": true,
+  "reporters": ["console"]
+}

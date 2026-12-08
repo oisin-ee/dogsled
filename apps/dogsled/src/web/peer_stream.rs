@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use portal_types::agents::{Conversation, DetailSession};
+use dogsled_contract::agents::{Conversation, DetailSession};
 use serde::Deserialize as _;
 use tokio::sync::{OnceCell, watch};
 

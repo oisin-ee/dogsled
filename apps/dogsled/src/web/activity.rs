@@ -5,7 +5,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use portal_types::agents::{ActivityCode, ActivityError, PublishActivity, RegisterProducer};
+use dogsled_contract::agents::{ActivityCode, ActivityError, PublishActivity, RegisterProducer};
 
 use super::AppState;
 use super::agents::{PeerOperation, peer_read_response, peer_response};
@@ -13,10 +13,14 @@ use crate::observation::live_activity::{self, Command};
 
 /// Host-qualified activity routes. Pi's unqualified producer paths are in `producer`.
 pub fn router() -> Router<AppState> {
+    Router::new().route("/api/agents/{host}/{pane}/activity", get(current))
+}
+
+pub(super) fn producer_routes() -> Router<AppState> {
     Router::new()
         .route(
             "/api/agents/{host}/{pane}/activity",
-            get(current).put(publish),
+            axum::routing::put(publish),
         )
         .route(
             "/api/agents/{host}/{pane}/activity/producer",
@@ -112,7 +116,7 @@ mod tests {
     use crate::observation::live_activity::tests::Fixture;
     use axum::body::Body;
     use axum::http::{Method, Request};
-    use portal_types::agents::{
+    use dogsled_contract::agents::{
         ActivityAck, ActivityDetail, ActivityView, LivePhase, LiveState, ProducerPayload,
     };
     use tower::ServiceExt as _;
@@ -283,7 +287,7 @@ mod tests {
     #[tokio::test]
     async fn actual_routes_register_publish_get_and_stream_complete_values() {
         use super::super::live::tests as live;
-        use portal_types::live::ServerFrame;
+        use dogsled_contract::live::ServerFrame;
 
         let fixture = Fixture::new();
         let state = state(&fixture);
@@ -350,7 +354,7 @@ mod tests {
         }
         let server = live::Server::start(&state).await;
         let mut socket = server.connect().await;
-        let address = portal_types::agents::AgentAddress::local("w1:p1");
+        let address = dogsled_contract::agents::AgentAddress::local("w1:p1");
         live::select(&mut socket, 1, Some(address.clone())).await;
         let view = live::next(&mut socket, |frame| match frame {
             ServerFrame::Activity { id: 1, view } => Some(view),

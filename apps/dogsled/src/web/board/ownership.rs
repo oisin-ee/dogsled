@@ -3,7 +3,7 @@
 use crate::hosts::{HostReport, LOCAL};
 use crate::observation::owned_work::{Execution, Kind, Owned, Phase};
 use crate::observation::peers::Ownership;
-use portal_types::{BoardView, GroupView, RepoGroup, RowView};
+use dogsled_contract::{BoardView, GroupView, RepoGroup, RowView};
 use std::collections::BTreeMap;
 
 type Key<'a> = (&'a str, &'a str, &'a str, bool);

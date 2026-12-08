@@ -6,7 +6,7 @@ use crate::hosts::{HostReport, LOCAL};
 use crate::items::Item;
 use crate::lead_history::{self, Member};
 use crate::ledger::Ledger;
-use portal_types::{
+use dogsled_contract::{
     agents::AgentAddress,
     lead_work::{LeadTeam, TeamMember, TeamMemberKind as Kind, TeamMemberState as State},
 };

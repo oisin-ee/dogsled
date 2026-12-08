@@ -4,7 +4,7 @@ use std::io::{BufRead as _, Seek as _, SeekFrom};
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
-use portal_types::agents::ToolStatus;
+use dogsled_contract::agents::ToolStatus;
 use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
 use serde_json::Value;
 

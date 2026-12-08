@@ -1,0 +1,33 @@
+[package]
+name = "dogsled-core"
+crate = "dogsled_core"
+version = "0.1.0"
+license = "UNLICENSED"
+
+# Native shell units consume these BoltFFI outputs and Crux-generated types.
+[targets.apple]
+output = "../../apps/ios/Packages/DogsledCore/Generated/bridge"
+ios_architectures = ["arm64"]
+simulator_architectures = ["arm64"]
+
+[targets.apple.swift]
+module_name = "DogsledCore"
+
+[targets.apple.spm]
+package_name = "DogsledCore"
+layout = "ffi-only"
+skip_package_swift = true
+
+# Native shell builds read the SDK, NDK and ABI values here.
+[targets.android]
+output = "../../apps/android/generated/core/debug"
+min_sdk = 26
+ndk_version = "30.0.16248370"
+architectures = ["arm64", "x86_64"]
+
+[targets.android.kotlin]
+package = "ee.dogsled.core"
+
+[targets.android.kotlin.desktop_pack]
+enabled = true
+

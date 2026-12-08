@@ -2,9 +2,15 @@ $schema: https://moonrepo.dev/schemas/project.json
 tasks:
   # Limit Oxfmt to the moved paths. Dogsled keeps its existing format checks, so the
   # Pi shim, its manifest and the plugin in packages/pi-dogsled stay out; its pi/todo stays in.
+  # Dogsled's files keep Oxfmt's default style (.config/oxfmt/dogsled.jsonc); the
+  # template projects have their own check, `format-template`.
+  # Moon puts node_modules/.bin on PATH only when it exists. Without `install`, a fresh
+  # worktree runs whatever oxfmt is on the user's PATH, not the version in pnpm-lock.yaml
+  # that CI runs, and the two can disagree.
   format:
-    command: oxfmt --check packages '!packages/pi-dogsled/*.*' '!packages/pi-dogsled/plugins' '!packages/pi-dogsled/pi/*.ts' crates .config docs/todo-workflows.md plans/todo-workflows.md plans/PLAN-todo-work-units.md plans/PLAN-unified-work-panel.md plans/PLAN-work-sidebar.md .oxlintrc.json tsconfig.base.json pnpm-workspace.yaml
+    command: oxfmt --config .config/oxfmt/dogsled.jsonc --check packages '!packages/pi-dogsled/*.*' '!packages/pi-dogsled/plugins' '!packages/pi-dogsled/pi/*.ts' crates '!crates/dogsled-*' .config docs/todo-workflows.md plans/todo-workflows.md plans/PLAN-todo-work-units.md plans/PLAN-unified-work-panel.md plans/PLAN-work-sidebar.md tsconfig.base.json pnpm-workspace.yaml
     toolchain: javascript
+    deps: [install]
     inputs:
       - "packages/**/*"
       - "!packages/*/node_modules/**/*"
@@ -16,19 +22,59 @@ tasks:
       - "packages/pi-dogsled/pi/todo/**/*"
       - "!packages/pi-dogsled/pi/todo/src/generated/**/*"
       - "crates/**/*"
+      - "!crates/dogsled-*/**/*"
       - ".config/**/*"
       - "docs/todo-workflows.md"
       - "plans/todo-workflows.md"
       - "plans/PLAN-todo-work-units.md"
       - "plans/PLAN-unified-work-panel.md"
       - "plans/PLAN-work-sidebar.md"
-      - ".oxlintrc.json"
+      - "packages/.oxlintrc.json"
       - "tsconfig.base.json"
       - "pnpm-workspace.yaml"
     tags: [precommit]
   fix:
-    command: oxfmt packages '!packages/pi-dogsled/*.*' '!packages/pi-dogsled/plugins' '!packages/pi-dogsled/pi/*.ts' crates .config docs/todo-workflows.md plans/todo-workflows.md plans/PLAN-todo-work-units.md plans/PLAN-unified-work-panel.md plans/PLAN-work-sidebar.md .oxlintrc.json tsconfig.base.json pnpm-workspace.yaml
+    command: oxfmt --config .config/oxfmt/dogsled.jsonc packages '!packages/pi-dogsled/*.*' '!packages/pi-dogsled/plugins' '!packages/pi-dogsled/pi/*.ts' crates '!crates/dogsled-*' .config docs/todo-workflows.md plans/todo-workflows.md plans/PLAN-todo-work-units.md plans/PLAN-unified-work-panel.md plans/PLAN-work-sidebar.md tsconfig.base.json pnpm-workspace.yaml
     toolchain: javascript
+    deps: [install]
+    options:
+      cache: false
+      runInCI: false
+      mutex: source-fix
+  # The momokaya template's format check, limited to the template's files. It uses
+  # the template's Ultracite style from the root oxfmt.config.ts.
+  format-template:
+    command: oxfmt --check apps/api apps/web apps/ios apps/android brand compose crates/dogsled-core crates/dogsled-contract scripts/generate-dev-keys.ts dev-stack.config.ts process-compose.yaml docker-compose.yml portless.json oxfmt.config.ts oxlint.config.ts .jscpd.json sgconfig.yml .ast-grep AGENTS.md docs/adr
+    toolchain: javascript
+    deps: [install]
+    inputs:
+      - "apps/api/**/*"
+      - "apps/web/**/*"
+      - "apps/ios/**/*"
+      - "apps/android/**/*"
+      - "brand/**/*"
+      - "!brand/generated/**/*"
+      - "!brand/node_modules/**/*"
+      - "compose/**/*"
+      - "crates/dogsled-core/**/*"
+      - "crates/dogsled-contract/**/*"
+      - "scripts/generate-dev-keys.ts"
+      - "dev-stack.config.ts"
+      - "process-compose.yaml"
+      - "docker-compose.yml"
+      - "portless.json"
+      - "oxfmt.config.ts"
+      - "oxlint.config.ts"
+      - ".jscpd.json"
+      - "sgconfig.yml"
+      - ".ast-grep/**/*"
+      - "AGENTS.md"
+      - "docs/adr/**/*"
+    tags: [precommit]
+  fix-template:
+    command: oxfmt apps/api apps/web apps/ios apps/android brand compose crates/dogsled-core crates/dogsled-contract scripts/generate-dev-keys.ts dev-stack.config.ts process-compose.yaml docker-compose.yml portless.json oxfmt.config.ts oxlint.config.ts .jscpd.json sgconfig.yml .ast-grep AGENTS.md docs/adr
+    toolchain: javascript
+    deps: [install]
     options:
       cache: false
       runInCI: false
@@ -67,10 +113,9 @@ tasks:
     command: cargo test -p dogsled
     description: Run the Rust unit and integration tests.
     # Heavy: CI and `check` run it before merge and release, not the commit hook.
-    # The asset tests read the embedded web bundle, so the bundle must exist
-    # before the tests run.
+    # The asset tests serve files from the embedded shell bundle.
     deps:
-      - web-build
+      - portal-bundles
     inputs:
       - "apps/dogsled/src/**/*"
       - "apps/dogsled/tests/**/*"
@@ -79,13 +124,13 @@ tasks:
       - "apps/dogsled/Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
-      - "web/public/**/*"
+      - "target/dx/dogsled-web/release/web/public/**/*"
   # The two halves of `test`. A CI runner too slow for the whole suite runs one each.
   test-shard-1:
     command: sh scripts/test-shard.sh 1
     description: Run the first half of the Rust tests.
     deps:
-      - web-build
+      - portal-bundles
     inputs:
       - "scripts/test-shard.sh"
       - "apps/dogsled/src/**/*"
@@ -95,12 +140,12 @@ tasks:
       - "apps/dogsled/Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
-      - "web/public/**/*"
+      - "target/dx/dogsled-web/release/web/public/**/*"
   test-shard-2:
     command: sh scripts/test-shard.sh 2
     description: Run the second half of the Rust tests.
     deps:
-      - web-build
+      - portal-bundles
     inputs:
       - "scripts/test-shard.sh"
       - "apps/dogsled/src/**/*"
@@ -110,28 +155,12 @@ tasks:
       - "apps/dogsled/Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
-      - "web/public/**/*"
-  web-lint:
-    command: cargo clippy -p web --target wasm32-unknown-unknown -- -D warnings
-    description: Run Clippy on the web portal UI for the WASM target.
-    inputs:
-      - "web/**/*"
-      - "portal-types/**/*"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - "clippy.toml"
-  web-build:
-    command: dx bundle --web --release --package web
-    description: Bundle the web portal UI into web/public with dx.
-    inputs:
-      - "web/**/*"
-      - "portal-types/**/*"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-    outputs:
-      - "web/public"
+      - "target/dx/dogsled-web/release/web/public/**/*"
+  # Both listeners serve this bundle. Distributed builds use the page's origin.
+  portal-bundles:
+    description: Build the shell bundle that the dogsled binary embeds.
+    deps:
+      - web:build
   typecheck:
     command: pnpm --dir packages/pi-dogsled run --silent typecheck
     description: Typecheck the Pi extension.
@@ -176,3 +205,83 @@ tasks:
       - test
       - typecheck
       - test-shim
+  # The momokaya-template tasks of the root project.
+  # Sign-in credentials are generated once per checkout. CI runs it before `env`.
+  dev-keys:
+    command: node scripts/generate-dev-keys.ts
+    deps: [install]
+    options:
+      cache: false
+      runInCI: true
+  # Bootstrap prepares the development environments.
+  bootstrap:
+    deps:
+      # Sign-in requires local credentials.
+      - dev-keys
+      # Each stack gets its own environment.
+      - env
+      - dev-env-e2e
+    preset: utility
+  duplicates:
+    command: pnpm exec jscpd --config .jscpd.json
+    deps: [install]
+    inputs: ["apps/ios/Sources/**/*.swift", .jscpd.json, package.json]
+    tags: [precommit]
+  dev-build:
+    deps:
+      # The development stack runs the API binary.
+      - api:build
+  # Optional ordinary artifact warming. Bootstrap never depends on this task.
+  warm:
+    deps:
+      # The development stack runs the API binary.
+      - api:build
+    options:
+      cache: false
+      runInCI: false
+  # The Android builds read ANDROID_API_URL from this file, so CI writes it
+  # too. No utility preset: it makes a task interactive, and Moon skips
+  # interactive tasks in CI.
+  env:
+    command: pnpm exec dev-stack env
+    deps:
+      - install
+      # Sign-in requires local credentials.
+      - dev-keys
+    options:
+      cache: false
+      runInCI: true
+  dev-env-e2e:
+    command: pnpm exec dev-stack env --stack e2e
+    deps:
+      - install
+      # Sign-in requires local credentials.
+      - dev-keys
+    preset: utility
+  # The web app reads the brand tokens. The native dev tasks also build them
+  # through their own dependencies. scripts/dev-dogsled.sh runs `dev-stack up`
+  # without the caller's Herdr identity and SSH agent.
+  dev:
+    command: bash scripts/dev-dogsled.sh up
+    deps: [brand:tokens]
+    preset: server
+  dev-android:
+    command: bash scripts/dev-dogsled.sh up android
+    deps: [brand:tokens]
+    preset: server
+  dev-ios:
+    command: bash scripts/dev-dogsled.sh up ios
+    deps: [brand:tokens]
+    preset: server
+  # The checkout's dogsled binary for the stack's own publication
+  # (process-compose.yaml), built after the shell bundle that it embeds.
+  dev-dogsled:
+    command: cargo build --locked -p dogsled
+    deps: [portal-bundles]
+    options:
+      cache: false
+      runInCI: false
+  dev-reset:
+    command: pnpm exec dev-stack reset
+    deps: [install]
+    preset: utility

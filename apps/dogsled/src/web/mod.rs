@@ -7,6 +7,7 @@ pub mod assets;
 mod autonomy;
 pub mod board;
 mod branches;
+mod direct;
 pub mod guard;
 mod hosts;
 pub mod inbox;
@@ -32,12 +33,12 @@ use axum::http::header;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use portal_types::PortalSnapshot;
+use dogsled_contract::PortalSnapshot;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::Policy;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::ledger::Ledger;
 
 /// Connection retries do not perform observation.
@@ -70,10 +71,11 @@ pub struct LeadLaunch {
     pub shell: Arc<dyn crate::shell::Shell>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 enum Entrance {
     Loopback,
     Gateway,
+    Direct(Arc<direct::Direct>),
 }
 
 /// Shared publication and explicit command services.
@@ -191,6 +193,7 @@ pub fn serve(
     port: Option<u16>,
     config_path: &std::path::Path,
 ) -> Result<()> {
+    let budget = crate::fd_budget::FdBudget::raise()?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
@@ -205,9 +208,10 @@ pub fn serve(
     runtime.block_on(run_until(
         ledger,
         port.unwrap_or(policy.web.port),
-        policy.web.gateway_port,
+        &policy.web,
         leads,
         stopping,
+        budget,
     ))
 }
 
@@ -227,16 +231,22 @@ async fn replaced() {
 async fn run_until(
     ledger: &Ledger,
     port: u16,
-    gateway_port: Option<u16>,
+    web: &crate::config::Web,
     leads: LeadLaunch,
     stopping: impl std::future::Future<Output = ()> + Send + 'static,
+    budget: crate::fd_budget::FdBudget,
 ) -> Result<()> {
     let (sender, receiver) = watch::channel(PortalState::default());
     let (listener, state) = listen(ledger, port, receiver).await?;
-    let gateway = match gateway_port {
-        Some(port) => Some(tokio::net::TcpListener::bind(("127.0.0.1", port)).await?),
+    let gateway = match web.gateway_port {
+        Some(port) => Some(
+            tokio::net::TcpListener::bind(("127.0.0.1", port))
+                .await
+                .map_err(|error| Error::Invalid(format!("bind gateway port {port}: {error}")))?,
+        ),
         None => None,
     };
+    let shell = leads.shell.clone();
     let state = state.with_leads(leads);
     let port = state.port;
     let _reader = spawn_reader(ledger.clone(), sender, state.stop.clone());
@@ -244,20 +254,31 @@ async fn run_until(
         "dogsled web on http://127.0.0.1:{port} (token in {})",
         token::path(ledger).display()
     );
-    if let Some(gateway) = gateway {
-        let address = gateway.local_addr()?;
-        let mut gateway_state = state.clone();
-        gateway_state.port = address.port();
-        gateway_state.entrance = Entrance::Gateway;
-        let stop = state.stop.clone();
-        println!("dogsled web gateway on http://{address} (bearer token required)");
-        tokio::try_join!(
-            serve_until(listener, state, stopping),
-            serve_until(gateway, gateway_state, stop.cancelled_owned()),
-        )?;
-    } else {
-        serve_until(listener, state, stopping).await?;
-    }
+    let direct = direct::listen(state.clone(), shell, web, budget.gateway);
+    let local = async move {
+        if let Some(gateway) = gateway {
+            let address = gateway.local_addr()?;
+            let mut gateway_state = state.clone();
+            gateway_state.port = address.port();
+            gateway_state.entrance = Entrance::Gateway;
+            let stop = state.stop.clone();
+            println!("dogsled web gateway on http://{address} (bearer token required)");
+            tokio::try_join!(
+                serve_capped(listener, state, stopping, "portal", budget.portal),
+                serve_capped(
+                    gateway,
+                    gateway_state,
+                    stop.cancelled_owned(),
+                    "gateway",
+                    budget.gateway
+                ),
+            )?;
+        } else {
+            serve_capped(listener, state, stopping, "portal", budget.portal).await?;
+        }
+        Ok::<_, Error>(())
+    };
+    tokio::try_join!(local, direct)?;
     Ok(())
 }
 
@@ -266,14 +287,49 @@ async fn serve_until(
     state: AppState,
     stopping: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
-    let stop = state.stop.clone();
+    let limit = crate::fd_budget::FdBudget::current()?.portal;
+    serve_capped(listener, state, stopping, "portal", limit)
+        .await
+        .map_err(std::io::Error::other)
+}
+
+async fn serve_capped(
+    listener: tokio::net::TcpListener,
+    state: AppState,
+    stopping: impl std::future::Future<Output = ()> + Send + 'static,
+    name: &'static str,
+    limit: usize,
+) -> Result<()> {
+    use crate::service::accept::{Capped, Meter, supervise};
+
+    if limit == 0 {
+        return Err(Error::Invalid(format!(
+            "open file limit is too low for the {name}"
+        )));
+    }
+    let stop = match &state.entrance {
+        Entrance::Direct(direct) => direct.stop.clone(),
+        Entrance::Loopback | Entrance::Gateway => state.stop.clone(),
+    };
     let _cancel = stop.clone().drop_guard();
-    axum::serve(listener, router(state))
+    let stopping_token = stop.clone();
+    let meter = Meter::new(name, limit, None);
+    let server = axum::serve(Capped::new(listener, meter.clone()), router(state))
         .with_graceful_shutdown(async move {
             stopping.await;
-            stop.cancel();
-        })
-        .await
+            stopping_token.cancel();
+        });
+    let server = supervise(name, &stop, server);
+    tokio::pin!(server);
+    let window = Duration::from_secs(60);
+    let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + window, window);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            result = &mut server => return result,
+            _ = tick.tick() => eprintln!("dogsled web timing: {}", meter.timing()),
+        }
+    }
 }
 
 /// Bind before constructing guards from the actual port. Herdr serves only the
@@ -283,7 +339,9 @@ async fn listen(
     port: u16,
     portal: watch::Receiver<PortalState>,
 ) -> Result<(tokio::net::TcpListener, AppState)> {
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+        .await
+        .map_err(|error| Error::Invalid(format!("bind portal port {port}: {error}")))?;
     let port = listener.local_addr()?.port();
     let mut state = AppState::new(
         portal,
@@ -296,7 +354,7 @@ async fn listen(
     Ok((listener, state))
 }
 
-fn router(state: AppState) -> Router {
+fn owner_router(direct: bool) -> Router<AppState> {
     Router::new()
         .route("/api/board", get(board))
         .route("/api/live", get(live::upgrade))
@@ -306,17 +364,31 @@ fn router(state: AppState) -> Router {
         .merge(settings::router())
         .merge(autonomy::router())
         .merge(metrics::router())
-        .merge(producer::router().with_state(producer::Producer::portal(
-            &state.web.dir,
-            state.stop.clone(),
-            state.token.clone(),
-        )))
-        .merge(producer::owner_routes())
+        .merge(producer::owner_routes(direct))
         .merge(hosts::router())
         .merge(inbox::routes())
-        .merge(questions::routes())
-        .merge(reviews::routes())
-        .fallback(assets::serve)
+        .merge(questions::owner_routes())
+        .merge(reviews::owner_routes())
+}
+
+fn router(state: AppState) -> Router {
+    let routes = if matches!(state.entrance, Entrance::Direct(_)) {
+        owner_router(true)
+            .route_layer(axum::middleware::from_fn(direct::exact_method))
+            .fallback(assets::direct)
+    } else {
+        owner_router(false)
+            .merge(activity::producer_routes())
+            .merge(producer::router().with_state(producer::Producer::portal(
+                &state.web.dir,
+                state.stop.clone(),
+                state.token.clone(),
+            )))
+            .merge(questions::producer_routes())
+            .merge(reviews::producer_routes())
+            .fallback(assets::serve)
+    };
+    routes
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
 }
@@ -326,7 +398,17 @@ async fn board(State(state): State<AppState>) -> Response {
 }
 
 async fn guard(State(state): State<AppState>, request: Request, next: Next) -> Response {
-    let refusal = match state.entrance {
+    let refusal = match &state.entrance {
+        Entrance::Direct(direct) => {
+            direct
+                .refusal(
+                    &state.web,
+                    request.method(),
+                    request.uri().path(),
+                    request.headers(),
+                )
+                .await
+        }
         Entrance::Loopback => loopback_refusal(&state, &request),
         Entrance::Gateway => guard::gateway(request.headers(), &state.token),
     };
@@ -366,7 +448,7 @@ fn loopback_refusal(state: &AppState, request: &Request) -> Option<Response> {
         ))
     } else if activity_write && !guard::bearer_allowed(request.headers(), &state.token) {
         Some(activity::failure(crate::observation::live_activity::error(
-            portal_types::agents::ActivityCode::Unauthorized,
+            dogsled_contract::agents::ActivityCode::Unauthorized,
             "activity mutations require bearer authentication",
         )))
     } else {
@@ -740,7 +822,7 @@ mod tests {
     #[tokio::test]
     async fn shutdown_finishes_with_an_open_live_socket() {
         use super::live::tests as live;
-        use portal_types::live::ServerFrame;
+        use dogsled_contract::live::ServerFrame;
 
         let ledger = Ledger::temporary();
         let (_sender, receiver) = watch::channel(board_json());

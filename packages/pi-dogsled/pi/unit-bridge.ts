@@ -24,8 +24,13 @@ export class UnitBridge {
 		this.tasks = tasks;
 		this.exec = async (args, cwd) => {
 			const result = await pi.exec(binary, args, cwd === undefined ? undefined : { cwd });
-			if (result.code !== 0) throw new Error(`dogsled ${args.slice(0, 2).join(" ")} failed: ${result.stderr.trim() || result.stdout.trim() || result.code}`);
-			return JSON.parse(result.stdout);
+			if (result.code === 0) return JSON.parse(result.stdout);
+			// Cancel exits 2 for an already admitted ticket, but still returns its receipt.
+			if (args[0] === "cancel" && result.code === 2 && result.stdout.trim()) {
+				const receipt: unknown = JSON.parse(result.stdout);
+				if (record(receipt) && receipt.status === "too_late") return receipt;
+			}
+			throw new Error(`dogsled ${args.slice(0, 2).join(" ")} failed: ${result.stderr.trim() || result.stdout.trim() || result.code}`);
 		};
 		this.worker = new UnitWorker(pi, this.exec, tasks);
 	}
@@ -60,7 +65,7 @@ export class UnitBridge {
 			if (!record(item) || !execution(item.execution) || !reference(item.origin) || typeof item.toolCallId !== "string") throw new Error("LAUNCH_UNRESOLVED: invalid preparation identity");
 			if (item.origin.sessionId !== session) continue;
 			const executionRef = item.execution, origin = item.origin;
-			if ([...this.calls.values()].some(call => !call.ended && sameRef(call.origin, origin))) continue;
+			if (this.hasActiveCall(origin)) continue;
 			await this.exec(["unit", "abandon-prepared", "--input", JSON.stringify({ execution: executionRef })], ctx.cwd);
 		}
 		await this.drain(ctx);
@@ -86,7 +91,10 @@ export class UnitBridge {
 			if (!("unit" in input)) return;
 			const request = unitInput(input), epoch = this.epoch, session = ctx.sessionManager.getSessionId();
 			await this.ready(ctx);
-			this.current(epoch, session, ctx);
+			const currentSession = () => this.current(epoch, session, ctx);
+			currentSession();
+			if (request.retry && this.tasks()) await this.retry(request.id, ctx, currentSession);
+			currentSession();
 			const provider = this.tasks();
 			if (!provider) throw new Error("PROVIDER_UNAVAILABLE: pi-todo capability is unavailable or ambiguous");
 			const contract = unwrap(provider.inspect(request.id));
@@ -130,6 +138,69 @@ export class UnitBridge {
 			if (invocation?.execution) { invocation.ended = true; await this.recover(event.toolCallId, invocation, ctx); }
 			return { block: true, reason: String(error) };
 		}
+	}
+
+	private hasActiveCall(origin: UnitRef): boolean {
+		return [...this.calls.values()].some(call => !call.ended && sameRef(call.origin, origin));
+	}
+
+	private async retry(unitId: string, ctx: ExtensionContext, current: () => void): Promise<void> {
+		const sessionId = ctx.sessionManager.getSessionId();
+		await this.drain(ctx);
+		current();
+		const latest = await this.exec(["unit", "latest", "--input", JSON.stringify({ unitId, sessionId })], ctx.cwd);
+		current();
+		if (latest === null) return;
+		if (!record(latest) || !execution(latest.execution) || !reference(latest.origin)
+			|| latest.origin.unitId !== unitId || latest.origin.sessionId !== sessionId) {
+			throw new Error("LAUNCH_UNRESOLVED: invalid latest attempt identity");
+		}
+		const { execution: earlier, origin, phase, ticket } = latest;
+		const id = earlier.requestId;
+		switch (phase) {
+			case "queued": {
+				if (typeof ticket !== "string" || ticket.trim() === "") throw new Error(
+					`LAUNCH_UNRESOLVED: request ${id} has no queue ticket`,
+				);
+				const result = await this.exec(["cancel", ticket, "--json"], ctx.cwd);
+				current();
+				if (record(result) && result.status === "too_late") throw new Error(
+					`REQUEST_CONFLICT: request ${id} admitted; use send or close for ${id}`,
+				);
+				if (!record(result) || result.status !== "cancelled") throw new Error(
+					`LAUNCH_UNRESOLVED: cancellation not confirmed for request ${id}`,
+				);
+				await this.drain(ctx);
+				if (result.outcome !== "not_started") throw new Error(
+					`LAUNCH_UNRESOLVED: cancellation did not prove request ${id} stopped; check with dogsled unit observe`,
+				);
+				break;
+			}
+			case "prepared":
+				if (this.hasActiveCall(origin)) throw new Error(
+					`REQUEST_CONFLICT: another spawn of this unit is in progress (request ${id})`,
+				);
+				await this.exec(["unit", "abandon-prepared", "--input", JSON.stringify({ execution: earlier })], ctx.cwd);
+				current();
+				await this.drain(ctx);
+				break;
+			case "returned": case "stopped": case "not_started":
+				break;
+			case "running": case "launching": case "unresolved": {
+				const observe = phase === "running" ? "" : "; check with dogsled unit observe";
+				throw new Error(`REQUEST_CONFLICT: request ${id} is ${phase}; use send ${id} or close ${id}${observe}`);
+			}
+			default:
+				throw new Error(`LAUNCH_UNRESOLVED: unknown phase for request ${id}`);
+		}
+		current();
+		const provider = this.tasks();
+		if (!provider) throw new Error("PROVIDER_UNAVAILABLE: task provider disappeared before renewal");
+		const renewed = provider.renew(unitId, origin.revision);
+		if (!renewed.ok && renewed.error.code === "UNIT_ALREADY_BOUND") throw new Error(
+			`${renewed.error.message}; retry after the settlement for request ${id} arrives`,
+		);
+		unwrap(renewed);
 	}
 
 	private isCurrent(epoch: number, session: string, ctx: ExtensionContext): boolean {

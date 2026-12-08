@@ -1,0 +1,43 @@
+included:
+  - Sources
+  - Tests
+# These checks enforce the shell boundary, not a generated-code style guide.
+only_rules:
+  - custom_rules
+  - blanket_disable_command
+  - force_cast
+  - force_try
+  - duplicate_imports
+  - trailing_whitespace
+  - vertical_whitespace
+custom_rules:
+  text_scaling:
+    regex: '\.minimumScaleFactor\s*\('
+    message: "Wrap or stack text for Dynamic Type; never shrink it."
+    severity: error
+  single_line_text:
+    regex: '\.lineLimit\s*\(\s*1\b'
+    message: "Let text wrap at accessibility sizes."
+    severity: error
+  fixed_height:
+    regex: '\.frame\s*\((?:[^()]|\([^()]*\))*?\bheight\s*:'
+    message: "Do not fix a text container's height. Use flexible layout; size non-text artwork with ScaledMetric and frame(minHeight:)."
+    severity: error
+  custom_font:
+    excluded: 'Sources/DesignSystem/Theme/BrandTypography\.swift$'
+    regex: '\.custom\s*\('
+    message: "Use semantic system fonts; selected headings and numbers use Font.brandDisplay."
+    severity: error
+  global_appearance:
+    regex: '\.appearance\s*\('
+    message: "Native controls own their appearance; do not use global UIKit overrides."
+    severity: error
+  generated_colors:
+    excluded: 'Sources/BrandColors\.swift$'
+    regex: '\bBrand(?:Light|Dark)\.'
+    message: "BrandColors.swift is the only generated-color bridge."
+    severity: error
+  lint_suppression:
+    regex: "swiftlint:disable"
+    message: "Repair the layout or boundary instead of suppressing its check."
+    severity: error

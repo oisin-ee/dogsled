@@ -258,7 +258,7 @@ const RULES: &[Rule] = &[
     Rule {
         code: "owner_close_pending",
         evidence: &[],
-        reason: "an unfinished owner close holds this checkout; inspect it before resuming the owner close",
+        reason: "an unfinished owner close holds this checkout; after inspecting its recovery, `dogsled close` on its pane resumes it, or withdraws it once that pane is gone",
         command: &["dogsled", "doctor", "--host", "{host}"],
     },
     Rule {
@@ -1415,7 +1415,9 @@ fn checkouts(
             "",
         );
         hold.owner_pane = Some(request.owner.clone());
-        if let Some(pane) = request.pane.as_deref() {
+        if let Some(pane) = request.pane.as_deref()
+            && crate::preservation::pending_for(ledger, &tree)?.is_empty()
+        {
             hold.command_argv = vec![
                 "dogsled".into(),
                 "close".into(),

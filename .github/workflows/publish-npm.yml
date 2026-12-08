@@ -12,6 +12,7 @@ on:
 permissions:
   contents: read
   id-token: write
+  packages: read
 
 jobs:
   npm:
@@ -43,7 +44,7 @@ jobs:
           for directory in packages/pi-dogsled packages/pi-prewalk packages/pi-tiers packages/pi-guardrails packages/oisinpi; do
             name=$(node -p 'require(process.argv[1]).name' "$PWD/$directory/package.json")
             version=$(node -p 'require(process.argv[1]).version' "$PWD/$directory/package.json")
-            if npm view "$name@$version" version >/dev/null 2>&1; then
+            if npm view "$name@$version" version --@oisin-ee:registry=https://registry.npmjs.org/ >/dev/null 2>&1; then
               echo "$name@$version is already on npm"
             else
               echo "$directory" >> "$RUNNER_TEMP/npm-pending"
@@ -61,6 +62,8 @@ jobs:
         with:
           auto-install: true
       - if: steps.pending.outputs.publish == 'true'
+        env:
+          PNPM_CONFIG__AUTH: '{"https://npm.pkg.github.com":{"@oisin-ee":{"authToken":"${{ github.token }}"}}}'
         run: pnpm install --frozen-lockfile
       - name: Build published bindings and hook runtime
         if: steps.pending.outputs.publish == 'true'

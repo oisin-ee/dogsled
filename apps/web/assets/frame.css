@@ -1,0 +1,595 @@
+/*
+ * Responsive frame layouts, controls and sheets. The base console styles live in console.css.
+ */
+
+/* The phone's bar controls, Back and ··· exist only below 800 px. */
+.console-provider .console-shell :is(.frame-bar-controls, .frame-back),
+.console-provider .console-shell .lead-header > .frame-more {
+  display: none;
+}
+
+/* Workers and unbound openings also have a return path in the wide header. */
+.console-provider .console-shell [data-start] .frame-back,
+.console-provider .console-shell .frame-back[aria-label="Back to lead"] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--console-muted);
+}
+.console-provider
+  .console-shell
+  :is(.detail-content, .team-tab, .prs-tab, .files-tab, .decisions-tab) {
+  min-height: 0;
+  min-width: 0;
+}
+.console-provider
+  .console-shell
+  :is(.detail-content, .prs-tab)
+  > .console-scroll {
+  height: 100%;
+}
+.console-provider
+  .console-shell
+  :is(.todo-list, .drop-receipt, [data-start] .conversation-column) {
+  overflow-wrap: anywhere;
+}
+
+.console-provider .console-shell .new-lead-composer {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.console-provider .console-shell .new-lead-body:empty {
+  display: none;
+}
+.console-provider .console-shell .model-menu[data-side="bottom"] {
+  top: calc(100% + 6px);
+  bottom: auto;
+  max-height: min(320px, 40dvh);
+  margin-top: 0;
+}
+.console-provider .console-shell .lead-catch-up li {
+  display: block;
+  padding: 0;
+}
+.console-provider .console-shell .lead-catch-up a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 5px 8px;
+  border-radius: 6px;
+  color: var(--console-text);
+  text-decoration: none;
+}
+.console-provider .console-shell .lead-catch-up a:is(:hover, :focus-visible) {
+  background: var(--console-selected);
+}
+.console-provider .console-shell .catch-up-preview {
+  overflow: hidden;
+  color: var(--console-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.console-provider .console-shell [data-start] .conversation-pending {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.console-provider .console-shell .metrics-scroll {
+  min-width: 0;
+}
+
+/* The sheets and the bar menu. */
+.console-provider .console-shell .frame-sheet[data-side="bottom"] {
+  max-height: calc(100dvh - 48px - var(--frame-footer-height, 0px));
+  gap: 0;
+  padding: 8px 16px 16px;
+  overflow: auto;
+  border-top: 1px solid var(--console-line-strong);
+  border-radius: 12px 12px 0 0;
+  background: var(--console-raised);
+  color: var(--console-text);
+  font-family: var(--console-ui);
+}
+.console-provider .console-shell .frame-sheet[data-side="bottom"]::before {
+  content: "";
+  align-self: center;
+  flex: none;
+  width: 48px;
+  height: 4px;
+  margin-bottom: 10px;
+  border-radius: 2px;
+  background: var(--console-line-strong);
+}
+.console-provider .console-shell .frame-sheet [data-slot="sheet-header"] {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0;
+}
+.console-provider .console-shell .frame-sheet [data-slot="sheet-title"] {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--console-text);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.console-provider
+  .console-shell
+  .frame-sheet
+  [data-slot="sheet-header"]
+  > button {
+  position: static;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--console-muted);
+}
+.console-provider .console-shell .frame-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  padding-top: 12px;
+}
+.console-provider .console-shell .frame-hosts[data-side="bottom"] {
+  /* The Hosts sheet stops above the screen's footer, which stays in view. */
+  bottom: var(--frame-footer-height, 0px);
+  border-bottom: 1px solid var(--console-line-strong);
+}
+.console-provider .console-shell [data-slot="sheet-root"]:has(> .frame-hosts) {
+  bottom: var(--frame-footer-height, 0px);
+}
+.console-provider .console-shell .frame-hosts .frame-sheet-body {
+  min-height: 96px;
+}
+.console-provider .console-shell .frame-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: auto;
+  z-index: 1000;
+  width: 196px;
+  margin: 0;
+  padding: 6px;
+  gap: 4px;
+  border: 1px solid var(--console-line-strong);
+  border-radius: 8px;
+  background: var(--console-raised);
+  box-shadow: 0 6px 24px #060b1877;
+  color: var(--console-text);
+  text-align: left;
+  transform: none;
+}
+.console-provider .console-shell .frame-menu-item {
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  height: 40px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--console-text);
+  font-size: 14px;
+  font-weight: 400;
+}
+.console-provider .console-shell .frame-menu .autonomy-switch,
+.console-provider .console-shell .frame-thread-actions .autonomy-switch {
+  min-height: 36px;
+  padding-inline: 8px;
+  font-size: 14px;
+}
+.console-provider
+  .console-shell
+  :is(.frame-menu, .frame-thread-actions)
+  [data-orientation] {
+  margin-block: 4px;
+}
+
+/* A stopped live stream: the core's title and its recovery stay in the bar. */
+.console-provider .console-shell .frame-live-notice {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--console-waiting);
+  font-size: 12.5px;
+}
+.console-provider .console-shell .frame-live-notice .frame-live-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.console-provider .console-shell .frame-live-notice button {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+/* The Hosts sheet: a meter per row, and the open host's details under it. */
+.console-provider .console-shell .frame-host {
+  display: flex;
+  flex-direction: column;
+}
+.console-provider .console-shell .frame-host > .console-host {
+  grid-template-columns: minmax(0, 1fr) 96px 48px;
+  min-height: 44px;
+  font-size: 14px;
+}
+.console-provider
+  .console-shell
+  .frame-host
+  > .console-host
+  [role="progressbar"] {
+  width: 96px;
+  min-width: 96px;
+}
+.console-provider .console-shell .frame-host > .console-host .host-label {
+  text-align: start;
+}
+.console-provider .console-shell .frame-host > .console-host .host-value {
+  text-align: end;
+}
+.console-provider .console-shell .host-details.frame-host-details {
+  position: static;
+  width: auto;
+  max-height: none;
+  margin: 0 0 8px;
+  box-shadow: none;
+}
+
+@media (min-width: 800px) {
+  /* Give the heading the spare width; wrap whole controls when the row is too narrow. */
+  .console-provider .console-shell .lead-panel > .lead-header {
+    flex-wrap: wrap;
+  }
+  .console-provider .console-shell .lead-header > .lead-heading {
+    flex-basis: 20ch;
+  }
+  .console-provider .console-shell .lead-heading h1[title] {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .console-provider .console-shell .lead-header .autonomy-note {
+    max-inline-size: 16ch;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 799px) {
+  /* The console's two 800 px minimums would scroll the document sideways. */
+  body,
+  .console-provider[data-slot="sidebar-wrapper"] {
+    min-width: 0;
+  }
+
+  .console-provider .console-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The bar: Dogsled, then Hosts and the bar menu. The meters move into the sheet. */
+  .console-provider .console-shell .console-topbar {
+    gap: 8px;
+    padding: 0 8px 0 14px;
+  }
+  .console-provider
+    .console-shell
+    .console-topbar
+    > :is(.console-actions, .console-tally, .console-hosts) {
+    display: none;
+  }
+  .console-provider .console-shell .frame-bar-controls {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+  }
+  .console-provider .console-shell .frame-need-count b {
+    padding: 0 7px;
+    border-radius: 9px;
+    background: var(--console-waiting);
+    color: var(--console-on-waiting);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .console-provider .console-shell .console-topbar > .frame-live-notice {
+    flex: 1 1 0;
+  }
+  .console-provider .console-shell .lead-heading .lead-meta {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .console-provider
+    .console-shell
+    :is(.repository-decision, .lead-pulls, .frame-decisions) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The repository decisions end the list. */
+  .console-provider .console-shell .frame-decisions {
+    display: grid;
+    gap: 8px;
+    padding: 8px 12px 16px;
+  }
+  .console-provider .console-shell .frame-hosts-button {
+    height: 32px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--console-text);
+    font-size: 13px;
+  }
+  .console-provider .console-shell .frame-menu-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--console-muted);
+  }
+
+  /* The list is Home, not a sidebar beside every screen. */
+  .console-provider .console-shell .console-agents[data-slot="sidebar"] {
+    display: none;
+  }
+  .console-provider .console-shell .console-main {
+    grid-column: 1;
+  }
+
+  /* Home: the list scrolls between the bar and the composer dock. */
+  .console-provider .console-shell[data-view="home"] {
+    grid-template-rows: 48px minmax(0, 1fr) auto;
+  }
+  .console-provider
+    .console-shell[data-view="home"]
+    .console-agents[data-slot="sidebar"] {
+    display: flex;
+    flex-direction: column;
+    grid-column: 1;
+    border-right: 0;
+  }
+  .console-provider .console-shell[data-view="home"] .console-main {
+    grid-row: 3;
+  }
+  .console-provider .console-shell[data-view="home"] .new-lead {
+    height: auto;
+    padding: 0;
+    overflow: visible;
+  }
+  .console-provider .console-shell[data-view="home"] .new-lead-center {
+    gap: 0;
+    max-width: none;
+    margin: 0;
+  }
+  .console-provider
+    .console-shell[data-view="home"]
+    :is(.new-lead-title, .new-lead-lede) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .console-provider .console-shell[data-view="home"] .new-lead-composer {
+    padding: 12px 12px 18px;
+    border-top: 1px solid var(--console-line);
+    background: var(--console-bg);
+  }
+  .console-provider
+    .console-shell[data-view="home"]
+    .new-lead-composer
+    textarea[data-slot="textarea"] {
+    min-height: calc(2lh + 8px);
+  }
+
+  /* The visual viewport contracts for the soft keyboard on browsers where dvh does not. */
+  .console-provider[data-slot="sidebar-wrapper"] {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--frame-visible-top, 0px);
+    height: var(--frame-visible-height, 100dvh);
+  }
+  .console-provider .console-shell {
+    height: 100%;
+  }
+  .console-provider .console-shell .conversation-footer {
+    max-height: 48%;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .console-provider .console-shell .composer-images {
+    max-height: 15dvh;
+    overflow: auto;
+  }
+  .console-provider .console-shell .activity-detail {
+    white-space: normal;
+  }
+
+  /* Leave room for the list and keep the keyboard's smaller viewport usable. */
+  .console-provider .console-shell[data-view="home"] .new-lead-composer {
+    max-height: calc((var(--frame-visible-height, 100dvh) - 48px) * 0.75);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  /* Wrap the controls instead of shrinking their labels. */
+  .console-provider .console-shell .composer-toolbar > .model-picker {
+    flex: none;
+    max-width: 100%;
+  }
+  .console-provider .console-shell .new-lead-composer .new-lead-repo {
+    flex: 1 1 9rem;
+  }
+  .console-provider .console-shell .composer-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: inherit;
+    margin-inline-start: auto;
+  }
+  /* Expand pickers inside the dock rather than outside its scrolling boundary. */
+  .console-provider
+    .console-shell
+    .composer-toolbar
+    :is(.model-picker, .new-lead-repo)[data-state="open"] {
+    flex: 1 0 100%;
+  }
+  .console-provider
+    .console-shell
+    .composer-toolbar
+    :is(.model-menu, .composer-select-menu, .repo-options[role="listbox"]) {
+    position: static;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    margin-block: 4px;
+    max-height: min(36dvh, 18rem);
+    overflow: auto;
+  }
+  .console-provider .console-shell .model-menu .model-options {
+    min-height: 0;
+  }
+  .console-provider .console-shell .new-lead-fact {
+    padding-block: 4px;
+    overflow-wrap: anywhere;
+  }
+  .console-provider .console-shell .new-lead-fact > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 6px;
+  }
+  .console-provider .console-shell .metrics-scroll {
+    padding: 12px;
+  }
+  .console-provider .console-shell .metrics-coverage > span {
+    max-width: 100%;
+  }
+
+  /* A lead: Back, the title and ···, then the six tabs in one row. */
+  .console-provider .console-shell .lead-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 6px 8px;
+    padding: 8px 8px 8px 12px;
+  }
+  .console-provider .console-shell .lead-header > .lead-heading {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .console-provider .console-shell .lead-header > .lead-tabs {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    min-width: 0;
+  }
+  .console-provider .console-shell .lead-header > .lead-tabs [role="tablist"] {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+    overflow-x: auto;
+  }
+  .console-provider .console-shell .lead-header > .lead-tabs [role="tab"] {
+    flex: none;
+    padding: 0 6px;
+  }
+  .console-provider
+    .console-shell
+    .lead-header
+    > :is(.autonomy-switch, .lead-actions) {
+    display: none;
+  }
+  .console-provider .console-shell .lead-header .lead-heading h1 {
+    overflow: hidden;
+    font-size: 16px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .console-provider .console-shell :is(.frame-back, .frame-more) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    color: var(--console-muted);
+  }
+  .console-provider .console-shell .lead-header > .frame-back {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .console-provider .console-shell .lead-header > .frame-more {
+    display: inline-flex;
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  /* A review: Back closes it, as the X does on a wide window. */
+  .console-provider .console-shell .review-editor {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .console-provider .console-shell .review-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px 8px;
+    padding: 8px 12px;
+  }
+  .console-provider .console-shell .review-header [role="tablist"] {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  .console-provider .console-shell .review-heading p {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+  .console-provider .console-shell .review-heading p > span {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .console-provider .console-shell .review-decision {
+    padding: 8px 12px max(12px, env(safe-area-inset-bottom));
+  }
+  .console-provider .console-shell .review-decision-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .console-provider
+    .console-shell
+    .review-decision-controls
+    [data-slot="item-actions"] {
+    justify-content: flex-end;
+  }
+  .console-provider .console-shell .review-decision textarea {
+    flex: none;
+    max-height: min(20dvh, calc(8lh + 18px));
+  }
+  .console-provider .console-shell .review-header > .frame-review-close {
+    display: none;
+  }
+}

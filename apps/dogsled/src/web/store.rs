@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use portal_types::questions::{AskBody, Pending, Rejection, ResponseItem, Responses};
+use dogsled_contract::questions::{AskBody, Pending, Rejection, ResponseItem, Responses};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
@@ -47,7 +47,7 @@ impl Entry {
         let responses = self.answers.clone().unwrap_or_default();
         Responses {
             id: self.pending.id.clone(),
-            text: portal_types::questions::outcome_text(
+            text: dogsled_contract::questions::outcome_text(
                 &self.pending.questions,
                 &responses,
                 self.rejection.as_ref(),
@@ -173,12 +173,12 @@ impl Store {
         let ledger = self.ledger.clone();
         let owned = id.to_owned();
         let outcome = run(move || {
-            crate::store::write(&ledger, |tx| {
+            let (outcome, put) = crate::store::write(&ledger, |tx| {
                 let Some(mut entry) = records::get(tx, &owned)? else {
-                    return Ok(Answered::Gone);
+                    return Ok((Answered::Gone, false));
                 };
                 if entry.resolved() {
-                    return Ok(Answered::Already);
+                    return Ok((Answered::Already, false));
                 }
                 match resolution {
                     Resolution::Answers(responses) => entry.answers = Some(responses),
@@ -187,11 +187,17 @@ impl Store {
                 let now = ledger::now_ms();
                 entry.answered_ms = Some(now);
                 records::put(tx, &entry)?;
-                if let Some(record) = entry.answer_record(now) {
+                let answer = entry.answer_record(now);
+                let put = answer.is_some();
+                if let Some(record) = answer {
                     crate::inbox::put_in(tx, record)?;
                 }
-                Ok(Answered::Saved)
-            })
+                Ok((Answered::Saved, put))
+            })?;
+            if put {
+                crate::inbox::signal(&ledger);
+            }
+            Ok(outcome)
         })
         .await?;
         if outcome == Answered::Saved {
@@ -352,7 +358,7 @@ impl Form {
     /// Read the images that the form names by a path on this host. A relative path starts
     /// at `body.cwd`. Refuse a form with no question, or with an image that cannot be used.
     pub(crate) fn read(body: AskBody) -> Result<Self> {
-        use portal_types::questions::Media;
+        use dogsled_contract::questions::Media;
         if body.questions.questions.is_empty() {
             return Err(Error::Invalid(
                 "questions has no question; give at least one".into(),
@@ -379,7 +385,7 @@ impl Form {
         asked: Asked,
         now: u64,
     ) -> Result<String> {
-        use portal_types::questions::Media;
+        use dogsled_contract::questions::Media;
         for (index, image) in &self.images {
             let url = crate::web::reviews::save_image(tx, web, image)?;
             if let Some(Media::Image { src, .. }) = &mut self.body.questions.questions[*index].media
@@ -464,7 +470,7 @@ pub(crate) fn valid_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use portal_types::questions::QuestionSet;
+    use dogsled_contract::questions::QuestionSet;
 
     fn store() -> Store {
         Store::new(Ledger::temporary())

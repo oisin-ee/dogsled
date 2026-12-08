@@ -1,0 +1,63 @@
+# release.yml calls this workflow before it announces the GitHub release.
+# It pushes the gateway image (apps/api/Dockerfile) of the release tag's commit
+# as ghcr.io/oisin-ee/dogsled-gateway:<tag> and :<full commit SHA>. No tag moves:
+# there is no `latest` or `main` tag. Prereleases publish no image.
+name: Publish gateway image
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/oisin-ee/dogsled-gateway
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    if: ${{ !fromJson(inputs.plan).announcement_is_prerelease }}
+    steps:
+      # release-please dispatches release.yml on the tag, so the ref is the
+      # tag of the plan, and github.sha is the tag's commit.
+      - name: Check the plan's tag against the ref
+        env:
+          PLAN_TAG: ${{ fromJson(inputs.plan).announcement_tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          test "$REF_TYPE" = tag || { echo "the release must run on its tag, not the $REF_TYPE $REF_NAME"; exit 1; }
+          test "$PLAN_TAG" = "$REF_NAME" || { echo "plan tag $PLAN_TAG does not match the ref $REF_NAME"; exit 1; }
+          [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "$REF_NAME is not a stable vSemVer tag"; exit 1; }
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.ref_name }}
+            ${{ env.IMAGE }}:${{ github.sha }}
+      - name: Print the digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          echo "$IMAGE:$TAG@$DIGEST"
+          echo "Gateway image: \`$IMAGE:$TAG@$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"

@@ -133,6 +133,21 @@ pub enum Command {
         #[arg(long)]
         port: Option<u16>,
     },
+    /// Manage paired devices on this host.
+    ///
+    /// Pair a phone: set `[web] direct_port` on the host. Connect the phone to your tailnet.
+    /// Run `dogsled pair` in a private terminal and scan the QR code. Keep the link private.
+    Pair {
+        /// Label for the new device.
+        #[arg(long, value_name = "LABEL", default_value = "device", conflicts_with_all = ["list", "revoke"])]
+        name: String,
+        /// List device IDs, labels, and creation dates.
+        #[arg(long, conflicts_with = "revoke")]
+        list: bool,
+        /// Revoke one device by its public ID.
+        #[arg(long, value_name = "ID")]
+        revoke: Option<String>,
+    },
     /// Print a temporary interview URL to stderr, then print the answers to stdout.
     Interview {
         #[arg(long)]
@@ -208,6 +223,9 @@ pub enum Command {
     Run {
         #[command(flatten)]
         placement: WorkArgs,
+        /// Carry a local file to the execution host. Repeat for more files.
+        #[arg(long = "file", value_name = "PATH")]
+        files: Vec<PathBuf>,
         #[arg(long, value_parser = crate::jobs::duration)]
         timeout: Option<u64>,
         #[arg(long, value_parser = crate::jobs::duration)]
@@ -333,7 +351,7 @@ pub enum Command {
     /// the portal.
     EndTurn {
         #[arg(long)]
-        kind: portal_types::agents::EndTurnKind,
+        kind: dogsled_contract::agents::EndTurnKind,
         /// The final reply the owner reads.
         #[arg(long, allow_hyphen_values = true)]
         message: String,
@@ -388,7 +406,10 @@ pub enum Command {
         host: Option<String>,
     },
     /// Serve the dogsled tools to a harness over MCP on stdio.
-    Mcp,
+    Mcp {
+        #[arg(long, hide = true)]
+        worker: bool,
+    },
     /// Read an unreachable host again now, without waiting out its backoff.
     Retry {
         host: String,
@@ -684,6 +705,11 @@ pub enum UnitCommand {
         #[arg(long)]
         input: String,
     },
+    /// The newest attempt of this owner's unit, if any.
+    Latest {
+        #[arg(long)]
+        input: String,
+    },
     AbandonPrepared {
         #[arg(long)]
         input: String,
@@ -880,6 +906,16 @@ pub enum HostCommand {
     TransferPut {
         #[arg(long, value_parser = ["-"])]
         input: String,
+        #[arg(long)]
+        launch: Option<String>,
+    },
+    /// Store the input files for a launch, with the envelope read from stdin.
+    #[command(hide = true)]
+    LaunchFilesPut {
+        #[arg(long)]
+        request: String,
+        #[arg(long, value_parser = ["-"])]
+        input: String,
     },
     /// Start a lead on this host only, using a versioned delivery read from stdin.
     #[command(hide = true)]
@@ -936,6 +972,8 @@ pub enum HostCommand {
     InboxPut {
         #[arg(long)]
         record: String,
+        #[arg(long)]
+        launch: Option<String>,
     },
     /// The states of records in one terminal's inbox.
     InboxState {
