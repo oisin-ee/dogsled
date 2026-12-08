@@ -33,7 +33,8 @@ pub enum StartPhase {
 #[repr(C)]
 pub enum StartFailure {
     Common(crate::region::RequestError),
-    KeyConflict(crate::region::ViewError),
+    KeyConflict(ViewError),
+    NotAccepted(ViewError),
 }
 impl From<crate::region::RequestError> for StartFailure {
     fn from(error: crate::region::RequestError) -> Self {
@@ -81,7 +82,9 @@ impl State {
             .values_mut()
             .find(|o| !o.seeded && o.bound.as_ref() == Some(target))?;
         o.seeded = true;
-        Some(o.body.prompt.clone())
+        // With images, only the execution host knows the delivered prompt. A text-only
+        // approximation cannot match that transcript turn and would appear as a duplicate.
+        o.body.attachments.is_empty().then(|| o.body.prompt.clone())
     }
     pub(super) fn clear(&mut self) {
         self.openings.clear();
@@ -106,6 +109,28 @@ impl State {
     }
     pub(super) fn phase(&self, handle: u64) -> Option<&StartPhase> {
         Some(&self.openings.get(&handle)?.phase)
+    }
+    /// A lost reply must not turn a second click on the same opening into a new lead.
+    /// A different opening can still use Home, even if the first reply never arrives.
+    pub(super) fn unresolved_opening(
+        &self,
+        repo: &str,
+        text: &str,
+        images: &[super::draft::Image],
+    ) -> bool {
+        self.openings.values().any(|o| {
+            matches!(o.phase, StartPhase::NotConfirmed | StartPhase::Uncertain(_))
+                && o.body.repo == repo
+                && o.body.prompt.trim() == text.trim()
+                && o.body
+                    .attachments
+                    .iter()
+                    .map(String::as_str)
+                    .eq(images.iter().map(|i| i.name.as_str()))
+        })
+    }
+    pub(super) fn failure(&self, handle: u64) -> Option<&StartFailure> {
+        self.openings.get(&handle)?.failure.as_ref()
     }
     pub(super) fn view(&self, handle: u64) -> Option<StartView> {
         let o = self.openings.get(&handle)?;
@@ -228,15 +253,19 @@ impl Opening {
             .as_ref()
             .and_then(|r| r.name.clone())
             .unwrap_or_else(|| {
-                self.body
-                    .prompt
-                    .split_whitespace()
-                    .take(8)
-                    .collect::<Vec<_>>()
-                    .join(" ")
-                    .chars()
-                    .take(72)
-                    .collect()
+                if self.body.prompt.trim().is_empty() {
+                    "New lead".into()
+                } else {
+                    self.body
+                        .prompt
+                        .split_whitespace()
+                        .take(8)
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .chars()
+                        .take(72)
+                        .collect()
+                }
             })
     }
     fn accept(&mut self, r: LeadStartView) {
@@ -285,7 +314,10 @@ pub(super) fn accepted(model: &mut Model, stamp: Stamp, result: Result) -> Cmd {
             let phase = match &f {
                 RequestFailure::Unavailable { .. }
                 | RequestFailure::Malformed { .. }
-                | RequestFailure::Transport { .. } => StartPhase::NotConfirmed,
+                | RequestFailure::Transport { .. }
+                | RequestFailure::Declared(LeadStartError::LeadKeyConflict(_)) => {
+                    StartPhase::NotConfirmed
+                }
                 _ => StartPhase::Refused,
             };
             o.phase = phase;
@@ -297,12 +329,21 @@ pub(super) fn accepted(model: &mut Model, stamp: Stamp, result: Result) -> Cmd {
                 "Lead request",
                 StartPhase::Refused.status(),
                 StartPhase::NotConfirmed.status(),
-                |LeadStartError::LeadKeyConflict(_)| {
-                    StartFailure::KeyConflict(crate::messages::error(
-                        "Lead request refused",
-                        "This key already belongs to a different request.",
-                        None,
-                    ))
+                |error| match error {
+                    LeadStartError::LeadKeyConflict(_) => {
+                        StartFailure::KeyConflict(crate::messages::error(
+                            "Start not confirmed",
+                            "This key already belongs to a different request. Check the fleet before starting another lead.",
+                            None,
+                        ))
+                    }
+                    LeadStartError::LeadNotAccepted(_) => {
+                        StartFailure::NotAccepted(crate::messages::error(
+                            "Lead request refused",
+                            "Check host availability, then send the draft again.",
+                            None,
+                        ))
+                    }
                 },
             );
             o.failure = Some(failure);

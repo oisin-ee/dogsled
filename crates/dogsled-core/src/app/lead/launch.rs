@@ -1,8 +1,8 @@
 use super::*;
-use crate::app::{media, thread::Image};
+use crate::app::{lead_start::StartFailure, media, thread::Image};
 use dogsled_contract::{
     agents::CreateLeadBody,
-    endpoints::{GetModels, HostPath, UploadHostAttachment},
+    endpoints::{GetModels, StageLeadAttachment},
     models::{ModelRef, ThinkingLevel},
 };
 #[derive(Facet, Clone, Serialize, Deserialize)]
@@ -20,7 +20,7 @@ pub enum DraftIntent {
         bytes: Vec<u8>,
     },
     Remove(u64),
-    /// Read only the basename of an accepted image on its owning host.
+    /// Read an image staged by this draft.
     Preview(Option<u64>),
     Start {
         request_nonce: Vec<u8>,
@@ -69,7 +69,6 @@ pub struct Composer {
     pub location: Option<String>,
     pub locations: Vec<Location>,
     pub likely_host: Option<String>,
-    pub location_locked: bool,
     pub images: Vec<Image>,
     pub preview: Option<media::AttachmentState>,
     pub preview_id: Option<u64>,
@@ -97,13 +96,25 @@ pub(super) struct Draft {
     models_credential: Option<u64>,
     models_read: Option<Stamp>,
     model_error: Option<Failure>,
-    images: Vec<draft::Attachment>,
-    storage: Option<(String, Option<String>)>,
+    images: Vec<Image>,
     upload: Option<Stamp>,
+    submitted: Option<Submission>,
     preview: Option<(u64, Stamp, media::AttachmentState)>,
     notice: Option<String>,
     failure: Option<Failure>,
     started: Option<u64>,
+}
+#[derive(Clone, Copy)]
+struct Submission {
+    handle: u64,
+    content_edited: bool,
+}
+impl Draft {
+    fn mark_content_edited(&mut self) {
+        if let Some(submission) = &mut self.submitted {
+            submission.content_edited = true;
+        }
+    }
 }
 fn normalized(origin: &str) -> String {
     let s = origin.trim_end_matches('/').trim_end_matches(".git");
@@ -112,19 +123,6 @@ fn normalized(origin: &str) -> String {
         .map_or(s, |(_, s)| s)
         .replacen(':', "/", 1)
         .to_lowercase()
-}
-fn storage(m: &Model) -> Option<(String, Option<String>)> {
-    let p = &m.live.publications;
-    if p.lanes.board != Freshness::Current || p.lanes.portal != Freshness::Current {
-        return None;
-    }
-    let label = m.lead.draft.host.as_ref()?;
-    let h = p
-        .board()?
-        .hosts
-        .iter()
-        .find(|h| h.reachable && &h.label == label)?;
-    Some((label.clone(), h.host_id.clone()))
 }
 fn valid_repo(m: &Model) -> bool {
     let p = &m.live.publications;
@@ -136,13 +134,27 @@ fn valid_repo(m: &Model) -> bool {
             .as_ref()
             .is_some_and(|l| l.repos.iter().any(|r| Some(&r.slug) == d.repo.as_ref()))
 }
+fn reachable(m: &Model, host: &str) -> bool {
+    let p = &m.live.publications;
+    p.lanes.board == Freshness::Current
+        && p.board()
+            .is_some_and(|b| b.hosts.iter().any(|h| h.label == host && h.reachable))
+}
 fn can_send(m: &Model) -> bool {
     let d = &m.lead.draft;
     valid_repo(m)
         && (!d.text.trim().is_empty() || !d.images.is_empty())
         && d.upload.is_none()
-        && (d.host.is_none() || storage(m).is_some())
-        && (d.images.is_empty() || d.storage == storage(m))
+        && d.host.as_ref().is_none_or(|host| reachable(m, host))
+        && d.submitted.is_none_or(|s| {
+            matches!(
+                m.starts.phase(s.handle),
+                Some(StartPhase::NotConfirmed | StartPhase::Uncertain(_))
+            )
+        })
+        && !m
+            .starts
+            .unresolved_opening(d.repo.as_deref().unwrap_or_default(), &d.text, &d.images)
         && d.model.as_ref().is_none_or(|v| {
             d.catalogue
                 .models
@@ -150,27 +162,50 @@ fn can_send(m: &Model) -> bool {
                 .any(|c| &c.model == v && d.effort.is_none_or(|l| c.thinking.contains(&l)))
         })
 }
+fn settle(m: &mut Model) -> Cmd {
+    let d = &mut m.lead.draft;
+    let Some(Submission {
+        handle,
+        content_edited,
+    }) = d.submitted
+    else {
+        return Cmd::done();
+    };
+    match m.starts.phase(handle) {
+        Some(StartPhase::Ready) => {
+            // Clear only the input this opening sent, not edits made while it was starting.
+            if !content_edited {
+                d.text.clear();
+                d.images.clear();
+                d.preview = None;
+            }
+        }
+        Some(StartPhase::Failed(error)) => d.failure = Some(Failure::Common(error.clone())),
+        Some(StartPhase::Refused) => match m.starts.failure(handle) {
+            Some(StartFailure::Common(error)) => d.failure = Some(Failure::Common(error.clone())),
+            Some(StartFailure::NotAccepted(view)) => {
+                d.failure = Some(Failure::Refused(view.clone()))
+            }
+            _ => d.notice = Some(StartPhase::Refused.status().into()),
+        },
+        _ => return Cmd::done(),
+    }
+    d.submitted = None;
+    d.revision += 1;
+    render()
+}
 pub(super) fn sync(m: &mut Model) -> Cmd {
-    let dest = storage(m);
+    let mut c = settle(m);
     let cred = m.session.identity();
     let d = &mut m.lead.draft;
-    let mut c = Cmd::done();
-    if let Some(s) = d.upload
-        && (d.storage != dest || s.identity != cred)
-    {
+    if d.upload.is_some_and(|s| s.identity != cred) {
         d.upload = None;
-        d.notice = Some("The upload host changed. The new image was not attached.".into());
-        if d.images.is_empty() {
-            d.storage = None
-        }
+        d.notice = Some("Sign-in changed. The new image was not attached.".into());
         d.revision += 1;
         c = render()
     }
     if d.preview.as_ref().is_some_and(|(id, s, _)| {
-        !m.lead.demand.composer
-            || s.identity != cred
-            || d.storage != dest
-            || !d.images.iter().any(|a| a.image.id == *id)
+        !m.lead.demand.composer || s.identity != cred || !d.images.iter().any(|i| i.id == *id)
     }) {
         d.preview = None;
         c = render()
@@ -257,10 +292,12 @@ pub(super) fn models(m: &mut Model, s: Stamp, r: Reply<ModelCatalogue>) -> Cmd {
     render()
 }
 pub(super) fn act(m: &mut Model, i: DraftIntent) -> Cmd {
-    let dest = storage(m);
     let d = &mut m.lead.draft;
     match i {
-        DraftIntent::Text(text) => d.text = text,
+        DraftIntent::Text(text) => {
+            d.text = text;
+            d.mark_content_edited();
+        }
         DraftIntent::BrowseRepositories(q) => d.query = q,
         DraftIntent::BrowseModels(w) => d.window = w,
         DraftIntent::Repository(slug)
@@ -275,14 +312,12 @@ pub(super) fn act(m: &mut Model, i: DraftIntent) -> Cmd {
             d.query = None
         }
         DraftIntent::Location(host)
-            if d.images.is_empty()
-                && d.upload.is_none()
-                && host.as_ref().is_none_or(|h| {
-                    m.live
-                        .publications
-                        .board()
-                        .is_some_and(|b| b.hosts.iter().any(|v| v.label == *h && v.reachable))
-                }) =>
+            if host.as_ref().is_none_or(|h| {
+                m.live
+                    .publications
+                    .board()
+                    .is_some_and(|b| b.hosts.iter().any(|v| v.label == *h && v.reachable))
+            }) =>
         {
             d.host = host
         }
@@ -314,55 +349,42 @@ pub(super) fn act(m: &mut Model, i: DraftIntent) -> Cmd {
             content_type,
             bytes,
         } if d.upload.is_none() => {
-            let Some((host, _)) = &dest else {
-                d.notice = Some("Select a reachable Location before attaching images.".into());
-                return render();
-            };
             if !draft::Attachment::valid(&content_type, &bytes) {
                 d.notice = Some("Use a PNG, JPEG or WebP image of at most 10 MiB.".into());
                 return render();
             }
-            if !d.images.is_empty() && d.storage != dest {
-                return Cmd::done();
-            }
-            let p = HostPath { host: host.clone() };
-            d.storage = dest;
+            d.mark_content_edited();
             d.notice = None;
             d.failure = None;
             d.revision += 1;
             let s = stamp(m);
             m.lead.draft.upload = Some(s);
-            return api_request::portal_request::<UploadHostAttachment, _, _>(
+            return api_request::portal_request::<StageLeadAttachment, _, _>(
                 m.session.api_url(),
                 m.session.token(),
-                &p,
+                &(),
                 &(),
                 Body::Raw(&bytes),
-                move |r| completed(s, Completion::Upload(r.map(|a| a.path))),
+                move |r| completed(s, Completion::Upload(r.map(|a| a.name))),
             )
             .and(render());
         }
         DraftIntent::Preview(id) => {
             d.preview = None;
-            let Some((host, _)) = dest.filter(|h| Some(h) == d.storage.as_ref()) else {
+            let Some(image) = id.and_then(|id| d.images.iter().find(|i| i.id == id)) else {
                 return render();
             };
-            let Some(image) = id.and_then(|id| d.images.iter().find(|a| a.image.id == id)) else {
-                return render();
-            };
-            let image = image.image.clone();
+            let image = image.clone();
             let s = stamp(m);
             m.lead.draft.preview = Some((image.id, s, media::AttachmentState::Loading));
-            return media::get(m, &host, &image.name, move |r| {
+            return media::get_draft(m, &image.name, move |r| {
                 completed(s, Completion::Preview(r))
             })
             .and(render());
         }
         DraftIntent::Remove(id) if d.upload.is_none() => {
-            d.images.retain(|a| a.image.id != id);
-            if d.images.is_empty() {
-                d.storage = None
-            }
+            d.images.retain(|i| i.id != id);
+            d.mark_content_edited();
         }
         DraftIntent::Start { request_nonce } => {
             if !can_send(m) {
@@ -374,7 +396,8 @@ pub(super) fn act(m: &mut Model, i: DraftIntent) -> Cmd {
             };
             let body = CreateLeadBody {
                 repo: repo.clone(),
-                prompt: draft::Attachment::message(&d.text, &d.images),
+                prompt: d.text.clone(),
+                attachments: d.images.iter().map(|i| i.name.clone()).collect(),
                 host: d.host.clone(),
                 model: d.model.clone(),
                 thinking: d.effort,
@@ -385,9 +408,10 @@ pub(super) fn act(m: &mut Model, i: DraftIntent) -> Cmd {
             };
             let d = &mut m.lead.draft;
             d.started = Some(handle);
-            d.text.clear();
-            d.images.clear();
-            d.storage = None;
+            d.submitted = Some(Submission {
+                handle,
+                content_edited: false,
+            });
             d.failure = None;
             d.notice = None;
             d.revision += 1;
@@ -401,7 +425,7 @@ pub(super) fn act(m: &mut Model, i: DraftIntent) -> Cmd {
     render()
 }
 pub(super) fn uploaded(m: &mut Model, s: Stamp, r: Reply<String>) -> Cmd {
-    if m.lead.draft.upload != Some(s) {
+    if m.lead.draft.upload != Some(s) || s.identity != m.session.identity() {
         return Cmd::done();
     }
     if let Some(c) = refusal(m, s, &r) {
@@ -411,14 +435,16 @@ pub(super) fn uploaded(m: &mut Model, s: Stamp, r: Reply<String>) -> Cmd {
     d.upload = None;
     d.revision += 1;
     match r {
-        Ok(path) => match draft::Attachment::accepted(s.id, path) {
-            Some(image) => d.images.push(image),
-            None => d.notice = Some("The host returned no usable image reference.".into()),
-        },
+        Ok(name)
+            if !name.trim().is_empty()
+                && !matches!(name.as_str(), "." | "..")
+                && !name.contains(['/', '\\'])
+                && !name.chars().any(char::is_control) =>
+        {
+            d.images.push(Image { id: s.id, name });
+        }
+        Ok(_) => d.notice = Some("The service returned no usable image name.".into()),
         Err(f) => d.failure = Some(common(f, "Image not attached")),
-    }
-    if d.images.is_empty() {
-        d.storage = None
     }
     render()
 }
@@ -449,7 +475,7 @@ pub(super) fn previewed(m: &mut Model, s: Stamp, r: media::Fetched) -> Cmd {
         media::Fetched::Failed => media::AttachmentState::Failed(RequestError::Unavailable {
             view: crate::messages::error(
                 "Preview unavailable",
-                "The image could not be read from its host.",
+                "The staged image could not be read.",
                 None,
             ),
             message: String::new(),
@@ -549,16 +575,16 @@ pub(super) fn view(m: &Model) -> Composer {
         location: d.host.clone(),
         locations,
         likely_host,
-        location_locked: d.upload.is_some() || !d.images.is_empty(),
-        images: d.images.iter().map(|a| a.image.clone()).collect(),
+        images: d.images.clone(),
         preview_id: d.preview.as_ref().map(|p| p.0),
         preview: d.preview.as_ref().map(|p| p.2.clone()),
         uploading: d.upload.is_some(),
-        can_attach: d.upload.is_none()
-            && storage(m).is_some()
-            && (d.images.is_empty() || d.storage == storage(m)),
+        can_attach: d.upload.is_none(),
         can_send: can_send(m),
-        notice: d.notice.clone(),
+        notice: d.notice.clone().or_else(|| {
+            let phase = m.starts.phase(d.submitted?.handle)?;
+            Some(phase.status().into())
+        }),
         failure: d.failure.clone(),
         started: d.started,
         running,

@@ -23,14 +23,14 @@ pub(crate) fn Record(start: StartView) -> Element {
         StartPhase::Failed(e) | StartPhase::Uncertain(Some(e)) => Some(error_view(e)),
         _ => start.failure.as_ref().map(|f| match f {
             StartFailure::Common(e) => error_view(e),
-            StartFailure::KeyConflict(v) => v,
+            StartFailure::KeyConflict(v) | StartFailure::NotAccepted(v) => v,
         }),
     };
     rsx! {
         article { class: "conversation-event conversation-owner conversation-pending", aria_label: "You", title: start.status.clone(),
             div { class: "conversation-body",
                 div { class: "conversation-meta", strong { "You" } span { class: "conversation-delivery", "{phase_label(&start.phase)}" } }
-                p { class: "conversation-pending-text", "{start.prompt}" }
+                if !start.prompt.trim().is_empty() { p { class: "conversation-pending-text", "{start.prompt}" } }
             }
         }
         Status { "{start.status}" }

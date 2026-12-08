@@ -4,7 +4,9 @@ use crate::region::RequestError;
 use crux_core::{Command, command::RequestBuilder};
 use dogsled_contract::{
     Endpoint,
-    endpoints::{AttachmentPath, GetHostAttachment},
+    endpoints::{
+        Attachment, AttachmentPath, DraftAttachmentPath, GetDraftAttachment, GetHostAttachment,
+    },
 };
 use facet::Facet;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -69,14 +71,40 @@ pub(super) fn get(
     name: &str,
     receive: impl FnOnce(Fetched) -> AppEvent + Send + 'static,
 ) -> Command<Effect, AppEvent> {
-    let url = crate::api_request::render_path(
-        GetHostAttachment::PATH,
+    read::<GetHostAttachment>(
+        model,
         &AttachmentPath {
             host: host.to_owned(),
             name: name.to_owned(),
         },
+        receive,
     )
-    .map(|path| format!("{}{path}", model.session.api_url().trim_end_matches('/')));
+}
+
+pub(super) fn get_draft(
+    model: &Model,
+    name: &str,
+    receive: impl FnOnce(Fetched) -> AppEvent + Send + 'static,
+) -> Command<Effect, AppEvent> {
+    read::<GetDraftAttachment>(
+        model,
+        &DraftAttachmentPath {
+            name: name.to_owned(),
+        },
+        receive,
+    )
+}
+
+fn read<E: Endpoint<Response = Attachment>>(
+    model: &Model,
+    path: &E::Path,
+    receive: impl FnOnce(Fetched) -> AppEvent + Send + 'static,
+) -> Command<Effect, AppEvent>
+where
+    E::Path: Serialize,
+{
+    let url = crate::api_request::render_path(E::PATH, path)
+        .map(|path| format!("{}{path}", model.session.api_url().trim_end_matches('/')));
     let token = model.session.token().map(str::to_owned);
     let built = url
         .and_then(|url| Ok(crux_http::Url::parse(&url)?))
@@ -102,7 +130,7 @@ pub(super) fn get(
                 let bytes = response.take_body().unwrap_or_default();
                 match content_type {
                     Some(content_type)
-                        if response.status().as_u16() == 200
+                        if response.status().as_u16() == E::SUCCESS
                             && !bytes.is_empty()
                             && IMAGE_TYPES.contains(&content_type.as_str()) =>
                     {
@@ -124,7 +152,7 @@ pub(super) fn get(
     .then_send(move |fetched| {
         if matches!(fetched, Fetched::Failed) {
             // The contract's path only: never the URL, the name or the credential.
-            log::warn!(target: "core::media", "Get {} failed", <GetHostAttachment as dogsled_contract::Endpoint>::PATH);
+            log::warn!(target: "core::media", "Get {} failed", E::PATH);
         }
         receive(fetched)
     })

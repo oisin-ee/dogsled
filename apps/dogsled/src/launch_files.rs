@@ -24,6 +24,9 @@ struct Manifest {
     version: u32,
     request: String,
     files: Vec<Attachment>,
+    /// A lead retains these files for the lifetime of its thread, not a job's lifetime.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    lead_images: bool,
 }
 
 impl Manifest {
@@ -56,6 +59,10 @@ fn optional_metadata(path: &Path) -> Result<Option<fs::Metadata>> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.into()),
     }
+}
+
+pub(crate) fn lead_images(ledger: &Ledger) -> Ledger {
+    ledger.child("lead-images")
 }
 
 pub(crate) fn path(ledger: &Ledger, id: &str) -> PathBuf {
@@ -101,6 +108,13 @@ pub(crate) struct Inputs(Vec<(Attachment, Vec<u8>)>);
 
 impl Inputs {
     pub(crate) fn read(paths: &[PathBuf]) -> Result<Self> {
+        Self::read_with(paths, |_, _| Ok(()))
+    }
+
+    pub(crate) fn read_with(
+        paths: &[PathBuf],
+        mut check: impl FnMut(&str, &[u8]) -> Result<()>,
+    ) -> Result<Self> {
         if paths.is_empty() {
             return Ok(Self(Vec::new()));
         }
@@ -111,6 +125,7 @@ impl Inputs {
                 return Err(Error::Invalid(format!("reserved launch file name {name}")));
             }
             let bytes = read_file(path)?;
+            check(&name, &bytes)?;
             files.push((
                 Attachment {
                     name,
@@ -124,6 +139,14 @@ impl Inputs {
     }
 
     pub(crate) fn store(self, ledger: &Ledger, id: &str) -> Result<()> {
+        self.store_as(ledger, id, false)
+    }
+
+    pub(crate) fn store_lead_images(self, ledger: &Ledger, id: &str) -> Result<()> {
+        self.store_as(ledger, id, true)
+    }
+
+    fn store_as(self, ledger: &Ledger, id: &str, lead_images: bool) -> Result<()> {
         if self.0.is_empty() {
             return Ok(());
         }
@@ -132,6 +155,7 @@ impl Inputs {
             version: VERSION,
             request: id.into(),
             files,
+            lead_images,
         };
         let header = serde_json::to_vec(&manifest)?;
         if !peer::header_fits(&header) {
@@ -156,6 +180,13 @@ fn store<'a>(
     header: &[u8],
     bytes: impl Iterator<Item = &'a [u8]>,
 ) -> Result<()> {
+    let image_store;
+    let ledger = if manifest.lead_images {
+        image_store = lead_images(ledger);
+        &image_store
+    } else {
+        ledger
+    };
     ledger.child("launches").with_lock(id, || {
         if let Some(dir) = directory(ledger, id)? {
             if read_file(&dir.join(MANIFEST))? == header {
@@ -207,11 +238,11 @@ pub(crate) fn receive(ledger: &Ledger, id: &str, input: &[u8]) -> Result<Stored>
     Ok(Stored { request: id.into() })
 }
 
-/// Send the same stored envelope on each attempt. Dispatch can proceed only on a matching ACK.
-pub(crate) fn push(fleet: &Fleet<'_>, host: &Host, id: &str) -> Result<()> {
-    let Some(dir) = directory(fleet.ledger, id)? else {
-        return Ok(());
-    };
+fn missing_files(id: &str) -> Error {
+    Error::Invalid(format!("missing launch files for {id}"))
+}
+
+fn read_manifest(dir: &Path, id: &str) -> Result<(Vec<u8>, Manifest)> {
     let header = read_file(&dir.join(MANIFEST))?;
     let manifest: Manifest = serde_json::from_slice(&header)?;
     if !manifest.valid(id) || !peer::header_fits(&header) {
@@ -219,11 +250,69 @@ pub(crate) fn push(fleet: &Fleet<'_>, host: &Host, id: &str) -> Result<()> {
             "invalid launch files manifest for {id}"
         )));
     }
+    Ok((header, manifest))
+}
+
+/// Resolve the receiving host's directory only if every required file matches the
+/// manifest and passes the caller's content check.
+pub(crate) fn verified_directory(
+    ledger: &Ledger,
+    id: &str,
+    names: &[&str],
+    mut check: impl FnMut(&str, &[u8]) -> Result<()>,
+) -> Result<PathBuf> {
+    let dir = directory(ledger, id)?.ok_or_else(|| missing_files(id))?;
+    let (_, manifest) = read_manifest(&dir, id)?;
+    if manifest
+        .files
+        .iter()
+        .map(|file| file.name.as_str())
+        .ne(names.iter().copied())
+    {
+        return Err(Error::Invalid(format!(
+            "launch file names do not match request {id}"
+        )));
+    }
+    for file in &manifest.files {
+        check(&file.name, &read_part(&dir, file)?)?;
+    }
+    Ok(dir)
+}
+
+fn read_part(dir: &Path, file: &Attachment) -> Result<Vec<u8>> {
+    let bytes = read_file(&dir.join(&file.name))?;
+    if bytes.len() as u64 != file.bytes || peer::hash(&bytes) != file.sha256 {
+        return Err(Error::Invalid(format!("launch file {} changed", file.name)));
+    }
+    Ok(bytes)
+}
+
+pub(crate) fn envelope(ledger: &Ledger, id: &str) -> Result<Option<Vec<u8>>> {
+    let Some(dir) = directory(ledger, id)? else {
+        return Ok(None);
+    };
+    let (header, manifest) = read_manifest(&dir, id)?;
     let mut body = Vec::new();
     for file in &manifest.files {
-        body.extend(read_file(&dir.join(&file.name))?);
+        body.extend(read_part(&dir, file)?);
     }
-    let envelope = peer::pack(&header, &body);
+    Ok(Some(peer::pack(&header, &body)))
+}
+
+/// Send the same stored envelope on each attempt. Dispatch can proceed only on a matching ACK.
+pub(crate) fn push(fleet: &Fleet<'_>, host: &Host, id: &str) -> Result<()> {
+    if let Some(envelope) = envelope(fleet.ledger, id)? {
+        send(fleet, host, id, &envelope)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn push_lead_images(fleet: &Fleet<'_>, host: &Host, id: &str) -> Result<()> {
+    let envelope = envelope(&lead_images(fleet.ledger), id)?.ok_or_else(|| missing_files(id))?;
+    send(fleet, host, id, &envelope)
+}
+
+fn send(fleet: &Fleet<'_>, host: &Host, id: &str, envelope: &[u8]) -> Result<()> {
     let args = [
         "launch-files-put".into(),
         "--request".into(),
@@ -238,7 +327,7 @@ pub(crate) fn push(fleet: &Fleet<'_>, host: &Host, id: &str) -> Result<()> {
     let ssh = fleet.remote_argv(host, &args);
     let output = match fleet
         .shell
-        .run_input_bounded("ssh", &ssh, &envelope, timeout)
+        .run_input_bounded("ssh", &ssh, envelope, timeout)
     {
         Err(Error::Io(error)) if error.kind() == io::ErrorKind::BrokenPipe => {
             // An old peer can exit while SSH still writes a large envelope. An empty

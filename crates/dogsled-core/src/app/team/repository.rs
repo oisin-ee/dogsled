@@ -283,6 +283,7 @@ pub(super) fn start(model: &mut Model, instance: u64, nonce: &[u8]) -> Cmd {
     let body = CreateLeadBody {
         repo: repo.into(),
         prompt,
+        attachments: Vec::new(),
         host: None,
         model: None,
         thinking: None,
