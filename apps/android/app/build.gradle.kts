@@ -275,8 +275,10 @@ androidComponents {
 
 dependencies {
     deployer("ee.momokaya:android-deployer:9.4.1")
-    implementation("io.github.jan-tennert.supabase:auth-kt:3.8.0")
-    implementation("io.ktor:ktor-client-okhttp:3.5.1")
+    implementation("androidx.camera:camera-camera2:1.7.0")
+    implementation("androidx.camera:camera-lifecycle:1.7.0")
+    implementation("androidx.camera:camera-view:1.7.0")
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))

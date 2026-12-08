@@ -1,7 +1,22 @@
 <resources>
     <string name="app_name" translatable="false">"Dogsled"</string>
     <string name="back">Back</string>
-    <string name="account">Account</string>
-    <string name="sign_out">Sign out</string>
+    <string name="pair_device">Pair this device</string>
+    <string name="pair_instruction">Run dogsled pair on the host. Scan its QR code with this device.</string>
+    <string name="scan_instruction">Point the camera at the pairing code.</string>
+    <string name="scan">Scan</string>
+    <string name="cancel">Cancel</string>
+    <string name="forget">Forget</string>
+    <string name="retry">Retry</string>
+    <string name="invalid_pair">This code does not match the configured Dogsled host.</string>
+    <string name="camera_permission">Allow camera access to scan a pairing code.</string>
+    <string name="camera_unavailable">The camera could not scan the code. Try again.</string>
+    <string name="storage_unavailable">Cannot access the encrypted pair on this device.</string>
+    <string name="origin_unavailable">This app has no valid Dogsled host configured.</string>
+    <string name="bridge_unavailable">The Dogsled core is unavailable.</string>
+    <string name="board_summary">Board summary</string>
+    <string name="host_count">Hosts: %1$d</string>
+    <string name="repository_count">Repositories: %1$d</string>
+    <string name="row_count">Rows: %1$d</string>
     <string name="loading">Loading</string>
 </resources>
