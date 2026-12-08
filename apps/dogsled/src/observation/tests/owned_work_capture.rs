@@ -60,12 +60,12 @@ fn agent_action() -> Action {
 }
 
 fn launch(ledger: &Ledger, id: &str, terminal: &str) {
-    record_launch(ledger, id, json!(terminal));
+    record_launch(ledger, id, Some(terminal));
 }
 
-/// A launch record on `executing-pane`. A null terminal is an older record without
-/// terminal evidence.
-fn record_launch(ledger: &Ledger, id: &str, terminal: Value) {
+/// A launch record on `executing-pane`. A record without a terminal is an older record
+/// without terminal evidence.
+fn record_launch(ledger: &Ledger, id: &str, terminal: Option<&str>) {
     crate::launch_store::put_progress_value(
         ledger,
         id,
@@ -265,7 +265,7 @@ fn owned_work_wire_capture_matches_current_terminal_and_owned_job() {
     assert_eq!(evidence.executions[0].request_id, "child-1");
 
     // A competing record without terminal evidence leaves the pane ambiguous.
-    record_launch(&ledger, "competing-child", Value::Null);
+    record_launch(&ledger, "competing-child", None);
     let host = capture(&ledger, &report, &[todo]);
     let evidence = owned_work::decode(&host).unwrap();
     assert_eq!(evidence.executions.len(), 1);
