@@ -58,7 +58,7 @@ fn main() -> Result<()> {
 fn core_types() -> Result<CodeGenerator> {
     Ok(TypeRegistry::new()
         .register_type::<dogsled_core::region::RegionRendering>()?
-        .register_app::<dogsled_core::Sample>()?
+        .register_app::<dogsled_core::Dogsled>()?
         .build()?)
 }
 

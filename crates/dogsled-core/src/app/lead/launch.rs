@@ -1,4 +1,6 @@
 use super::*;
+pub use LeadComposer as Composer;
+
 use crate::app::{lead_start::StartFailure, media, thread::Image};
 use dogsled_contract::{
     agents::CreateLeadBody,
@@ -55,7 +57,7 @@ pub struct RunningLead {
     pub host: String,
 }
 #[derive(Facet, Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Composer {
+pub struct LeadComposer {
     pub revision: u64,
     pub text: String,
     pub repository: Option<String>,

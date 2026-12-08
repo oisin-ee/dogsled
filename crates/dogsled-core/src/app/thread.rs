@@ -7,6 +7,10 @@ mod history;
 #[cfg(test)]
 mod tests;
 
+pub use ThreadEvent as Event;
+pub use ThreadIntent as Intent;
+pub use ThreadRegion as Region;
+
 use super::{
     AgentKey, Effect, Entrance, Event as AppEvent, Model,
     draft::{self, Key},
@@ -38,7 +42,7 @@ pub use history::{
 type Cmd = Command<Effect, AppEvent>;
 #[derive(Facet, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
-pub enum Region {
+pub enum ThreadRegion {
     Header,
     History,
     Composer,
@@ -47,7 +51,7 @@ pub enum Region {
 
 #[derive(Facet, Clone, Serialize, Deserialize)]
 #[repr(C)]
-pub enum Event {
+pub enum ThreadEvent {
     Observe {
         target: Option<AgentKey>,
         regions: Vec<Region>,
@@ -68,7 +72,7 @@ pub enum Event {
 
 #[derive(Facet, Clone, Serialize, Deserialize)]
 #[repr(C)]
-pub enum Intent {
+pub enum ThreadIntent {
     Page(Anchor),
     Latest,
     EditDraft(String),

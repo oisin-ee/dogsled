@@ -19,6 +19,7 @@ const IMAGE_TYPES: &[&str] = &["image/png", "image/jpeg", "image/webp", "image/g
 
 /// An attachment's bytes, shared between the model and each view without a copy.
 #[derive(Facet, Clone, PartialEq, Eq)]
+#[facet(rename = "AttachmentBytes")] // Kotlin imports the Bincode runtime’s `Bytes`.
 pub struct Bytes(pub Arc<Vec<u8>>);
 
 impl std::fmt::Debug for Bytes {

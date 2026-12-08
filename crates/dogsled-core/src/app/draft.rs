@@ -1,5 +1,7 @@
 //! Unsent conversation input, outside the transcript cache. Review quotes and Chat edit
 //! the same session-bound text. Only Send consumes a revision.
+pub use DraftImage as Image;
+
 use super::{AgentKey, Effect, Event, Model, render, thread};
 use crux_core::Command;
 use facet::Facet;
@@ -23,7 +25,7 @@ pub(super) struct Draft {
 }
 
 #[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Image {
+pub struct DraftImage {
     pub id: u64,
     pub name: String,
 }

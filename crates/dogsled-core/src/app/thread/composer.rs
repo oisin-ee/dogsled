@@ -1,5 +1,7 @@
 //! Explicit sends serialize per native session. Neither observation nor reconnect
 //! dispatches a queued message. Only Send or its predecessor's reply can.
+pub use ThreadComposer as Composer;
+
 use super::ThreadError;
 use super::{
     Cmd, Completion, Image, Intent, Key, Model, Region, Stamp, blocked, completed, draft, healthy,
@@ -36,7 +38,7 @@ pub struct Outgoing {
 }
 #[derive(Facet, Debug, Clone, PartialEq, Serialize, Deserialize)]
 /// Text and Send revision come from the same root `message_draft` that Review edits.
-pub struct Composer {
+pub struct ThreadComposer {
     pub writable: bool,
     pub can_send: bool,
     pub uploading: bool,

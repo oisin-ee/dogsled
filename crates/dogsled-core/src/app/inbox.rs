@@ -38,6 +38,9 @@
 //!    makes an object URL from the bytes of [`InboxView::attachments`] and revokes it when the
 //!    attachment leaves the view. No bearer goes into a URL or the markup.
 
+pub use InboxDemand as Demand;
+pub use InboxEvent as Event;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use crux_core::Command;
@@ -72,7 +75,7 @@ type Closed = dogsled_contract::endpoints::QuestionClosed;
 /// The inbox's events. Every public variant stays before the skipped ones.
 #[derive(Facet, Clone, Serialize, Deserialize)]
 #[repr(C)]
-pub enum Event {
+pub enum InboxEvent {
     /// What the shell shows in the detail.
     Observe { demand: Demand },
     /// Choose a single field's option, or toggle a multi field's option.
@@ -234,7 +237,7 @@ pub struct ItemKey {
 /// What the detail shows.
 #[derive(Facet, Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
-pub enum Demand {
+pub enum InboxDemand {
     /// No detail.
     #[default]
     None,

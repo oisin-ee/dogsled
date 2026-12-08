@@ -6,6 +6,9 @@
 //! batch of image bytes once; the reducer checks each file and sends the next only on success.
 //! Use the shared selected message draft for quoted passages, never the terminal reply draft.
 //! A decision success confirms host storage only, not receipt by the submitting agent.
+pub use ReviewEvent as Event;
+pub use ReviewIntent as Intent;
+
 use super::{
     AgentKey, Effect, Entrance, Event as AppEvent, Model, draft,
     inbox::{
@@ -66,7 +69,7 @@ pub enum Tab {
 /// Echo the displayed control. Dialog and file callbacks must also echo the editor instance.
 #[derive(Facet, Clone, Serialize, Deserialize)]
 #[repr(C)]
-pub enum Intent {
+pub enum ReviewIntent {
     Tab(Tab),
     Retry,
     Begin {
@@ -116,7 +119,7 @@ pub enum Intent {
 
 #[derive(Facet, Clone, Serialize, Deserialize)]
 #[repr(C)]
-pub enum Event {
+pub enum ReviewEvent {
     Act {
         control: Control,
         intent: Intent,
