@@ -117,7 +117,26 @@ Every commit subject that reaches `main` must use conventional commits. For a sq
 The bot uses `GITHUB_TOKEN`, so its release-PR updates do not start CI.
 Nothing auto-merges the release PR.
 
-When the user requests a release, merge the open release-please PR.
+### Native release check
+
+Configure a required reviewer for the `native-release` environment.
+Set its deployment branch rule to allow only `release-please--branches--main`.
+Set its `DOGSLED_APPROVED_ORIGIN` environment secret to the approved origin (`http://<IPv4>:<port>`).
+
+1. When the user requests a release, dispatch `native-release.yml` at the head of the open release PR:
+
+   ```sh
+   gh workflow run native-release.yml --ref release-please--branches--main
+   ```
+
+2. Before you approve the environment jobs, confirm that the run SHA matches the release PR head.
+3. If the head changes, dispatch a new run for the new head.
+4. Merge the release PR only after both native jobs pass for its current head.
+
+A failed native check does not create a tag or start CLI publication.
+
+### After the release PR merges
+
 The release commit changes only version files and the changelog.
 Every passing CI run records the tree it tested, so the release gate reuses the PR's proof when the release commit sits on a tree that a run already proved.
 Only otherwise does the merge run the full CI suite on the release commit through the reusable CI workflow.
