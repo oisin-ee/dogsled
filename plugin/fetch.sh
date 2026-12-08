@@ -46,7 +46,7 @@ build_bundle() {
   # A release bundle uses its page's origin, so the service addresses stay unset.
   if ! (
     cd "$root" &&
-      unset WEB_API_URL WEB_AUTH_URL WEB_SUPABASE_PUBLISHABLE_KEY &&
+      unset WEB_API_URL &&
       proto run moon -- run workspace:portal-bundles
   ); then
     say "the shell bundle did not build ('proto run moon -- run workspace:portal-bundles' in $root)."

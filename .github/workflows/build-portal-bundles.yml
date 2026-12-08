@@ -41,8 +41,7 @@ jobs:
         env:
           PNPM_CONFIG__AUTH: '{"https://npm.pkg.github.com":{"@oisin-ee":{"authToken":"${{ github.token }}"}}}'
         run: moon run dogsled:install
-      # The distributed shell uses its page's origin, so WEB_API_URL, WEB_AUTH_URL
-      # and WEB_SUPABASE_PUBLISHABLE_KEY stay unset.
+      # The distributed shell uses its page's origin, so WEB_API_URL stays unset.
       - name: Build shell bundle
         run: moon run workspace:portal-bundles
       # dist downloads artifacts-* for publication, not this binary build input.

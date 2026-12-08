@@ -51,7 +51,7 @@ tasks:
     options:
       internal: false
       mutex: ios-build
-      envFile: [/.env.dev, /.dev-environment/.env]
+      envFile: [/.dev-environment/.env]
       envOverride: [MOMOKAYA_APPLE_VARIANT, DOGSLED_STACK_API_URL]
   build-hot:
     extends: ios-hot-base
@@ -79,7 +79,7 @@ tasks:
     options:
       internal: false
       mutex: ios-build
-      envFile: [/.env.dev, /.dev-environment/.env]
+      envFile: [/.dev-environment/.env]
       envOverride: [MOMOKAYA_APPLE_VARIANT, DOGSLED_STACK_API_URL]
   # Hostless binding tests use the same owned simulator lifecycle as E2E.
   test:
@@ -156,7 +156,7 @@ tasks:
       mergeArgs: replace
       mergeDeps: replace
       mergeOutputs: replace
-      envFile: [/.env.dev, /.dev-environment/.env.e2e]
+      envFile: [/.dev-environment/.env.e2e]
   build-release:
     extends: ios-build-base
     args:
