@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.50.0](https://github.com/oisin-ee/dogsled/compare/v0.49.0...v0.50.0) (2026-12-08)
+
+
+### Features
+
+* **web:** pair a device instead of signing in ([#653](https://github.com/oisin-ee/dogsled/issues/653)) ([094f014](https://github.com/oisin-ee/dogsled/commit/094f014ac66c462a0dd4966e570b63efa47752b2))
+
+
+### Bug Fixes
+
+* **leads:** deliver draft images to the selected host before launch ([#659](https://github.com/oisin-ee/dogsled/issues/659)) ([ef95aa9](https://github.com/oisin-ee/dogsled/commit/ef95aa9f33ef5cbb80735f053967ed8f2da73161))
+
 ## [0.49.0](https://github.com/oisin-ee/dogsled/compare/v0.48.0...v0.49.0) (2026-12-07)
 
 
