@@ -483,13 +483,16 @@ textarea {
   height: auto;
   padding: 7px 8px;
 }
+/* The name keeps at least 12 characters; a long team strip wraps to its own lines. */
 .console-provider .console-shell .console-agents [data-lead-row] .agent-title {
+  min-width: min(100%, 12ch);
   font-weight: 500;
 }
 .console-provider .console-shell .agent-label {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px 6px;
   min-width: 0;
 }
 .console-provider .console-shell .auto-badge {
@@ -1983,9 +1986,11 @@ dogsled-read-edge { display: block; height: 1px; }
 /* Team pips: green dot running, yellow square needs you, indigo ring done, grey ring idle. */
 .console-provider .console-shell .team-pips {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  flex: none;
+  flex: 0 1 auto;
   gap: 3px;
+  min-width: 0;
 }
 .console-provider .console-shell .team-pip {
   flex: none;
