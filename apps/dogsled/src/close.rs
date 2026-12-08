@@ -434,12 +434,24 @@ fn capture_expected(
     shell: &dyn crate::shell::Shell,
     ledger: &Ledger,
     pane: &str,
+    request: Option<&crate::preservation::CloseRequest>,
     existing: Option<&crate::preservation::Operation>,
 ) -> Result<CapturedClose> {
     let (panes, terminals) = crate::cleanup::pane_snapshot(shell)?;
     let owners = local_owners(ledger, pane)?;
     let target = panes.iter().find(|p| p.pane_id == pane);
-    let saved = crate::launch::checkout_for_pane(ledger, pane)?;
+    let terminal = terminals.get(pane).map(String::as_str);
+    let requested = request.map(|request| request.item.as_str());
+    for id in owners
+        .iter()
+        .map(|owner| owner.id.as_str())
+        .chain(requested)
+    {
+        if !crate::launch::item_owns_pane(ledger, id, pane, terminal)? {
+            return Err(refuse("pane terminal does not match the saved item owner"));
+        }
+    }
+    let saved = crate::launch::checkout_for_pane(ledger, pane, terminal)?;
     let cwd = target
         .and_then(|p| p.cwd.as_deref())
         .or_else(|| saved.as_ref().map(|tree| tree.path.as_str()));
@@ -519,7 +531,7 @@ fn with_expected<T>(
         saved,
         observation,
         planned,
-    } = capture_expected(shell, ledger, pane, existing)?;
+    } = capture_expected(shell, ledger, pane, request, existing)?;
     let pane_absent = panes.iter().all(|target| target.pane_id != pane);
     let (live, directory) = match &observation {
         Some(worktree::CloseObservation::Live { tree, pin }) => (Some(tree), pin.as_ref()),
@@ -727,7 +739,7 @@ fn remove_without_pane(
     } = close;
     validate_absent_target(shell, ledger, pane, caller, &planned, None, owners)?;
     crate::launch::validate_checkout_owner(ledger, pane, None, None)?;
-    let saved = crate::launch::checkout_for_pane(ledger, pane)?
+    let saved = crate::launch::checkout_for_pane(ledger, pane, None)?
         .ok_or_else(|| refuse("saved checkout disappeared"))?;
     if close_expectation(Some(&saved), Some(live)).as_ref() != Some(&planned) {
         return Err(refuse("worktree identity changed"));
@@ -1428,7 +1440,7 @@ fn begin_preservation(
             pane: pane.into(),
             terminal: terminals.get(pane).cloned(),
             request: request.cloned(),
-            launch: crate::launch::identity(ledger, pane)?,
+            launch: crate::launch::identity(ledger, pane, terminal)?,
             owners,
             tree: observed,
             mode,

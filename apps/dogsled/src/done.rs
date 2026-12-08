@@ -228,14 +228,24 @@ fn waiting(agent: &Agent) -> bool {
     matches!(agent.state.as_str(), "idle" | "done")
 }
 
-pub(crate) fn identity(ledger: &Ledger, pane: &str) -> Result<Option<String>> {
-    if let Some(id) = crate::launch::identity(ledger, pane)? {
+pub(crate) fn identity(
+    ledger: &Ledger,
+    pane: &str,
+    terminal: Option<&str>,
+) -> Result<Option<String>> {
+    if let Some(id) = crate::launch::identity(ledger, pane, terminal)? {
         return Ok(Some(id));
     }
-    Ok(crate::items::list(ledger)?
-        .into_iter()
-        .find(|i| i.pane == pane && i.host == crate::hosts::LOCAL && i.closed_ms.is_none())
-        .map(|i| i.id))
+    for item in crate::items::list(ledger)? {
+        if item.pane == pane
+            && item.host == crate::hosts::LOCAL
+            && item.closed_ms.is_none()
+            && crate::launch::item_owns_pane(ledger, &item.id, pane, terminal)?
+        {
+            return Ok(Some(item.id));
+        }
+    }
+    Ok(None)
 }
 
 pub(crate) fn key(mark: &Mark) -> String {
@@ -382,7 +392,11 @@ pub fn observe(ledger: &Ledger, agents: &mut [Agent]) -> Result<()> {
                 // launch evidence the unit return needs.
                 if closable && mark.reply.is_some() {
                     if !ready {
-                        ready = crate::launch::handoff_ready(ledger, &agent.pane)?;
+                        ready = crate::launch::handoff_ready(
+                            ledger,
+                            &agent.pane,
+                            agent.terminal_id.as_deref(),
+                        )?;
                     }
                     recorded |= ready;
                 }
@@ -467,7 +481,7 @@ fn mark_with(
             "{pane}: Herdr reports no agent session; cannot record a durable done"
         ))
     })?;
-    let item = identity(ledger, pane)?;
+    let item = identity(ledger, pane, agent.terminal_id.as_deref())?;
     let (branch, detached) = match preflight(shell, &agent)? {
         Preflight::None => (None, false),
         Preflight::Detached => (None, true),
@@ -537,7 +551,7 @@ pub fn signal(
         return Err(crate::leads::refuse_signal(pane, kind.as_str()));
     }
     let turn = working_turn(&agent, kind.as_str())?;
-    let item = identity(ledger, pane)?;
+    let item = identity(ledger, pane, agent.terminal_id.as_deref())?;
     marks_transaction(ledger, |tx| {
         record_signal(tx, ledger, &agent, &turn, item, kind, text, now)
     })
@@ -684,7 +698,11 @@ fn ask(
         session: working.1.clone(),
         cwd: agent.cwd.clone().unwrap_or_default(),
     })?;
-    let item = if lead { None } else { identity(ledger, pane)? };
+    let item = if lead {
+        None
+    } else {
+        identity(ledger, pane, agent.terminal_id.as_deref())?
+    };
     ledger.with_lock(crate::autonomy::REQUEST_LOCK, || {
         if crate::autonomy::cause_of(ledger, pane)?.is_some() {
             return Err(Error::Invalid(format!(
@@ -1501,7 +1519,7 @@ fn removed_handoff(
     }
     let proven = mark.sealed.is_some()
         && mark.reply.as_ref().is_some_and(|reply| reply.done)
-        && crate::launch::checkout_for_pane(ledger, &mark.pane)?.is_some();
+        && crate::launch::checkout_for_pane(ledger, &mark.pane, terminal)?.is_some();
     if !proven {
         warnings.add(
             &mark.pane,
@@ -1555,9 +1573,10 @@ fn final_reply(
     ledger: &Ledger,
     shell: &dyn crate::shell::Shell,
     mark: &Mark,
+    terminal: Option<&str>,
 ) -> Result<Option<crate::sweep::Final>> {
-    if let Some(text) =
-        crate::launch::handoff_reply(ledger, &mark.pane)?.or_else(|| mark.end_turn_message.clone())
+    if let Some(text) = crate::launch::handoff_reply(ledger, &mark.pane, terminal)?
+        .or_else(|| mark.end_turn_message.clone())
     {
         return Ok(Some(crate::sweep::Final {
             seq: mark.sealed.unwrap_or(0),
@@ -1610,11 +1629,12 @@ fn handoff_locked(
         {
             continue;
         }
-        if !crate::launch::handoff_ready(ledger, &mark.pane)? {
+        let terminal = agent.and_then(|agent| agent.terminal_id.as_deref());
+        if !crate::launch::handoff_ready(ledger, &mark.pane, terminal)? {
             continue;
         }
         if mark.reply.is_none() {
-            let Some(reply) = final_reply(ledger, shell, &mark)? else {
+            let Some(reply) = final_reply(ledger, shell, &mark, terminal)? else {
                 continue;
             };
             mark.reply = Some(crate::items::Reply {

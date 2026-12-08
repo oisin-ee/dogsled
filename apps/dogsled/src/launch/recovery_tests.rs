@@ -1,4 +1,5 @@
 use super::*;
+use crate::launch::checkout_for_pane;
 use crate::shell::Output;
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -12,24 +13,28 @@ struct LockedShell {
 impl Shell for LockedShell {
     fn run(&self, program: &str, args: &[String]) -> Result<Output> {
         assert_eq!(program, "herdr");
-        let receipt = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(self.ledger.child("launches").dir.join("own.lock"))?;
-        assert!(matches!(
-            receipt.try_lock(),
-            Err(std::fs::TryLockError::WouldBlock)
-        ));
-        let panes = self.ledger.child("launch-panes");
-        let file = std::fs::read_dir(&panes.dir)?.next().unwrap()?.path();
-        let pane = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(file)?;
-        assert!(matches!(
-            pane.try_lock(),
-            Err(std::fs::TryLockError::WouldBlock)
-        ));
+        // Candidate selection samples the terminal before taking the locks. The
+        // foreground checks and the close itself must still hold both locks.
+        if args != ["pane", "list"] {
+            let receipt = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(self.ledger.child("launches").dir.join("own.lock"))?;
+            assert!(matches!(
+                receipt.try_lock(),
+                Err(std::fs::TryLockError::WouldBlock)
+            ));
+            let panes = self.ledger.child("launch-panes");
+            let file = std::fs::read_dir(&panes.dir)?.next().unwrap()?.path();
+            let pane = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(file)?;
+            assert!(matches!(
+                pane.try_lock(),
+                Err(std::fs::TryLockError::WouldBlock)
+            ));
+        }
         let value = match args
             .iter()
             .map(String::as_str)
@@ -70,7 +75,7 @@ fn fixture() -> Ledger {
 }
 
 #[test]
-fn receipt_and_pane_locks_span_every_verification_and_native_close() {
+fn receipt_and_pane_locks_span_foreground_verification_and_native_close() {
     let ledger = fixture();
     let shell = LockedShell {
         ledger: ledger.clone(),
@@ -202,7 +207,7 @@ fn assert_pane_state(ledger: &Ledger, expected: PaneLaunch) {
 }
 
 #[test]
-fn changed_terminals_release_non_started_records_but_matching_and_started_records_stay() {
+fn changed_terminals_release_launch_records_even_if_started() {
     for state in ["refused", "unconfirmed", "confirmed", "started"] {
         for changed in [false, true] {
             let ledger = fixture();
@@ -235,10 +240,10 @@ fn changed_terminals_release_non_started_records_but_matching_and_started_record
                 .unwrap()
                 .unwrap();
             let receipt = crate::launch_store::receipt(&ledger, "own").unwrap();
-            let expected = if state == "started" {
-                PaneLaunch::Started
-            } else if changed {
+            let expected = if changed {
                 PaneLaunch::Unrecorded
+            } else if state == "started" {
+                PaneLaunch::Started
             } else if state == "confirmed" {
                 PaneLaunch::Unresolved
             } else {
@@ -262,18 +267,17 @@ fn changed_terminals_release_non_started_records_but_matching_and_started_record
 
 #[test]
 fn obsolete_records_do_not_compete_but_multiple_remaining_owners_still_hold() {
-    for matching in [0, 1, 2] {
+    for matching in [1, 2] {
         for started in [false, true] {
             let ledger = fixture();
             let mut progress = crate::launch_store::progress(&ledger, "own")
                 .unwrap()
                 .unwrap();
             progress.terminal = Some("term_obsolete".into());
-            crate::launch_store::put_progress_value(&ledger, "own", &progress).unwrap();
             if started {
                 crate::launch_store::put_receipt(
                     &ledger,
-                    "own",
+                    "obsolete",
                     &Receipt::Started(json!({"pane":"w2:p2"})),
                 )
                 .unwrap();
@@ -281,23 +285,74 @@ fn obsolete_records_do_not_compete_but_multiple_remaining_owners_still_hold() {
             progress.request.id = "obsolete".into();
             crate::launch_store::put_progress_value(&ledger, "obsolete", &progress).unwrap();
             for index in 0..matching {
-                let id = format!("matching-{index}");
+                let id = if index == 0 {
+                    "own".into()
+                } else {
+                    format!("matching-{index}")
+                };
                 progress.request.id = id.clone();
                 progress.terminal = Some("term_shell".into());
                 crate::launch_store::put_progress_value(&ledger, &id, &progress).unwrap();
             }
-            let expected = match (matching, started) {
-                (0, false) => PaneLaunch::Unrecorded,
-                (0, true) => PaneLaunch::Started,
-                (1, false) => PaneLaunch::Final,
+            let expected = match matching {
+                1 => PaneLaunch::Final,
                 _ => PaneLaunch::Unresolved,
             };
             assert_pane_state(&ledger, expected);
-            // Filtering classification never weakens recovery's locked competing-record check.
-            assert!(close_unfinished(&ledger, &CurrentShell, "w2:p2").is_err());
+            let shell = LockedShell {
+                ledger: ledger.clone(),
+                closed: AtomicUsize::new(0),
+            };
+            let pane = "w2:p2";
+            match matching {
+                1 => assert!(close_unfinished(&ledger, &shell, pane).unwrap()),
+                _ => assert!(close_unfinished(&ledger, &shell, pane).is_err()),
+            }
+            assert_eq!(
+                shell.closed.load(Ordering::SeqCst),
+                usize::from(matching == 1)
+            );
             std::fs::remove_dir_all(ledger.dir).unwrap();
         }
     }
+}
+
+#[test]
+fn checkout_for_reused_pane_selects_current_terminal() {
+    let ledger = fixture();
+    let pane = "w2:p2";
+    let mut progress = crate::launch_store::progress(&ledger, "own")
+        .unwrap()
+        .unwrap();
+    let current = crate::cleanup::Tree {
+        repo: "/repo".into(),
+        path: "/checkout".into(),
+        branch: "current".into(),
+        head: "current-head".into(),
+        identity: None,
+    };
+    progress.result = json!({"checkout": current});
+    crate::launch_store::put_progress(&ledger, "own", &progress).unwrap();
+    progress.request.id = "previous".into();
+    progress.request.cwd = "/previous".into();
+    progress.terminal = Some("term_previous".into());
+    progress.confirmed = true;
+    progress.closed_ms = Some(2);
+    progress.result = json!({"checkout": crate::cleanup::Tree {
+        path: "/previous".into(),
+        branch: "previous".into(),
+        ..current.clone()
+    }});
+    crate::launch_store::put_progress(&ledger, "previous", &progress).unwrap();
+    crate::launch_store::put_receipt(&ledger, "previous", &Receipt::Started(progress.result))
+        .unwrap();
+
+    assert_eq!(
+        checkout_for_pane(&ledger, pane, Some("term_shell")).unwrap(),
+        Some(current)
+    );
+    assert!(checkout_for_pane(&ledger, pane, None).is_err());
+    std::fs::remove_dir_all(ledger.dir).unwrap();
 }
 
 #[test]

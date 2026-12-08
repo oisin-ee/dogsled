@@ -478,7 +478,15 @@ pub(crate) fn close_target(
         Some(item)
     } else {
         named_child(&records, target, host_id.as_deref(), caller.pane.as_deref())
+    }
+    .cloned();
+    let records = if named.is_none() && host_id.as_deref().is_none_or(|h| h == crate::hosts::LOCAL)
+    {
+        close_pane_items(fleet, records, pane)?
+    } else {
+        records
     };
+    let named = named.as_ref();
     let saved = match named {
         Some(item) => item.closed_ms.is_some().then_some(item),
         None => caller.pane.as_deref().and_then(|owner| {
@@ -504,7 +512,8 @@ pub(crate) fn close_target(
         records
             .iter()
             .rev()
-            .find(|item| item.host == host.id && item.pane == pane)
+            .filter(|item| item.host == host.id && item.pane == pane)
+            .min_by_key(|item| item.closed_ms.is_some())
     };
     let owned_child = item.is_some_and(|item| {
         item.kind == "agent"
@@ -1189,6 +1198,29 @@ fn named_child<'a>(
             .filter(|item| item.name.as_deref() == Some(target))
             .min_by_key(|item| (item.closed_ms.is_some(), std::cmp::Reverse(item.created_ms)))
     })
+}
+
+/// For a bare pane address, do not replay or route through an earlier local terminal.
+/// A request ID, unlike a bare pane address, still addresses its own saved result.
+fn close_pane_items(fleet: &Fleet, items: Vec<Item>, pane: &str) -> Result<Vec<Item>> {
+    if !items
+        .iter()
+        .any(|item| item.host == crate::hosts::LOCAL && item.pane == pane)
+        || !crate::launch::launched(fleet.ledger, pane)?
+    {
+        return Ok(items);
+    }
+    let current = crate::launch::terminal(fleet.shell, pane).ok();
+    let mut matching = Vec::new();
+    for item in items {
+        if item.host != crate::hosts::LOCAL
+            || item.pane != pane
+            || crate::launch::item_owns_pane(fleet.ledger, &item.id, pane, current.as_deref())?
+        {
+            matching.push(item);
+        }
+    }
+    Ok(matching)
 }
 
 /// Pane IDs repeat across hosts, so more than one matching host is ambiguous.

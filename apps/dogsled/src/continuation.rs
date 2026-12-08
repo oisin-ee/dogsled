@@ -55,7 +55,7 @@ pub fn legacy(
         .terminal_id
         .clone()
         .ok_or_else(|| Error::Invalid(format!("Herdr reports no terminal id for {target}")))?;
-    let id = crate::launch::identity(ledger, target)?.ok_or_else(|| {
+    let id = crate::launch::identity(ledger, target, Some(&terminal))?.ok_or_else(|| {
         Error::Invalid(format!(
             "{target} has no launch record on this host; nothing was sent"
         ))
