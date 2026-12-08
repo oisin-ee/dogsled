@@ -44,35 +44,31 @@ tasks:
   # The momokaya template's format check, limited to the template's files. It uses
   # the template's Ultracite style from the root oxfmt.config.ts.
   format-template:
-    command: oxfmt --check apps/api apps/web apps/ios apps/android brand compose crates/dogsled-core crates/dogsled-contract scripts/generate-dev-keys.ts dev-stack.config.ts process-compose.yaml docker-compose.yml portless.json oxfmt.config.ts oxlint.config.ts .jscpd.json sgconfig.yml .ast-grep AGENTS.md docs/adr
+    command: oxfmt --check apps/web apps/ios apps/android brand crates/dogsled-core crates/dogsled-contract scripts/generate-dev-keys.ts dev-stack.config.ts process-compose.yaml portless.json oxfmt.config.ts oxlint.config.ts .jscpd.json sgconfig.yml AGENTS.md docs/adr
     toolchain: javascript
     deps: [install]
     inputs:
-      - "apps/api/**/*"
       - "apps/web/**/*"
       - "apps/ios/**/*"
       - "apps/android/**/*"
       - "brand/**/*"
       - "!brand/generated/**/*"
       - "!brand/node_modules/**/*"
-      - "compose/**/*"
       - "crates/dogsled-core/**/*"
       - "crates/dogsled-contract/**/*"
       - "scripts/generate-dev-keys.ts"
       - "dev-stack.config.ts"
       - "process-compose.yaml"
-      - "docker-compose.yml"
       - "portless.json"
       - "oxfmt.config.ts"
       - "oxlint.config.ts"
       - ".jscpd.json"
       - "sgconfig.yml"
-      - ".ast-grep/**/*"
       - "AGENTS.md"
       - "docs/adr/**/*"
     tags: [precommit]
   fix-template:
-    command: oxfmt apps/api apps/web apps/ios apps/android brand compose crates/dogsled-core crates/dogsled-contract scripts/generate-dev-keys.ts dev-stack.config.ts process-compose.yaml docker-compose.yml portless.json oxfmt.config.ts oxlint.config.ts .jscpd.json sgconfig.yml .ast-grep AGENTS.md docs/adr
+    command: oxfmt apps/web apps/ios apps/android brand crates/dogsled-core crates/dogsled-contract scripts/generate-dev-keys.ts dev-stack.config.ts process-compose.yaml portless.json oxfmt.config.ts oxlint.config.ts .jscpd.json sgconfig.yml AGENTS.md docs/adr
     toolchain: javascript
     deps: [install]
     options:
@@ -227,18 +223,6 @@ tasks:
     deps: [install]
     inputs: ["apps/ios/Sources/**/*.swift", .jscpd.json, package.json]
     tags: [precommit]
-  dev-build:
-    deps:
-      # The development stack runs the API binary.
-      - api:build
-  # Optional ordinary artifact warming. Bootstrap never depends on this task.
-  warm:
-    deps:
-      # The development stack runs the API binary.
-      - api:build
-    options:
-      cache: false
-      runInCI: false
   # The Android builds read ANDROID_API_URL from this file, so CI writes it
   # too. No utility preset: it makes a task interactive, and Moon skips
   # interactive tasks in CI.
@@ -259,19 +243,19 @@ tasks:
       - dev-keys
     preset: utility
   # The web app reads the brand tokens. The native dev tasks also build them
-  # through their own dependencies. scripts/dev-dogsled.sh runs `dev-stack up`
+  # through their own dependencies. scripts/dev-dogsled.sh runs process-compose
   # without the caller's Herdr identity and SSH agent.
   dev:
     command: bash scripts/dev-dogsled.sh up
-    deps: [brand:tokens]
+    deps: [env, brand:tokens]
     preset: server
   dev-android:
     command: bash scripts/dev-dogsled.sh up android
-    deps: [brand:tokens]
+    deps: [env, brand:tokens]
     preset: server
   dev-ios:
     command: bash scripts/dev-dogsled.sh up ios
-    deps: [brand:tokens]
+    deps: [env, brand:tokens]
     preset: server
   # The checkout's dogsled binary for the stack's own publication
   # (process-compose.yaml), built after the shell bundle that it embeds.

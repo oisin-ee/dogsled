@@ -2,59 +2,8 @@ version: "0.5"
 is_strict: true
 log_level: info
 processes:
-  compose:
-    command: docker compose up --detach --wait db auth-db auth auth-gateway mailpit && echo compose-ready && exec docker compose wait db
-    ready_log_line: compose-ready
-    availability:
-      exit_on_end: true
-    # dev-stack up owns container cleanup, including failure of this process.
-    shutdown:
-      signal: 2
-      timeout_seconds: 60
-  # Aggregate Compose wait returns only after every selected service stops.
-  # Each required service has its own wait so one exit stops the whole stack.
-  auth-db-watch:
-    command: docker compose wait auth-db
-    depends_on:
-      compose:
-        condition: process_log_ready
-    availability:
-      exit_on_end: true
-  auth-watch:
-    command: docker compose wait auth
-    depends_on:
-      compose:
-        condition: process_log_ready
-    availability:
-      exit_on_end: true
-  auth-gateway-watch:
-    command: docker compose wait auth-gateway
-    depends_on:
-      compose:
-        condition: process_log_ready
-    availability:
-      exit_on_end: true
-  mailpit-watch:
-    command: docker compose wait mailpit
-    depends_on:
-      compose:
-        condition: process_log_ready
-    availability:
-      exit_on_end: true
-  build:
-    command: moon run api:build
-    watch:
-      cascade: true
-      paths:
-        - path: crates
-          include: ["*.rs"]
-        - path: apps/api/src
-        - path: apps/api/migration/src
-    shutdown:
-      signal: 2
-      timeout_seconds: 60
   # The stack's own Dogsled publication (scripts/dev-dogsled.sh): a private
-  # Herdr, then `dogsled serve`, then `dogsled web` with its gateway entrance.
+  # Herdr, then `dogsled serve`, then the loopback `dogsled web`.
   # Its ledger, policy, HOME and Herdr live in DOGSLED_DEV_SERVE; nothing of
   # the operator's Dogsled or Herdr is read or written. The binary embeds
   # the shell bundle, so it builds after web:build.
@@ -97,56 +46,23 @@ processes:
     depends_on:
       dogsled-observed:
         condition: process_completed_successfully
-    ready_log_line: dogsled web gateway on http://127.0.0.1:${DOGSLED_GATEWAY_PORT}
+    ready_log_line: dogsled web on http://127.0.0.1:${DOGSLED_DEV_WEB_PORT}
     availability:
       exit_on_end: true
-  # The token file, the gateway entrance and a published board.
+  # The loopback entrance must serve the published board.
   dogsled-ready:
     command: bash scripts/dev-dogsled.sh ready
     depends_on:
       dogsled-web:
         condition: process_log_ready
-  migrate:
-    command: ../../target/debug/api-cli db migrate && ../../target/debug/api-cli db seed
-    working_dir: apps/api
-    depends_on:
-      compose:
-        condition: process_log_ready
-      build:
-        condition: process_completed_successfully
-      # The API reads the portal token at start.
-      dogsled-ready:
-        condition: process_completed_successfully
-      auth-db-watch:
-        condition: process_started
-      auth-watch:
-        condition: process_started
-      auth-gateway-watch:
-        condition: process_started
-      mailpit-watch:
-        condition: process_started
-  api:
-    command: portless run --name ${API_NAME} --app-port ${DOGSLED_API_PORT} -- ../../target/debug/api-cli start
-    working_dir: apps/api
-    depends_on:
-      migrate:
-        condition: process_completed_successfully
-    readiness_probe:
-      http_get:
-        host: 127.0.0.1
-        scheme: http
-        port: ${DOGSLED_API_PORT}
-        path: /_readiness
-      period_seconds: 2
-      failure_threshold: 150
   ios:
     command: moon run ios:dev
     disabled: true
     availability:
       exit_on_end: true
     depends_on:
-      api:
-        condition: process_healthy
+      dogsled-ready:
+        condition: process_completed_successfully
     shutdown:
       signal: 2
       timeout_seconds: 60
@@ -156,8 +72,8 @@ processes:
     availability:
       exit_on_end: true
     depends_on:
-      api:
-        condition: process_healthy
+      dogsled-ready:
+        condition: process_completed_successfully
     shutdown:
       signal: 2
       timeout_seconds: 60
@@ -166,10 +82,6 @@ processes:
     command: portless run --name ${WEB_NAME} --app-port ${DOGSLED_WEB_PORT} -- moon run web:dev
     working_dir: apps/web
     depends_on:
-      api:
-        condition: process_healthy
+      dogsled-ready:
+        condition: process_completed_successfully
     is_dotenv_disabled: true
-    environment:
-      - WEB_API_URL=${E2E_API_URL}
-      - WEB_AUTH_URL=${SUPABASE_URL}
-      - WEB_SUPABASE_PUBLISHABLE_KEY=${SUPABASE_PUBLISHABLE_KEY}

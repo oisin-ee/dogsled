@@ -74,7 +74,6 @@ pub struct LeadLaunch {
 #[derive(Debug, Clone)]
 enum Entrance {
     Loopback,
-    Gateway,
     Direct(Arc<direct::Direct>),
 }
 
@@ -236,16 +235,11 @@ async fn run_until(
     stopping: impl std::future::Future<Output = ()> + Send + 'static,
     budget: crate::fd_budget::FdBudget,
 ) -> Result<()> {
+    if web.gateway_port.is_some() {
+        eprintln!("web.gateway_port is retired and ignored; remove it from the config");
+    }
     let (sender, receiver) = watch::channel(PortalState::default());
     let (listener, state) = listen(ledger, port, receiver).await?;
-    let gateway = match web.gateway_port {
-        Some(port) => Some(
-            tokio::net::TcpListener::bind(("127.0.0.1", port))
-                .await
-                .map_err(|error| Error::Invalid(format!("bind gateway port {port}: {error}")))?,
-        ),
-        None => None,
-    };
     let shell = leads.shell.clone();
     let state = state.with_leads(leads);
     let port = state.port;
@@ -254,30 +248,8 @@ async fn run_until(
         "dogsled web on http://127.0.0.1:{port} (token in {})",
         token::path(ledger).display()
     );
-    let direct = direct::listen(state.clone(), shell, web, budget.gateway);
-    let local = async move {
-        if let Some(gateway) = gateway {
-            let address = gateway.local_addr()?;
-            let mut gateway_state = state.clone();
-            gateway_state.port = address.port();
-            gateway_state.entrance = Entrance::Gateway;
-            let stop = state.stop.clone();
-            println!("dogsled web gateway on http://{address} (bearer token required)");
-            tokio::try_join!(
-                serve_capped(listener, state, stopping, "portal", budget.portal),
-                serve_capped(
-                    gateway,
-                    gateway_state,
-                    stop.cancelled_owned(),
-                    "gateway",
-                    budget.gateway
-                ),
-            )?;
-        } else {
-            serve_capped(listener, state, stopping, "portal", budget.portal).await?;
-        }
-        Ok::<_, Error>(())
-    };
+    let direct = direct::listen(state.clone(), shell, web, budget.direct);
+    let local = serve_capped(listener, state, stopping, "portal", budget.portal);
     tokio::try_join!(local, direct)?;
     Ok(())
 }
@@ -309,7 +281,7 @@ async fn serve_capped(
     }
     let stop = match &state.entrance {
         Entrance::Direct(direct) => direct.stop.clone(),
-        Entrance::Loopback | Entrance::Gateway => state.stop.clone(),
+        Entrance::Loopback => state.stop.clone(),
     };
     let _cancel = stop.clone().drop_guard();
     let stopping_token = stop.clone();
@@ -410,7 +382,6 @@ async fn guard(State(state): State<AppState>, request: Request, next: Next) -> R
                 .await
         }
         Entrance::Loopback => loopback_refusal(&state, &request),
-        Entrance::Gateway => guard::gateway(request.headers(), &state.token),
     };
     if let Some(response) = refusal {
         // Closing with unread request bytes can reset the connection and hide the refusal.

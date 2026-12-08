@@ -11,7 +11,7 @@ pub(crate) struct FdBudget {
     pub refusals: usize,
     pub producer: usize,
     pub portal: usize,
-    pub gateway: usize,
+    pub direct: usize,
 }
 
 impl FdBudget {
@@ -52,7 +52,7 @@ impl FdBudget {
             refusals,
             producer: share.min(128),
             portal: share.min(128),
-            gateway: share.min(128),
+            direct: share.min(128),
         }
     }
 }
@@ -81,7 +81,7 @@ mod tests {
         for soft in (0..4096).chain([rlim_t::MAX]) {
             let caps = FdBudget::for_limit(soft);
             let total =
-                caps.observation + caps.refusals + caps.producer + caps.portal + caps.gateway;
+                caps.observation + caps.refusals + caps.producer + caps.portal + caps.direct;
             assert!(
                 total
                     <= usize::try_from(soft)
@@ -93,7 +93,7 @@ mod tests {
                 assert!(caps.observation > 0);
                 assert!(caps.producer > 0);
                 assert!(caps.portal > 0);
-                assert!(caps.gateway > 0);
+                assert!(caps.direct > 0);
             }
         }
         let caps = FdBudget::for_limit(4096);
