@@ -9,14 +9,13 @@ struct NeedRow: View {
     let kind: String
     let host: String
     let age: String
-    let revision: UInt64
 
     var body: some View {
         VStack(alignment: .leading) {
             Text(lead).font(.headline)
             Text("\(kind) · \(age)").font(.subheadline)
             Text(title)
-            Text("\(host) · Revision \(revision)").font(.footnote).foregroundStyle(.secondary)
+            Text(host).font(.footnote).foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
     }

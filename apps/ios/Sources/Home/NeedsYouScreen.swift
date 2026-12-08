@@ -1,4 +1,3 @@
-import struct App.AgentKey
 import struct App.HomeList
 import enum App.LiveStatus
 import struct App.LiveView
@@ -22,7 +21,7 @@ struct NeedsYouScreen: View {
                         if !repo.rows.isEmpty {
                             Section(repo.label) {
                                 ForEach(repo.rows, id: \.key) { lead in
-                                    NavigationLink(value: lead.key) {
+                                    NavigationLink(value: HomeDestination.message(lead.key)) {
                                         VStack(alignment: .leading) {
                                             Text(lead.title).font(.headline)
                                             Text(lead.secondary).foregroundStyle(.secondary)
@@ -68,12 +67,8 @@ struct NeedsYouScreen: View {
             }
             ForEach(list.needs, id: \.owner) { card in
                 ForEach(card.items, id: \.itemKey) { item in
-                    let label = NeedRow(lead: card.title, title: item.title, kind: item.kind.label,
-                                        host: item.host, age: item.age, revision: item.revision)
-                    switch item.kind {
-                    case .question, .review: label
-                    case .blocked, .idle, .prompt:
-                        NavigationLink(value: AgentKey(host: item.host, pane: item.pane)) { label }
+                    NavigationLink(value: HomeDestination(item)) {
+                        NeedRow(lead: card.title, title: item.title, kind: item.kind.label, host: item.host, age: item.age)
                     }
                 }
             }
