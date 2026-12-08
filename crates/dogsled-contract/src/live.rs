@@ -10,7 +10,7 @@ use crate::inbox::InboxView;
 
 /// Replace the selected-agent subscription. The browser assigns a fresh ID even when
 /// returning to the same address, so already-sent frames cannot reach the new view.
-/// `Authenticate` carries a credential for the gateway; `dogsled web` never accepts it.
+/// `Authenticate` must be the first frame on the direct listener. Loopback does not accept it.
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ClientFrame {
@@ -137,7 +137,7 @@ pub fn diff(base: &[Turn], next: &[Turn]) -> Option<(usize, usize)> {
     Some((drop_front, keep))
 }
 
-/// Close code of the gateway for a socket whose token is missing, invalid or expired.
+/// A credentialed listener refused or revoked the socket's credential.
 pub const CLOSE_UNAUTHENTICATED: u16 = 4401;
-/// Close code of the gateway for a verified identity that is not an owner.
+/// The listener does not allow this identity to open the portal.
 pub const CLOSE_FORBIDDEN: u16 = 4403;

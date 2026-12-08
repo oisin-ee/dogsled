@@ -1,6 +1,12 @@
 # Fleet efficiency: Dogsled's own overhead, admission, disk, and worktrees
 
-**Plan, revision 5 · 7 December 2026.** Revision 5 records the 0.48.0 release and the host checks, and lifts the hold on P2.
+**Plan, revision 8 · 7 December 2026.** Revision 8 records release 0.49.0 with the job-end notice and the lane scheduler, the first measurements on the hosts, two test defects, and the disk state that blocked work during the release.
+
+**Revision 7.** Revision 7 parks the work on a smaller publication after two design checks, and puts the service loop delay and job-end notices next.
+
+**Revision 6.** Revision 6 records two merges after the release, withdraws P2-A1b and P2-A2, and puts P2-B to P2-D on hold while a simpler P5 is evaluated.
+
+**Revision 5.** Revision 5 records the 0.48.0 release and the host checks, and lifts the hold on P2.
 
 **Revision 4.** Revision 4 records P1 as merged, adds the P2 design, and holds P2 until a release has run on the hosts.
 
@@ -142,12 +148,40 @@ The architect split P2 into five units that own different files and land in orde
 | P2-D | Branch interest, branch result import, and lead receipts use a mark decision bound to the same observation | A mark that appears between the interest and the result stops the import |
 | P2-E | Hold derivation leaves the host sample path | With a slow or failed hold read, the host sample advances and the hold time does not; an older prune cannot read the stale list as fresh |
 
-Rules for every P2 unit: read another host outside the item, custody, watchdog, admission, and Git locks, and read the local subject again before a write; limit the work of one pass to outstanding subjects; a failed host does not stop the others. No unit removes a row from the publication. P2-A is three units that land in order: P2-A1a, exact mark and owner-close checks in the host store ([brief](briefs/p2-a1a-exact-marks.md), dispatched); P2-A1b, a typed key and an exact check for each resource hold ([draft](briefs/p2-a1b-exact-holds.md)); and P2-A2, the route and the prune change ([draft](briefs/p2-a2-exact-prune.md)).
+Rules for every P2 unit: read another host outside the item, custody, watchdog, admission, and Git locks, and read the local subject again before a write; limit the work of one pass to outstanding subjects; a failed host does not stop the others. No unit removes a row from the publication. P2-A1a, exact mark and owner-close checks in the host store, is merged as `3e8c9a3b` (#649): 119 unit and 128 CLI tests passed on a tree equal to `main`. Its brief was corrected after the writer replied `blocked`: the lookup of a mark by item ranges over the host's own marks through the identity index, with no new index (decision `r-1796644800479-98864-70`); the [brief](briefs/p2-a1a-exact-marks.md) keeps the first wording. The admission fix for closed items is merged as `b93c31c1` (#648): 43 unit and 243 CLI tests passed. Neither is released.
+
+**P2-A1b and P2-A2 are withdrawn** (decision `r-1796649608831-98864-83`). An architect listed all 37 hold codes at `3e8c9a3b` (request `r-1796646595125-70283-0`). An exact, bounded check for each needs three access paths that do not exist (a checkout by path across jobs, launches, and registered trees; a retained branch by repository and name; a settlement decision for one request), an additive store revision with backfill, and four writer units. The lead then read `prune` (`apps/dogsled/src/commands.rs`, lines 39 to 99 at `434041ca`): it deletes nothing; it retries the lifecycle owners, derives the complete hold list on the holding host, and reports for each claim, whose text names the claim and its request. The hazard in the inventory exists only if the hold list gets shorter. Holds are current claims, about 1 MB of the publication, so P5 keeps the list complete, and P2-E carries the guard that prune never reads a stale list as fresh. The drafts [p2-a1b](briefs/p2-a1b-exact-holds.md) and [p2-a2](briefs/p2-a2-exact-prune.md) stay as a record and are not dispatched.
+
+**P2-B, P2-C, and P2-D are withdrawn**, and the work on a smaller publication is **designed and not started** (decision `r-1796653551468-98864-87`). Two architects checked a simpler route. Their reports are saved as written:
+
+- [reports/settlement-filter.md](reports/settlement-filter.md): a filter where each host stops publishing a row once its own records show it is settled. With its guards it would keep 1,663 of 7,554 job, mark, ticket, and item rows on the three hosts. It is unsafe for handoff marks: handoff import, branch interest, branch import, branch retirement, and the branch-removed receipt can each be misled by a missing mark.
+- [reports/thinner-publication-design.md](reports/thinner-publication-design.md): a check of the lead's design (keep marks and holds complete; drop certified jobs after 48 hours; thin items and tickets; derive holds on their own schedule). Three claims were tested.
+
+| Claim | Verdict | Why |
+|---|---|---|
+| A. No deciding consumer reads published items or tickets | Holds | The 14 decisions read the local store. But the projection calls the hold assembly a second time for the fleet view, so thinning before projection can bring back a peer's retained-branch hold or hide an owner hold. |
+| B. A certified job older than 48 hours is never needed | **Fails** | With a clock difference the origin's watchdog still owes the job a scan and finds no row. A third host that resolves a job ID searches other hosts' published jobs last and would report the result as unavailable. |
+| C. Holds derived on their own schedule change no decision | **Fails** | The sweep treats the absence of `owner_close_pending` as permission to settle a stopped orphan. Remote prune prints `ownership released` when the resource string is absent. `host snapshot` prints gaps to stderr and exits 0 with the last value, and an old decoder reads a missing `holds` field as an empty list. |
+
+A safe version needs seven units over about 60 files, in the order given in that report: current hold evidence for decisions; job end and location without a bulk row; owner-scoped history pages; CLI history and a strict `host snapshot`; board watch and the Pi Completed jobs list; portal team history; and the producer cutover with the 10,000-row proof. The benefit in bytes and CPU is not measured; only the row counts are. The lead does not start it without the owner, because it changes how the sweep, prune, and the watchdog decide.
+
+Three of the four lookups merged in #649 (`mark_with_session_on_pane`, `native_done_mark`, `pending_owner_close`) were built for the withdrawn units and have no caller. They stay until the owner decides on the seven units, because the first two of them may use these lookups.
 
 ### Not decided here
 
 - Whether `status --json` keeps its full shape through an explicit read or gets a new version. The lead decides in the P3 brief from the callers that parse it.
 - How long a host keeps answering exact reads for an origin that never returns. Today's 30-day retention stays.
+
+## Next: two measured problems
+
+1. **The service loop delay.** On netcup at 0.48.0 the admission worker ran 17.4 s inside a 36.3 s gap ([reports/netcup-admission-pass.md](reports/netcup-admission-pass.md)). About 19 s is outside the worker: a lane starts only after the loop publishes, and its result is recorded only after the loop publishes again. `reconcile_finished` is fixed on `main` (#648). Still open inside the worker: `settle_failed_jobs` runs twice (4.0 s), and seven stuck releases make SSH calls on each pass (3.8 s).
+2. **Job-end notices.** A caller of `dogsled run` learns that its job ended only from a check-in that arrives minutes late and carries no exit status. Agents work around it: 46 hours of shell `sleep` in the baseline week, and in this plan's own work the lead added a `dogsled send` to every job script. The owner of a job gets one message when it ends, with the exit status and the last lines of output.
+
+Each gets a read-only design with pinned briefs before a writer starts.
+
+**The loop delay is dispatched** as one unit ([brief](briefs/service-lane-scheduler.md)). On netcup a lane waited 9.65 s to start and 9.29 s to have its result recorded, around a 17.38 s admission pass; a second sample gave 12.28 s and 10.85 s around 26.51 s ([report](reports/service-loop-delay.md)). The same thread starts lanes, records results, and runs the publication, and it spent 121.6 of 127.7 s inside refresh steps: 73.6 s in local collection (36.9 s of that assembling holds), 22.5 s replacing the frame, and 19.0 s composing fleet views. In continuous mode a scheduler now owns the lanes; `serve --once` keeps the present loop. Those refresh numbers are the first wall-time measure of what a cheaper publication would save, and they are the case for the parked design. Not yet answered: why `settle_failed_jobs` runs twice, and which seven releases are stuck.
+
+**Job-end notices are dispatched** as one unit in the watchdog ([brief](briefs/job-end-notice.md)). The architect measured 33 local jobs at 0.48.0: a median of 10.4 s from the saved end to the watchdog event, then 94.0 s to the check-in, because the send waits for a one-minute scan and for the owner's turn to end ([report](reports/job-end-notice.md)). The unit removes those two waits for a job end and adds the exit status and the last output lines. It adds no table and no command. The first brief sent the notice with `inbox::notify`, which applies no session check; the writer refused. The unit now adds one guarded send in `inbox.rs` that rechecks the item and its custodian and records no failure hold when the holder is gone (decision `r-1796655116038-98864-93`). A faster wake from the job wrapper is designed in the report and waits for a measurement on hosts.
 
 ## Results on 0.48.0
 
@@ -165,8 +199,39 @@ The lead ran the release on 7 December 2026 (decisions `r-1796638638111-98864-47
 
 Two results need follow-up work:
 
-- **Netcup admission.** Measured later on 7 December by lock-file events (architect request `r-1796643409218-45306-0`): the worker ran 17.4 s inside a 36.3 s gap between recorded completions. `reconcile_finished` took 1,304 request locks in 5.1 s and changed nothing; the two sweeps of 80 failed jobs took 4.0 s; cancellation repair took 3.8 s, nearly all of it seven unresolved releases that call other hosts. About 19 s of the gap is outside the worker: the service loop publishes before it starts the lanes and records their results after. The lead's first guess, that cancellation repair scanned the queue, was wrong: 242 records took 0.03 s. A writer unit narrows `reconcile_finished` to the items that can still change (decision `r-1796644257351-98864-67`). The 19 s is the publication cost, which P5 removes.
+- **Netcup admission.** Measured later on 7 December by lock-file events (architect request `r-1796643409218-45306-0`): the worker ran 17.4 s inside a 36.3 s gap between recorded completions. `reconcile_finished` took 1,304 request locks in 5.1 s and changed nothing; the two sweeps of 80 failed jobs took 4.0 s; cancellation repair took 3.8 s, nearly all of it seven unresolved releases that call other hosts. About 19 s of the gap is outside the worker: the service loop publishes before it starts the lanes and records their results after. The lead's first guess, that cancellation repair scanned the queue, was wrong: 242 records took 0.03 s. A writer unit narrows `reconcile_finished` to the items that can still change (decision `r-1796644257351-98864-67`). The lead first wrote here that the 19 s is the publication cost and that P5 removes it. That was not supported: the 19 s is a lane waiting on the thread that also publishes, and the fix is to schedule lanes apart from the publication (see "Next: two measured problems").
 - **Landed build output.** The lead's estimate of about 40 GiB was wrong: it counted tagged output and did not check whether anything used the checkouts. On netcup every tagged cache in a landed worktree is refused because something still sits in it: two idle shells in Herdr panes, 3 days old, and one dev-stack `node` process, 2 days old. The other 15 of 21 `target` directories have no tag. The 24-hour rule is live and reclaims nothing until those panes and processes end.
+
+## Results on 0.49.0
+
+The lead ran the release on 7 December 2026. CI run 47871648910 passed on `b9dd7220`. The release PR #646 merged as `ca12bb2b`; gate run 47876655181 and release run 47876727403 passed. `v0.49.0` was published at 17:49:52 UTC with 9 assets. By 17:59 UTC the three hosts ran 0.49.0 with a restarted `serve`.
+
+It carries four changes of this plan: #648 (admission locks only actionable closed items), #649 (four exact lookups in the host store; three have no caller), #657 (job-end notice), and #658 (lane scheduler).
+
+| Check | Before (0.48.0) | On 0.49.0 | Verdict |
+|---|---|---|---|
+| A remote job's end reaches its owner | Median 327 s from end to delivery (8 jobs); the note said `closed` | 7.7 s to the inbox record and 1.8 s more to delivery (one job); 13.5 s and 13.2 s to the record (two jobs) | Works. Three samples; each time includes the clock difference between two hosts |
+| The notice text | No exit status, request ID, or output | `Job <id> (sh) on netcup ended: exit 7 after 1s.`, the last five of six lines marked as untrusted, and the `dogsled read` command | Works on netcup and momokaya-2 |
+| A local job's end | Median 117 s from end to acknowledgement (33 jobs); 10.4 s of that to the watchdog event | 7.5 s from the saved end to the inbox record, on one clock (one job on the Mac, 8 December 08:31 UTC). Delivery followed 14.2 s later, when the owner's running tool call returned | Works. One sample |
+| Netcup admission, gap between recorded completions | 36.3 s and 49.6 s (two passes) | Median 17.5 s, 10.9 to 26.6 s (14 completions in 240 s) | Better. The load was lower in this sample (13 to 21, against 45 in the afternoon) |
+| Other lanes on netcup | Not measured | Watchdog 10.4 s, inbox 10.2 s, children 11.0 s, handoff 12.0 s, quota 10.0 s median; retention 83.2 s | The interval is 10 s. Retention runs about 80 s for one pass |
+
+The first notice arrived while both services were restarting. The job's own `dogsled send` had failed with `observation unavailable` 7 seconds into netcup's restart; the notice still carried its exit status and output.
+
+Not measured yet: the delivery time to an idle owner, and the admission worker's own run time on 0.49.0.
+
+That local job waited 14.5 hours in the queue (52,268 s) before the Mac admitted it, because the Mac stayed under its disk floor overnight. On 8 December at 08:32 UTC the Mac and netcup each had 19% free.
+
+### Test defects found during acceptance
+
+Both are in tests, not in the product. Neither is fixed.
+
+- `jobs::settled_remote_job_releases_holds_on_both_hosts` (`apps/dogsled/tests/cli/jobs.rs`) reads `host snapshot` for the peer and only afterwards waits for the peer's publication. It failed 1 of 22 runs on netcup at a load of 45, and passed 10 of 10 with and without #657.
+- `watchdog::doctor_lists_all_classes_without_mutations_and_remote_uses_ssh` (`apps/dogsled/tests/cli/watchdog.rs`) names its fake peer `netcup`. On a machine whose hostname is `netcup`, `doctor --host netcup` resolves to the machine itself since #622, so the test fails there. It passes in CI.
+
+### Disk blocked the fleet during this release
+
+At 17:51 UTC no host admitted work: the Mac had 12.2% free disk and netcup 14.8% against the 15% floor, and momokaya-2 had 2.9 GiB of free memory against 3.0. The lead deleted its own 3.2 GiB test cache on netcup (decision `r-1796665923642-98864-123`), which reopened netcup; the Mac stayed closed. The warm build cache in the lead's check worktree on the Mac had been removed earlier in the day; the likely cause is the rule that reclaims build output of a landed worktree at once under the floor, and it was not traced. The 24-hour rule of 0.48.0 does not keep hosts above the floor: most caches are untagged or sit under idle panes. This is the largest open problem of the plan.
 
 ## Kept out
 

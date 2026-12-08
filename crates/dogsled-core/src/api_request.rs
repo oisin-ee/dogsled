@@ -40,6 +40,40 @@ where
     )
 }
 
+/// The portal HTTP effect. The transport needs the raw headers, but diagnostics must
+/// not format headers, URLs or bodies. The serialized HTTP operation is unchanged.
+#[derive(facet::Facet, serde::Serialize, serde::Deserialize, Clone)]
+#[serde(transparent)]
+#[repr(transparent)]
+pub struct PortalHttp(HttpRequest);
+
+impl std::fmt::Debug for PortalHttp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PortalHttp").finish_non_exhaustive()
+    }
+}
+
+impl std::ops::Deref for PortalHttp {
+    type Target = HttpRequest;
+    fn deref(&self) -> &HttpRequest {
+        &self.0
+    }
+}
+
+impl crux_core::capability::Operation for PortalHttp {
+    type Output = crux_http::protocol::HttpResult;
+}
+
+impl From<crux_core::Request<HttpRequest>> for crate::app::Effect {
+    fn from(request: crux_core::Request<HttpRequest>) -> Self {
+        let (http, handle) = request.split();
+        Self::Http(crux_core::Request {
+            operation: PortalHttp(http),
+            handle,
+        })
+    }
+}
+
 /// The publication that a projection read of `dogsled web` was cut from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObservationStamp {
@@ -49,7 +83,7 @@ pub struct ObservationStamp {
 
 /// Read a projection of `dogsled web`. Its routes answer a failure with `{"error": ...}` or an
 /// empty body, not with the contract's envelope, so the status alone decides the case: 401 is
-/// signed out, 403 is denied, and any other status is unavailable. The failure body is never
+/// pairing required, 403 is denied, and any other status is unavailable. The failure body is never
 /// read: it is not UI text and may echo a credential. A success decodes strictly and must
 /// carry the stamp of its publication.
 pub(crate) fn portal_projection<E, Ef, Ev>(
@@ -130,6 +164,18 @@ impl StatusDeclared for endpoints::BlockedNonReply {
 impl StatusDeclared for endpoints::LeadStartError {
     fn from_status(status: u16) -> Option<Self> {
         (status == 409).then_some(Self::LeadKeyConflict(endpoints::LeadKeyConflict {}))
+    }
+    fn classify(status: u16, body: Option<&[u8]>) -> Option<Self> {
+        if status != 503 {
+            return Self::from_status(status);
+        }
+        let body = body.filter(|b| b.len() <= 4096)?;
+        match dogsled_contract::Failure::<Self>::decode(status, Some(body)) {
+            Ok(dogsled_contract::Failure::Declared(refusal @ Self::LeadNotAccepted(_))) => {
+                Some(refusal)
+            }
+            _ => None,
+        }
     }
 }
 impl StatusDeclared for endpoints::RecordedDropError {

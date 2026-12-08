@@ -173,6 +173,7 @@ pub fn Frame() -> Element {
             Sidebar { class: "console-agents", collapsible: SidebarCollapsible::None, aria_label: "Repositories and agents",
                 ScrollArea { class: "console-scroll", direction: ScrollDirection::Vertical,
                     HomeListView { phone }
+                    ForgetDevice {}
                 }
             }
             main { class: "console-main", Outlet::<Route> {} }
@@ -222,6 +223,28 @@ fn HomeListView(phone: bool) -> Element {
         if show_cards {
             div { class: "frame-decisions",
                 Decisions { cards: list.decisions, unavailable: list.decisions_unavailable }
+            }
+        }
+    }
+}
+
+/// The local pairing action. Only the shell accesses the stored token.
+#[derive(Clone, Copy)]
+pub struct LocalDevice {
+    pub stored: Signal<bool>,
+    pub forget: Callback<()>,
+}
+
+#[component]
+pub fn ForgetDevice() -> Element {
+    let Some(device) = try_use_context::<LocalDevice>() else {
+        return rsx! {};
+    };
+    rsx! {
+        if (device.stored)() {
+            div { class: "grid gap-2",
+                p { class: "text-text-muted", "Forgetting removes the pairing from this browser. It does not revoke the device on the host." }
+                Button { variant: ButtonVariant::Secondary, r#type: "button", onclick: move |_| device.forget.call(()), "Forget this device" }
             }
         }
     }

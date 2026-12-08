@@ -701,11 +701,7 @@ async fn create_lead(
     use crate::leads::requests::{self, AcceptFailure};
 
     let Some(launch) = state.leads else {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"error": "this server cannot start leads"})),
-        )
-            .into_response();
+        return lead_not_accepted();
     };
     let mut keys = headers.get_all("idempotency-key").iter();
     let Some(key) = keys.next().and_then(|value| value.to_str().ok()) else {
@@ -730,17 +726,9 @@ async fn create_lead(
             home: &launch.home,
             herdr: None,
         };
-        requests::accept(
-            &context,
-            &key,
-            &body.repo,
-            &body.prompt,
-            body.model,
-            body.thinking,
-            body.host.as_deref(),
-        )?
-        .view()
-        .map_err(AcceptFailure::Store)
+        requests::accept(&context, &key, &body)?
+            .view()
+            .map_err(AcceptFailure::Store)
     })
     .await;
     match outcome {
@@ -752,10 +740,10 @@ async fn create_lead(
             .into_response(),
         Ok(Err(error)) => {
             let status = match error {
-                AcceptFailure::InvalidKey => StatusCode::BAD_REQUEST,
+                AcceptFailure::InvalidKey | AcceptFailure::Images(_) => StatusCode::BAD_REQUEST,
                 AcceptFailure::Conflict => StatusCode::CONFLICT,
                 AcceptFailure::Store(_) => StatusCode::INTERNAL_SERVER_ERROR,
-                AcceptFailure::Placement(failure) => return lead_error_response(&failure),
+                AcceptFailure::Placement(failure) => return lead_placement_failure(&failure),
             };
             (status, Json(json!({"error": error.to_string()}))).into_response()
         }
@@ -767,14 +755,22 @@ async fn create_lead(
     }
 }
 
-fn lead_error_response(failure: &crate::leads::Failure) -> Response {
-    let status = match failure.kind {
-        crate::leads::FailureKind::Invalid => StatusCode::BAD_REQUEST,
-        crate::leads::FailureKind::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
-        crate::leads::FailureKind::Launch => StatusCode::BAD_GATEWAY,
-    };
+fn lead_not_accepted() -> Response {
+    use dogsled_contract::endpoints::{LeadNotAccepted, LeadStartError};
+
     (
-        status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(LeadStartError::LeadNotAccepted(LeadNotAccepted::new())),
+    )
+        .into_response()
+}
+
+fn lead_placement_failure(failure: &crate::leads::Failure) -> Response {
+    if failure.kind != crate::leads::FailureKind::Invalid {
+        return lead_not_accepted();
+    }
+    (
+        StatusCode::BAD_REQUEST,
         Json(json!({
             "error": failure.error.to_string(),
             "id": failure.id,
@@ -1284,10 +1280,18 @@ mod tests {
     }
 
     async fn post_lead(state: AppState, body: &str) -> (StatusCode, serde_json::Value) {
+        post_keyed_lead(state, "test-key", body).await
+    }
+
+    async fn post_keyed_lead(
+        state: AppState,
+        key: &str,
+        body: &str,
+    ) -> (StatusCode, serde_json::Value) {
         let mut request = request(Method::POST, "/api/leads", Some(body));
         request
             .headers_mut()
-            .insert("idempotency-key", "test-key".parse().unwrap());
+            .insert("idempotency-key", key.parse().unwrap());
         let response = super::test_request(state, request).await;
         let status = response.status();
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
@@ -1314,6 +1318,7 @@ mod tests {
         // A one-shot server has no lead capability.
         let (status, body) = post_lead(with_socket(&server), r#"{"repo":"r","prompt":"go"}"#).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+        assert_eq!(body, json!({"LeadNotAccepted": {}}));
         let leads = || launch(with_socket(&server), "");
         let no_key = super::test_request(
             leads(),
@@ -1364,15 +1369,7 @@ mod tests {
         assert!(!server.methods().iter().any(|m| m == "agent.prompt"));
     }
 
-    #[tokio::test]
-    async fn lead_route_accepts_without_launching_and_replays_the_saved_receipt() {
-        let herdr = fake::Server::start(|_, _| json!({"result":{}}));
-        let shell = Arc::new(crate::shell::Fake::new());
-        let state = with_socket(&herdr).with_leads(crate::web::LeadLaunch {
-            config_path: "unused".into(),
-            home: "/".into(),
-            shell: shell.clone(),
-        });
+    fn published_lead_hosts(state: &AppState) -> (ipc::Server, crate::observation::Publisher) {
         let mut publisher = crate::observation::Publisher::new().unwrap();
         publisher.replace(crate::observation::Publication {
             published_ms: crate::ledger::now_ms(),
@@ -1383,7 +1380,7 @@ mod tests {
                 "jobs":[], "headroom":{"host":"local","headroom":5.0,"eligible":true,"live_agents":0}
             },{
                 "id":"peer-id", "label":"peer", "target":"dev@peer", "service":"running", "reachable":true,
-                "jobs":[], "headroom":{"host":"peer-id","headroom":1.0,"eligible":false,"live_agents":3}
+                "jobs":[], "headroom":{"host":"peer-id","headroom":8.0,"eligible":false,"live_agents":3}
             },{
                 "id":"down", "label":"down", "service":"down", "reachable":false, "jobs":[]
             }],"gaps":[]}))]).into(),
@@ -1391,6 +1388,28 @@ mod tests {
         }).unwrap();
         let mut server = ipc::Server::new(&state.web.dir).unwrap();
         server.bind(publisher.subscribe()).unwrap();
+        (server, publisher)
+    }
+
+    async fn upload_png(state: &AppState, bytes: &'static [u8]) -> String {
+        let mut req = request(Method::POST, "/api/lead-attachments", None);
+        *req.body_mut() = Body::from(bytes);
+        let response = super::test_request(state.clone(), req).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        body_json(response).await["name"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    #[tokio::test]
+    async fn lead_route_accepts_without_launching_and_replays_the_saved_receipt() {
+        let state = state(None).with_leads(crate::web::LeadLaunch {
+            config_path: "unused".into(),
+            home: "/".into(),
+            shell: Arc::new(crate::shell::System::default()),
+        });
+        let (server, _publisher) = published_lead_hosts(&state);
         for (host, expected) in [
             ("missing", StatusCode::BAD_REQUEST),
             ("down", StatusCode::SERVICE_UNAVAILABLE),
@@ -1398,6 +1417,9 @@ mod tests {
             let input = json!({"repo":"owner/repo","prompt":"first","host":host});
             let (status, error) = post_lead(state.clone(), &input.to_string()).await;
             assert_eq!(status, expected, "{error}");
+            if expected == StatusCode::SERVICE_UNAVAILABLE {
+                assert_eq!(error, json!({"LeadNotAccepted": {}}));
+            }
         }
         let input = r#"{"repo":"owner/repo","prompt":"first","host":"peer"}"#;
         let (status, accepted) = post_lead(state.clone(), input).await;
@@ -1413,15 +1435,63 @@ mod tests {
                 .as_deref(),
             Some("peer")
         );
+        let png = include_bytes!("../../../../plans/portal-connection-status/meters.png");
+        let first = upload_png(&state, png).await;
+        let second = upload_png(&state, png).await;
+        let source = super::super::reviews::attachments(&state.web);
+        let images = |names: [&str; 2]| {
+            json!({"repo":"owner/repo","prompt":"","attachments":names}).to_string()
+        };
+        for bad in ["missing.png", "../wrong.png"] {
+            let (status, _) =
+                post_keyed_lead(state.clone(), "images", &images([bad, &second])).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+        }
+        // A registered image with the right length but wrong bytes is not accepted.
+        let damaged = upload_png(&state, png).await;
+        std::fs::write(source.join(&damaged), vec![0; png.len()]).unwrap();
+        let (status, _) =
+            post_keyed_lead(state.clone(), "images", &images([&damaged, &second])).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let image_input = images([&second, &first]);
+        let (status, image_receipt) = post_keyed_lead(state.clone(), "images", &image_input).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{image_receipt}");
+        let image_id = image_receipt["id"].as_str().unwrap();
+        assert_eq!(
+            crate::job_store::selection(&state.web, image_id)
+                .unwrap()
+                .as_deref(),
+            Some("peer")
+        );
+        let dir =
+            crate::launch_files::directory(&crate::launch_files::lead_images(&state.web), image_id)
+                .unwrap()
+                .unwrap();
+        for name in [&first, &second] {
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), png.as_slice());
+            std::fs::remove_file(source.join(name)).unwrap();
+        }
+
         drop(server);
-        assert_eq!(post_lead(state.clone(), input).await, (status, accepted));
+        assert_eq!(
+            post_lead(state.clone(), input).await,
+            (StatusCode::ACCEPTED, accepted)
+        );
+        assert_eq!(
+            post_keyed_lead(state.clone(), "images", &image_input).await,
+            (StatusCode::ACCEPTED, image_receipt),
+        );
+        let (status, _) =
+            post_keyed_lead(state.clone(), "images", &images([&first, &second])).await;
+        assert_eq!(status, StatusCode::CONFLICT);
         let (status, _) =
             post_lead(state.clone(), r#"{"repo":"owner/repo","prompt":"first"}"#).await;
         assert_eq!(status, StatusCode::CONFLICT);
-        let (status, _) = post_lead(state, r#"{"repo":"owner/repo","prompt":"second"}"#).await;
+        let (status, _) =
+            post_lead(state.clone(), r#"{"repo":"owner/repo","prompt":"second"}"#).await;
         assert_eq!(status, StatusCode::CONFLICT);
-        assert!(shell.calls.lock().unwrap().is_empty());
-        assert_eq!(herdr.methods(), Vec::<String>::new());
+        assert!(crate::lead_store::list(&state.web).unwrap().is_empty());
     }
 
     #[tokio::test]

@@ -7,6 +7,7 @@ use dogsled_contract::models::{ModelRef, ThinkingLevel};
 use serde::{Deserialize, Serialize};
 
 mod checkout;
+pub(crate) mod images;
 mod naming;
 pub(crate) mod requests;
 mod routing;
@@ -211,7 +212,11 @@ fn failure(kind: FailureKind, error: crate::error::Error) -> Failure {
     }
 }
 
-fn start(context: &LaunchContext<'_>, delivery: &routing::Delivery) -> Result<Started, Failure> {
+fn start(
+    context: &LaunchContext<'_>,
+    delivery: &routing::Delivery,
+    prompt: String,
+) -> Result<Started, Failure> {
     let unavailable = |error| failure(FailureKind::Unavailable, error);
     let discovered;
     let herdr = if let Some(herdr) = context.herdr {
@@ -228,11 +233,16 @@ fn start(context: &LaunchContext<'_>, delivery: &routing::Delivery) -> Result<St
     let repository = checkout::ensure(context, &delivery.repo)
         .map_err(|error| failure(FailureKind::Launch, error))?;
     let id = delivery.id.clone();
-    let base = naming::summarize(context.shell, &delivery.prompt, delivery.model.as_ref())
-        .unwrap_or_else(|error| {
-            eprintln!("lead {id}: {error}; using the request ID for its name");
-            format!("lead-{id}")
-        });
+    let base = if delivery.prompt.trim().is_empty() {
+        format!("lead-{id}")
+    } else {
+        naming::summarize(context.shell, &delivery.prompt, delivery.model.as_ref()).unwrap_or_else(
+            |error| {
+                eprintln!("lead {id}: {error}; using the request ID for its name");
+                format!("lead-{id}")
+            },
+        )
+    };
     let leads = crate::lead_store::list(context.ledger).map_err(unavailable)?;
     let name = naming::unique(&base, |name| {
         agents.iter().any(|agent| agent["name"] == name)
@@ -245,7 +255,7 @@ fn start(context: &LaunchContext<'_>, delivery: &routing::Delivery) -> Result<St
         id,
         name,
         repository,
-        prompt: delivery.prompt.clone(),
+        prompt,
         validity,
         created_ms: now,
         phase: Phase::Recorded,

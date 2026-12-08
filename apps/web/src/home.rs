@@ -220,7 +220,7 @@ pub fn FleetTally() -> Element {
     rsx! { Tally { bar } }
 }
 
-/// The live status of the bar: an ended or parked stream with the core's copy and its
+/// The live status of the bar: an ended stream with the core's copy and its
 /// recovery, "Live updates paused", or a polite announcement of delayed hosts.
 #[component]
 pub fn LiveNotice() -> Element {
@@ -236,14 +236,9 @@ pub fn LiveNotice() -> Element {
         Some(LiveStatus::Delayed(hosts)) => format!("Updates delayed: {}", hosts.join(", ")),
         _ => String::new(),
     };
-    let notice = match connection {
-        LiveConnection::Ended(error) => Some((true, error_view(&error).clone())),
-        LiveConnection::Verifying(view) => Some((false, view)),
-        _ => None,
-    };
     rsx! {
-        if let Some((alert, view)) = notice {
-            StreamNotice { alert, view }
+        if let LiveConnection::Ended(error) = connection {
+            StreamNotice { view: error_view(&error).clone() }
         } else if matches!(status, Some(LiveStatus::Paused)) {
             Status { "Live updates paused" }
         }
@@ -253,14 +248,14 @@ pub fn LiveNotice() -> Element {
 
 /// The core's copy of a stopped stream and its actions, such as Retry.
 #[component]
-fn StreamNotice(alert: bool, view: ViewError) -> Element {
+fn StreamNotice(view: ViewError) -> Element {
     let screen = use_screen();
     let title = view.description.as_ref().map_or_else(
         || view.title.clone(),
         |description| format!("{} {description}", view.title),
     );
     rsx! {
-        div { class: "frame-live-notice", role: if alert { "alert" } else { "status" }, title: "{title}",
+        div { class: "frame-live-notice", role: "alert", title: "{title}",
             span { class: "frame-live-title", "{view.title}" }
             for action in view.actions {
                 Button { key: "{action.label}", variant: ButtonVariant::Outline, r#type: "button",

@@ -829,6 +829,7 @@ pub fn expire(ledger: &Ledger, now: u64) -> Result<()> {
     crate::done::expire(ledger, now)?;
     crate::items::expire(ledger, now)?;
     crate::launch::expire(ledger, now)?;
+    crate::leads::images::expire(ledger, now)?;
     crate::node::expire_grants(ledger, now)?;
     crate::work::expire_requests(ledger, now)?;
     Ok(())

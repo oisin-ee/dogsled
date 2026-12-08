@@ -233,7 +233,7 @@ pub(super) fn act(m: &mut Model, i: MetricsIntent) -> Cmd {
     render()
 }
 pub(super) fn sync(m: &mut Model) -> Cmd {
-    let cred = m.session.credential();
+    let cred = m.session.identity();
     let s = &mut m.lead.metrics;
     if !m.lead.demand.metrics || s.credential == Some(cred) {
         return Cmd::done();
@@ -254,9 +254,7 @@ pub(super) fn sync(m: &mut Model) -> Cmd {
     .and(render())
 }
 pub(super) fn received(m: &mut Model, s: Stamp, q: Query, r: Reply<MetricsReport>) -> Cmd {
-    if m.lead.metrics.read != Some(s)
-        || s.credential != m.session.credential()
-        || m.lead.metrics.q != q
+    if m.lead.metrics.read != Some(s) || s.identity != m.session.identity() || m.lead.metrics.q != q
     {
         return Cmd::done();
     }

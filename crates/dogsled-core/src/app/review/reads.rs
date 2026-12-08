@@ -193,7 +193,7 @@ fn sync_list(model: &mut Model) -> Cmd {
         return Cmd::done();
     };
     let readable = readable(model, &key.host, false);
-    let cred = model.session.credential();
+    let cred = model.session.identity();
     let discovering = model.review.list.phase == Phase::Loading
         && matches!(resolve::resolve(model), resolve::Resolved::None);
     let list = &mut model.review.list;
@@ -271,7 +271,7 @@ pub(super) fn path(key: &Key) -> ReviewPath {
 }
 fn sync_doc(model: &mut Model, target: &Target) -> Cmd {
     let key = document_key(model, target);
-    let cred = model.session.credential();
+    let cred = model.session.identity();
     let can_read = readable(model, &target.key.host, target.recorded);
     let doc = &model.review.doc;
     // A first summary can confirm a matching copy or an in-flight GET. In the
@@ -323,7 +323,7 @@ fn sync_diff(model: &mut Model, target: &Target) -> Cmd {
     };
     let query = DiffQuery { from: n - 1, to: n };
     let key = (model.review.doc.serial().unwrap_or_default(), query);
-    let cred = model.session.credential();
+    let cred = model.session.identity();
     let can_read = model.review.doc.current() && readable(model, &target.key.host, target.recorded);
     if !model.review.diff.due(&key, can_read, cred) {
         return Cmd::done();
@@ -389,7 +389,7 @@ pub(in crate::app) fn sync(model: &mut Model) -> Cmd {
     let marker = Marker {
         list: model.review.list.serial(),
         document: model.review.doc.serial(),
-        credential: model.session.credential(),
+        credential: model.session.identity(),
         permitted: permit(model),
     };
     if model.review.marker.as_ref() != Some(&marker) {
@@ -405,7 +405,7 @@ pub(super) fn refusal(
     stamp: &Stamp,
     failure: &RequestFailure<dogsled_contract::NoError>,
 ) -> Option<Cmd> {
-    if stamp.credential != model.session.credential() {
+    if stamp.credential != model.session.identity() {
         return None;
     }
     match failure {

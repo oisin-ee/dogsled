@@ -426,11 +426,14 @@ pub struct PromptBody {
     pub reply: bool,
 }
 
-/// Body of the lead creation request: a registered repository and the first prompt.
+/// Start a lead with text, staged images, or both.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreateLeadBody {
     pub repo: String,
+    /// Ordered image names issued by the origin. These are not filesystem paths.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<String>,
     /// A published fleet label. Omit for automatic placement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
