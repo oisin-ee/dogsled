@@ -315,7 +315,12 @@ fn draft_images_survive_placement_changes_and_a_confirmed_refusal() {
     assert!(c.can_send);
     let preview = one(draft(&mut s, DraftIntent::Preview(Some(c.images[0].id))));
     assert_eq!(preview.operation.method, "GET");
-    assert!(preview.operation.url.ends_with("/api/attachments/one.png"));
+    assert!(
+        preview
+            .operation
+            .url
+            .ends_with("/api/attachments/one%2Epng")
+    );
     let mut post = one(draft(&mut s, start()));
     let body = json!({"repo":"owner/repo","prompt":"","attachments":["one.png","two.png"]});
     assert_eq!(summary(&post).2, body);
