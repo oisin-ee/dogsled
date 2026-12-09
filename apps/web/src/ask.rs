@@ -226,10 +226,7 @@ fn Retry(send: Callback<Intent>) -> Element {
 fn Failure(failure: AskFailure) -> Element {
     let message: &ViewError = match &failure {
         AskFailure::Common(error) => error_view(error),
-        AskFailure::Closed(e)
-        | AskFailure::Gone(e)
-        | AskFailure::Unanswered(e)
-        | AskFailure::Stale(e) => e,
+        AskFailure::Declared { view, .. } => view,
     };
     rsx! { Alert { "{message.title}" if let Some(description) = &message.description { " {description}" } } }
 }

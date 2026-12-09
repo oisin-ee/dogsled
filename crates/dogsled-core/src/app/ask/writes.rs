@@ -25,14 +25,22 @@ use crate::{
     request_failure::RequestFailure,
 };
 
+/// Why an ask write did not happen: the service's declared refusal, or a newer revision the
+/// core saw before it sent anything.
+#[derive(Facet, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[repr(C)]
+pub enum AskRefusal {
+    Closed,
+    Gone,
+    Unanswered,
+    Stale,
+}
+
 #[derive(Facet, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[repr(C)]
 pub enum AskFailure {
     Common(RequestError),
-    Closed(ViewError),
-    Gone(ViewError),
-    Unanswered(ViewError),
-    Stale(ViewError),
+    Declared { error: AskRefusal, view: ViewError },
 }
 
 impl From<RequestError> for AskFailure {
@@ -55,11 +63,21 @@ const UNCONFIRMED: &str =
     "The service did not confirm the write. Check the ask before trying again.";
 
 pub(super) fn stale() -> AskFailure {
-    AskFailure::Stale(messages::error(
-        "A newer revision is available",
-        "Nothing was sent. Read the new revision before trying again.",
-        None,
-    ))
+    AskFailure::Declared {
+        error: AskRefusal::Stale,
+        view: messages::error(
+            "A newer revision is available",
+            "Nothing was sent. Read the new revision before trying again.",
+            None,
+        ),
+    }
+}
+
+fn refused(error: AskRefusal, description: &str) -> AskFailure {
+    AskFailure::Declared {
+        error,
+        view: messages::error(TITLE, description, None),
+    }
 }
 
 fn failure(error: RequestFailure<AskRefused>) -> AskFailure {
@@ -69,19 +87,12 @@ fn failure(error: RequestFailure<AskRefused>) -> AskFailure {
         "The service refused the write.",
         UNCONFIRMED,
         |declared| match declared {
-            AskRefused::Closed => {
-                AskFailure::Closed(messages::error(TITLE, "This ask is already closed.", None))
-            }
-            AskRefused::Gone => AskFailure::Gone(messages::error(
-                TITLE,
-                "This ask is no longer available.",
-                None,
-            )),
-            AskRefused::Unanswered => AskFailure::Unanswered(messages::error(
-                TITLE,
+            AskRefused::Closed => refused(AskRefusal::Closed, "This ask is already closed."),
+            AskRefused::Gone => refused(AskRefusal::Gone, "This ask is no longer available."),
+            AskRefused::Unanswered => refused(
+                AskRefusal::Unanswered,
                 "Answer every question before you approve.",
-                None,
-            )),
+            ),
             AskRefused::Stale => stale(),
         },
     )
