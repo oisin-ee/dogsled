@@ -932,17 +932,19 @@ fn detail_readers_use_session_qualified_publication_without_observation() {
 #[test]
 fn retired_gateway_port_warns_without_binding_a_listener() {
     let rig = Rig::short("retired-port");
+    // The test keeps the port until it ends. A listener of a parallel test can take a
+    // released port.
     let reserved = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let address = reserved.local_addr().unwrap();
     rig.config(&format!("[web]\ngateway_port = {}\n", address.port()));
     // Occupying the port must not prevent startup or redirect the desktop listener.
     let portal = Portal::start(&rig);
     assert_ne!(portal.port, address.port());
-    drop(reserved);
-    assert_eq!(
-        TcpStream::connect(address).unwrap_err().kind(),
-        std::io::ErrorKind::ConnectionRefused
-    );
+    drop(portal.stream());
+    // The reserving listener still accepts every connection to the port.
+    let client = TcpStream::connect(address).unwrap();
+    let (_accepted, peer) = reserved.accept().unwrap();
+    assert_eq!(peer, client.local_addr().unwrap());
     let stderr = rig.log("portal.stderr");
     assert_eq!(
         stderr
