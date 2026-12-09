@@ -1,0 +1,239 @@
+# The Sled Run rig: how `derive.py` cuts `sled-rig.png` into pieces and how each
+# piece moves. Points are pixels of `sled-rig.png` (1536 by 1024). Angles are in
+# degrees, periods in seconds and phases in radians. Every motion is a sine wave:
+# amplitude * sin(2 * pi * t / period + phase).
+
+[scene]
+# The width of the duo in scene units. The scene is 300 by 168 units.
+width = 220
+# How far the runners sit above the ground line, in scene units.
+ground = 2
+# The pixel width of the pieces at the widest that a shell shows the duo, 240 points at 3x.
+pixels = 720
+
+# Snow that the back of the runners throws up: three puffs that fly back and up and fade.
+[spray]
+at = [1345, 930]
+# The flight of one puff, in scene units.
+travel = [26, -14]
+period = 0.9
+radii = [1.5, 1.0, 1.5]
+
+# The pieces, in the order that they claim pixels. A pixel belongs to the first piece
+# whose region holds it; the body keeps every pixel that no piece claims.
+# - `region`: the polygon that the piece claims. It can run loose into the background.
+# - `scarf`: the piece claims only the yellow scarf and its outline inside the region.
+# - `tab`: pixels that the piece copies from below its cut, so that no gap opens at the
+#   cut when it turns. The piece is drawn under its neighbour, which hides the tab.
+# - `tab_fill`: paint the tab in this colour instead of copying it.
+# - `keep`: pixels of the piece that the body keeps too, under the piece, for the same reason.
+
+[[piece]]
+name = "momo-ear-left"
+region = [[338, 222], [440, 199], [455, 150], [420, 95], [380, 95], [320, 190]]
+tab = [[338, 222], [440, 199], [440, 230], [338, 252]]
+
+[[piece]]
+name = "momo-ear-right"
+region = [[485, 205], [600, 245], [628, 205], [585, 95], [520, 95], [470, 160]]
+tab = [[485, 205], [600, 245], [595, 272], [485, 232]]
+
+[[piece]]
+name = "kaya-ear-left"
+region = [[768, 226], [852, 200], [870, 140], [830, 95], [795, 95], [745, 190]]
+tab = [[768, 226], [852, 200], [852, 228], [768, 254]]
+
+[[piece]]
+name = "kaya-ear-right"
+region = [[938, 210], [1040, 262], [1062, 200], [995, 95], [950, 95], [915, 170]]
+tab = [[938, 210], [1040, 262], [1035, 290], [938, 238]]
+
+[[piece]]
+name = "kaya-scarf-upper-tip"
+scarf = true
+region = [
+  [1230, 300], [1460, 300], [1460, 420], [1420, 425], [1400, 426], [1370, 430],
+  [1340, 433], [1300, 431], [1260, 430], [1240, 432], [1230, 435],
+]
+tab = [[1220, 300], [1230, 300], [1230, 435], [1220, 438]]
+
+[[piece]]
+name = "kaya-scarf-upper"
+scarf = true
+region = [
+  [1058, 300], [1230, 300], [1230, 435], [1220, 438], [1200, 447], [1180, 457],
+  [1160, 467], [1140, 475], [1120, 480], [1100, 483], [1070, 484], [1058, 484],
+]
+tab = [[1040, 455], [1058, 455], [1058, 484], [1040, 484]]
+
+[[piece]]
+name = "kaya-scarf-lower-tip"
+scarf = true
+region = [
+  [1240, 432], [1260, 430], [1300, 431], [1340, 433], [1370, 430], [1400, 426],
+  [1420, 425], [1460, 420], [1460, 560], [1240, 560],
+]
+tab = [[1230, 435], [1240, 432], [1240, 560], [1230, 560]]
+
+[[piece]]
+name = "kaya-scarf-lower"
+scarf = true
+region = [
+  [1058, 484], [1070, 484], [1100, 483], [1120, 480], [1140, 475], [1160, 467],
+  [1180, 457], [1200, 447], [1220, 438], [1240, 432], [1240, 560], [1058, 560],
+]
+tab = [[1040, 484], [1058, 484], [1058, 530], [1040, 530]]
+
+[[piece]]
+name = "kaya-tail"
+region = [
+  [1176, 505], [1176, 718], [1236, 718], [1236, 762], [1196, 762],
+  [1196, 838], [1340, 838], [1450, 700], [1450, 505],
+]
+tab = [[1150, 700], [1196, 700], [1196, 838], [1150, 838]]
+tab_fill = "#2b2b2d"
+
+[[piece]]
+name = "momo-scarf"
+scarf = true
+region = [[330, 462], [645, 462], [645, 610], [330, 610]]
+
+[[piece]]
+name = "kaya-scarf"
+scarf = true
+region = [[780, 455], [1058, 455], [1058, 600], [780, 600]]
+
+[[piece]]
+name = "momo-head"
+region = [[230, 548], [695, 548], [695, 250], [640, 170], [560, 80], [420, 80], [300, 140], [230, 300]]
+# The chin and neck above the scarf, so that no gap opens above the scarf when the head nods.
+keep = [[340, 490], [450, 478], [600, 458], [695, 465], [695, 548], [340, 548]]
+
+[[piece]]
+name = "kaya-head"
+region = [
+  [690, 565], [790, 565], [960, 530], [1000, 512], [1040, 480], [1110, 472],
+  [1110, 250], [1060, 170], [990, 80], [800, 80], [740, 160], [690, 300],
+]
+keep = [
+  [790, 500], [900, 480], [1000, 445], [1040, 410], [1110, 410], [1110, 472],
+  [1040, 480], [1000, 512], [960, 530], [790, 565],
+]
+
+# The nodes, in drawing order. A node moves its children around its pivot: first it
+# lifts by `lift` pixels, then it turns by `turn` degrees. A node with `piece` draws
+# that piece. The body is the piece named "body".
+
+[[node]]
+name = "sled"
+pivot = [1200, 935]
+turn = { amplitude = 1.2, period = 0.7, phase = 0.0 }
+lift = { amplitude = 9, period = 0.7, phase = 1.2 }
+
+[[node]]
+name = "kaya-tail"
+parent = "sled"
+piece = "kaya-tail"
+pivot = [1212, 800]
+turn = { amplitude = 7, period = 0.9, phase = 0.0 }
+
+[[node]]
+name = "body"
+parent = "sled"
+piece = "body"
+
+[[node]]
+name = "momo-head"
+parent = "sled"
+pivot = [485, 548]
+turn = { amplitude = 2, period = 1.4, phase = 0.0 }
+
+[[node]]
+name = "momo-ear-left"
+parent = "momo-head"
+piece = "momo-ear-left"
+pivot = [389, 211]
+turn = { amplitude = 7, period = 0.45, phase = 0.0 }
+
+[[node]]
+name = "momo-ear-right"
+parent = "momo-head"
+piece = "momo-ear-right"
+pivot = [542, 225]
+turn = { amplitude = 6, period = 0.45, phase = 1.2 }
+
+[[node]]
+name = "momo-face"
+parent = "momo-head"
+piece = "momo-head"
+
+[[node]]
+name = "kaya-head"
+parent = "sled"
+pivot = [930, 540]
+turn = { amplitude = 2, period = 1.4, phase = 1.6 }
+
+[[node]]
+name = "kaya-ear-left"
+parent = "kaya-head"
+piece = "kaya-ear-left"
+pivot = [810, 213]
+turn = { amplitude = 7, period = 0.5, phase = 0.5 }
+
+[[node]]
+name = "kaya-ear-right"
+parent = "kaya-head"
+piece = "kaya-ear-right"
+pivot = [989, 236]
+turn = { amplitude = 6, period = 0.5, phase = 1.8 }
+
+[[node]]
+name = "kaya-face"
+parent = "kaya-head"
+piece = "kaya-head"
+
+[[node]]
+name = "kaya-scarf-upper"
+parent = "sled"
+pivot = [1058, 470]
+turn = { amplitude = 5, period = 0.6, phase = 0.0 }
+
+[[node]]
+name = "kaya-scarf-upper-tip"
+parent = "kaya-scarf-upper"
+piece = "kaya-scarf-upper-tip"
+pivot = [1230, 392]
+turn = { amplitude = 9, period = 0.6, phase = -1.2 }
+
+[[node]]
+name = "kaya-scarf-upper-root"
+parent = "kaya-scarf-upper"
+piece = "kaya-scarf-upper"
+
+[[node]]
+name = "kaya-scarf-lower"
+parent = "sled"
+pivot = [1058, 500]
+turn = { amplitude = 5, period = 0.6, phase = 1.0 }
+
+[[node]]
+name = "kaya-scarf-lower-tip"
+parent = "kaya-scarf-lower"
+piece = "kaya-scarf-lower-tip"
+pivot = [1240, 475]
+turn = { amplitude = 9, period = 0.6, phase = -0.2 }
+
+[[node]]
+name = "kaya-scarf-lower-root"
+parent = "kaya-scarf-lower"
+piece = "kaya-scarf-lower"
+
+[[node]]
+name = "momo-scarf"
+parent = "sled"
+piece = "momo-scarf"
+
+[[node]]
+name = "kaya-scarf"
+parent = "sled"
+piece = "kaya-scarf"
