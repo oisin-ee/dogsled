@@ -293,6 +293,18 @@ The identity includes the Git common directory, administrative directory, and a 
 A replacement checkout at the same path does not inherit removal authority.
 Verified absence permits record reconciliation. An unreadable or changed identity does not prove absence.
 
+Herdr reuses pane IDs, for example after its server restarts, so a pane ID alone does not identify a launch either.
+A launch record claims its pane until Dogsled records its close.
+It also stops claiming the pane when its host confirmed a later launch in a different terminal of that pane.
+The later start proves that another terminal ran there, also when the pane is now gone.
+Without both terminals and both confirmation times, the earlier record keeps its claim, and a close of that pane refuses.
+The refusal names each launch and the checkout it saved.
+
+When an unfinished close of another pane owns a checkout, a new close of that checkout refuses.
+The refusal names the close that finishes the other one: `dogsled close <item>` on the host of the item's owner, or `dogsled close <pane>` on this host for a close without an item.
+It also names the recovery and the `dogsled recovery show` command for it.
+A close of the same pane whose terminal, checkout, or caller changed also refuses, names what changed, and names the same close.
+
 The outer lock order is admission, preparation receipt, repository lifecycle, `done`, launch, then launch pane.
 Short store locks come last. Callers skip unused levels.
 Callers release queue locks before they acquire admission locks or make peer requests.
