@@ -177,7 +177,8 @@ crate::endpoint!(
     /// Acknowledge one occurrence of a derived Needs you item (`Blocked` or
     /// `UnseenWorker`). The owner's serve keeps the acknowledgement and leaves the
     /// occurrence out of the inbox; the agent gets nothing. A 204 reply has an empty body.
-    /// 400 is another kind or an empty occurrence.
+    /// 400 is another inbox kind or an empty occurrence; 422 is a body that does not parse,
+    /// such as an unknown kind.
     DismissNeed,
     Post,
     "/api/inbox/dismissals",
