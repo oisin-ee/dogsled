@@ -1439,13 +1439,17 @@ mod tests {
             local: crate::observation::Domains::new(),
             views: crate::observation::Domains::from([("hosts".into(), json!({"data":[{
                 "id":"local", "label":"local", "service":"running", "reachable":true,
-                "jobs":[], "headroom":{"host":"local","headroom":5.0,"eligible":true,"live_agents":0}
+                "headroom":{"host":"local","headroom":5.0,"eligible":true,"live_agents":0}
             },{
                 "id":"peer-id", "label":"peer", "target":"dev@peer", "service":"running", "reachable":true,
-                "jobs":[], "headroom":{"host":"peer-id","headroom":8.0,"eligible":false,"live_agents":3}
+                "headroom":{"host":"peer-id","headroom":8.0,"eligible":false,"live_agents":3}
             },{
-                "id":"down", "label":"down", "service":"down", "reachable":false, "jobs":[]
-            }],"gaps":[]}))]).into(),
+                "id":"down", "label":"down", "service":"down", "reachable":false
+            }],"gaps":[]})),
+                ("jobs".into(), json!({"data":[],"gaps":[]})),
+                ("handoffs".into(), json!({"data":{},"gaps":[]})),
+                ("holds".into(), json!({"data":{},"gaps":[]})),
+            ]).into(),
             gaps: vec![],
         }).unwrap();
         let mut server = ipc::Server::new(&state.web.dir).unwrap();

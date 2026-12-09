@@ -485,14 +485,19 @@ fn placement_fixture(
             published_ms: crate::ledger::now_ms(),
             sources: Sources::default(),
             local: std::collections::BTreeMap::new(),
-            views: crate::observation::Domains::from([(
-                "hosts".into(),
-                json!({"data":[{
+            views: crate::observation::Domains::from([
+                (
+                    "hosts".into(),
+                    json!({"data":[{
             "id": host.id, "label": host.label, "target": host.target,
-            "service":"running", "reachable":true, "jobs":[],
+            "service":"running", "reachable":true,
             "headroom":{"host":host.id,"headroom":5.0,"eligible":true,"live_agents":0}
         }],"gaps":[]}),
-            )])
+                ),
+                ("jobs".into(), json!({"data":[],"gaps":[]})),
+                ("handoffs".into(), json!({"data":{},"gaps":[]})),
+                ("holds".into(), json!({"data":{},"gaps":[]})),
+            ])
             .into(),
             gaps: vec![],
         })

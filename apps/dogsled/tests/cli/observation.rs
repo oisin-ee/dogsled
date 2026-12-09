@@ -233,7 +233,7 @@ pub(super) fn publication(revision: u64) -> Value {
     let view = |data: Value| json!({"data":data,"gaps":[]});
     json!({"version":2,"epoch":"supplied","revision":revision,"local_revision":1,"published_ms":revision,"sources":{"local":{},"peers":{}},
         "local":{"host":host,"todos":["not-the-todos-view"],"status":{"items":["not-the-status-view"]}},
-        "views":{"status":view(status),"hosts":view(json!([])),"status_display":view(display(vec![host_display(&format!("published-{revision}"), "0/8", "eligible", Some(1), "service: up")])), "board":view(board.clone()),"boards":view(json!({"w1:p1":board.clone()})),"empty_board":view(board),
+        "views":{"status":view(status),"hosts":view(json!([])),"handoffs":view(json!({})),"holds":view(json!({})),"status_display":view(display(vec![host_display(&format!("published-{revision}"), "0/8", "eligible", Some(1), "service: up")])), "board":view(board.clone()),"boards":view(json!({"w1:p1":board.clone()})),"empty_board":view(board),
             "todos":view(todos),"inventory":view(inventory.clone()),"inventories":view(json!({"w1:p1":inventory})),"empty_inventory":view(json!({"items":[],"queue":[]})),
             "jobs":view(json!([job.clone()])),"active_jobs":view(json!([job.clone()])),
             "job_history":view(json!({"w1:p1":{"jobs":[job],"hosts":[{"id":"foreign","label":format!("published-{revision}")}]}})),

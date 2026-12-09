@@ -50,7 +50,7 @@ pub(crate) fn retry_command(
 
 /// What `retry_published` reads.
 pub(crate) fn retry_select() -> super::ipc::Select {
-    super::ipc::Select::views(["hosts"])
+    super::ipc::Select::views(super::read::HOSTS)
 }
 
 pub(crate) fn retry_published(
@@ -58,8 +58,7 @@ pub(crate) fn retry_published(
     mut subscription: super::ipc::Subscription,
     host: &str,
 ) -> Result<crate::hosts::HostReport> {
-    let reports: Vec<crate::hosts::HostReport> =
-        super::read::view(&subscription.current().publication, "hosts")?;
+    let reports = super::read::hosts(&subscription.current().publication)?;
     if let Some(local) = reports.into_iter().find(|report| {
         report.host.is_local() && (report.host.id == host || report.host.label == host)
     }) {
@@ -77,8 +76,7 @@ pub(crate) fn retry_published(
             .iter()
             .find(|(_, source)| source.retry_tokens.contains(&retry_token))
         {
-            let reports: Vec<crate::hosts::HostReport> =
-                super::read::view(&connection.publication, "hosts")?;
+            let reports = super::read::hosts(&connection.publication)?;
             return reports
                 .into_iter()
                 .find(|report| report.host.id == *id)
