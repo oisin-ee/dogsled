@@ -490,17 +490,17 @@ impl Driver<'_> {
             .stopped
     }
 
-    fn interests(&self, now: u64) -> Result<Vec<crate::drop::Checked>> {
-        peers::interests(self.fleet.ledger, &self.host.id, now)
+    fn refresh(&self, ingestion: &mut Ingestion, now: u64) -> Result<bool> {
+        crate::store::observing(|| {
+            let interests = ingestion.interests(self.fleet.ledger, &self.host.id, now)?;
+            ingestion.refresh(self.fleet, self.host, now, interests, false)
+        })
     }
 
     fn once(&self) {
         let mut ingestion = Ingestion::default();
         let retry = self.dirty.take_peer(&self.host.id);
-        let now = now_ms();
-        let result = crate::store::observing(|| {
-            ingestion.refresh(self.fleet, self.host, now, self.interests(now)?, false)
-        });
+        let result = self.refresh(&mut ingestion, now_ms());
         self.publish(&mut ingestion, result, retry);
     }
 
@@ -509,7 +509,10 @@ impl Driver<'_> {
         let mut backoff = crate::backoff::Backoff::default();
         let mut retry = None;
         while !self.stopped() {
-            retry = self.dirty.take_peer(&self.host.id).or(retry);
+            if let Some(token) = self.dirty.take_peer(&self.host.id) {
+                ingestion.retried();
+                retry = Some(token);
+            }
             let now = now_ms();
             if retry.is_none() && !backoff.ready(now) {
                 thread::park_timeout(Duration::from_millis(backoff.next_ms.saturating_sub(now)));
@@ -557,6 +560,7 @@ impl Driver<'_> {
         let mut requested = false;
         while !self.stopped() && !session.is_closed() {
             if let Some(token) = self.dirty.take_peer(&self.host.id) {
+                ingestion.retried();
                 *retry = Some(token);
                 requested = false;
             }
@@ -586,7 +590,9 @@ impl Driver<'_> {
                 }
                 let now = now_ms();
                 let interests = if ingestion.may_request_interests(now) {
-                    match crate::store::observing(|| self.interests(now)) {
+                    match crate::store::observing(|| {
+                        ingestion.interests(self.fleet.ledger, &self.host.id, now)
+                    }) {
                         Ok(interests) => interests,
                         Err(error) => {
                             self.publish(ingestion, Err(error), None);
@@ -616,11 +622,8 @@ impl Driver<'_> {
                 if retry.is_some() {
                     ingestion.reset();
                 }
-                let now = now_ms();
                 // A release with no channel serves base exports, never routed reads or follows.
-                let result = crate::store::observing(|| {
-                    ingestion.refresh(self.fleet, self.host, now, self.interests(now)?, false)
-                });
+                let result = self.refresh(ingestion, now_ms());
                 let connection = if ingestion
                     .cached
                     .as_ref()

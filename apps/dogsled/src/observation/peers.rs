@@ -327,18 +327,27 @@ pub(crate) fn cached_fresh(cached: &Cached, now: u64) -> bool {
             .is_some_and(|snapshot| snapshot.fresh(now))
 }
 
-pub(crate) fn interests(ledger: &Ledger, host: &str, now: u64) -> Result<Vec<Checked>> {
-    let fresh = if host == crate::hosts::LOCAL {
-        crate::host_store::snapshot(ledger)?.is_some_and(|snapshot| snapshot.fresh(now))
-    } else {
-        crate::host_store::peer(ledger, host)?
-            .as_ref()
-            .is_some_and(|cached| cached_fresh(cached, now))
-    };
-    if fresh {
-        missing(ledger, host, now)
-    } else {
-        Ok(Vec::new())
+/// This host's closed agent items whose unlanded branch has no local mark.
+pub(crate) fn local_interests(ledger: &Ledger, now: u64) -> Result<Vec<Checked>> {
+    missing(
+        ledger,
+        crate::hosts::LOCAL,
+        &crate::done::list(ledger)?,
+        now,
+    )
+}
+
+/// The interests of a peer whose stored cache is `stored`. Only fresh peer facts can
+/// show that a mark is missing.
+fn peer_interests(
+    ledger: &Ledger,
+    host: &str,
+    stored: Option<&Cached>,
+    now: u64,
+) -> Result<Vec<Checked>> {
+    match stored {
+        Some(cached) if cached_fresh(cached, now) => missing(ledger, host, &cached.handoffs, now),
+        _ => Ok(Vec::new()),
     }
 }
 
@@ -367,17 +376,17 @@ fn has_probed_mark(item: &crate::items::Item, marks: &[crate::done::Mark]) -> bo
     })
 }
 
-fn missing(ledger: &Ledger, host: &str, now: u64) -> Result<Vec<Checked>> {
-    let marks = if host == crate::hosts::LOCAL {
-        crate::done::list(ledger)?
-    } else {
-        crate::host_store::peer(ledger, host)?.map_or_else(Vec::new, |cached| cached.handoffs)
-    };
+fn missing(
+    ledger: &Ledger,
+    host: &str,
+    marks: &[crate::done::Mark],
+    now: u64,
+) -> Result<Vec<Checked>> {
     Ok(crate::items::list(ledger)?
         .into_iter()
         .filter(|item| {
             item.host == host
-                && !has_probed_mark(item, &marks)
+                && !has_probed_mark(item, marks)
                 && item.kind == "agent"
                 && item.closed_ms.is_some()
                 && item.dropped_ms.is_none()
@@ -406,7 +415,7 @@ impl Branches {
         now: u64,
     ) -> Result<Vec<Gap>> {
         let mut requested = interests.to_vec();
-        requested.extend(missing(node.ledger, crate::hosts::LOCAL, now)?);
+        requested.extend(local_interests(node.ledger, now)?);
         self.stale = (!requested.is_empty() || !self.results.is_empty())
             && !crate::host_store::snapshot(node.ledger)?
                 .is_some_and(|snapshot| snapshot.fresh(now));
@@ -554,6 +563,22 @@ pub(super) struct PeerExtensions {
     pub(super) repository_decisions: BTreeMap<String, Arc<HostDecisions>>,
 }
 
+/// The peer cache in the store, as one observer last read or wrote it. Serve's observer is
+/// the only writer of its peer's cache except for an explicit retry, so it reads the store
+/// again only after a retry.
+#[derive(Default)]
+enum Stored {
+    #[default]
+    Unread,
+    Read(Option<Box<Cached>>),
+}
+
+impl Stored {
+    fn read(cached: Option<Cached>) -> Self {
+        Self::Read(cached.map(Box::new))
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Ingestion {
     pub(super) ownership: Ownership,
@@ -564,6 +589,7 @@ pub(crate) struct Ingestion {
     export: Option<Export>,
     pub source: Option<PeerSource>,
     pub cached: Option<Cached>,
+    stored: Stored,
     local_changed: bool,
     forced: bool,
 }
@@ -585,6 +611,28 @@ impl Ingestion {
         self.lead_teams = None;
         self.repository_decisions = None;
         self.forced = true;
+        self.retried();
+    }
+
+    /// An explicit retry reset the stored backoff, so read the stored cache again.
+    pub fn retried(&mut self) {
+        self.stored = Stored::Unread;
+    }
+
+    /// The missing-mark interests of this observer's peer, from the stored cache it holds.
+    pub fn interests(&mut self, ledger: &Ledger, host: &str, now: u64) -> Result<Vec<Checked>> {
+        let stored = self.stored(ledger, host)?;
+        let interests = peer_interests(ledger, host, stored.as_ref(), now);
+        self.stored = Stored::read(stored);
+        interests
+    }
+
+    /// Take the stored cache, and read it when this observer has not read it yet.
+    fn stored(&mut self, ledger: &Ledger, host: &str) -> Result<Option<Cached>> {
+        match std::mem::take(&mut self.stored) {
+            Stored::Read(stored) => Ok(stored.map(|stored| *stored)),
+            Stored::Unread => crate::host_store::peer(ledger, host),
+        }
     }
 
     pub fn gaps(&self) -> Vec<Gap> {
@@ -778,7 +826,7 @@ impl Ingestion {
         checks: Vec<Checked>,
         wait: bool,
     ) -> Result<bool> {
-        let (source, previous) = Self::previous(fleet, host)?;
+        let (source, previous) = self.previous(fleet, host)?;
         let forced = std::mem::take(&mut self.forced);
         if !forced
             && let Some(cached) = &previous
@@ -786,6 +834,7 @@ impl Ingestion {
                 || (!wait && now.saturating_sub(cached.fetched_ms) < CACHE_MS))
         {
             self.cached.clone_from(&previous);
+            self.stored = Stored::read(previous);
             return Ok(false);
         }
         let request = Request {
@@ -805,9 +854,11 @@ impl Ingestion {
         self.record(fleet.ledger, host, now, (source, previous), received)
     }
 
-    fn previous(fleet: &Fleet<'_>, host: &Host) -> Result<Previous> {
+    /// The stored cache, unless it was read with another command. Recording stores it again.
+    fn previous(&mut self, fleet: &Fleet<'_>, host: &Host) -> Result<Previous> {
         let source = fleet.remote_argv(host, &["snapshot".into()]);
-        let previous = crate::host_store::peer(fleet.ledger, &host.id)?
+        let previous = self
+            .stored(fleet.ledger, &host.id)?
             .filter(|cached| cached.source == source);
         Ok((source, previous))
     }
@@ -831,16 +882,20 @@ impl Ingestion {
         now: u64,
         export: Export,
     ) -> Result<bool> {
-        let previous = Self::previous(fleet, host)?;
+        let previous = self.previous(fleet, host)?;
         let received = self.accept(export, now);
         if received.is_err() {
+            // A cache read with another command was not held; read it again next time.
+            self.stored = previous
+                .1
+                .map_or(Stored::Unread, |cached| Stored::read(Some(cached)));
             return received.map(|_| false);
         }
         self.record(fleet.ledger, host, now, previous, received)
     }
 
     pub fn disconnected(&mut self, fleet: &Fleet<'_>, host: &Host, now: u64) -> Result<bool> {
-        let previous = Self::previous(fleet, host)?;
+        let previous = self.previous(fleet, host)?;
         self.failure(Availability::Unavailable, now);
         self.record(
             fleet.ledger,
@@ -890,20 +945,23 @@ impl Ingestion {
         } else {
             retry.fail(now, &host.id);
         }
-        cached.fetched_ms = now;
         cached.source = source;
         cached.retry = retry;
-        let changed = previous.as_ref().is_none_or(|previous| {
-            let mut previous = previous.clone();
-            previous.fetched_ms = cached.fetched_ms;
-            serde_json::to_value(previous).ok() != serde_json::to_value(&cached).ok()
-        });
+        // A new fetch time alone is not a change: it is held for the poll interval, but not
+        // written, because writing it rewrites the whole peer row.
+        cached.fetched_ms = previous
+            .as_ref()
+            .map_or(now, |previous| previous.fetched_ms);
+        let changed = previous.as_ref() != Some(&cached);
+        cached.fetched_ms = now;
         if changed {
-            crate::host_store::put_peer(ledger, &host.id, &cached)?;
+            crate::host_store::update_peer(ledger, &host.id, previous.as_ref(), &cached)?;
         }
+        self.stored = Stored::read(Some(cached.clone()));
         self.cached = Some(cached.clone());
         if cached_fresh(&cached, now)
             && let Ok((report, branches)) = received
+            && !branches.is_empty()
         {
             let marks = report.map_or_else(Vec::new, |report| report.handoffs);
             let items = crate::items::list(ledger)?;
@@ -930,7 +988,16 @@ fn cache(
             snapshot: report.snapshot.clone().or_else(previous_snapshot),
             reachable: true,
             running: report.running,
-            handoffs: report.handoffs.clone(),
+            // The cache keeps what the store keeps. Only the owning host reads the
+            // `end_turn` message, so a peer's handoff carries its state without it.
+            handoffs: report
+                .handoffs
+                .iter()
+                .map(|mark| crate::done::Mark {
+                    end_turn_message: None,
+                    ..mark.clone()
+                })
+                .collect(),
             holds: report.holds.clone(),
             service_lanes: report.service_lanes.clone(),
             job_validity: report.job_validity,
