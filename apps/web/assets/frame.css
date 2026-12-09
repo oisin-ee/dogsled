@@ -269,6 +269,8 @@
   display: grid;
   gap: 8px;
   width: min(380px, calc(100vw - 16px));
+  /* The popover's own limit is relative to the small trigger. */
+  max-width: none;
   max-height: min(480px, calc(100dvh - 72px));
   margin: 0;
   padding: 12px;
@@ -441,6 +443,14 @@
   }
   .console-provider .console-shell .frame-leftovers + .frame-bar-controls {
     margin-left: 0;
+  }
+  /* The icon is near the middle of a phone's bar, so the menu spans the screen. */
+  .console-provider .console-shell .frame-leftovers-menu {
+    position: fixed;
+    top: 52px;
+    right: 8px;
+    left: 8px;
+    width: auto;
   }
   .console-provider .console-shell .frame-hosts-button {
     height: 32px;
