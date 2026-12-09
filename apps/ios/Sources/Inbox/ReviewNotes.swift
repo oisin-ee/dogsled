@@ -8,7 +8,7 @@ extension InboxDetailScreen {
         Section("Your notes") {
             if review.notes.isEmpty { Text("No passage notes") }
             ForEach(review.notes, id: \.id) { note in
-                passage(note)
+                PassageQuote(start: note.startLine, end: note.endLine, quote: note.quote)
                 Text(note.comment)
                 noteImages(note, review: review)
                 if review.actions.contains(.annotate) {
@@ -22,7 +22,7 @@ extension InboxDetailScreen {
     func reviewEditor(_ editor: Editor, review: ReviewView) -> some View {
         let instance = editor.instance
         return Section("Passage note") {
-            passage(editor.note)
+            PassageQuote(start: editor.note.startLine, end: editor.note.endLine, quote: editor.note.quote)
             TextField("Note for the lead", text: Binding(get: { editor.note.comment }, set: {
                 act(.comment(editor: instance, text: $0), in: review, requiring: .save)
             }), axis: .vertical)
@@ -48,29 +48,18 @@ extension InboxDetailScreen {
         .id(instance)
     }
 
-    private func passage(_ note: Note) -> some View {
-        VStack(alignment: .leading) {
-            Text("Lines \(note.startLine)–\(note.endLine)").font(.caption)
-            Text(verbatim: note.quote).textSelection(.enabled)
-        }
-    }
-
     private func noteImages(_ note: Note, review: ReviewView, editor: UInt64? = nil) -> some View {
-        ForEach(note.images.indices, id: \.self) { index in
-            let name = note.images[index].components(separatedBy: "/").last ?? ""
-            if !name.isEmpty {
-                let state = review.images.first { $0.name == name }?.state
-                attachmentImage(state, label: "Annotation image \(index + 1)")
-                    .task(id: state == nil) {
-                        if state == nil { act(.showImage(name: name), in: review) }
-                    }
-                    .id(name)
-            }
-            if let editor, review.actions.contains(.upload), let position = UInt32(exactly: index) {
-                Button("Remove image \(index + 1)", role: .destructive) {
-                    act(.removeImage(editor: editor, index: position), in: review, requiring: .upload)
+        let remove = editor.flatMap { instance -> ((UInt32) -> Void)? in
+            guard review.actions.contains(.upload) else { return nil }
+            return { act(.removeImage(editor: instance, index: $0), in: review, requiring: .upload) }
+        }
+        return AttachmentGallery(paths: note.images, label: "Annotation image", remove: remove) { name, title in
+            let state = review.images.first { $0.name == name }?.state
+            AttachmentImage(state: state, label: title, recover: core.recover)
+                .task(id: state == nil) {
+                    if state == nil { act(.showImage(name: name), in: review) }
                 }
-            }
+                .id(name)
         }
     }
 }

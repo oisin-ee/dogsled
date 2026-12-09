@@ -1,5 +1,4 @@
 import enum App.Actions
-import enum App.Diff
 import enum App.Outcome
 import enum App.ReviewIntent
 import struct App.ReviewView
@@ -38,7 +37,7 @@ extension InboxDetailScreen {
                             act(.begin(quote: quote, startLine: line, endLine: line), in: review, requiring: .annotate)
                         } : nil)
                     }
-                case .changes: if let diff = review.diff { revisionChanges(diff) }
+                case .changes: if let diff = review.diff { RevisionChanges(diff: diff, recover: core.recover) }
                 case .notes: reviewNotes(review)
                 }
                 decision(review)
@@ -91,23 +90,6 @@ extension InboxDetailScreen {
             Label("Changes requested", systemImage: "pencil")
             Text(message)
         case .notRecorded: Text("No decision recorded")
-        }
-    }
-
-    @ViewBuilder private func revisionChanges(_ diff: Diff) -> some View {
-        switch diff {
-        case .waiting: Text("Waiting for revision changes")
-        case .loading: SledLabel("Loading changes")
-        case let .failed(error): RequestErrorView(error: error, presentation: .inline, recover: core.recover)
-        case let .ready(from, to, lines):
-            Section("Revision \(from) → \(to)") {
-                ForEach(lines.indices, id: \.self) { index in
-                    let line = lines[index]
-                    let mark = switch line.change { case .added: "+"; case .removed: "−"; case .same: " " }
-                    Text(verbatim: "\(mark) \(line.old.map { String($0) } ?? "") \(line.new.map { String($0) } ?? "")  \(line.text)")
-                        .font(.system(.body, design: .monospaced)).textSelection(.enabled)
-                }
-            }
         }
     }
 }

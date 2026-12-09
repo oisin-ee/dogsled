@@ -47,6 +47,7 @@ struct InboxDetailScreen: View {
         switch destination {
         case .question: "Questions"
         case .review: "Plan review"
+        case .ask: "Ask"
         case .prompt: "Agent request"
         case .message: "Message"
         }

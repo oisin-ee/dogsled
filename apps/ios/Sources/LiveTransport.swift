@@ -80,6 +80,10 @@ import Network
         }
         let options = NWProtocolWebSocket.Options()
         options.autoReplyPing = true
+        // Network sends Host without the port, and the direct entrance refuses any Host but its authority.
+        if let host = endpoint.host, let port = endpoint.port {
+            options.setAdditionalHeaders([("Host", "\(host):\(port)")])
+        }
         // A single TCP connection upgrades at the exact /api/live URL. No URL loader follows a Location.
         let parameters = NWParameters.tcp
         parameters.preferNoProxies = true
