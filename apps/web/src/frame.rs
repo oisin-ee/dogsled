@@ -89,6 +89,7 @@ fn shown(route: &Route) -> (&'static str, LeadTab, Option<(String, String)>) {
             LeadTab::Chat,
             Some((host.clone(), pane.clone())),
         ),
+        Route::Ask { .. } => ("ask", LeadTab::Chat, None),
         Route::Review { .. } | Route::RecordedReview { .. } => ("review", LeadTab::Chat, None),
         Route::Metrics {} => ("metrics", LeadTab::Chat, None),
         Route::NotFound { .. } => ("missing", LeadTab::Chat, None),
@@ -428,6 +429,17 @@ pub fn LeadView(
         host: host.clone(),
         pane: pane.clone(),
     };
+    if question.is_none()
+        && let Some(id) = screen
+            .inbox
+            .ask
+            .read()
+            .as_ref()
+            .filter(|ask| ask.control.key.host == host && ask.pane.as_ref() == Some(&pane))
+            .map(|ask| ask.control.key.id.clone())
+    {
+        return rsx! { crate::ask::AskScreen { host, pane, id } };
+    }
     if question.is_none()
         && let Some(id) = screen
             .review

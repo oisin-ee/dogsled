@@ -64,6 +64,7 @@ pub(super) fn legacy_link(model: &Model, link: &LegacyLink) -> LegacyResolution 
     let (kind, id) = match link {
         LegacyLink::Question(id) => (InboxKind::Question, id),
         LegacyLink::Review(id) => (InboxKind::Review, id),
+        LegacyLink::Ask(id) => (InboxKind::Ask, id),
     };
     let mut matches = inbox
         .items

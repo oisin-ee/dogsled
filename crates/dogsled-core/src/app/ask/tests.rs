@@ -8,8 +8,8 @@ use dogsled_contract::{
 use serde_json::{Value, json};
 
 use super::{
-    AskAction, AskControl, AskFailure, AskOutcomeKind, AskSettled, AskSubmission, AskView, Event,
-    Intent,
+    AskAction, AskControl, AskFailure, AskOutcomeKind, AskRefusal, AskSettled, AskSubmission,
+    AskView, Event, Intent,
 };
 use crate::{
     app::{
@@ -207,7 +207,10 @@ fn ask_stale_outcome_loads_new_revision_without_replaying() {
     let read = one(shell.answer(&mut outcome, reply(412, br#"{"error":"new revision"}"#)));
     assert!(matches!(
         shown(&shell).submission,
-        AskSubmission::Failed(AskFailure::Stale(_))
+        AskSubmission::Failed(AskFailure::Declared {
+            error: AskRefusal::Stale,
+            ..
+        })
     ));
     verify(&read, "GET", "", Value::Null);
     no_http(&loaded(&mut shell, read, &document(2)));

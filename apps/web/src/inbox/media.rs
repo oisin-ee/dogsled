@@ -22,12 +22,14 @@ use crate::components::{
 use crate::home::{Alert, Status, error_view, use_screen};
 use crate::sled::Sledding;
 
+#[derive(Clone, PartialEq)]
+pub(crate) enum MediaSource {
+    Question(QuestionKey, Vec<AttachmentView>),
+    Ask,
+}
+
 #[component]
-pub fn MediaBlock(
-    media: MediaView,
-    attachments: Vec<AttachmentView>,
-    question: QuestionKey,
-) -> Element {
+pub(crate) fn MediaBlock(media: MediaView, source_for_attachment: MediaSource) -> Element {
     let caption = |caption: Option<String>| {
         rsx! { if let Some(caption) = caption { ItemDescription { "{caption}" } } }
     };
@@ -40,6 +42,10 @@ pub fn MediaBlock(
             let alt = alt.unwrap_or_default();
             let image = match source {
                 ImageSource::HostAttachment { host, name } => {
+                    let MediaSource::Question(question, attachments) = &source_for_attachment
+                    else {
+                        return rsx! { crate::ask::media::AskImage { name, alt } {caption(text)} };
+                    };
                     let key = AttachmentKey {
                         question: QuestionKey {
                             host,

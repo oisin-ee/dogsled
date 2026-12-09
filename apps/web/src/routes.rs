@@ -36,6 +36,9 @@ pub enum Route {
         /// A lead with one of its panel tabs.
         #[route("/leads/:host/:pane/:tab", LeadView)]
         LeadPanel { host: String, pane: String, tab: LeadTab },
+        /// An ask, with a plan, questions, or both.
+        #[route("/asks/:host/:id?:pane")]
+        Ask { host: String, id: String, pane: String },
         /// A question form. The pane is known when the link names it.
         #[route("/questions/:host/:id?:pane")]
         Question { host: String, id: String, pane: String },
@@ -145,7 +148,8 @@ impl FromStr for LeadTab {
 }
 
 /// The query of a Home address, kept as the address gave it. The old portal linked
-/// to `/?host=&pane=`, `question=`, `review=` and `recorded_review=`.
+/// to `/?host=&pane=`, `question=`, `review=` and `recorded_review=`. The ask
+/// command also links to this entry point with `ask=`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LegacyQuery(String);
 
@@ -182,6 +186,7 @@ impl LegacyQuery {
         let mut review = None;
         let mut recorded = None;
         let mut question = None;
+        let mut ask = None;
         for (name, value) in form_urlencoded::parse(self.0.as_bytes()) {
             if value.is_empty() {
                 continue;
@@ -193,6 +198,7 @@ impl LegacyQuery {
                 "review" => review = value,
                 "recorded_review" => recorded = value,
                 "question" => question = value,
+                "ask" => ask = value,
                 _ => {}
             }
         }
@@ -203,8 +209,9 @@ impl LegacyQuery {
                 id,
             }));
         }
-        if let Some(link) = review
-            .map(LegacyLink::Review)
+        if let Some(link) = ask
+            .map(LegacyLink::Ask)
+            .or_else(|| review.map(LegacyLink::Review))
             .or_else(|| question.map(LegacyLink::Question))
         {
             return Some(match host {
@@ -225,6 +232,7 @@ fn item_route(link: LegacyLink, host: String, pane: String) -> Route {
     match link {
         LegacyLink::Question(id) => Route::Question { host, id, pane },
         LegacyLink::Review(id) => Route::Review { host, id, pane },
+        LegacyLink::Ask(id) => Route::Ask { host, id, pane },
     }
 }
 
@@ -242,7 +250,10 @@ fn follow_bookmark(router: RouterContext, lookup: Option<&LegacyLookup>) -> Opti
             }
             LegacyResolution::Wait => return None,
             LegacyResolution::Missing => {
-                return Some("This question or review is no longer pending.");
+                return Some(match link {
+                    LegacyLink::Ask(_) => "This ask is no longer pending.",
+                    _ => "This question or review is no longer pending.",
+                });
             }
             LegacyResolution::Ambiguous => {
                 return Some(
@@ -292,6 +303,11 @@ fn New() -> Element {
 #[component]
 fn Start(id: String) -> Element {
     rsx! { StartView { id } }
+}
+
+#[component]
+fn Ask(host: String, id: String, pane: String) -> Element {
+    rsx! { crate::ask::AskScreen { host, id, pane } }
 }
 
 #[component]
@@ -363,6 +379,21 @@ mod tests {
                 host: "local".to_owned(),
                 id: "r2".to_owned(),
             })
+        );
+    }
+
+    #[test]
+    fn legacy_link_opens_a_qualified_ask_and_resolves_unqualified_asks_by_kind() {
+        assert_eq!(
+            route("ask=a1&pane=w1%3Ap2&host=netcup"),
+            Some(Route::Ask {
+                host: "netcup".into(),
+                id: "a1".into(),
+                pane: "w1:p2".into(),
+            })
+        );
+        assert!(
+            matches!(LegacyQuery::from("ask=a1").bookmark(), Some(Bookmark::Pending(LegacyLink::Ask(id))) if id == "a1")
         );
     }
 

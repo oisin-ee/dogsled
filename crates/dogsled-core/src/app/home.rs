@@ -130,12 +130,13 @@ impl ReceiptKey {
     }
 }
 
-/// A pending item named by an old bookmark without a host.
+/// A pending item named by a bookmark without a host.
 #[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
 pub enum LegacyLink {
     Question(String),
     Review(String),
+    Ask(String),
 }
 
 /// The result belongs only to the bookmark that requested it.

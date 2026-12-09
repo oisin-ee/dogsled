@@ -2,6 +2,7 @@
 //! routes, the frame that stays mounted across them, Home, and the inbox detail. The binary's shell
 //! provides [`home::Screen`] at the admitted root; the library reads the core's view
 //! only through it.
+pub mod ask;
 pub mod component_styles;
 pub mod components;
 pub mod frame;

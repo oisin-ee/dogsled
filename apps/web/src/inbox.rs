@@ -52,6 +52,7 @@ pub(crate) fn DismissButton(control: DismissControl, #[props(default)] compact: 
 #[derive(Clone, Copy)]
 pub struct InboxRegions {
     pub detail: Signal<Option<InboxView>>,
+    pub ask: Signal<Option<dogsled_core::app::ask::AskView>>,
     pub keys: Signal<Vec<KeyFeedback>>,
     pub selection: Signal<Option<AgentKey>>,
     /// The pending item that the owner chose to see the conversation instead of, per
@@ -65,6 +66,7 @@ impl InboxRegions {
     pub fn new() -> Self {
         Self {
             detail: Signal::new(None),
+            ask: Signal::new(None),
             keys: Signal::new(Vec::new()),
             selection: Signal::new(None),
             instead: Signal::new(Vec::new()),
@@ -122,6 +124,11 @@ pub fn demand(route: &Route, instead: &[(AgentKey, PendingRef)]) -> Demand {
                 Demand::Lead(target)
             }
         }
+        Route::Ask { host, id, pane } => Demand::Ask {
+            host: host.clone(),
+            id: id.clone(),
+            pane: (!pane.is_empty()).then(|| pane.clone()),
+        },
         Route::Question { host, id, pane } => Demand::Question {
             host: host.clone(),
             id: id.clone(),
@@ -155,7 +162,9 @@ pub(crate) fn question_pane(
 pub fn selection(route: &Route, resolved: Option<&Route>) -> Option<AgentKey> {
     let (host, pane) = match route {
         Route::Lead { host, pane } | Route::LeadPanel { host, pane, .. } => (host, pane),
-        Route::Question { host, pane, .. } | Route::Review { host, pane, .. }
+        Route::Ask { host, pane, .. }
+        | Route::Question { host, pane, .. }
+        | Route::Review { host, pane, .. }
             if !pane.is_empty() =>
         {
             (host, pane)
@@ -172,6 +181,14 @@ pub fn selection(route: &Route, resolved: Option<&Route>) -> Option<AgentKey> {
             | (
                 Route::Review { host, id, .. },
                 Route::Review {
+                    host: other,
+                    id: doc,
+                    pane,
+                },
+            )
+            | (
+                Route::Ask { host, id, .. },
+                Route::Ask {
                     host: other,
                     id: doc,
                     pane,
@@ -221,7 +238,13 @@ fn use_request_arrival(
         let target = selected.as_ref()?;
         let detail = inbox.detail.read();
         let view = detail.as_ref()?;
-        Some((target.clone(), shown(view, target, None)?))
+        let ask = inbox.ask.read();
+        let pending = ask
+            .as_ref()
+            .filter(|v| v.control.key.host == target.host && v.pane.as_ref() == Some(&target.pane))
+            .map(|v| PendingRef::Ask(v.control.key.id.clone()))
+            .or_else(|| shown(view, target, None))?;
+        Some((target.clone(), pending))
     });
     use_effect(move || {
         let Some(request) = pending() else { return };
@@ -250,12 +273,22 @@ pub fn use_detail(route: Route, narrow: bool) {
     let instead = screen.inbox.instead;
     let selected = screen.inbox.selection;
     let review = screen.review.detail;
+    let ask = screen.inbox.ask;
     let router = router();
     use_request_arrival(screen.inbox, route.clone(), narrow, move |chat| {
         router.replace(chat);
     });
     let mut previous = use_signal(|| None::<(Route, AgentKey)>);
     // Observe only the address, not every edit or image in the document.
+    let resolved_ask = use_memo(move || {
+        let ask = ask.read();
+        let view = ask.as_ref()?;
+        Some(Route::Ask {
+            host: view.control.key.host.clone(),
+            id: view.control.key.id.clone(),
+            pane: view.pane.clone().unwrap_or_default(),
+        })
+    });
     let resolved = use_memo(move || {
         if let Some(v) = review.read().as_ref() {
             let key = &v.control.key;
@@ -291,7 +324,11 @@ pub fn use_detail(route: Route, narrow: bool) {
         }
         let demand = demand(&route, &instead.read());
         screen.send(Event::Inbox(InboxEvent::Observe { demand }));
-        let doc = resolved();
+        let doc = if matches!(route, Route::Ask { .. }) {
+            resolved_ask()
+        } else {
+            resolved()
+        };
         let target = selection(&route, doc.as_ref());
         if matches!(route, Route::Question { .. } | Route::Review { .. }) {
             // Only a matching document can supply the missing pane. Keep that address

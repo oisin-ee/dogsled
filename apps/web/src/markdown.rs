@@ -38,14 +38,14 @@ fn fenced(info: &str, code: &str) -> Option<String> {
 }
 
 /// A source range counts its last content line, not the next line after a newline.
-fn lines(source: &str, breaks: &[usize], range: Range<usize>) -> (usize, usize) {
+fn lines(source: &str, breaks: &[usize], range: Range<usize>, offset: usize) -> (usize, usize) {
     let end = source[..range.end]
         .trim_end_matches(['\n', '\r'])
         .len()
         .max(range.start);
     (
-        breaks.partition_point(|offset| *offset < range.start) + 1,
-        breaks.partition_point(|offset| *offset < end) + 1,
+        breaks.partition_point(|at| *at < range.start) + 1 + offset,
+        breaks.partition_point(|at| *at < end) + 1 + offset,
     )
 }
 
@@ -90,13 +90,17 @@ struct Fence<'a> {
 }
 
 pub(crate) fn render_plan(source: &str, annotations: &[&Note]) -> String {
+    render_plan_from(source, annotations, 0)
+}
+
+pub(crate) fn render_plan_from(source: &str, annotations: &[&Note], offset: usize) -> String {
     let options =
         Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     let parsed: Vec<_> = Parser::new_ext(source, options)
         .into_offset_iter()
         .collect();
     let breaks: Vec<_> = source.match_indices('\n').map(|(i, _)| i).collect();
-    let mut marks = quoted_ranges(source, &breaks, &parsed, annotations);
+    let mut marks = quoted_ranges(source, &breaks, &parsed, annotations, offset);
     let mut fence: Option<Fence<'_>> = None;
     let events = parsed
         .into_iter()
@@ -113,7 +117,7 @@ pub(crate) fn render_plan(source: &str, annotations: &[&Note]) -> String {
                             marked: false,
                         });
                     }
-                    let (start, end) = lines(source, &breaks, range);
+                    let (start, end) = lines(source, &breaks, range, offset);
                     if matches!(tag, Tag::Table(_)) {
                         return vec![
                             Event::Html(
@@ -165,7 +169,7 @@ pub(crate) fn render_plan(source: &str, annotations: &[&Note]) -> String {
                 }
                 Event::End(TagEnd::HtmlBlock) => vec![Event::Html("</pre>".into())],
                 Event::Rule => {
-                    let (start, end) = lines(source, &breaks, range);
+                    let (start, end) = lines(source, &breaks, range, offset);
                     vec![Event::Html(
                         format!("<hr data-start-line=\"{start}\" data-end-line=\"{end}\" />")
                             .into(),
@@ -255,6 +259,7 @@ fn quoted_ranges(
     breaks: &[usize],
     parsed: &[(Event<'_>, Range<usize>)],
     annotations: &[&Note],
+    offset: usize,
 ) -> BTreeMap<usize, Vec<Range<usize>>> {
     if annotations.is_empty() {
         return BTreeMap::new();
@@ -266,7 +271,7 @@ fn quoted_ranges(
         match event {
             Event::Start(tag) => {
                 if block(tag) {
-                    blocks.push((index, lines(source, breaks, range.clone())));
+                    blocks.push((index, lines(source, breaks, range.clone(), offset)));
                 }
                 if matches!(tag, Tag::Image { .. }) {
                     images += 1;

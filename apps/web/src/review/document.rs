@@ -10,10 +10,10 @@ use dogsled_core::app::review::{Change, Diff, Intent, Note};
 use web_sys::wasm_bindgen::{JsCast, closure::Closure};
 
 #[derive(Clone, PartialEq)]
-struct Passage {
+pub(crate) struct Passage {
     quote: String,
-    start_line: u32,
-    end_line: u32,
+    pub start_line: u32,
+    pub end_line: u32,
 }
 impl Passage {
     fn begin(self) -> Intent {
@@ -24,21 +24,21 @@ impl Passage {
         }
     }
 }
-fn block(node: web_sys::Node) -> Option<web_sys::Element> {
+fn block(node: web_sys::Node, selector: &str) -> Option<web_sys::Element> {
     node.dyn_ref::<web_sys::Element>()
         .cloned()
         .or_else(|| node.parent_element())?
-        .closest("#review-plan [data-start-line]")
+        .closest(selector)
         .ok()?
 }
-fn selection() -> Option<Passage> {
+pub(crate) fn selection(selector: &str) -> Option<Passage> {
     let selected = web_sys::window()?.get_selection().ok()??;
     if selected.is_collapsed() || selected.range_count() != 1 {
         return None;
     }
     let range = selected.get_range_at(0).ok()?;
-    let first = block(range.start_container().ok()?)?;
-    let last = block(range.end_container().ok()?)?;
+    let first = block(range.start_container().ok()?, selector)?;
+    let last = block(range.end_container().ok()?, selector)?;
     let quote = String::from(selected.to_string());
     if quote.trim().is_empty() {
         return None;
@@ -69,7 +69,9 @@ pub(super) fn Plan(
     let mut passage = use_signal(|| None::<Passage>);
     let listener = use_hook(move || {
         let doc = web_sys::window()?.document()?;
-        let change = Closure::<dyn FnMut()>::new(move || passage.set(selection()));
+        let change = Closure::<dyn FnMut()>::new(move || {
+            passage.set(selection("#review-plan [data-start-line]"))
+        });
         doc.add_event_listener_with_callback("selectionchange", change.as_ref().unchecked_ref())
             .ok()?;
         Some(std::rc::Rc::new((doc, change)))
@@ -83,7 +85,7 @@ pub(super) fn Plan(
         }
     });
     let open = move || {
-        if annotate && let Some(p) = selection() {
+        if annotate && let Some(p) = selection("#review-plan [data-start-line]") {
             send.call(p.begin());
         }
     };

@@ -38,9 +38,12 @@ pub fn target(item: &NeedItem) -> Route {
             id: item.id.clone(),
             pane,
         },
-        NeedKind::Ask | NeedKind::Blocked | NeedKind::Prompt | NeedKind::Idle => {
-            Route::Lead { host, pane }
-        }
+        NeedKind::Ask => Route::Ask {
+            host,
+            id: item.id.clone(),
+            pane,
+        },
+        NeedKind::Blocked | NeedKind::Prompt | NeedKind::Idle => Route::Lead { host, pane },
     }
 }
 
@@ -82,6 +85,7 @@ pub fn route_agent(route: &Route) -> Option<(&str, &str)> {
     match route {
         Route::Lead { host, pane }
         | Route::LeadPanel { host, pane, .. }
+        | Route::Ask { host, pane, .. }
         | Route::Question { host, pane, .. }
         | Route::Review { host, pane, .. } => Some((host.as_str(), pane.as_str())),
         _ => None,

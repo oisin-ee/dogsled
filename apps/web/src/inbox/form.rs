@@ -10,7 +10,7 @@ use dogsled_core::{
         Event,
         inbox::{
             AttachmentView, ContentView, Event as InboxEvent, FieldInput, FieldView, FormView,
-            MediaPlacement, OptionView, QuestionKey, QuestionStatus, Weight,
+            MediaPlacement, OptionView, QuestionStatus, Weight,
         },
     },
     region::Submission,
@@ -77,7 +77,18 @@ pub fn QuestionForm(
                         if let Some(description) = form.description.clone() { p { "{description}" } }
                     }
                     for field in form.fields.iter().cloned() {
-                        QuestionField { key: "{field.id}", form: form_id.clone(), question: question.clone(), field, attachments: attachments.clone() }
+                        QuestionField { key: "{field.id}", form: form_id.clone(), field: field.clone(),
+                            media_source: super::media::MediaSource::Question(question.clone(), attachments.clone()),
+                            on_edit: { let question = question.clone(); move |edit| {
+                                let field = field.id.clone();
+                                let event = match edit {
+                                    FieldEdit::Choose(label) => InboxEvent::Choose { question: question.clone(), field, label },
+                                    FieldEdit::Text(text) => InboxEvent::EditText { question: question.clone(), field, text },
+                                    FieldEdit::Note { label, note } => InboxEvent::EditNote { question: question.clone(), field, label, note },
+                                };
+                                screen.send(Event::Inbox(event));
+                            } },
+                        }
                     }
                     Card { "data-part": "question-rejection", aria_label: "Reject interview",
                         CardContent {
@@ -135,38 +146,43 @@ fn weight(weight: Weight) -> Option<(&'static str, BadgeVariant)> {
     }
 }
 
+pub(crate) enum FieldEdit {
+    Choose(String),
+    Text(String),
+    Note { label: String, note: String },
+}
+
 #[component]
-fn QuestionField(
+pub(crate) fn QuestionField(
     form: String,
-    question: QuestionKey,
     field: FieldView,
-    attachments: Vec<AttachmentView>,
+    media_source: super::media::MediaSource,
+    #[props(default)] ask_total: Option<u32>,
+    #[props(default)] disabled: bool,
+    #[props(default)] image_answer: Option<Element>,
+    on_edit: Callback<FieldEdit>,
 ) -> Element {
-    let screen = use_screen();
     let group = format!("{form}-{}", field.id);
     // The heading names the group for the screen reader.
     let label = format!("{group}-label");
     let panel = matches!(field.input, FieldInput::Info);
     let media = field.media.clone().map(|media| {
-        rsx! { MediaBlock { media, attachments: attachments.clone(), question: question.clone() } }
+        rsx! { MediaBlock { media, source_for_attachment: media_source.clone() } }
     });
     let above = field.media_placement == MediaPlacement::Above;
-    let id = field.id.clone();
     let answers = match field.input.clone() {
         FieldInput::Single(options) => {
             let chosen = options
                 .iter()
                 .find(|option| option.selected)
                 .map(|option| option.label.clone());
-            let choose_key = question.clone();
-            let field_id = id.clone();
             rsx! {
                 RadioGroup { name: group.clone(), value: chosen,
                     on_value_change: move |label: String| {
-                        screen.send(Event::Inbox(InboxEvent::Choose { question: choose_key.clone(), field: field_id.clone(), label }));
+                        on_edit.call(FieldEdit::Choose(label));
                     },
                     for (index, option) in options.into_iter().enumerate() {
-                        ChoiceOption { key: "{option.label}", group: group.clone(), question: question.clone(), field: id.clone(), index, option, multi: false }
+                        ChoiceOption { key: "{option.label}", group: group.clone(), on_edit, index, option, multi: false }
                     }
                 }
             }
@@ -174,17 +190,15 @@ fn QuestionField(
         FieldInput::Multi(options) => rsx! {
             ItemGroup {
                 for (index, option) in options.into_iter().enumerate() {
-                    ChoiceOption { key: "{option.label}", group: group.clone(), question: question.clone(), field: id.clone(), index, option, multi: true }
+                    ChoiceOption { key: "{option.label}", group: group.clone(), on_edit, index, option, multi: true }
                 }
             }
         },
         FieldInput::Text(text) => {
-            let edit_key = question.clone();
-            let field_id = id.clone();
             rsx! {
                 Textarea { name: "{group}", aria_labelledby: label.clone(), rows: "3", value: "{text}",
                     oninput: move |event: FormEvent| {
-                        screen.send(Event::Inbox(InboxEvent::EditText { question: edit_key.clone(), field: field_id.clone(), text: event.value() }));
+                        on_edit.call(FieldEdit::Text(event.value()));
                     },
                 }
             }
@@ -197,8 +211,11 @@ fn QuestionField(
             role: if panel { None } else { Some("group") },
             aria_labelledby: if panel { None } else { Some(label.clone()) },
             CardHeader {
+                if let Some(total) = ask_total {
+                    p { class: "ask-question-number", span { aria_hidden: "true", "?" }, "Open question {field.number} of {total}" }
+                }
                 CardTitle { id: "{label}",
-                    Badge { variant: BadgeVariant::Outline, "{field.number}" }
+                    if ask_total.is_none() { Badge { variant: BadgeVariant::Outline, "{field.number}" } }
                     if let Some((text, variant)) = weight(field.weight) {
                         Badge { variant, "{text}" }
                     }
@@ -211,7 +228,7 @@ fn QuestionField(
             CardContent {
                 if let Some(content) = field.content.clone() { ContentBlock { content } }
                 if above { {media.clone()} }
-                {answers}
+                fieldset { disabled, class: "question-inputs", {answers} {image_answer} }
                 if !above { {media} }
             }
         }
@@ -233,39 +250,27 @@ pub fn ContentBlock(content: ContentView) -> Element {
 #[component]
 fn ChoiceOption(
     group: String,
-    question: QuestionKey,
-    field: String,
+    on_edit: Callback<FieldEdit>,
     index: usize,
     option: OptionView,
     multi: bool,
 ) -> Element {
-    let screen = use_screen();
     let label = option.label.clone();
     let control = format!("{group}-{label}-control");
     let note_id = format!("{group}-{label}-note");
     let edit_note = {
-        let question = question.clone();
-        let field = field.clone();
         let label = label.clone();
         move |event: FormEvent| {
-            screen.send(Event::Inbox(InboxEvent::EditNote {
-                question: question.clone(),
-                field: field.clone(),
+            on_edit.call(FieldEdit::Note {
                 label: label.clone(),
                 note: event.value(),
-            }));
+            });
         }
     };
     let toggle = {
-        let question = question.clone();
-        let field = field.clone();
         let label = label.clone();
         move |_: CheckboxState| {
-            screen.send(Event::Inbox(InboxEvent::Choose {
-                question: question.clone(),
-                field: field.clone(),
-                label: label.clone(),
-            }));
+            on_edit.call(FieldEdit::Choose(label.clone()));
         }
     };
     rsx! {
