@@ -211,7 +211,7 @@ mod tests {
         row.state = "closed".into();
         row.unseen = false;
         for agents in [vec![], vec![agent("peer", "worker-pane", "idle")]] {
-            let inbox = view(&board, &[review()], &[question()?], &agents, 20);
+            let inbox = view(&board, &[review()], &[question()?], &[], &agents, 20);
             assert_eq!(inbox.count, 0);
             assert_eq!(inbox.items, []);
         }
@@ -221,7 +221,7 @@ mod tests {
         review.pane = "lead-pane".into();
         let mut question = question()?;
         question.pane = "lead-pane".into();
-        assert_eq!(view(&board, &[review], &[question], &[], 20).count, 0);
+        assert_eq!(view(&board, &[review], &[question], &[], &[], 20).count, 0);
         Ok(())
     }
 
@@ -234,6 +234,7 @@ mod tests {
                 &board,
                 &[review()],
                 &[question()?],
+                &[],
                 &[agent("local", "worker-pane", state)],
                 20,
             );
@@ -261,6 +262,7 @@ mod tests {
             &board()?,
             &[review],
             &[question],
+            &[],
             &[agent("local", "worker-pane", "idle")],
             20,
         );
@@ -297,6 +299,7 @@ mod tests {
             let inbox = view(
                 &board()?,
                 &[review.clone()],
+                &[],
                 &[],
                 &[agent("local", "worker-pane", "idle")],
                 20,
@@ -514,27 +517,20 @@ mod tests {
         let id = state.questions.create(body).await?;
         let pending = state.questions.list().await?;
         let blocked_agent = AgentView {
-            host: "local".into(),
-            pane: "worker-pane".into(),
-            model: None,
-            said: None,
-            name: Some("worker".into()),
-            title: None,
-            agent: None,
-            state: "blocked".into(),
-            cwd: None,
-            repository: None,
             blocked: Some(BlockedPrompt {
                 question: "Allow?".into(),
                 options: vec![],
             }),
-            reply: None,
-            launch: None,
-            autonomous: None,
-            decisions: None,
-            ending: None,
+            ..agent("local", "worker-pane", "blocked")
         };
-        let view = view(&board()?, &[review.clone()], &pending, &[blocked_agent], 20);
+        let view = view(
+            &board()?,
+            &[review.clone()],
+            &pending,
+            &[],
+            &[blocked_agent],
+            20,
+        );
         assert_eq!(view.count, 4);
         assert_eq!(
             view.items.iter().map(|item| item.kind).collect::<Vec<_>>(),

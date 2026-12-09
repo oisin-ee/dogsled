@@ -737,7 +737,7 @@ fn reanchor(review: &Review, content: &str, revision: u32) -> Vec<Annotation> {
 /// The quote is the text the comment is about, so it decides whether the
 /// comment still fits the new plan. The lines of the quote must all be in the
 /// new plan, at the place the diff gives.
-fn moved_quote(
+pub(crate) fn moved_quote(
     old: &str,
     new: &str,
     start: usize,
@@ -804,10 +804,12 @@ fn diff_view(review: &Review, from: u32, to: u32) -> Option<DiffView> {
         .iter()
         .find(|revision| revision.n == from)?;
     let new = review.revisions.iter().find(|revision| revision.n == to)?;
+    Some(line_diff(&old.content, &new.content, from, to))
+}
+
+pub(crate) fn line_diff(old: &str, new: &str, from: u32, to: u32) -> DiffView {
     let mut changes = Vec::new();
-    for change in
-        TextDiff::from_lines(old.content.as_str(), new.content.as_str()).iter_all_changes()
-    {
+    for change in TextDiff::from_lines(old, new).iter_all_changes() {
         let kind = match change.tag() {
             ChangeTag::Equal => ChangeKind::Same,
             ChangeTag::Delete => ChangeKind::Removed,
@@ -824,7 +826,7 @@ fn diff_view(review: &Review, from: u32, to: u32) -> Option<DiffView> {
                 .to_owned(),
         });
     }
-    Some(DiffView { from, to, changes })
+    DiffView { from, to, changes }
 }
 
 /// The message the agent gets when the owner asks for changes.
@@ -1107,7 +1109,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// A number from the query string.
-fn number(query: Option<&str>, key: &str) -> std::result::Result<Option<u32>, String> {
+pub(super) fn number(query: Option<&str>, key: &str) -> std::result::Result<Option<u32>, String> {
     let Some(value) = value_of(query, key) else {
         return Ok(None);
     };

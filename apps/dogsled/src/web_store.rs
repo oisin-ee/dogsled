@@ -1,5 +1,6 @@
 //! Typed host-local portal, inbox, board, and sidebar state.
 
+pub(crate) mod asks;
 pub(crate) mod board;
 pub(crate) mod command;
 pub(crate) mod dismissals;

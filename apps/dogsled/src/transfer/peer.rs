@@ -278,6 +278,7 @@ fn notify(shell: &dyn Shell, ledger: &Ledger, delivery: &Delivery, dir: &Path) -
         from: delivery.from.clone(),
         kind: "transfer".into(),
         text: delivery::notice(delivery, dir),
+        ask: None,
         created_ms: crate::ledger::now_ms(),
         state: crate::inbox::State::Pending,
         lease: Backoff::default(),

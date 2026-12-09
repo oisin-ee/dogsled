@@ -10,6 +10,7 @@ use crate::error::{Error, Result};
 use crate::hosts::{Fleet, HostReport};
 use crate::web_store::dismissals::{self, Dismissals};
 use dogsled_contract::agents::AgentView;
+use dogsled_contract::asks::AskSummary;
 use dogsled_contract::questions::Pending;
 use dogsled_contract::reviews::Review;
 use serde::{Deserialize, Serialize};
@@ -45,6 +46,7 @@ pub(crate) struct LocalInputs {
     watchdog: Option<crate::watchdog::State>,
     findings: Option<BTreeMap<String, crate::gate::Findings>>,
     agents: Option<Vec<AgentView>>,
+    asks: Option<Vec<AskSummary>>,
     questions: Option<Vec<Pending>>,
     reviews: Option<Vec<Review>>,
     inbox: inbox::OwnerInbox,
@@ -136,6 +138,20 @@ fn capture_enrichment(
     ))
 }
 
+fn capture_agents(
+    terminals: Option<&crate::probe::Terminals>,
+    titles: &mut crate::web::agents::Titles,
+    gaps: &mut Vec<Gap>,
+) -> Option<Vec<AgentView>> {
+    capture(
+        "agents",
+        terminals
+            .ok_or_else(|| Error::Invalid("agent observation unavailable".into()))
+            .and_then(|terminals| crate::web::agents::capture(&terminals.agents, titles)),
+        gaps,
+    )
+}
+
 impl LocalInputs {
     fn capture(
         fleet: &Fleet<'_>,
@@ -172,12 +188,10 @@ impl LocalInputs {
             domain(&input.local, "terminals"),
             &mut gaps,
         );
-        let agents = capture(
-            "agents",
-            terminals
-                .as_ref()
-                .ok_or_else(|| Error::Invalid("agent observation unavailable".into()))
-                .and_then(|terminals| crate::web::agents::capture(&terminals.agents, titles)),
+        let agents = capture_agents(terminals.as_ref(), titles, &mut gaps);
+        let asks = capture(
+            "asks",
+            crate::web_store::asks::pending(fleet.ledger),
             &mut gaps,
         );
         let questions = capture(
@@ -218,6 +232,7 @@ impl LocalInputs {
             watchdog,
             findings,
             agents,
+            asks,
             questions,
             reviews,
             inbox: inbox::OwnerInbox::Unavailable,
@@ -255,6 +270,7 @@ impl LocalInputs {
             &board,
             self.reviews.as_deref()?,
             self.questions.as_deref()?,
+            self.asks.as_deref()?,
             self.agents.as_deref()?,
             |row| timestamps.get(row.id.as_str()).copied(),
             |row| {

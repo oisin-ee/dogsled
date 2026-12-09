@@ -17,6 +17,7 @@ pub(super) fn publish(
         &board,
         &super::reviews::pending(ledger)?,
         &super::store::pending(ledger)?,
+        &crate::web_store::asks::pending(ledger)?,
         &agents,
         board.generated_ms,
     );

@@ -43,6 +43,7 @@ pub const SOCKET: &str = "producer.sock";
     deny_unknown_fields
 )]
 pub(crate) enum Interactive {
+    Ask(super::asks::Command),
     Questions,
     Reviews,
     Answer {
@@ -92,6 +93,9 @@ pub(crate) enum Interactive {
 /// Maximum JSON expansion of a 10 MiB image, including the command envelope.
 impl Interactive {
     pub(crate) fn is_read(&self) -> bool {
+        if let Self::Ask(command) = self {
+            return command.is_read();
+        }
         matches!(
             self,
             Self::Questions
@@ -133,6 +137,7 @@ pub(crate) async fn interactive(
     let headers = axum::http::HeaderMap::new();
     let binary = matches!(command, Interactive::Attachment { .. });
     let response = match command {
+        Interactive::Ask(command) => super::asks::execute(state.web, command).await,
         Interactive::Questions => questions::list(State(state)).await,
         Interactive::Reviews => reviews::list(State(state)).await,
         Interactive::Answer { id, body } => {
@@ -236,7 +241,7 @@ pub fn router() -> Router<Producer> {
 pub(super) fn owner_routes(direct: bool) -> Router<super::AppState> {
     use Interactive as I;
     use axum::routing::MethodFilter as Verb;
-    let router = Router::new()
+    let router = super::asks::routes(Router::new())
         .route(
             "/api/hosts/{host}/questions",
             row(Verb::GET, |host, _, _| Ok((host, I::Questions))),
@@ -318,7 +323,7 @@ pub(super) fn owner_routes(direct: bool) -> Router<super::AppState> {
     }
 }
 
-fn json_row<B: serde::de::DeserializeOwned + 'static>(
+pub(super) fn json_row<B: serde::de::DeserializeOwned + 'static>(
     method: axum::routing::MethodFilter,
     command: fn(String, B) -> Interactive,
 ) -> axum::routing::MethodRouter<super::AppState> {
@@ -327,7 +332,7 @@ fn json_row<B: serde::de::DeserializeOwned + 'static>(
     })
 }
 
-fn row<P: serde::de::DeserializeOwned + Send + 'static>(
+pub(super) fn row<P: serde::de::DeserializeOwned + Send + 'static>(
     method: axum::routing::MethodFilter,
     build: impl Fn(P, Option<String>, axum::body::Bytes) -> serde_json::Result<(String, Interactive)>
     + Send
@@ -374,6 +379,10 @@ pub(super) async fn owner(state: super::AppState, host: String, command: Interac
         command,
         Interactive::Approve { .. } | Interactive::RequestChanges { .. }
     );
+    if matches!(command, Interactive::Ask(super::asks::Command::List)) {
+        let result = owner_execute(&state, host.clone(), command).await;
+        return super::asks::list_reply(&host, result);
+    }
     let result = owner_execute(&state, host, command).await;
     if local
         && !state.standalone_interactive
@@ -432,7 +441,7 @@ async fn owner_execute(
     .map_err(|error| Error::Invalid(error.to_string()))?
 }
 
-fn owner_reply(reply: super::agents::PeerReply, attachment: Option<&str>) -> Response {
+pub(super) fn owner_reply(reply: super::agents::PeerReply, attachment: Option<&str>) -> Response {
     let status = StatusCode::from_u16(reply.status).unwrap_or(StatusCode::BAD_GATEWAY);
     if let Some(name) = attachment.filter(|_| status == StatusCode::OK) {
         match serde_json::from_value::<Vec<u8>>(reply.body["bytes"].clone()) {

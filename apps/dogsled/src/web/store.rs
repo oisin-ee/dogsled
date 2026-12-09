@@ -73,6 +73,7 @@ impl Entry {
             },
             kind: "answer".into(),
             text: self.outcome().text,
+            ask: None,
             created_ms: now,
             state: crate::inbox::State::Pending,
             lease: crate::backoff::Backoff::default(),
@@ -367,11 +368,13 @@ impl Store {
 
 /// A form that an agent asks with `end_turn` ask, with its local images read and checked.
 /// Nothing is saved until `Form::save`.
+#[cfg(test)]
 pub(crate) struct Form {
     body: AskBody,
     images: Vec<(usize, crate::web::reviews::LocalImage)>,
 }
 
+#[cfg(test)]
 impl Form {
     /// Read the images that the form names by a path on this host. A relative path starts
     /// at `body.cwd`. Refuse a form with no question, or with an image that cannot be used.
@@ -416,7 +419,7 @@ impl Form {
 }
 
 /// The file an image source names on this host, or `None` for a URL the browser loads.
-fn local_path(src: &str, cwd: &str) -> Option<std::path::PathBuf> {
+pub(crate) fn local_path(src: &str, cwd: &str) -> Option<std::path::PathBuf> {
     let lower = src.to_ascii_lowercase();
     if src.is_empty()
         || ["http:", "https:", "data:"]

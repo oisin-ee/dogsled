@@ -346,17 +346,17 @@ pub enum Command {
         ticket: String,
     },
     /// End this agent's turn with its final reply. Agents use the native `end_turn` tool;
-    /// the transcript records its message. `done`, `ask` and `blocked` record the same
-    /// signals as the commands of those names. `ask` also posts its `--questions` form to
-    /// the portal.
+    /// the transcript records its message. With `ask`, give a document or a form.
     EndTurn {
         #[arg(long)]
         kind: dogsled_contract::agents::EndTurnKind,
         /// The final reply the owner reads.
         #[arg(long, allow_hyphen_values = true)]
         message: String,
-        /// The form the owner answers, as JSON or the path of a JSON file. `ask` needs it,
-        /// and the other kinds refuse it.
+        /// Markdown file in the agent's working directory. Only `ask` takes it.
+        #[arg(long, conflicts_with = "questions")]
+        document: Option<PathBuf>,
+        /// A form as JSON or the path of a JSON file. Only `ask` takes it.
         #[arg(long)]
         questions: Option<String>,
     },
@@ -364,10 +364,17 @@ pub enum Command {
     /// done`. Dogsled closes the child after that turn ends and keeps its branch. Without
     /// it, an idle child waits for input and stays open. Refused while it owns open children.
     Done,
-    /// Ask your owner a question without completing the task, for scripts; agents use
-    /// `end-turn --kind ask`.
+    /// Print a temporary ask URL to stderr, then print the outcome to stdout.
     Ask {
-        question: String,
+        /// Legacy signal text. Agents use `end-turn --kind ask` instead.
+        #[arg(required_unless_present_any = ["document", "questions"], conflicts_with_all = ["document", "questions"])]
+        question: Option<String>,
+        /// Markdown file in the agent's working directory, with optional question blocks.
+        #[arg(long, conflicts_with = "questions")]
+        document: Option<PathBuf>,
+        /// A form as JSON or the path of a JSON file.
+        #[arg(long)]
+        questions: Option<String>,
     },
     /// Report why you cannot continue without completing the task, for scripts; agents use
     /// `end-turn --kind blocked`.
@@ -477,7 +484,13 @@ impl Command {
     pub fn ends_turn(&self) -> bool {
         matches!(
             self,
-            Self::Done | Self::EndTurn { .. } | Self::Ask { .. } | Self::Blocked { .. }
+            Self::Done
+                | Self::EndTurn { .. }
+                | Self::Ask {
+                    question: Some(_),
+                    ..
+                }
+                | Self::Blocked { .. }
         )
     }
 }

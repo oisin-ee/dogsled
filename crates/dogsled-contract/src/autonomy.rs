@@ -51,7 +51,7 @@ pub struct SwitchBody {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DecisionSource {
-    /// The agent settled a question that Dogsled refused or released.
+    /// The agent settled a question, or Dogsled chose its recommended answer.
     Question,
     /// Dogsled approved the agent's plan. `review` names the stored review.
     Plan,

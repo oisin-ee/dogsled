@@ -201,7 +201,10 @@ pub struct EndTurnArgs {
     pub kind: dogsled_contract::agents::EndTurnKind,
     /// Your whole final reply, in Markdown. It is what your owner reads for this turn.
     pub message: String,
-    /// `ask` only, and required there: the form your owner answers on the portal. It has
+    /// Markdown plan file in your working directory, with optional fenced question blocks.
+    /// With `ask`, give either this document or questions, not both.
+    pub document: Option<std::path::PathBuf>,
+    /// `ask` only: the form your owner answers on the portal. It has
     /// the shape of the interview form: `{title?, description?, questions: [{id, type,
     /// question, options?, recommended?, media?}]}`. The answer comes to your inbox.
     #[serde(default)]
@@ -822,7 +825,7 @@ impl Server {
     }
 
     #[tool(
-        description = "End every turn with this tool, as your last action. Put your whole final reply in `message`: it is what your owner reads, even when a check-in or reminder arrives later. `kind` says how the turn ends: done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else). With ask, give questions: the form your owner answers. The answer comes to your inbox. If you have an imported unit, complete it with todo and your acceptance evidence before done. Commit before done: dogsled closes you after that turn and keeps your branch. A refusal records nothing: fix the cause and call again. Write nothing after a successful call."
+        description = "End every turn with this tool, as your last action. Put your whole final reply in `message`: it is what your owner reads, even when a check-in or reminder arrives later. `kind` says how the turn ends: done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else). With ask, give exactly one of document (your Markdown plan file) and questions (a form). The outcome comes to your inbox. If you have an imported unit, complete it with todo and your acceptance evidence before done. Commit before done: dogsled closes you after that turn and keeps your branch. A refusal records nothing: fix the cause and call again. Write nothing after a successful call."
     )]
     async fn end_turn(&self, Parameters(args): Parameters<EndTurnArgs>) -> Result<String, String> {
         self.call(move |fleet| {
@@ -832,7 +835,7 @@ impl Server {
                 crate::inbox::own_pane(None),
                 args.kind,
                 &args.message,
-                args.questions,
+                crate::asks::Input::optional(args.document.as_deref(), args.questions)?,
                 now_ms(),
             )?)?)
         })

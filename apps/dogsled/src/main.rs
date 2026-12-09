@@ -3,6 +3,7 @@
 mod activity;
 mod address;
 mod admissions;
+mod asks;
 mod autonomy;
 mod backoff;
 mod board;
@@ -240,21 +241,26 @@ fn turn_command(ledger: &Ledger, shell: &System, json: bool, command: Command) -
         Command::EndTurn {
             kind,
             message,
+            document,
             questions,
         } => {
             let questions = questions.as_deref().map(questions_arg).transpose()?;
+            let input = asks::Input::optional(document.as_deref(), questions)?;
             let ended = done::end_turn(
                 ledger,
                 shell,
                 inbox::own_pane(None),
                 kind,
                 &message,
-                questions,
+                input,
                 now_ms(),
             )?;
             return print(json, &ended, || format!("{}\n", ended.note));
         }
-        Command::Ask { question } => (lifecycle::Signal::Ask, question),
+        Command::Ask {
+            question: Some(question),
+            ..
+        } => (lifecycle::Signal::Ask, question),
         Command::Blocked { reason } => (lifecycle::Signal::Blocked, reason),
         _ => return Err(Error::Invalid("not a turn signal command".into())),
     };
@@ -405,7 +411,9 @@ fn run(cli: Cli, budget: budget::Budget) -> Result<ExitCode> {
             pairing::command(&shell, &ledger, &policy.web, &name, list, revoke.as_deref())?;
         }
         Command::Update { check } => update_command(&shell, &policy, &ledger, check, cli.json)?,
-        command @ (Command::Interview { .. } | Command::Review { .. }) => {
+        command @ (Command::Interview { .. }
+        | Command::Review { .. }
+        | Command::Ask { question: None, .. }) => {
             return web::oneshot::command(&shell, &ledger, command);
         }
         Command::Unit(command) => return unit_request::run(&fleet, command),

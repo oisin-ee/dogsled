@@ -132,20 +132,6 @@ pub(crate) fn put(tx: &Transaction<'_>, entry: &Entry) -> Result<()> {
     Ok(())
 }
 
-/// The pending questions that `end_turn` ask posted for `pane`, oldest first.
-pub(crate) fn asked_open(tx: &Transaction<'_>, pane: &str) -> Result<Vec<Entry>> {
-    let ids = rows::list(
-        tx,
-        "SELECT q.id FROM web_questions q JOIN web_question_asks a ON a.question = q.id
-         WHERE q.state = 'pending' AND q.pane = ?1 ORDER BY q.created_ms, q.id",
-        pane,
-        |row| row.get::<_, String>(0),
-    )?;
-    ids.into_iter()
-        .map(|id| get(tx, &id)?.ok_or_else(|| Error::Invalid("missing question".into())))
-        .collect()
-}
-
 pub(crate) fn release(tx: &Transaction<'_>, id: &str, now: u64) -> Result<bool> {
     Ok(tx.execute(
         "UPDATE web_questions SET state = 'released', answered_ms = ?2 WHERE id = ?1 AND state = 'pending'",

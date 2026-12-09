@@ -339,6 +339,7 @@ fn record(sent: &Sent, text: &str) -> Record {
         from: sent.from.clone(),
         kind: sent.kind.clone(),
         text: text.into(),
+        ask: None,
         created_ms: sent.created_ms,
         state: State::Pending,
         lease: crate::backoff::Backoff::default(),

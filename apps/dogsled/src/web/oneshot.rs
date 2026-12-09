@@ -1,4 +1,4 @@
-//! Temporary portal servers for one interview or one plan review.
+//! Temporary portal servers for one ask, interview, or plan review.
 
 use std::io::Write as _;
 use std::process::ExitCode;
@@ -39,6 +39,15 @@ async fn run(
     });
     let work = async {
         match command {
+            Command::Ask {
+                document,
+                questions,
+                ..
+            } => {
+                let questions = questions.as_deref().map(crate::questions_arg).transpose()?;
+                let input = crate::asks::Input::exactly_one(document.as_deref(), questions)?;
+                ask(&state, shell, input, report_url).await
+            }
             Command::Interview {
                 file,
                 pane,
@@ -94,7 +103,9 @@ async fn run(
                 reviews::acknowledge(&state.web, event.review_id).await?;
                 Ok(ExitCode::SUCCESS)
             }
-            _ => Err(Error::Invalid("expected interview or review".to_owned())),
+            _ => Err(Error::Invalid(
+                "expected ask, interview, or review".to_owned(),
+            )),
         }
     };
     let result = tokio::select! {
@@ -110,6 +121,64 @@ async fn run(
     server.abort();
     let _ = server.await;
     result
+}
+
+/// The temporary page uses the same ask and outcome as an ordinary `end_turn` call.
+async fn ask(
+    state: &AppState,
+    shell: &dyn Shell,
+    input: crate::asks::Input<'_>,
+    report_url: impl FnOnce(String),
+) -> Result<ExitCode> {
+    use dogsled_contract::agents::EndTurnKind;
+    let pane = crate::inbox::own_pane(None)?;
+    let receipt = crate::done::end_turn(
+        &state.web,
+        shell,
+        Ok(pane.clone()),
+        EndTurnKind::Ask,
+        "Asked for an outcome.",
+        Some(input),
+        crate::ledger::now_ms(),
+    )?;
+    let id = receipt
+        .ask
+        .ok_or_else(|| Error::Invalid("no ask was recorded".into()))?;
+    let mut report_url = Some(report_url);
+    let shutdown = super::shutdown();
+    tokio::pin!(shutdown);
+    loop {
+        let web = state.web.clone();
+        let looking_for = id.clone();
+        let ask = tokio::task::spawn_blocking(move || {
+            crate::store::read(&web, |tx| crate::web_store::asks::get(tx, &looking_for))
+        })
+        .await
+        .map_err(|error| Error::Invalid(error.to_string()))??
+        .ok_or_else(|| Error::Invalid("the ask is not there".into()))?
+        .ask;
+        if let Some(outcome) = ask.outcome {
+            print_json(&outcome)?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        if ask.is_closed() {
+            eprintln!("the ask was closed without an outcome");
+            return Ok(ExitCode::from(2));
+        }
+        if let Some(report) = report_url.take() {
+            let pane = query_value(&pane);
+            let url = format!(
+                "http://127.0.0.1:{}/?ask={id}&pane={pane}&host=local",
+                state.port
+            );
+            report(url);
+        }
+        tokio::select! {
+            () = tokio::time::sleep(Duration::from_millis(250)) => {}
+            () = state.stop.cancelled() => return Err(Error::Invalid("the temporary portal stopped".into())),
+            () = &mut shutdown => return Err(Error::Invalid("the ask was interrupted".into())),
+        }
+    }
 }
 
 /// Create and wait through the question store used by the HTTP routes.

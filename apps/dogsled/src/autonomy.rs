@@ -308,6 +308,7 @@ pub(crate) fn apply_changes(
             from: inbox::Sender::dogsled(),
             kind: "message".into(),
             text,
+            ask: None,
             created_ms: now,
             state: inbox::State::Pending,
             lease: crate::backoff::Backoff::default(),
@@ -359,7 +360,19 @@ pub(crate) fn prepare_record(
     if let Some(reason) = body.refusal() {
         return Err(Error::Invalid(reason));
     }
-    let agent = observe()?;
+    prepare_agent_record(ledger, body, source, review, now, &observe()?)
+}
+
+/// Record the whole recommendation from an ask. Unlike a manual decide body, it is
+/// derived from an already validated question and answer, not free-form decision fields.
+pub(crate) fn prepare_agent_record(
+    ledger: &Ledger,
+    body: &DecideBody,
+    source: DecisionSource,
+    review: Option<&str>,
+    now: u64,
+    agent: &crate::probe::Agent,
+) -> Result<(DecisionView, String)> {
     let session = agent
         .agent_session
         .as_deref()
@@ -367,7 +380,7 @@ pub(crate) fn prepare_record(
         .ok_or_else(|| {
             Error::Invalid(format!("Herdr reports no agent session for {}", agent.pane))
         })?;
-    let (name, owner_host, owner_pane) = match crate::launch::observed_agent_launch(ledger, &agent)?
+    let (name, owner_host, owner_pane) = match crate::launch::observed_agent_launch(ledger, agent)?
     {
         Some(crate::work::Launch {
             action: crate::work::Action::Agent { name, .. },
@@ -384,7 +397,7 @@ pub(crate) fn prepare_record(
     let decision = DecisionView {
         id: crate::ledger::new_id(),
         host: inbox::hostname(),
-        pane: agent.pane,
+        pane: agent.pane.clone(),
         name,
         owner_host,
         owner_pane,
