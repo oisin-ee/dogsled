@@ -12,7 +12,7 @@ struct HostLoadScreen: View {
                 if let error = view.live.failure(in: view.live.board) {
                     RequestErrorView(error: error, presentation: home.hosts.isEmpty ? .region : .inline, recover: core.recover)
                 } else if home.hosts.isEmpty, view.live.board == .waiting {
-                    ProgressView("Loading hosts")
+                    SledRunView("Loading hosts")
                 }
                 ForEach(home.hosts, id: \.id) { host in
                     let detail = home.hostDetails.flatMap { $0.id == host.id ? $0 : nil }
@@ -64,7 +64,7 @@ struct HostLoadScreen: View {
             }
             switch check.state {
             case .idle: EmptyView()
-            case .requesting: ProgressView("Requesting…")
+            case .requesting: SledLabel("Requesting")
             case .requested: Text("Check requested.")
             case let .failed(error): RequestErrorView(error: error, presentation: .inline, recover: core.recover)
             }

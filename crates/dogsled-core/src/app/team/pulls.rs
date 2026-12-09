@@ -22,6 +22,8 @@ pub struct PullRow {
 pub struct Pulls {
     pub rows: Vec<PullRow>,
     pub notice: Option<String>,
+    /// The notice says that the first read from GitHub is in progress.
+    pub reading: bool,
 }
 type Attributed<'a> = (&'a str, Option<&'a str>);
 type Observation<'a> = (&'a PullRequestRow, Option<u64>);
@@ -29,14 +31,16 @@ struct Sample<'a> {
     rows: BTreeMap<Attributed<'a>, Observation<'a>>,
     known: bool,
     notice: Option<String>,
+    reading: bool,
 }
 fn sample<'a>(model: &'a Model, target: &AgentKey, lead: Option<&LeadTeam>) -> Sample<'a> {
     let mut sample = Sample {
         rows: BTreeMap::new(),
         known: false,
         notice: None,
+        reading: false,
     };
-    let reading = "Reading pull requests from GitHub…";
+    let reading = "Reading pull requests from GitHub";
     let unavailable = |detail: Option<String>| {
         detail.map_or_else(
             || "Pull requests unavailable.".into(),
@@ -45,6 +49,7 @@ fn sample<'a>(model: &'a Model, target: &AgentKey, lead: Option<&LeadTeam>) -> S
     };
     let Some(snapshot) = model.live.publications.snapshot.as_ref() else {
         sample.notice = Some(reading.into());
+        sample.reading = true;
         return sample;
     };
     let Some((index, lead)) = snapshot.pull_requests.as_ref().zip(lead) else {
@@ -120,6 +125,7 @@ fn sample<'a>(model: &'a Model, target: &AgentKey, lead: Option<&LeadTeam>) -> S
     } else if incomplete {
         Some(unavailable(problem))
     } else if first && !fetched && sample.rows.is_empty() {
+        sample.reading = true;
         Some(reading.into())
     } else if first {
         Some("Pull requests are not yet available for all of this lead’s work.".into())
@@ -178,5 +184,6 @@ pub(super) fn view(model: &Model, target: &AgentKey, team: Option<&LeadTeam>) ->
             })
             .collect(),
         notice: sample.notice,
+        reading: sample.reading,
     }
 }

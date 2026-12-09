@@ -8,7 +8,7 @@ The sample has one top-level destination, so it has no tab bar. Its existing cor
 
 Body text and controls use semantic system fonts. `Font.brandDisplay` applies the display token to selected headings and numbers, with Dynamic Type scaling. The default token value, `system-ui`, uses the system font. The template bundles no font.
 
-Shared themes live in `Sources/DesignSystem/Theme`. Shared components live in `Sources/DesignSystem/Components` and must have real callers. Feature views stay beside their screen. Components accept plain values and actions, not domain models. The inline failure component serves request failures and shell failures; typed adapters retain the core's error policy.
+Shared themes live in `Sources/DesignSystem/Theme`. Shared components live in `Sources/DesignSystem/Components` and must have real callers. A loading state uses `SledRunView` or `SledLabel`, the Sled Run loaders of `DESIGN.md`, not an indeterminate `ProgressView` (owner, 2026-12-09). A determinate meter stays a `ProgressView`. Feature views stay beside their screen. Components accept plain values and actions, not domain models. The inline failure component serves request failures and shell failures; typed adapters retain the core's error policy.
 
 `BrandColors.swift` alone converts generated colors into SwiftUI colors. It exposes only the consumed tint role. Ordinary text, backgrounds, and destructive controls use system colors. Brand tint retains its token value with Increase Contrast. `brand/contrast.test.ts` measures light and dark token pairs, including the native surfaces used with tint.
 

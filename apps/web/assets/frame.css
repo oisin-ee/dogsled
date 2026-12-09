@@ -2,25 +2,11 @@
  * Responsive frame layouts, controls and sheets. The base console styles live in console.css.
  */
 
-.start-spinner {
-  color: var(--console-accent);
-  animation: start-turn 900ms linear infinite;
-}
 .start-ready {
   color: var(--console-running);
 }
 .start-warning {
   color: var(--console-waiting);
-}
-@keyframes start-turn {
-  to {
-    transform: rotate(1turn);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .start-spinner {
-    animation: none;
-  }
 }
 
 .launch-toasts {

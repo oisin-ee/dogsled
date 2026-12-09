@@ -1,5 +1,6 @@
 //! File selection and keyboard handling only. The core owns drafts, upload references and sends.
 use super::{Failure, act, activity::Activity};
+use crate::sled::{SledWords, Sledding};
 use crate::{
     components::{
         button::{Button, ButtonVariant},
@@ -513,7 +514,7 @@ fn InputForm(target: AgentKey, generation: Option<u64>) -> Element {
                 div { class: "composer-drop-label", "Drop images here" }
             }
             if uploading {
-                Status { "Uploading image…" }
+                Sledding { "Uploading image" }
             }
             if let Some(message) = generation.and_then(|_| (files.error)()) {
                 Alert { "{message}" }
@@ -543,7 +544,7 @@ fn Commands(menu: CommandMenu, active: usize, choose: Callback<String>) -> Eleme
             aria_label: "Commands",
             aria_busy: menu.loading,
             if loading {
-                div { class: "composer-commands-empty", role: "status", "Loading commands…" }
+                div { class: "composer-commands-empty", role: "status", SledWords { "Loading commands" } }
             }
             for (i, choice) in menu.choices.iter().enumerate() {
                 div {

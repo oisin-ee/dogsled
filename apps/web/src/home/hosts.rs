@@ -11,6 +11,7 @@ use dogsled_core::app::{
 use super::{error_view, use_screen};
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::progress::Progress;
+use crate::sled::SledWords;
 
 /// The meter's state, as its details say it.
 pub fn state_label(status: HostStatus) -> &'static str {
@@ -163,7 +164,7 @@ pub fn DetailsBody(meter: HostMeter, details: Option<HostDetails>) -> Element {
             Button { variant: ButtonVariant::Outline, r#type: "button",
                 disabled: !check.enabled || check.state == CheckState::Requesting,
                 onclick: move |_| screen.send(AppEvent::Home(HomeEvent::CheckHost { id: id.clone() })),
-                if check.state == CheckState::Requesting { "Requesting…" } else { "Check now" }
+                if check.state == CheckState::Requesting { SledWords { "Requesting" } } else { "Check now" }
             }
             match check.state {
                 CheckState::Requested => rsx! { p { role: "status", "Check requested." } },

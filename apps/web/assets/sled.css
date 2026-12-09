@@ -1,0 +1,203 @@
+/* The Sled Run loaders (src/sled.rs). The sled faces left, so the world scrolls to
+   the right under it. Each scenery layer is one tile wider than the scene and moves
+   by one tile per loop, so the loop has no seam at any scene width. The masks carry
+   only shapes; the colours are console roles. */
+
+.sled-run {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 24px 16px;
+  color: var(--console-muted);
+}
+
+.sled-run-scene {
+  position: relative;
+  width: min(300px, 100%);
+  height: 168px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--console-line-strong);
+}
+
+.sled-run-ridge,
+.sled-run-pines,
+.sled-run-snow {
+  position: absolute;
+  left: 0;
+  width: calc(100% + var(--sled-run-tile));
+  mask-repeat: repeat-x;
+  mask-position: left bottom;
+  animation: sled-run-scroll var(--sled-run-loop) linear infinite;
+}
+
+.sled-run-ridge {
+  --sled-run-tile: 240px;
+  --sled-run-loop: 16s;
+  bottom: 0;
+  height: 72px;
+  background: var(--console-line);
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='72'%3E%3Cpath d='M0 72V40L22 26L36 34L66 8L86 28L104 18L132 42L156 22L176 32L204 6L226 28L240 40V72Z'/%3E%3C/svg%3E");
+}
+
+.sled-run-pines {
+  --sled-run-tile: 144px;
+  --sled-run-loop: 3s;
+  bottom: 0;
+  height: 36px;
+  background: var(--console-line-strong);
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='144' height='36'%3E%3Cpath d='M15 3L25 19H21L30 33H18V36H12V33H0L9 19H5Z M66 15L72 25H69L75 33H68V36H64V33H57L63 25H60Z M111 9L120 22H116L125 33H114V36H108V33H97L106 22H102Z'/%3E%3C/svg%3E");
+}
+
+.sled-run-snow {
+  --sled-run-tile: 32px;
+  --sled-run-loop: 0.4s;
+  bottom: 3px;
+  height: 2px;
+  background: var(--console-dim);
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='2'%3E%3Cpath d='M0 0H10V2H0Z M18 0H22V2H18Z'/%3E%3C/svg%3E");
+}
+
+.sled-run-duo {
+  position: absolute;
+  bottom: -1px;
+  left: 50%;
+  width: 220px;
+  max-width: 76%;
+  height: auto;
+  translate: -50% 0;
+  transform-origin: 30% 100%;
+  user-select: none;
+  animation: sled-run-bob 0.7s ease-in-out infinite;
+}
+
+/* Snow that the back of the runners throws up. */
+.sled-run-spray {
+  position: absolute;
+  bottom: 4px;
+  left: calc(50% + 86px);
+}
+
+.sled-run-spray i {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--console-text);
+  opacity: 0;
+  animation: sled-run-spray 0.9s ease-out infinite;
+}
+
+.sled-run-spray i:nth-child(2) {
+  width: 2px;
+  height: 2px;
+  animation-delay: 0.3s;
+}
+
+.sled-run-spray i:nth-child(3) {
+  animation-delay: 0.6s;
+}
+
+.sled-run-label {
+  margin: 0;
+  font-size: 13px;
+  text-align: center;
+}
+
+.sled-words {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sled-track {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 34px;
+  height: 12px;
+  color: var(--console-muted);
+  vertical-align: middle;
+}
+
+.sled-track::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1px;
+  background: var(--console-line-strong);
+  content: "";
+}
+
+.sled-glyph {
+  position: absolute;
+  bottom: 1px;
+  left: 0;
+  width: 20px;
+  height: 10px;
+  animation: sled-track-glide 1.4s ease-in-out infinite;
+}
+
+@keyframes sled-run-scroll {
+  from {
+    transform: translateX(calc(-1 * var(--sled-run-tile)));
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes sled-run-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0);
+  }
+  50% {
+    transform: translateY(-3px) rotate(-1.5deg);
+  }
+}
+
+@keyframes sled-run-spray {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(26px, -14px);
+  }
+}
+
+@keyframes sled-track-glide {
+  0% {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  20%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sled-run-ridge,
+  .sled-run-pines,
+  .sled-run-snow,
+  .sled-run-duo {
+    animation: none;
+  }
+
+  .sled-run-spray {
+    display: none;
+  }
+
+  .sled-glyph {
+    animation: none;
+    transform: translateX(7px);
+  }
+}

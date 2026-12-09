@@ -272,10 +272,10 @@ pub(super) fn now(model: &Model, target: &AgentKey) -> Now {
         (
             Some(match s.phase {
                 LivePhase::Idle => "Idle".into(),
-                LivePhase::Working => "Working…".into(),
-                LivePhase::Thinking => "Thinking…".into(),
-                LivePhase::Responding => "Responding…".into(),
-                LivePhase::Compacting => "Auto-compacting…".into(),
+                LivePhase::Working => "Working".into(),
+                LivePhase::Thinking => "Thinking".into(),
+                LivePhase::Responding => "Responding".into(),
+                LivePhase::Compacting => "Auto-compacting".into(),
                 LivePhase::ToolRunning => format!(
                     "Running tools: {}",
                     s.active_tools
@@ -292,7 +292,7 @@ pub(super) fn now(model: &Model, target: &AgentKey) -> Now {
             super::coarse(model, target).map(|s| {
                 match s {
                     "idle" => "Idle",
-                    "working" => "Working…",
+                    "working" => "Working",
                     s => s,
                 }
                 .into()

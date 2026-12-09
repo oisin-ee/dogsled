@@ -57,7 +57,7 @@ extension InboxDetailScreen {
         switch state {
         case let .ready(_, bytes): InlineImage(data: Data(bytes.value), label: label)
         case let .failed(error): InlineFailureView(error: error.viewError, recover: core.recover)
-        case .loading, nil: ProgressView().accessibilityLabel(label)
+        case .loading, nil: SledLabel("Loading image")
         }
     }
 }

@@ -3,8 +3,9 @@ use crate::{
     home::{Alert, RequestAlert, error_view, use_screen},
     routes::Route,
 };
+use crate::sled::SledTrack;
 use dioxus::prelude::*;
-use dioxus_icons::lucide::{CircleCheck, LoaderCircle, TriangleAlert};
+use dioxus_icons::lucide::{CircleCheck, TriangleAlert};
 use dioxus_primitives::toast::{ToastOptions, use_toast};
 use dogsled_core::app::{
     Event,
@@ -28,7 +29,7 @@ pub(crate) fn phase_label(phase: &StartPhase) -> &'static str {
 pub(crate) fn StartIcon(phase: StartPhase) -> Element {
     match phase {
         StartPhase::Saving | StartPhase::Accepted | StartPhase::Dispatching => {
-            rsx! { LoaderCircle { class: "start-spinner", size: 14, "aria-hidden": "true" } }
+            rsx! { SledTrack {} }
         }
         StartPhase::Ready => {
             rsx! { CircleCheck { class: "start-ready", size: 14, "aria-hidden": "true" } }

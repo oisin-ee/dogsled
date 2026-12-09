@@ -8,6 +8,7 @@ use dogsled_core::{
 };
 
 use dogsled_web::components::button::{Button, ButtonVariant};
+use dogsled_web::sled::SledRun;
 
 use crate::entrance::EntranceCard;
 use crate::shell::Shell;
@@ -73,7 +74,7 @@ pub fn RegionError(error: RequestError) -> Element {
 pub fn Checking() -> Element {
     rsx! {
         EntranceCard {
-            p { class: "text-text-muted", role: "status", "Loading…" }
+            SledRun { "Loading" }
         }
     }
 }

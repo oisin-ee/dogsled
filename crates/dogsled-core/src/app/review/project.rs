@@ -396,7 +396,7 @@ pub(in crate::app) fn view(model: &Model) -> Option<ReviewView> {
         status,
         read_error: read_error(model, t).cloned(),
         notice: match status {
-            Status::Loading => Some("Loading plan…".into()),
+            Status::Loading => Some("Loading plan".into()),
             Status::Waiting => Some(format!("Waiting for {} to load this plan.", t.key.host)),
             Status::Closed => Some("This review is closed.".into()),
             Status::Stale => {

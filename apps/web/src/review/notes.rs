@@ -3,6 +3,7 @@ use super::{
     FeedbackNotice,
     media::{Images, use_files},
 };
+use crate::sled::Sledding;
 use crate::{
     components::{
         button::{Button, ButtonVariant},
@@ -75,7 +76,7 @@ pub(super) fn NoteDialog(
                     if let Ok(index) = u32::try_from(i) { Button { key: "{i}:{path}", variant: ButtonVariant::Outline, disabled: !upload, onclick: move |_| send.call(Intent::RemoveImage { editor: id, index }), "Remove image {i+1}" } }
                 }
                 if let Some(text) = file_error() { Alert { "{text}" } }
-                if let Some(n) = upload_remaining { Status { "Uploading images… {n} remaining" } }
+                if let Some(n) = upload_remaining { Sledding { "Uploading images · {n} remaining" } }
                 FeedbackNotice { feedback, retry: actions.contains(&Actions::Retry), send }
                 Item { ItemActions {
                     Button { variant: ButtonVariant::Outline, disabled: !quote, title: if quote { "Append quote to the message draft" } else { "Open the agent conversation to quote a passage" }, onclick: move |_| send.call(Intent::Quote {editor: id}), "Quote in message" }

@@ -3,6 +3,7 @@ use super::{
     Draft, Problem,
     picker::{CompactSelect, ModelPicker},
 };
+use crate::sled::{SledRun, SledWords, Sledding};
 use crate::{
     components::{
         button::{Button, ButtonVariant},
@@ -47,7 +48,7 @@ pub(super) fn submit(
 pub(crate) fn Launch(focus: bool, phone: bool) -> Element {
     let lead = use_screen().lead;
     let (Some(identity), Some(c)) = ((lead.identity)(), (lead.composer)()) else {
-        return rsx! { Status { "Loading composer…" } };
+        return rsx! { SledRun { "Loading composer" } };
     };
     rsx! { LaunchForm { key: "{identity}", identity, c, focus, phone } }
 }
@@ -226,11 +227,11 @@ fn LaunchForm(identity: u64, c: Composer, focus: bool, phone: bool) -> Element {
     rsx! {
         div { class: "new-lead-body",
             match c.repository_status {
-                RepositoryStatus::Current => rsx!{}, RepositoryStatus::Loading => rsx!{ Status { "Loading projects" } }, RepositoryStatus::Empty => rsx!{ Status { "No GitHub repositories found" } },
+                RepositoryStatus::Current => rsx!{}, RepositoryStatus::Loading => rsx!{ Sledding { "Loading projects" } }, RepositoryStatus::Empty => rsx!{ Status { "No GitHub repositories found" } },
                 RepositoryStatus::RefreshWarning => rsx!{ Alert { "Could not refresh the GitHub repository catalogue." } }, RepositoryStatus::Retained => rsx!{ Alert { "Last-known repository choices" } }, RepositoryStatus::Unavailable => rsx!{ Alert { "Projects unavailable" } },
                 RepositoryStatus::Removed => rsx!{ Status { "{c.repository.as_deref().unwrap_or(\"Repository\")} was removed from the catalogue. Select a repository before sending." } },
             }
-            if c.models_loading { span { role: "status", "Loading models…" } }
+            if c.models_loading { SledWords { role: "status", "Loading models" } }
             if c.model_warning { Alert { "Could not refresh the model list." } }
             if let Some(problem) = c.model_error { Problem { error: problem } }
             if let Some(problem) = c.failure { Problem { error: problem } }
@@ -267,7 +268,7 @@ fn LaunchForm(identity: u64, c: Composer, focus: bool, phone: bool) -> Element {
                     onchange: move |e: FormEvent| { files.pick.call(e.files()); chooser += 1; } } }
             }
             if over() && attach { div { class: "composer-drop-label", "Drop images here" } }
-            if c.uploading { Status { "Uploading image…" } }
+            if c.uploading { Sledding { "Uploading image" } }
             if !c.images.is_empty() { div { class: "composer-images",
                 for (i,image) in c.images.iter().enumerate() { div { key: "{image.id}", class: "composer-image",
                     if let Some(file) = files.local.read().get(&image.id) { Thumbnail { file: file.clone(), alt: format!("Attached image {}",i+1) } }

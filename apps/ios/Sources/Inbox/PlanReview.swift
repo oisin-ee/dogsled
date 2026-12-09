@@ -15,7 +15,7 @@ extension InboxDetailScreen {
             if let role = review.role { Text(role).foregroundStyle(.secondary) }
             if let repository = review.repository { Text(repository).foregroundStyle(.secondary) }
             if let notice = review.notice {
-                if review.status == .loading { ProgressView(notice) } else { Text(notice) }
+                if review.status == .loading { SledRunView(notice) } else { Text(notice) }
             }
             if let error = review.readError {
                 RequestErrorView(error: error, presentation: review.status == .readFailed ? .region : .inline, recover: core.recover)
@@ -46,7 +46,7 @@ extension InboxDetailScreen {
         } else if let source = review.source {
             Text(verbatim: source).textSelection(.enabled)
         }
-        submission(review.write, pending: "Saving…")
+        submission(review.write, pending: "Saving")
         if let message = review.feedbackMessage {
             InlineErrorView(title: message) { EmptyView() }
         }
@@ -96,7 +96,7 @@ extension InboxDetailScreen {
     @ViewBuilder private func revisionChanges(_ diff: Diff) -> some View {
         switch diff {
         case .waiting: Text("Waiting for revision changes")
-        case .loading: ProgressView()
+        case .loading: SledLabel("Loading changes")
         case let .failed(error): RequestErrorView(error: error, presentation: .inline, recover: core.recover)
         case let .ready(from, to, lines):
             Section("Revision \(from) → \(to)") {
