@@ -19,13 +19,31 @@ const pairs = [
   { foreground: "on-primary", background: "primary", minimum: text },
   { foreground: "primary", background: "background", minimum: text },
   { foreground: "primary", background: "surface", minimum: text },
-  { foreground: "error", background: "background", minimum: text },
-  { foreground: "error", background: "surface", minimum: text },
   { foreground: "focus", background: "background", minimum: nonText },
   { foreground: "focus", background: "surface", minimum: nonText },
   { foreground: "border", background: "background", minimum: nonText },
   { foreground: "border", background: "surface", minimum: nonText },
+  ...["text-dim", "error"].flatMap((foreground) =>
+    ["background", "surface", "sunken", "raised"].map((background) => ({
+      foreground,
+      background,
+      minimum: text,
+    }))
+  ),
+  { foreground: "primary", background: "sunken", minimum: text },
+  { foreground: "on-waiting", background: "waiting", minimum: text },
+  { foreground: "running", background: "surface", minimum: text },
+  { foreground: "on-running", background: "running", minimum: text },
+  { foreground: "on-primary", background: "error", minimum: text },
+  { foreground: "border", background: "sunken", minimum: nonText },
+  { foreground: "border", background: "raised", minimum: nonText },
 ] as const;
+
+const softPairs = [
+  { foreground: "primary", fill: "primary-soft" },
+  { foreground: "running", fill: "running-soft" },
+  { foreground: "waiting-text", fill: "waiting-soft" },
+];
 
 // The pairs that the Dogsled console uses (apps/web/assets/console.css, DESIGN.md).
 // Its roles have one value in both themes. Text roles need 4.5:1, and the
@@ -134,6 +152,33 @@ describe.each([
       ).toBeGreaterThanOrEqual(minimum);
     }
   );
+});
+
+describe.each([
+  { name: "light", theme: light, pairs: softPairs },
+  { name: "dark", theme: dark, pairs: softPairs },
+])("soft fills on the $name surface", ({ theme, pairs: fills }) => {
+  it.each(fills)(
+    "$foreground on $fill is at least 4.5:1",
+    ({ foreground, fill }) => {
+      // Composite the soft fill onto the opaque surface in sRGB.
+      const tint = color(theme, fill);
+      const opacity = tint.alpha;
+      tint.alpha = 1;
+      const background = color(theme, "surface").mix(tint, opacity, {
+        space: "srgb",
+      });
+      expect(
+        color(theme, foreground).contrast(background, "WCAG21")
+      ).toBeGreaterThanOrEqual(text);
+    }
+  );
+});
+
+it("dark waiting on raised is at least 4.5:1", () => {
+  expect(
+    color(dark, "waiting").contrast(color(dark, "raised"), "WCAG21")
+  ).toBeGreaterThanOrEqual(text);
 });
 
 // The console is dark in both appearances, so each theme file must carry it.
