@@ -910,7 +910,7 @@ impl Ingestion {
             for branch in branches.into_iter().filter(|branch| {
                 !items
                     .iter()
-                    .any(|item| item.id == branch.checked.item && has_mark(item, &marks))
+                    .any(|item| item.id == branch.checked.item && has_probed_mark(item, &marks))
             }) {
                 self.local_changed |= import(ledger, &host.id, std::slice::from_ref(&branch))?;
             }
