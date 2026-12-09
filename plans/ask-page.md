@@ -91,7 +91,7 @@ Dogsled writes the outcome text in Rust. It joins `questions::outcome_text` and 
 
 ### Autonomous mode
 
-One rule applies to every ask (decision 2). In autonomous mode, `end_turn` `ask` approves the ask in the same call. Each question takes its `recommended` answer. Each answer is saved as a decision record, as an autonomous plan approval is now (`reviews::plan_decision`). If a question has no `recommended` answer, the call is refused and records nothing. The agent then decides that question itself and records it with `decide`. The outcome goes to the inbox at once, so the agent's next turn starts with it.
+One rule applies to every ask (decision 2). In autonomous mode, `end_turn` `ask` closes the ask in the same call: a plan ask with Approve, and an ask with no plan text with Send answers. The outcome is marked autonomous. Each question takes its `recommended` answer. Each answer is saved as a decision record, as an autonomous plan approval is now (`reviews::plan_decision`). If a question has no `recommended` answer, the call is refused and records nothing. The agent then decides that question itself and records it with `decide`. The outcome goes to the inbox at once, so the agent's next turn starts with it.
 
 ### Plan mode in Pi
 
