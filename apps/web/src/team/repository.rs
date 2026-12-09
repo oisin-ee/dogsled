@@ -2,7 +2,7 @@
 //! the request body, the start handle, and every branch in a drop receipt.
 use crate::{
     components::button::{Button, ButtonVariant},
-    home::{Alert, RequestAlert, Screen, Status, error_view, use_screen},
+    home::{Alert, RequestAlert, Status, error_view, use_screen},
     routes::Route,
 };
 use crate::{components::scroll_area::ScrollArea, frame::BackLink};
@@ -10,7 +10,7 @@ use dioxus::prelude::*;
 use dioxus_primitives::scroll_area::ScrollDirection;
 use dogsled_core::app::{
     Event,
-    team::{self, CardActions, DropFailure, DropProgress, StartPhase},
+    team::{self, CardActions, DropFailure, DropProgress},
 };
 
 pub(super) fn submit_start(
@@ -31,38 +31,8 @@ pub(super) fn submit_start(
     Ok(())
 }
 
-/// A stale card cannot open an earlier handle. Dispatch projects the admitted
-/// opening synchronously, before the shell executes the HTTP request.
-fn start_card(screen: Screen, repo: &str, instance: u64) -> Result<Option<Route>, &'static str> {
-    let current = || {
-        let list = screen.regions.list.peek();
-        let a = list
-            .as_ref()?
-            .decisions
-            .iter()
-            .find(|c| c.repository == repo)?
-            .actions
-            .as_ref()?;
-        Some((a.instance, a.can_start, a.start))
-    };
-    let Some((id, true, before)) = current() else {
-        return Ok(None);
-    };
-    if id != instance {
-        return Ok(None);
-    }
-    let crypto = web_sys::window().and_then(|w| w.crypto().ok());
-    submit_start(instance, crypto, |event| screen.send(event))?;
-    Ok(current()
-        .and_then(|(_, _, start)| start)
-        .filter(|handle| Some(*handle) != before)
-        .map(|handle| Route::Start {
-            id: handle.to_string(),
-        }))
-}
-
 #[component]
-pub(crate) fn Actions(repository: String, actions: CardActions) -> Element {
+pub(crate) fn Actions(actions: CardActions) -> Element {
     let screen = use_screen();
     let router = router();
     let mut error = use_signal(|| None);
@@ -71,11 +41,8 @@ pub(crate) fn Actions(repository: String, actions: CardActions) -> Element {
         Button { variant: ButtonVariant::Outline, r#type: "button", disabled: !actions.can_start,
             onclick: move |_| {
                 if !matches!(router.current::<Route>(), Route::Home { .. }) { return; }
-                match start_card(screen, &repository, card_instance) {
-                    Ok(Some(route)) => { error.set(None); router.push(route); }
-                    Ok(None) => error.set(None),
-                    Err(text) => error.set(Some(text)),
-                }
+                let crypto = web_sys::window().and_then(|w| w.crypto().ok());
+                error.set(submit_start(card_instance, crypto, |event| screen.send(event)).err());
             }, "Have a lead land them"
         }
         if let Some(label) = actions.drop_label {
@@ -108,19 +75,6 @@ fn DropReceipt(progress: DropProgress) -> Element {
     } }
 }
 
-fn phase_label(phase: &StartPhase) -> &'static str {
-    match phase {
-        StartPhase::Saving => "Saving",
-        StartPhase::NotConfirmed => "Start not confirmed",
-        StartPhase::Refused => "Start refused",
-        StartPhase::Accepted => "Accepted",
-        StartPhase::Dispatching => "Starting",
-        StartPhase::Ready => "Ready",
-        StartPhase::Failed(_) => "Start failed",
-        StartPhase::Uncertain(_) => "Start uncertain",
-    }
-}
-
 #[component]
 pub(crate) fn HomeProgress() -> Element {
     let team = use_screen().team;
@@ -128,9 +82,7 @@ pub(crate) fn HomeProgress() -> Element {
         for p in team.drops.read().iter() {
             article { key: "{p.repository}", class: "repository-decision", h3 { "Branch drop · {p.repository}" } DropReceipt { progress: p.clone() } }
         }
-        for start in team.starts.read().iter() {
-            Link { key: "{start.handle}", to: Route::Start { id: start.handle.to_string() }, "{start.title} · {phase_label(&start.phase)}" }
-        }
+
     }
 }
 

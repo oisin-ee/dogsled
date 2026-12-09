@@ -138,7 +138,7 @@ fn one_explicit_start_survives_back_and_unknown_delivery() {
             },
         ));
         let c = view(&s).composer.unwrap();
-        assert_eq!(c.text, "A real opening");
+        assert!(c.text.is_empty());
         assert!(!c.can_send);
         none(draft(
             &mut s,
@@ -190,8 +190,9 @@ fn failed_and_uncertain_receipts_show_only_the_bounded_service_detail() {
             },
         ));
         let c = s.core.view().lead.unwrap().composer.unwrap();
-        assert_eq!(c.text, "Start");
-        assert_eq!(c.can_send, state == "failed");
+        assert!(c.text.is_empty());
+        assert!(!c.can_send);
+        assert!(c.failure.is_none() && c.notice.is_none());
     }
 }
 #[test]
@@ -326,8 +327,31 @@ fn draft_images_survive_placement_changes_and_a_confirmed_refusal() {
     assert_eq!(summary(&post).2, body);
     none(s.answer(&mut post, reply(503, br#"{"LeadNotAccepted":{}}"#)));
     let c = view(&s).composer.unwrap();
-    assert!(matches!(c.failure, Some(Failure::Refused(_))));
-    assert!(c.can_send);
+    assert!(c.images.is_empty());
+    assert!(c.failure.is_none() && !c.can_send);
+    let handle = c.started.unwrap();
+    opening(&mut s, handle);
+    let v = view(&s);
+    let refused = v.opening.unwrap();
+    assert!(matches!(
+        refused.failure,
+        Some(team::StartFailure::NotAccepted(_))
+    ));
+    assert!(refused.can_restore);
+    none(event(
+        &mut s,
+        Event::RestoreDraft {
+            identity: v.identity,
+            handle,
+        },
+    ));
+    none(observe(
+        &mut s,
+        Demand {
+            composer: true,
+            ..Demand::default()
+        },
+    ));
 
     none(draft(&mut s, DraftIntent::Location(Some("peer".into()))));
     let mut post = one(draft(
@@ -358,26 +382,92 @@ fn draft_images_survive_placement_changes_and_a_confirmed_refusal() {
     assert!(c.can_send);
     assert_eq!(c.text, "Newer text");
     assert_eq!(c.location.as_deref(), Some("peer"));
-    assert_eq!(
-        c.images.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(),
-        ["one.png", "two.png"]
-    );
+    assert!(c.images.is_empty());
+    assert!(c.failure.is_none());
 }
 #[test]
-fn a_ready_start_clears_only_the_unedited_draft() {
-    for edit in [None, Some("Next message")] {
-        let (mut s, _) = open();
-        composer(&mut s);
-        none(draft(&mut s, DraftIntent::Text("First message".into())));
-        let mut post = one(draft(&mut s, start()));
-        if let Some(text) = edit {
-            none(draft(&mut s, DraftIntent::Text(text.into())));
-        }
-        none(s.answer(&mut post, reply(202, br#"{"id":"service","revision":1,"state":"ready","created_ms":0,"address":{"host":"peer","pane":"w1"}}"#)));
-        let c = view(&s).composer.unwrap();
-        assert_eq!(c.text, edit.unwrap_or_default());
-        assert_eq!(c.can_send, edit.is_some());
-    }
+fn consecutive_starts_keep_their_own_sidebar_row_and_ready_notice() {
+    let (mut s, mut f) = open();
+    composer(&mut s);
+    none(draft(&mut s, DraftIntent::Text("First task".into())));
+    let mut first = one(draft(&mut s, start()));
+    let c = view(&s).composer.unwrap();
+    assert!(c.text.is_empty() && c.notice.is_none() && !c.can_send);
+    let first_handle = c.started.unwrap();
+    none(draft(&mut s, DraftIntent::Text("Second task".into())));
+    let mut second = one(draft(
+        &mut s,
+        DraftIntent::Start {
+            request_nonce: vec![2; 16],
+        },
+    ));
+    let second_handle = view(&s).composer.unwrap().started.unwrap();
+    let rows = s
+        .core
+        .view()
+        .home
+        .unwrap()
+        .list
+        .unwrap()
+        .repos
+        .into_iter()
+        .flat_map(|repo| repo.starts)
+        .map(|row| (row.handle, row.title, row.phase))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        rows,
+        [
+            (second_handle, "Second task".into(), StartPhase::Saving),
+            (first_handle, "First task".into(), StartPhase::Saving)
+        ]
+    );
+    none(draft(&mut s, DraftIntent::Text("Unsent third task".into())));
+    none(s.answer(
+        &mut second,
+        reply(
+            202,
+            br#"{"id":"second","revision":1,"state":"accepted","created_ms":0}"#,
+        ),
+    ));
+    assert!(view(&s).ready.is_empty());
+    none(s.answer(&mut first, reply(202, br#"{"id":"first","revision":1,"state":"ready","created_ms":0,"address":{"host":"peer","pane":"w1"}}"#)));
+    // Leave the composer before the second ready publication. It shares a frame with inventory.
+    none(observe(&mut s, Demand::default()));
+    f.lead_starts = Some(serde_json::from_value(json!([{"id":"second","revision":2,"state":"ready","created_ms":0,"address":{"host":"local","pane":"w1"}}])).unwrap());
+    none(publish(&mut s, &mut f));
+    let v = view(&s);
+    assert_eq!(
+        v.ready,
+        [
+            ReadyLead {
+                handle: first_handle,
+                title: "First task".into()
+            },
+            ReadyLead {
+                handle: second_handle,
+                title: "Second task".into()
+            }
+        ]
+    );
+    none(event(
+        &mut s,
+        Event::ReadyNotified {
+            identity: v.identity,
+            handles: vec![first_handle, second_handle],
+        },
+    ));
+    none(publish(&mut s, &mut f));
+    assert!(s.core.view().lead.is_none());
+    none(observe(
+        &mut s,
+        Demand {
+            composer: true,
+            ..Demand::default()
+        },
+    ));
+    let c = view(&s).composer.unwrap();
+    assert_eq!(c.text, "Unsent third task");
+    assert!(c.can_send && c.notice.is_none());
 }
 #[test]
 fn home_uses_the_exact_reply_and_launch_choices_belong_only_to_the_new_draft() {

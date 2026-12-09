@@ -308,7 +308,7 @@ pub fn Decisions(cards: Vec<DecisionCard>, unavailable: Option<String>) -> Eleme
                     }
                 }
                 if home && let Some(actions) = card.actions {
-                    crate::team::repository::Actions { repository: card.repository.clone(), actions }
+                    crate::team::repository::Actions { actions }
                 }
             }
         }

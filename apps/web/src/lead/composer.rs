@@ -207,10 +207,8 @@ fn LaunchForm(identity: u64, c: Composer, focus: bool, phone: bool) -> Element {
             Ok(()) => {
                 error.set(None);
                 let after = screen.lead.composer.peek().as_ref().and_then(|c| c.started);
-                if let Some(handle) = after.filter(|h| Some(*h) != before) {
-                    router.push(Route::Start {
-                        id: handle.to_string(),
-                    });
+                if after.is_some() && after != before {
+                    document::eval("document.getElementById('launch-message')?.focus()");
                 }
             }
             Err(text) => error.set(Some(text)),
