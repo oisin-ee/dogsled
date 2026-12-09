@@ -310,6 +310,20 @@ impl Operation {
         ledger: &crate::ledger::Ledger,
         expectation: CloseExpectation,
     ) -> crate::error::Result<Self> {
+        // This close's own operation first, so a changed close hears what changed.
+        let saved = operation(ledger, &expectation.pane, expectation.request.as_ref())?;
+        if let Some(saved) = saved
+            .as_ref()
+            .filter(|saved| !saved.matches_expectation(&expectation))
+        {
+            return Err(saved.refusal(format_args!(
+                "refuse: preservation close expectation changed ({}) since this close began, so nothing was closed; {} from the original caller {} resumes it, or withdraws it once pane {} is gone",
+                saved.changed(&expectation).join(", "),
+                saved.resume_command(),
+                saved.expectation.caller.pane.as_deref().unwrap_or("outside Herdr"),
+                saved.expectation.pane,
+            )));
+        }
         if let Some(other) = pending_for(ledger, &expectation.tree)?
             .into_iter()
             .find(|operation| !operation.matches_expectation(&expectation))
@@ -321,17 +335,7 @@ impl Operation {
                 command = other.resume_command(),
             )));
         }
-        if let Some(mut saved) = operation(ledger, &expectation.pane, expectation.request.as_ref())?
-        {
-            if !saved.matches_expectation(&expectation) {
-                return Err(saved.refusal(format_args!(
-                    "refuse: preservation close expectation changed ({}) since this close began, so nothing was closed; {} from the original caller {} resumes it, or withdraws it once pane {} is gone",
-                    saved.changed(&expectation).join(", "),
-                    saved.resume_command(),
-                    saved.expectation.caller.pane.as_deref().unwrap_or("outside Herdr"),
-                    saved.expectation.pane,
-                )));
-            }
+        if let Some(mut saved) = saved {
             if saved.expectation.request != expectation.request {
                 saved.expectation.request = expectation.request;
                 saved.save(ledger)?;
