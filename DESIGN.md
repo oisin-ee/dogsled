@@ -202,7 +202,7 @@ Trailhead uses the Momokaya Cool Alpine palette. Each role has a light and dark 
 
 Primary, waiting, and running have soft fills. In light mode the fills are `#E1EDF6`, `#FCF1CC`, and `#DCEFE8`, respectively. In dark mode each state color uses 14% opacity for its soft fill. Text on solid butter uses ink in both modes.
 
-The owner approved keeping Dogsled values outside the palette on 2026-12-09. These are `text-muted`, `text-dim`, `waiting-text`, dark `surface`, dark `selected`, and both `error` colors. Each has a description and a contrast test in `brand/`.
+The owner approved keeping Dogsled values outside the palette on 2026-12-09. These are `text-muted` and `text-dim` in both themes, light `waiting-text`, the three light soft fills (the `primary-soft` value is also light `selected`), dark `surface`, dark `sunken`, dark `selected`, dark `line`, and both `error` colors. The dark soft fills are palette colors at 14% opacity. Each has a description and a contrast test in `brand/`.
 
 The plan records these contrast measurements on 2026-12-09. Each text pair must reach 4.5:1. Field and control edges must reach 3:1 against the adjacent surface.
 
