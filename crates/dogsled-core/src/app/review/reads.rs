@@ -470,7 +470,7 @@ pub(super) fn accept(state: &mut State, doc: Review) {
     if replaced || previous.is_some_and(|d| state.general == d.general) {
         state.general.clone_from(&doc.general);
     }
-    if replaced || doc.decision.is_some() {
+    if replaced || doc.decision.is_some() || doc.dismissed_ms.is_some() {
         state.dismiss_editor();
         state.images.clear();
         state.tab = Tab::Plan;
@@ -498,7 +498,7 @@ pub(super) fn loaded(model: &mut Model, stamp: &Stamp, result: Reply<Review>) ->
                             doc.revisions.last().is_some_and(|r| u64::from(r.n) >= n)
                         }))) =>
         {
-            if doc.decision.is_some() && !key.target.recorded {
+            if (doc.decision.is_some() || doc.dismissed_ms.is_some()) && !key.target.recorded {
                 model.review.settled.insert(key.target.key.clone());
             }
             model.review.doc.phase = Phase::Ready;

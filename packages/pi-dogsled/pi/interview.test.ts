@@ -14,6 +14,7 @@ import { ServeClient } from "./serve-client.ts";
 interface Call { method: string; path: string; headers: Record<string, string | string[] | undefined>; body: string }
 
 const ANSWER = { id: "q-1", responses: [{ id: "q1", value: "B" }], text: "User completed the interview form.\n\nAnswered responses:\n- Which one?: B" };
+const DISMISSED = { id: "q-1", dismissed: true };
 
 /** A rejection as dogsled returns it, with the text the agent reads. */
 function rejection(reason: string) {
@@ -268,6 +269,33 @@ test("a released autonomous form returns normally and is not withdrawn", async t
 	assert.deepEqual(p.calls.map(call => [call.method, call.path]), [["POST", "/api/questions"], ["GET", "/api/questions/q-1/answer"]]);
 });
 
+test("a dismissed form returns without an answer or withdrawal", async t => {
+	const p = portal(() => ({ status: 200, body: DISMISSED }));
+	const port = await listen(p.server);
+	t.after(() => p.server.close());
+	const tool = new InterviewTool(new PortalClient(environment(port)));
+	const result = await tool.run({ questions }, context(), undefined);
+	assert.deepEqual(result.details, { status: "dismissed", responses: [], url: "" });
+	assert.deepEqual(result.content, [{ type: "text", text: "The owner dismissed this interview without an answer. Do not ask it again." }]);
+	assert.deepEqual(p.calls.map(call => call.method), ["POST", "GET"]);
+});
+
+test("a dismissed background form settles without messaging the agent", async t => {
+	const p = portal(() => ({ status: 200, body: DISMISSED }));
+	const port = await listen(p.server);
+	t.after(() => p.server.close());
+	const delivered: string[] = [];
+	const tool = new InterviewTool(new PortalClient(environment(port)), text => { delivered.push(text); });
+	const result = await tool.run({ questions, async: true }, context(), undefined);
+	assert.equal(result.details.status, "started");
+	await until(() => p.polls() === 1);
+	// Let the background delivery run before closing, which also suppresses messages.
+	await new Promise(resolve => setTimeout(resolve, 100));
+	await tool.close();
+	assert.deepEqual(delivered, []);
+	assert.deepEqual(p.calls.map(call => call.method), ["POST", "GET"]);
+});
+
 test("a withdrawn form ends gracefully", async t => {
 	const p = portal(() => ({ status: 410 }));
 	const port = await listen(p.server);
@@ -328,9 +356,8 @@ test("an explicit timeout interrupts a long poll and withdraws the unanswered fo
 	assert.ok(p.calls.some(call => call.method === "DELETE"));
 });
 
-for (const rejected of [false, true]) test(`cancellation preserves a racing ${rejected ? "rejection" : "answer"}`, async t => {
+for (const [status, saved] of [["completed", ANSWER], ["rejected", rejection("Dioxus")], ["dismissed", DISMISSED]] as const) test(`cancellation preserves a racing ${status} interview`, async t => {
 	let ready = false;
-	const saved = rejected ? rejection("Dioxus") : ANSWER;
 	const p = portal(() => ready ? { status: 200, body: saved } : { status: 204 }, {}, 409);
 	const port = await listen(p.server); t.after(() => p.server.close());
 	const controller = new AbortController();
@@ -340,8 +367,9 @@ for (const rejected of [false, true]) test(`cancellation preserves a racing ${re
 	ready = true;
 	controller.abort();
 	const outcome = await result;
-	assert.equal(outcome.details.status, rejected ? "rejected" : "completed");
-	assert.equal(rejected ? outcome.details.reason : outcome.details.responses[0]?.value, rejected ? "Dioxus" : "B");
+	assert.equal(outcome.details.status, status);
+	if (status === "rejected") assert.equal(outcome.details.reason, "Dioxus");
+	else assert.deepEqual(outcome.details.responses, status === "completed" ? ANSWER.responses : []);
 });
 
 test("the default interview remains answerable after ten minutes", async t => {

@@ -582,11 +582,12 @@ mod tests {
             .replace(crate::lead_history::SCHEMA, "")
             .replace(store::REVISION_SCHEMA, "")
             .replace(
-                "'pending','answered','rejected','released'",
+                "'pending','answered','rejected','released','dismissed'",
                 "'pending','answered','rejected'",
             );
         conn.execute_batch(&v8)?;
         // Version 8 predates every store revision; today's schema text already holds them.
+        conn.execute_batch(store::DISMISSALS_LAYOUT_REMOVAL)?;
         conn.execute_batch(store::REVISION_15_LAYOUT_REMOVAL)?;
         conn.execute_batch(store::REVISION_14_LAYOUT_REMOVAL)?;
         conn.execute_batch(store::REVISION_13_LAYOUT_REMOVAL)?;
@@ -608,6 +609,7 @@ mod tests {
             rejection: None,
             answered_ms: None,
             released: false,
+            dismissed: false,
             asked: None,
         };
         let answered = Entry {
@@ -623,6 +625,7 @@ mod tests {
             rejection: None,
             answered_ms: Some(2),
             released: false,
+            dismissed: false,
             asked: None,
         };
         let tx = conn.transaction()?;
@@ -644,7 +647,7 @@ mod tests {
         store::read(&ledger, |tx| {
             let version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
             // Version 8 upgrades through 9 to the current schema.
-            assert_eq!(version, 10);
+            assert_eq!(version, 19);
             assert_eq!(
                 questions::pending(tx)?,
                 std::slice::from_ref(&pending.pending)

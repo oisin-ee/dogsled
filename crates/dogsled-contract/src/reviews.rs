@@ -79,6 +79,10 @@ pub struct Review {
     /// The owner's decision. A review with a decision is closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decision: Option<Decision>,
+    /// When the owner dismissed the review without a decision. A dismissed review is closed,
+    /// and the session gets no decision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dismissed_ms: Option<u64>,
 }
 
 /// One submitted version of the plan.
@@ -203,6 +207,8 @@ pub struct ReviewSummary {
     pub annotations: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decision: Option<Decision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dismissed_ms: Option<u64>,
 }
 
 /// Answer of `GET /api/reviews`.

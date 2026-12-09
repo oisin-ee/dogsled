@@ -39,6 +39,8 @@ import ee.dogsled.android.designsystem.components.SectionHeading
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.contentGap
 import ee.dogsled.android.designsystem.theme.screenGutter
+import ee.dogsled.android.inbox.DismissNeedButton
+import ee.dogsled.android.inbox.DismissNeedFailure
 
 @Composable
 internal fun PlanReviewScreen(
@@ -112,7 +114,10 @@ internal fun PlanReviewScreen(
                         dispatchRetry = if (Actions.RETRY in actions) ({ act(ReviewIntent.Retry) }) else null,
                     )
                 }
-                item { SubmissionStatus(review.write, dispatch) }
+                item {
+                    SubmissionStatus(review.write, dispatch)
+                    DismissNeedFailure(review.dismiss, dispatch)
+                }
             }
         }
         if (pending && review.editor == null) {
@@ -137,6 +142,7 @@ internal fun PlanReviewScreen(
                     OutlinedButton(enabled = Actions.REQUESTCHANGES in actions, onClick = { act(ReviewIntent.RequestChanges) }) {
                         Text(stringResource(R.string.request_changes))
                     }
+                    review.dismiss?.let { DismissNeedButton(it, dispatch) }
                     Button(enabled = Actions.APPROVE in actions, onClick = { act(ReviewIntent.Approve(null)) }) {
                         Text(stringResource(R.string.approve_plan))
                     }

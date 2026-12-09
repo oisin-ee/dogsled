@@ -52,6 +52,7 @@ pub(super) fn owner_routes() -> Router<AppState> {
         .route("/api/reviews/{id}/general", put(general))
         .route("/api/reviews/{id}/approve", post(approve))
         .route("/api/reviews/{id}/request-changes", post(request_changes))
+        .route("/api/reviews/{id}/dismiss", post(dismiss))
         .route("/api/lead-attachments", post(stage_lead_attachment))
         .route("/api/attachments", post(attachment))
         .route("/api/attachments/{name}", get(attachment_file))
@@ -197,7 +198,7 @@ pub(super) async fn diff(
 /// A new plan, or a new revision of the plan the session already submitted.
 ///
 /// The session and the path decide which review is open. A review with a
-/// decision is closed, so the plan starts a new one.
+/// decision or a dismissal is closed, so the plan starts a new one.
 async fn submit(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -296,11 +297,15 @@ pub(super) async fn approve(
             let Some(mut record) = records::get(tx, &owned)? else {
                 return Ok(None);
             };
+            if record.review.dismissed_ms.is_some() {
+                return Ok(Some(record.review));
+            }
             Ok(Some(approve_locked(tx, &mut record, notes)?))
         })
     })
     .await;
     match decided {
+        Ok(Some(review)) if review.dismissed_ms.is_some() => dismissed_review(),
         Ok(Some(review)) => {
             send_decision(&state.web, &review);
             Json(review).into_response()
@@ -322,6 +327,9 @@ pub(super) async fn request_changes(
             let Some(mut record) = records::get(tx, &owned)? else {
                 return Ok(None);
             };
+            if record.review.dismissed_ms.is_some() {
+                return Ok(Some(record.review));
+            }
             let message = change_request(&record.review);
             record.review.decision = Some(Decision::ChangesRequested {
                 message: message.clone(),
@@ -333,6 +341,7 @@ pub(super) async fn request_changes(
     })
     .await;
     match decided {
+        Ok(Some(review)) if review.dismissed_ms.is_some() => dismissed_review(),
         Ok(Some(review)) => {
             let _ = decisions_channel(&state.web).send(Delivery {
                 session: review.session.clone(),
@@ -343,6 +352,32 @@ pub(super) async fn request_changes(
         Ok(None) => not_found(&id),
         Err(error) => failed(&error),
     }
+}
+
+/// Close an open review without publishing a decision.
+pub(super) async fn dismiss(
+    State(state): State<AppState>,
+    RoutePath(id): RoutePath<String>,
+) -> Response {
+    let owned = id.clone();
+    let web = state.web.clone();
+    let result = blocking(move || {
+        crate::store::write(&web, |tx| records::dismiss(tx, &owned, ledger::now_ms()))
+    })
+    .await;
+    match result {
+        Ok(Some(record)) => Json(record.review).into_response(),
+        Ok(None) => not_found(&id),
+        Err(error) => failed(&error),
+    }
+}
+
+fn dismissed_review() -> Response {
+    (
+        StatusCode::CONFLICT,
+        Json(json!({"error": "the review is dismissed"})),
+    )
+        .into_response()
 }
 
 /// An image the owner added to an annotation. The body is the image itself.
@@ -527,7 +562,7 @@ fn approve_pending(
     let Some(mut record) = records::get(tx, id)? else {
         return Ok(None);
     };
-    if record.review.decision.is_some() {
+    if record.review.decision.is_some() || record.review.dismissed_ms.is_some() {
         return Ok(None);
     }
     decision.review = Some(id.to_owned());
@@ -608,7 +643,7 @@ pub(crate) async fn acknowledge(web: &Ledger, owned: String) -> Result<Option<bo
 fn submit_locked(tx: &rusqlite::Transaction<'_>, body: &SubmitBody) -> Result<Submitted> {
     let mut open = records::select(
         tx,
-        "session = ?1 AND path = ?2 AND decision IS NULL",
+        "session = ?1 AND path = ?2 AND decision IS NULL AND dismissed_ms IS NULL",
         &[&body.session, &body.path],
     )?;
     let now = ledger::now_ms();
@@ -628,6 +663,7 @@ fn submit_locked(tx: &rusqlite::Transaction<'_>, body: &SubmitBody) -> Result<Su
                 annotations: Vec::new(),
                 general: String::new(),
                 decision: None,
+                dismissed_ms: None,
             },
             delivered: false,
         };
@@ -912,16 +948,19 @@ fn summary(record: &Record) -> ReviewSummary {
         revisions: record.review.revisions.len(),
         annotations: record.review.annotations.len(),
         decision: record.review.decision.clone(),
+        dismissed_ms: record.review.dismissed_ms,
     }
 }
 
 /// Pending reviews for the portal inbox, from the same durable store.
 pub(crate) fn pending(web: &Ledger) -> Result<Vec<Review>> {
     crate::store::read(web, |tx| {
-        Ok(records::select(tx, "decision IS NULL", &[])?
-            .into_iter()
-            .map(|record| record.review)
-            .collect())
+        Ok(
+            records::select(tx, "decision IS NULL AND dismissed_ms IS NULL", &[])?
+                .into_iter()
+                .map(|record| record.review)
+                .collect(),
+        )
     })
 }
 
@@ -1331,6 +1370,59 @@ mod tests {
             body["id"].as_str().expect("the review id").to_owned(),
             body["revision"].as_u64().expect("the revision") as u32,
         )
+    }
+
+    #[tokio::test]
+    async fn dismissing_a_review_emits_no_decision_and_resubmission_opens_a_new_review() {
+        let mut state = fresh_state();
+        state.standalone_interactive = true;
+        let (id, _) = submit_plan(&state, "plan.md", "Original plan").await;
+        let mut decisions = decisions_channel(&state.web).subscribe();
+        let reply = super::super::router(state.clone())
+            .oneshot(request(
+                Method::POST,
+                &format!("/api/hosts/local/reviews/{id}/dismiss"),
+                None,
+            ))
+            .await
+            .expect("the router answers");
+        assert_eq!(reply.status(), StatusCode::OK);
+        let saved: Review = serde_json::from_value(json_body(reply).await).expect("the review");
+        assert_eq!(saved.id, id);
+        assert!(saved.dismissed_ms.is_some());
+        assert_eq!(saved.decision, None);
+        assert_eq!(
+            pending(&state.web).expect("load pending reviews"),
+            Vec::<Review>::new()
+        );
+        let again = call(
+            &state,
+            request(Method::POST, &format!("/api/reviews/{id}/dismiss"), None),
+        )
+        .await;
+        assert_eq!(again.status(), StatusCode::OK);
+        assert_eq!(
+            serde_json::from_value::<Review>(json_body(again).await).expect("the review"),
+            saved
+        );
+        let approve = call(
+            &state,
+            request(Method::POST, &format!("/api/reviews/{id}/approve"), None),
+        )
+        .await;
+        assert_eq!(approve.status(), StatusCode::CONFLICT);
+        assert!(matches!(
+            decisions.try_recv(),
+            Err(broadcast::error::TryRecvError::Empty)
+        ));
+        assert_eq!(
+            replay_events(&state.web, &saved.session).expect("load replay"),
+            Vec::<DecisionEvent>::new()
+        );
+
+        let (new, revision) = submit_plan(&state, "plan.md", "New plan").await;
+        assert_ne!(new, id);
+        assert_eq!(revision, 1);
     }
 
     /// The bytes of a small PNG.

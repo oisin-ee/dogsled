@@ -146,6 +146,7 @@ pub struct ReviewView {
     pub images: Vec<Image>,
     pub write: Submission,
     pub upload_remaining: Option<u32>,
+    pub dismiss: Option<crate::app::inbox::DismissControl>,
     pub feedback: Option<Feedback>,
     /// The core's words for `feedback`. Native shells show this text and never write their own.
     pub feedback_message: Option<String>,
@@ -191,7 +192,9 @@ pub(super) fn closed(model: &Model, t: &Target) -> bool {
         && (state.settled.contains(&t.key)
             || state.list.confirmed_for(&t.key.host)
                 && summary(model, &t.key).is_none_or(|r| {
-                    r.decision.is_some() || t.pane.as_ref().is_some_and(|p| p != &r.pane)
+                    r.decision.is_some()
+                        || r.dismissed_ms.is_some()
+                        || t.pane.as_ref().is_some_and(|p| p != &r.pane)
                 })))
 }
 fn status(model: &Model, t: &Target, doc: Option<&Review>) -> Status {
@@ -265,7 +268,7 @@ fn actions(model: &Model, t: &Target, status: Status) -> Vec<Actions> {
     {
         result.push(Actions::Cancel);
     }
-    if status != Status::Editable {
+    if status != Status::Editable || super::dismiss_pending(model, &t.key) {
         return result;
     }
     if busy.is_some_and(|p| !p.accepts_decision()) {
@@ -386,7 +389,19 @@ pub(in crate::app) fn view(model: &Model) -> Option<ReviewView> {
         .then_some(doc)
         .flatten();
     let write = s.writes.get(&t.key);
+    let dismiss = (!t.recorded)
+        .then(|| {
+            super::dismiss::detail(
+                model,
+                dogsled_contract::inbox::InboxKind::Review,
+                &t.key.host,
+                t.pane.as_deref()?,
+                &t.key.id,
+            )
+        })
+        .flatten();
     Some(ReviewView {
+        dismiss,
         control: Control {
             key: t.key.clone(),
             generation: s.generation,

@@ -46,6 +46,7 @@ pub(crate) fn get(tx: &Transaction<'_>, id: &str) -> Result<Option<Entry>> {
         rejection: text(row, "rejection_reason")?.map(|reason| Rejection { reason }),
         answered_ms: rows::number(row, "answered_ms")?,
         released: state == "released",
+        dismissed: state == "dismissed",
         asked: asked(tx, id)?,
     }))
 }
@@ -69,12 +70,16 @@ pub(crate) fn put(tx: &Transaction<'_>, entry: &Entry) -> Result<()> {
     let pending = &entry.pending;
     if !crate::web::store::valid_id(&pending.id)
         || (entry.answers.is_some() && entry.rejection.is_some())
-        || (entry.released && (entry.answers.is_some() || entry.rejection.is_some()))
+        || ((entry.released || entry.dismissed)
+            && (entry.answers.is_some() || entry.rejection.is_some()))
+        || (entry.released && entry.dismissed)
     {
         return Err(Error::Invalid("invalid question record".into()));
     }
     let state = if entry.released {
         "released"
+    } else if entry.dismissed {
+        "dismissed"
     } else if entry.rejection.is_some() {
         "rejected"
     } else if entry.answers.is_some() {

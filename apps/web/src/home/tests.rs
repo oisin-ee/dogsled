@@ -64,6 +64,7 @@ fn item(kind: NeedKind, id: &str, title: &str) -> NeedItem {
         revision: 1,
         title: title.into(),
         age: "4 m".into(),
+        dismiss: None,
     }
 }
 

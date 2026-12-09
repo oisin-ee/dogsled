@@ -12,7 +12,7 @@ pub use ReviewIntent as Intent;
 use super::{
     AgentKey, Effect, Entrance, Event as AppEvent, Model, draft,
     inbox::{
-        Demand,
+        Demand, DismissKind, ItemKey, dismiss,
         resolve::{self, Resolved},
     },
     media, render,
@@ -291,14 +291,18 @@ pub(super) fn eligible(model: &Model, target: &AgentKey, id: &str) -> bool {
     };
     !model.review.settled.contains(&key)
         && (!model.review.list.confirmed_for(&target.host)
-            || summary(model, &key).is_some_and(|r| r.pane == target.pane && r.decision.is_none()))
+            || summary(model, &key).is_some_and(|r| {
+                r.pane == target.pane && r.decision.is_none() && r.dismissed_ms.is_none()
+            }))
 }
 
 pub(super) fn first_open(model: &Model, target: &AgentKey) -> Option<String> {
-    let first = rows(model, &target.host)
-        .into_iter()
-        .flatten()
-        .find(|r| r.pane == target.pane && r.decision.is_none() && eligible(model, target, &r.id));
+    let first = rows(model, &target.host).into_iter().flatten().find(|r| {
+        r.pane == target.pane
+            && r.decision.is_none()
+            && r.dismissed_ms.is_none()
+            && eligible(model, target, &r.id)
+    });
     if model.review.list.confirmed_for(&target.host) {
         return first.map(|r| r.id.clone());
     }
@@ -363,6 +367,39 @@ fn selected(model: &Model) -> Option<Target> {
     })
 }
 
+pub(super) fn can_dismiss(model: &Model, item: &ItemKey) -> bool {
+    let key = Key {
+        host: item.host.clone(),
+        id: item.id.clone(),
+    };
+    let target = AgentKey {
+        host: item.host.clone(),
+        pane: item.pane.clone(),
+    };
+    eligible(model, &target, &item.id)
+        && model
+            .review
+            .writes
+            .get(&key)
+            .is_none_or(writes::Pending::accepts_decision)
+        && (!model.review.list.confirmed_for(&item.host)
+            || summary(model, &key).is_some_and(|row| row.revisions as u64 == item.revision))
+}
+
+pub(super) fn settle_dismissal(model: &mut Model, item: &ItemKey) {
+    let key = Key {
+        host: item.host.clone(),
+        id: item.id.clone(),
+    };
+    model.review.writes.remove(&key);
+    model.review.settled.insert(key);
+    model.review.attempt = model.review.attempt.wrapping_add(1);
+}
+
+fn dismiss_pending(model: &Model, key: &Key) -> bool {
+    dismiss::pending(model, DismissKind::Review, &key.host, &key.id)
+}
+
 fn permit(model: &Model) -> bool {
     let state = &model.review;
     let Some(target) = state.target.as_ref().filter(|t| !t.recorded) else {
@@ -379,16 +416,15 @@ fn permit(model: &Model) -> bool {
         && state.doc.current()
         && target.pane.as_ref() == Some(&row.pane)
         && row.decision.is_none()
+        && row.dismissed_ms.is_none()
         && !state.settled.contains(&target.key)
         && resolve::admitted(model)
         && resolve::detail_session(model, &agent).is_some()
         && resolve::inventory(model, &agent).is_some()
         && reads::readable(model, &agent.host, false)
-        && state
-            .doc
-            .value
-            .as_ref()
-            .is_some_and(|doc| reads::matches(row, doc) && doc.decision.is_none())
+        && state.doc.value.as_ref().is_some_and(|doc| {
+            reads::matches(row, doc) && doc.decision.is_none() && doc.dismissed_ms.is_none()
+        })
 }
 
 fn complete(stamp: Stamp, reply: Completion) -> AppEvent {

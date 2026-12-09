@@ -614,7 +614,8 @@ fn receive_text(model: &mut Model, socket: u64, text: &str) -> Command<Effect, E
         }
         ServerFrame::Inbox { result } => {
             attempt.published = true;
-            if result.is_ok() {
+            if let Ok(inbox) = &result {
+                model.inbox.inbox_received(inbox);
                 model.home.inbox_received();
             }
             live.publications.inbox(result);

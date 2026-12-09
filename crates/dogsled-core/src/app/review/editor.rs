@@ -141,7 +141,13 @@ pub(super) fn act(model: &mut Model, intent: Intent) -> Cmd {
             model.review.editor = None;
             render()
         }
-        _ if !permit(model) => Cmd::done(),
+        _ if !permit(model)
+            || s.target
+                .as_ref()
+                .is_some_and(|target| super::dismiss_pending(model, &target.key)) =>
+        {
+            Cmd::done()
+        }
         Intent::Begin {
             quote,
             start_line,

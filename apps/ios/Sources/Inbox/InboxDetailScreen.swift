@@ -1,3 +1,4 @@
+import struct App.DismissControl
 import enum App.InboxEvent
 import struct App.PromptView
 import enum App.RequestError
@@ -93,6 +94,15 @@ struct InboxDetailScreen: View {
 
     func retryInboxRead(_ error: RequestError, retained: Bool, generation: UInt64) -> some View {
         readFailure(error, retained: retained) { sendInbox(.retry(generation: generation), generation: generation) }
+    }
+
+    @ViewBuilder func dismissButton(_ control: DismissControl?, send: @escaping (InboxEvent) -> Void) -> some View {
+        if let control {
+            Button("Dismiss") { send(.dismiss(item: control.key)) }
+                .disabled(!control.allowed)
+                .accessibilityHint("No reply is sent")
+            submission(control.state, pending: "Dismissing…")
+        }
     }
 
     @ViewBuilder func submission(_ write: Submission, pending: LocalizedStringKey) -> some View {

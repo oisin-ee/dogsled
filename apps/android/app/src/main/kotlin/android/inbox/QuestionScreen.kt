@@ -72,9 +72,13 @@ internal fun QuestionScreen(
                 )
             }
             item {
-                OutlinedButton(onClick = { send(InboxEvent.Reject(form.question, generation)) }, enabled = writable) {
-                    Text(stringResource(R.string.reject_questions))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(BrandTheme.contentGap)) {
+                    OutlinedButton(onClick = { send(InboxEvent.Reject(form.question, generation)) }, enabled = writable) {
+                        Text(stringResource(R.string.reject_questions))
+                    }
+                    form.dismiss?.let { DismissNeedButton(it, dispatch) }
                 }
+                DismissNeedFailure(form.dismiss, dispatch)
             }
             form.stale?.let { item { Text(it) } }
             item { SubmissionStatus(form.write, dispatch) }

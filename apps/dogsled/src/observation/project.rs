@@ -8,6 +8,7 @@ use crate::commands::Status;
 use crate::config::Thresholds;
 use crate::error::{Error, Result};
 use crate::hosts::{Fleet, HostReport};
+use crate::web_store::dismissals::{self, Dismissals};
 use dogsled_contract::agents::AgentView;
 use dogsled_contract::questions::Pending;
 use dogsled_contract::reviews::Review;
@@ -47,6 +48,7 @@ pub(crate) struct LocalInputs {
     questions: Option<Vec<Pending>>,
     reviews: Option<Vec<Review>>,
     inbox: inbox::OwnerInbox,
+    dismissals: Option<Dismissals>,
     pull_requests: pull_requests::HostPullRequests,
     lead_teams: lead_teams::HostLeadTeams,
     repository_decisions: Option<repository_decisions::HostDecisions>,
@@ -188,6 +190,7 @@ impl LocalInputs {
             crate::web::reviews::pending(fleet.ledger),
             &mut gaps,
         );
+        let dismissals = capture("inbox", dismissals::load(fleet.ledger), &mut gaps);
         let repos = capture_repos(&input.local, &mut gaps);
         let models = capture_models(&input.local, &mut gaps);
         let findings = status.as_ref().and_then(|status| {
@@ -218,6 +221,7 @@ impl LocalInputs {
             questions,
             reviews,
             inbox: inbox::OwnerInbox::Unavailable,
+            dismissals,
             pull_requests: domain(&input.local, super::pull_requests::DOMAIN).unwrap_or_default(),
             lead_teams: domain(&input.local, lead_teams::DOMAIN).unwrap_or_default(),
             repository_decisions: domain(&input.local, repository_decisions::DOMAIN).ok(),
@@ -241,6 +245,7 @@ impl LocalInputs {
         let board = enriched(status, None, self)?;
         let board =
             crate::web::board::view(&board, &status.items, self.todos.as_deref()?, self.now);
+        let enrichment = self.enrichment.as_ref()?;
         let timestamps: BTreeMap<_, _> = status
             .items
             .iter()
@@ -252,6 +257,18 @@ impl LocalInputs {
             self.questions.as_deref()?,
             self.agents.as_deref()?,
             |row| timestamps.get(row.id.as_str()).copied(),
+            |row| {
+                let pane = row.pane.as_deref().or_else(|| {
+                    status
+                        .items
+                        .iter()
+                        .find(|item| item.id == row.id)
+                        .map(|item| item.pane.as_str())
+                })?;
+                enrichment
+                    .unseen_message(row.owner_pane.as_deref()?, pane)
+                    .map(str::to_owned)
+            },
         ))
     }
 }
@@ -601,23 +618,18 @@ fn portal_views(
         &peer_extensions.inboxes,
         local.now,
     );
-    if let (Some(view), Some(agents)) = (portal.inbox.as_mut(), portal.agents.as_deref()) {
-        let label = |id: &str| {
-            reports
-                .iter()
-                .find(|report| report.host.id == id)
-                .map(|report| report.host.label.as_str())
-        };
-        let recorded = |agent: &AgentView| {
-            status?.items.iter().find_map(|item| {
-                let signal = item.signal.as_ref()?;
-                (item.pane == agent.pane
-                    && label(&item.host) == Some(agent.host.as_str())
-                    && signal.kind == crate::lifecycle::Signal::Blocked)
-                    .then_some(signal.recorded_ms)
-            })
-        };
-        inbox::add_blocked(view, agents, recorded, local.now);
+    if let Some(view) = portal.inbox.as_mut() {
+        if let Some(agents) = portal.agents.as_deref() {
+            inbox::add_blocked(
+                view,
+                agents,
+                |agent| inbox::blocked_signal(reports, agent),
+                local.now,
+            );
+        }
+        if let Some(dismissals) = &local.dismissals {
+            inbox::hide_dismissed(view, dismissals);
+        }
     }
     portal.pull_requests = pull_requests::merge(
         &local.pull_requests,

@@ -1,9 +1,15 @@
 //! Read the inbox from the same observation publication as the portal.
 
 use axum::extract::State;
-use axum::response::Response;
-use axum::{Router, routing::get};
-use dogsled_contract::inbox::InboxView;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::{
+    Json, Router,
+    routing::{get, post},
+};
+use dogsled_contract::inbox::{InboxView, NeedDismissal};
+
+use crate::web_store::dismissals;
 
 #[cfg(test)]
 pub(crate) use crate::observation::project::inbox::view;
@@ -11,11 +17,35 @@ pub(crate) use crate::observation::project::inbox::view;
 use super::AppState;
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/api/inbox", get(list))
+    Router::new()
+        .route("/api/inbox", get(list))
+        .route("/api/inbox/dismissals", post(dismiss))
 }
 
 async fn list(State(state): State<AppState>) -> Response {
     state.projection(|snapshot| snapshot.inbox.clone())
+}
+
+async fn dismiss(State(state): State<AppState>, Json(body): Json<NeedDismissal>) -> Response {
+    if !dismissals::dismissible(&body) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "dismissal needs a Blocked or Idle occurrence"})),
+        )
+            .into_response();
+    }
+    let error =
+        match tokio::task::spawn_blocking(move || dismissals::acknowledge(&state.web, &body)).await
+        {
+            Ok(Ok(())) => return StatusCode::NO_CONTENT.into_response(),
+            Ok(Err(error)) => error.to_string(),
+            Err(error) => error.to_string(),
+        };
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(serde_json::json!({"error": error})),
+    )
+        .into_response()
 }
 
 type Projection = Result<InboxView, String>;
@@ -141,6 +171,7 @@ mod tests {
             annotations: vec![],
             general: String::new(),
             decision: None,
+            dismissed_ms: None,
         }
     }
 

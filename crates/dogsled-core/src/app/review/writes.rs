@@ -321,6 +321,11 @@ pub(super) fn written(model: &mut Model, stamp: &Stamp, result: Reply<Review>) -
     if !same_revision || !summary(model, &key).is_some_and(|r| reads::matches(r, &doc)) {
         return reconcile(model, Feedback::Unconfirmed);
     }
+    if doc.dismissed_ms.is_some() {
+        reads::accept(&mut model.review, doc);
+        model.review.settled.insert(key);
+        return render();
+    }
     match pending.operation {
         Operation::Annotations { sent, editor } if doc.decision.is_none() && saved(&sent, &doc) => {
             reads::accept(&mut model.review, doc);

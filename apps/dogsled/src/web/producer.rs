@@ -53,6 +53,9 @@ pub(crate) enum Interactive {
         id: String,
         body: dogsled_contract::questions::Rejection,
     },
+    DismissQuestion {
+        id: String,
+    },
     Show {
         id: String,
     },
@@ -73,6 +76,9 @@ pub(crate) enum Interactive {
         body: dogsled_contract::reviews::ApproveBody,
     },
     RequestChanges {
+        id: String,
+    },
+    DismissReview {
         id: String,
     },
     Upload {
@@ -135,6 +141,7 @@ pub(crate) async fn interactive(
         Interactive::Reject { id, body } => {
             questions::reject(State(state), Path(id), headers, Json(body)).await
         }
+        Interactive::DismissQuestion { id } => questions::dismiss_local(state, id).await,
         Interactive::Show { id } => reviews::show(State(state), Path(id)).await,
         Interactive::Diff { id, query } => {
             reviews::diff(State(state), Path(id), axum::extract::RawQuery(query)).await
@@ -151,6 +158,7 @@ pub(crate) async fn interactive(
         Interactive::RequestChanges { id } => {
             reviews::request_changes(State(state), Path(id)).await
         }
+        Interactive::DismissReview { id } => reviews::dismiss(State(state), Path(id)).await,
         Interactive::Upload { bytes } => {
             reviews::attachment(State(state), axum::body::Body::from(bytes)).await
         }
@@ -242,6 +250,12 @@ pub(super) fn owner_routes(direct: bool) -> Router<super::AppState> {
             json_row(Verb::POST, |id, body| I::Reject { id, body }),
         )
         .route(
+            "/api/hosts/{host}/questions/{id}/dismiss",
+            row(Verb::POST, |(host, id), _, _| {
+                Ok((host, I::DismissQuestion { id }))
+            }),
+        )
+        .route(
             "/api/hosts/{host}/reviews",
             row(Verb::GET, |host, _, _| Ok((host, I::Reviews))),
         )
@@ -271,6 +285,12 @@ pub(super) fn owner_routes(direct: bool) -> Router<super::AppState> {
             "/api/hosts/{host}/reviews/{id}/request-changes",
             row(Verb::POST, |(host, id), _, _| {
                 Ok((host, I::RequestChanges { id }))
+            }),
+        )
+        .route(
+            "/api/hosts/{host}/reviews/{id}/dismiss",
+            row(Verb::POST, |(host, id), _, _| {
+                Ok((host, I::DismissReview { id }))
             }),
         )
         .route(
@@ -338,14 +358,16 @@ fn row<P: serde::de::DeserializeOwned + Send + 'static>(
     )
 }
 
-async fn owner(state: super::AppState, host: String, command: Interactive) -> Response {
+pub(super) async fn owner(state: super::AppState, host: String, command: Interactive) -> Response {
     let attachment = match &command {
         Interactive::Attachment { name } => Some(name.clone()),
         _ => None,
     };
     let local = host == crate::hosts::LOCAL;
     let question = match &command {
-        Interactive::Answer { id, .. } | Interactive::Reject { id, .. } => Some(id.clone()),
+        Interactive::Answer { id, .. }
+        | Interactive::Reject { id, .. }
+        | Interactive::DismissQuestion { id } => Some(id.clone()),
         _ => None,
     };
     let decision = matches!(
@@ -856,6 +878,93 @@ mod tests {
             reply[9..12].parse().unwrap(),
             reply.split_once("\r\n\r\n").unwrap().1.to_owned(),
         )
+    }
+
+    #[tokio::test]
+    async fn dismissing_an_asked_question_closes_the_producer_poll_without_an_answer() {
+        use axum::http::StatusCode;
+        use serde_json::{Value, json};
+
+        let host = InteractiveHost::new();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let state = super::super::AppState::new(
+            tokio::sync::watch::channel(super::super::PortalState::default()).1,
+            port,
+            None,
+            Token::new("secret".into()),
+            host.ledger.clone(),
+        );
+        let server = tokio::spawn(async move {
+            axum::serve(listener, super::super::router(state))
+                .await
+                .unwrap();
+        });
+        let ledger = host.ledger.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let form = serde_json::from_value(json!({
+                "questions": {"questions": [{"id": "q", "type": "text", "question": "Which?"}]},
+                "pane": "worker", "session": "session", "cwd": "/repo"
+            }))
+            .unwrap();
+            let asked = super::super::store::Asked {
+                terminal: "worker-terminal".into(),
+                turn: crate::done::Turn {
+                    state_change_seq: Some(1),
+                    state_since_ms: None,
+                },
+            };
+            let id = crate::store::write(&ledger, |tx| {
+                super::super::store::insert(tx, form, Some(asked), 1)
+            })
+            .unwrap();
+            let origin = format!("http://127.0.0.1:{port}");
+            let dismiss = format!("/api/hosts/local/questions/{id}/dismiss");
+            let (refused, _) =
+                portal_exchange(port, "POST", &dismiss, "", "https://foreign.invalid");
+            assert_eq!(refused, StatusCode::FORBIDDEN.as_u16());
+            let poll_path = format!("/api/questions/{id}/answer");
+            let dir = ledger.dir.clone();
+            let waiting = std::thread::spawn(move || exchange(&dir, "GET", &poll_path, ""));
+            let (status, reply) = portal_exchange(port, "POST", &dismiss, "", &origin);
+            let poll = waiting.join().unwrap();
+            let expected = json!({"id": id, "dismissed": true});
+            assert_eq!(status, StatusCode::OK.as_u16());
+            assert_eq!(serde_json::from_str::<Value>(&reply).unwrap(), expected);
+            assert_eq!(poll.0, status);
+            assert_eq!(serde_json::from_str::<Value>(&poll.1).unwrap(), expected);
+            let (again, _) = portal_exchange(
+                port,
+                "POST",
+                &format!("/api/questions/{id}/dismiss"),
+                "",
+                &origin,
+            );
+            assert_eq!(again, StatusCode::CONFLICT.as_u16());
+            let (gone, _) = portal_exchange(
+                port,
+                "POST",
+                "/api/hosts/local/questions/missing/dismiss",
+                "",
+                &origin,
+            );
+            assert_eq!(gone, StatusCode::GONE.as_u16());
+            assert_eq!(
+                super::super::store::pending(&ledger).unwrap(),
+                Vec::<dogsled_contract::questions::Pending>::new()
+            );
+            let records = crate::store::read(&ledger, |tx| {
+                crate::web_store::inbox::records(tx, "worker-terminal")
+            })
+            .unwrap();
+            assert_eq!(records, Vec::<crate::inbox::Record>::new());
+        })
+        .await;
+        server.abort();
+        let _ = server.await;
+        result.unwrap();
     }
 
     #[tokio::test]

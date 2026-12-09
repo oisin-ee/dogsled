@@ -26,12 +26,15 @@ extension InboxDetailScreen {
             }
             .disabled(!form.writable || form.write == .pending)
             Section {
-                TextField("Reason for rejecting (optional)", text: Binding(get: { form.reason }, set: {
-                    send(.editReason(question: key, reason: $0))
-                }), axis: .vertical)
-                Button("Reject questions", role: .destructive) { send(.reject(question: key, generation: generation)) }
+                Group {
+                    TextField("Reason for rejecting (optional)", text: Binding(get: { form.reason }, set: {
+                        send(.editReason(question: key, reason: $0))
+                    }), axis: .vertical)
+                    Button("Reject questions", role: .destructive) { send(.reject(question: key, generation: generation)) }
+                }
+                .disabled(!form.writable || form.write == .pending)
+                dismissButton(form.dismiss, send: send)
             }
-            .disabled(!form.writable || form.write == .pending)
             Section {
                 if let stale = form.stale { Text(stale) }
                 submission(form.write, pending: form.rejecting ? "Rejecting" : "Sending answers")

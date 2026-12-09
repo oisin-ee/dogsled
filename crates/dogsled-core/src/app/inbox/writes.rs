@@ -139,6 +139,12 @@ fn writable(
     let inbox = &model.inbox;
     if generation != inbox.generation
         || inbox.write.is_some()
+        || super::dismiss::pending(
+            model,
+            super::DismissKind::Question,
+            &question.host,
+            &question.id,
+        )
         || !resolve::form_writable(model, pending)
     {
         return None;

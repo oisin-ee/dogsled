@@ -1251,6 +1251,20 @@ fn unseen(row: &Row, pane: Option<&str>, messages: &[crate::inbox::Record], ende
     let (Some(owner), Some(pane)) = (row.owner_pane.as_deref(), pane) else {
         return false;
     };
+    newest_unread_message(messages, owner, pane).is_some()
+}
+
+impl Enrichment {
+    pub(crate) fn unseen_message(&self, owner: &str, pane: &str) -> Option<&str> {
+        newest_unread_message(&self.messages, owner, pane).map(|message| message.id.as_str())
+    }
+}
+
+fn newest_unread_message<'a>(
+    messages: &'a [crate::inbox::Record],
+    owner: &str,
+    pane: &str,
+) -> Option<&'a crate::inbox::Record> {
     messages
         .iter()
         .filter(|message| message.from.pane.as_deref() == Some(pane) && message.pane == owner)
@@ -1259,7 +1273,7 @@ fn unseen(row: &Row, pane: Option<&str>, messages: &[crate::inbox::Record], ende
                 .cmp(&right.created_ms)
                 .then(left.id.cmp(&right.id))
         })
-        .is_some_and(|message| message.state.open())
+        .filter(|message| message.state.open())
 }
 
 impl Board {

@@ -32,6 +32,8 @@ import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.contentGap
 import ee.dogsled.android.designsystem.theme.screenGutter
 import ee.dogsled.android.failures
+import ee.dogsled.android.inbox.DismissNeedButton
+import ee.dogsled.android.inbox.DismissNeedFailure
 import ee.dogsled.android.view
 
 @Composable
@@ -80,12 +82,7 @@ internal fun NeedsYouScreen(
         }
         for (card in list.needs) {
             items(card.items, key = { listOf(it.kind.name, it.host, it.pane, it.id, it.revision.toString()) }) { need ->
-                ListItem(
-                    modifier = Modifier.clickable { open(need) },
-                    overlineContent = { Text(stringResource(R.string.kind_age, stringResource(kindLabel(need.kind)), need.age)) },
-                    headlineContent = { Text(need.title) },
-                    supportingContent = { Text(stringResource(R.string.lead_host, card.title, need.host)) },
-                )
+                NeedRow(need, card.title, { open(need) }, dispatch)
             }
         }
         if (list.repos.any { it.rows.isNotEmpty() }) item { SectionHeading(stringResource(R.string.message_agent)) }
@@ -100,6 +97,24 @@ internal fun NeedsYouScreen(
             }
         }
     }
+}
+
+@Composable
+private fun NeedRow(
+    need: NeedItem,
+    lead: String,
+    open: () -> Unit,
+    dispatch: (Event) -> Unit,
+) {
+    val dismiss = need.dismiss
+    ListItem(
+        modifier = Modifier.clickable(onClick = open),
+        overlineContent = { Text(stringResource(R.string.kind_age, stringResource(kindLabel(need.kind)), need.age)) },
+        headlineContent = { Text(need.title) },
+        supportingContent = { Text(stringResource(R.string.lead_host, lead, need.host)) },
+        trailingContent = if (dismiss != null) ({ DismissNeedButton(dismiss, dispatch) }) else null,
+    )
+    DismissNeedFailure(dismiss, dispatch)
 }
 
 @Composable

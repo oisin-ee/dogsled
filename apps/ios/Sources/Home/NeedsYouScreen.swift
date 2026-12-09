@@ -67,9 +67,7 @@ struct NeedsYouScreen: View {
             }
             ForEach(list.needs, id: \.owner) { card in
                 ForEach(card.items, id: \.itemKey) { item in
-                    NavigationLink(value: HomeDestination(item)) {
-                        NeedRow(lead: card.title, title: item.title, kind: item.kind.label, host: item.host, age: item.age)
-                    }
+                    NeedRow(lead: card.title, item: item, core: core)
                 }
             }
         } header: {

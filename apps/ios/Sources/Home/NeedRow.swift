@@ -5,19 +5,32 @@ import SwiftUI
 
 struct NeedRow: View {
     let lead: String
-    let title: String
-    let kind: String
-    let host: String
-    let age: String
+    let item: NeedItem
+    let core: CoreRuntime
 
     var body: some View {
-        VStack(alignment: .leading) {
-            Text(lead).font(.headline)
-            Text("\(kind) · \(age)").font(.subheadline)
-            Text(title)
-            Text(host).font(.footnote).foregroundStyle(.secondary)
+        let dismiss = item.dismiss
+        NavigationLink(value: HomeDestination(item)) {
+            VStack(alignment: .leading) {
+                Text(lead).font(.headline)
+                Text("\(item.kind.label) · \(item.age)").font(.subheadline)
+                Text(item.title)
+                Text(item.host).font(.footnote).foregroundStyle(.secondary)
+                if case .pending? = dismiss?.state {
+                    ProgressView("Dismissing…")
+                }
+            }
+            .accessibilityElement(children: .combine)
         }
-        .accessibilityElement(children: .combine)
+        .swipeActions(allowsFullSwipe: false) {
+            if let dismiss, dismiss.allowed {
+                Button("Dismiss") { core.dispatch(.inbox(.dismiss(item: dismiss.key))) }
+                    .accessibilityHint("No reply is sent")
+            }
+        }
+        if case let .failed(error)? = dismiss?.state {
+            RequestErrorView(error: error, presentation: .inline, recover: core.recover)
+        }
     }
 }
 

@@ -150,6 +150,7 @@ fn form(writable: bool) -> FormView {
         reason: String::new(),
         write: Submission::Idle,
         rejecting: false,
+        dismiss: None,
         writable,
         stale: (!writable)
             .then(|| "Last known question. Answers are disabled until it is confirmed.".into()),
