@@ -1057,7 +1057,7 @@ For launchd, replace `@HOME@` with the absolute, XML-escaped home path, create `
 The service runs git, Herdr, and the harness CLIs. Make sure that their directories are on the service's `PATH`.
 If the binary is at a different path, change the executable path in the template.
 
-The pre-commit hook runs `moon run :#precommit --affected --status staged`: Rust format, Clippy, TypeScript typecheck, and Pi extension tests. The Rust tests run in CI and in `moon run :check`, not at commit.
+The pre-commit hook runs `moon run :#precommit --affected --status staged`: Rust and oxfmt format checks, the ast-grep policy, oxlint, SwiftLint, and the Swift duplicate check. It builds no Rust, so Clippy and the Rust tests run in CI and in `moon run :check`, not at commit.
 CLI behavior tests use private state and fake Herdr/SSH executables. Time-sensitive unit tests inject timestamps.
 See [the design](docs/design.md) for watchdog delivery guarantees and cleanup scope.
 
