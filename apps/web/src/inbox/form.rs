@@ -159,7 +159,7 @@ pub(crate) fn QuestionField(
     media_source: super::media::MediaSource,
     #[props(default)] ask_total: Option<u32>,
     #[props(default)] disabled: bool,
-    #[props(default)] image_answer: Element,
+    #[props(default)] image_answer: Option<Element>,
     on_edit: Callback<FieldEdit>,
 ) -> Element {
     let group = format!("{form}-{}", field.id);

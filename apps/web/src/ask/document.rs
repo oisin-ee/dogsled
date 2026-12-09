@@ -133,10 +133,8 @@ fn Question(
 ) -> Element {
     let id = field.id.clone();
     let number = field.number;
-    let images = image_answer.map_or_else(
-        || rsx! {},
-        |paths| rsx! { AnswerImages { field: id.clone(), paths, editable } },
-    );
+    let images =
+        image_answer.map(|paths| rsx! { AnswerImages { field: id.clone(), paths, editable } });
     rsx! {
         div { id: "ask-question-{number}", class: "ask-question", tabindex: "-1",
             QuestionField { form: "ask".to_owned(), field, media_source: MediaSource::Ask, ask_total: Some(total), disabled: !editable, image_answer: images,
