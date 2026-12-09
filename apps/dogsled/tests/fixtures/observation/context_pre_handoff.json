@@ -519,36 +519,45 @@
       },
       "gaps": []
     },
+    "handoffs": {
+      "data": {
+        "local": [
+          {
+            "after": 0,
+            "marked_ms": 1,
+            "native_done": true,
+            "pane": "w2:p1",
+            "reply": {
+              "captured_ms": 1,
+              "done": true,
+              "seq": 1,
+              "text": "Finished"
+            },
+            "sealed": 1,
+            "session": "worker-session"
+          }
+        ]
+      },
+      "gaps": []
+    },
+    "holds": {
+      "data": {
+        "local": []
+      },
+      "gaps": []
+    },
     "hosts": {
       "data": [
         {
           "error": null,
-          "handoffs": [
-            {
-              "after": 0,
-              "marked_ms": 1,
-              "native_done": true,
-              "pane": "w2:p1",
-              "reply": {
-                "captured_ms": 1,
-                "done": true,
-                "seq": 1,
-                "text": "Finished"
-              },
-              "sealed": 1,
-              "session": "worker-session"
-            }
-          ],
           "headroom": {
             "eligible": true,
             "headroom": 7.0,
             "host": "local",
             "live_agents": 1
           },
-          "holds": [],
           "id": "local",
           "job_validity": 2,
-          "jobs": [],
           "label": "local",
           "probe": {
             "agent_panes": [

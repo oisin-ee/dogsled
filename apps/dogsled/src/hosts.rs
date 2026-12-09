@@ -50,6 +50,9 @@ pub struct HostReport {
     /// Why an unreachable host could not be read. Never raw ssh or remote text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<Failure>,
+    /// The hosts view publishes the facts only. Jobs, handoffs and holds have their own
+    /// views, and `observation::read::hosts` joins them again.
+    #[serde(default)]
     pub jobs: Vec<crate::jobs::Job>,
     #[serde(default)]
     pub handoffs: Vec<crate::done::Mark>,
@@ -478,13 +481,14 @@ impl<'a> ActionFleet<'a> {
         policy: &'a Policy,
         home: String,
     ) -> Result<Self> {
-        let published = crate::observation::ipc::Client::at(&ledger.dir)
-            .current(&crate::observation::ipc::Select::views(["hosts"]))?;
+        let published = crate::observation::ipc::Client::at(&ledger.dir).current(
+            &crate::observation::ipc::Select::views(crate::observation::read::HOSTS),
+        )?;
         Self::new(shell, ledger, policy, home, std::sync::Arc::new(published))
     }
 
     pub(crate) fn reports(&self) -> Result<Vec<HostReport>> {
-        crate::observation::read::view(&self.published, "hosts")
+        crate::observation::read::hosts(&self.published)
     }
 }
 
@@ -1058,10 +1062,10 @@ impl Fleet<'_> {
     /// Neither this command nor the status read starts SSH.
     pub fn retry_now(&self, host: &Host) -> Result<HostReport> {
         if host.is_local() {
-            let reports: Vec<HostReport> = crate::observation::read::view(
-                &crate::observation::ipc::Client::at(&self.ledger.dir)
-                    .current(&crate::observation::ipc::Select::views(["hosts"]))?,
-                "hosts",
+            let reports = crate::observation::read::hosts(
+                &crate::observation::ipc::Client::at(&self.ledger.dir).current(
+                    &crate::observation::ipc::Select::views(crate::observation::read::HOSTS),
+                )?,
             )?;
             return reports
                 .into_iter()

@@ -497,14 +497,17 @@ pub(super) fn compose(
     models_view(views, local.models.as_ref(), &gaps)?;
     let mut status_data = serde_json::to_value(status.as_ref())?;
     // Host reports are published once, in the hosts view; `read::status` joins them again.
-    let hosts = match status_data
+    let mut hosts = match status_data
         .as_object_mut()
         .and_then(|status| status.remove("hosts"))
     {
         Some(hosts) => hosts,
         None => serde_json::to_value(&reports)?,
     };
+    let history = HostHistory::split(&mut hosts);
     insert_value(views, "hosts", hosts, &gaps)?;
+    insert_value(views, "handoffs", Value::Object(history.handoffs), &gaps)?;
+    insert_value(views, "holds", Value::Object(history.holds), &gaps)?;
     let inventory = if status.is_some() {
         inventory_data(status_data["items"].clone(), status_data["queue"].clone())
     } else {
@@ -535,7 +538,7 @@ pub(super) fn compose(
         &gaps,
     )?;
     sidebar_views(views, local, &reports, status.as_ref(), limits, &gaps)?;
-    let jobs = job_views(views, &reports, &gaps)?;
+    let jobs = job_views(views, &reports, history.jobs, &gaps)?;
     scoped_views(views, status.as_ref(), local, &reports, &jobs, &gaps)?;
     insert(views, "findings", local.findings.as_ref(), &gaps)?;
     portal_views(
@@ -837,25 +840,57 @@ fn agents_view(views: &mut Views, agents: Option<&Vec<AgentView>>, gaps: &[Gap])
     insert(views, "agents", agents, &gaps)
 }
 
+/// The history of each host, taken out of its report. A report's facts change with every
+/// sample. Its jobs, handoffs and holds change only when one of them does, so in their own
+/// views they keep their bytes across revisions. `read::hosts` joins them again.
+struct HostHistory {
+    /// Every host's jobs in report order, as the jobs view publishes them.
+    jobs: Vec<Value>,
+    handoffs: serde_json::Map<String, Value>,
+    holds: serde_json::Map<String, Value>,
+}
+
+impl HostHistory {
+    fn split(hosts: &mut Value) -> Self {
+        let mut history = Self {
+            jobs: Vec::new(),
+            handoffs: serde_json::Map::new(),
+            holds: serde_json::Map::new(),
+        };
+        for host in hosts.as_array_mut().into_iter().flatten() {
+            let Some(host) = host.as_object_mut() else {
+                continue;
+            };
+            let id = host
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            if let Some(Value::Array(jobs)) = host.remove("jobs") {
+                history.jobs.extend(jobs);
+            }
+            let mut take = |field: &str| host.remove(field).unwrap_or_else(|| json!([]));
+            history.handoffs.insert(id.clone(), take("handoffs"));
+            history.holds.insert(id, take("holds"));
+        }
+        history
+    }
+}
+
+/// `jobs_data` holds the JSON of every report's jobs, in the same order.
 fn job_views<'a>(
     views: &mut Views,
     reports: &'a [HostReport],
+    jobs_data: Vec<Value>,
     gaps: &[Gap],
 ) -> Result<Vec<&'a crate::jobs::Job>> {
-    let hosts_data = &views["hosts"]["data"];
-    let mut jobs = Vec::new();
-    let mut jobs_data = Vec::new();
-    let mut active = Vec::new();
-    for (host_index, report) in reports.iter().enumerate() {
-        for (job_index, job) in report.jobs.iter().enumerate() {
-            let data = &hosts_data[host_index]["jobs"][job_index];
-            jobs.push(job);
-            jobs_data.push(data.clone());
-            if job.ended_ms.is_none() {
-                active.push(data.clone());
-            }
-        }
-    }
+    let jobs: Vec<_> = reports.iter().flat_map(|report| &report.jobs).collect();
+    let active: Vec<_> = jobs
+        .iter()
+        .zip(&jobs_data)
+        .filter(|(job, _)| job.ended_ms.is_none())
+        .map(|(_, data)| data.clone())
+        .collect();
     insert_value(views, "jobs", Value::Array(jobs_data), gaps)?;
     insert_value(views, "active_jobs", Value::Array(active), gaps)?;
     Ok(jobs)
