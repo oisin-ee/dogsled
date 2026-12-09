@@ -141,6 +141,7 @@ mod tests {
             annotations: vec![],
             general: String::new(),
             decision: None,
+            dismissed_ms: None,
         }
     }
 

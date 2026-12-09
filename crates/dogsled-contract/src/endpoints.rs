@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     BoardView, DecodeFailure, EndpointError, NoError,
     agents::{KeysBody, PromptBody, Screen},
-    questions::{AnswerBody, Answered, PendingList, Rejected, Rejection},
+    questions::{AnswerBody, Answered, Dismissed, PendingList, Rejected, Rejection},
     reviews,
 };
 
@@ -156,6 +156,37 @@ crate::endpoint!(
     (),
     reviews::Review,
     NoError
+);
+
+crate::endpoint!(
+    /// Close a review without a decision. The session gets no decision event. The reply is
+    /// the review with `dismissed_ms` set. A review that already has a decision or a
+    /// dismissal is returned unchanged, so a repeated dismiss is not an error. 404 is a
+    /// review that is not there.
+    DismissReview,
+    Post,
+    "/api/hosts/{host}/reviews/{id}/dismiss",
+    ReviewPath,
+    (),
+    (),
+    reviews::Review,
+    NoError
+);
+
+crate::endpoint!(
+    /// Acknowledge one occurrence of a derived Needs you item (`Blocked` or
+    /// `UnseenWorker`). The owner's serve keeps the acknowledgement and leaves the
+    /// occurrence out of the inbox; the agent gets nothing. A 204 reply has an empty body.
+    /// 400 is another kind or an empty occurrence.
+    DismissNeed,
+    Post,
+    "/api/inbox/dismissals",
+    (),
+    (),
+    crate::inbox::NeedDismissal,
+    (),
+    NoError,
+    success: 204
 );
 
 /// A server-issued name for an image stored at the portal origin.
@@ -325,6 +356,21 @@ crate::endpoint!(
     (),
     Rejection,
     Rejected,
+    QuestionClosed
+);
+
+crate::endpoint!(
+    /// Close a question without an answer. The agent gets no reply: an `end_turn` ask gets
+    /// no answer record, and a waiting `interview` poll ends as dismissed. 409 is a resolved
+    /// interview and 410 a question that is not there; each means the item is already
+    /// closed. The other statuses are those of `AnswerQuestion`.
+    DismissQuestion,
+    Post,
+    "/api/hosts/{host}/questions/{id}/dismiss",
+    QuestionPath,
+    (),
+    (),
+    Dismissed,
     QuestionClosed
 );
 

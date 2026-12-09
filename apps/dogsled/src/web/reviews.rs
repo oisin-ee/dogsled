@@ -628,6 +628,7 @@ fn submit_locked(tx: &rusqlite::Transaction<'_>, body: &SubmitBody) -> Result<Su
                 annotations: Vec::new(),
                 general: String::new(),
                 decision: None,
+                dismissed_ms: None,
             },
             delivered: false,
         };
@@ -912,6 +913,7 @@ fn summary(record: &Record) -> ReviewSummary {
         revisions: record.review.revisions.len(),
         annotations: record.review.annotations.len(),
         decision: record.review.decision.clone(),
+        dismissed_ms: record.review.dismissed_ms,
     }
 }
 

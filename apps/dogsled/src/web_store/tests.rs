@@ -344,6 +344,7 @@ fn reviews_revisions_annotations_and_images_round_trip_and_clear_updates() -> Re
             decision: Some(Decision::Approved {
                 notes: Some("notes".into()),
             }),
+            dismissed_ms: None,
         },
     };
     write(&ledger, |tx| reviews::put(tx, &record))?;

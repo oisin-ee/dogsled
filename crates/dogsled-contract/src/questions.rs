@@ -691,6 +691,15 @@ pub struct Rejected {
     pub rejected: bool,
 }
 
+/// The reply of a dismissed question: `{"id": id, "dismissed": true}`. The owner closed the
+/// question without an answer, and the agent gets no reply. A waiting long poll answers with
+/// the same body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Dismissed {
+    pub id: String,
+    pub dismissed: bool,
+}
+
 /// The id of a question the portal made.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PendingId {

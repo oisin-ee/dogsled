@@ -44,6 +44,7 @@ fn extend(view: &mut InboxView, items: &[Summary], host: &str, now: u64) {
         agent_title: item.agent_title.clone(),
         repository: item.repository.clone(),
         age_ms: item.created_ms.map_or(0, |at| now.saturating_sub(at)),
+        occurrence: None,
     }));
     view.count = view.items.len();
 }
@@ -122,6 +123,7 @@ pub(super) fn add_blocked(
         agent_title: agent.name.clone().or_else(|| agent.title.clone()),
         repository: agent.repository.clone(),
         age_ms: recorded(agent).map_or(0, |at| now.saturating_sub(at)),
+        occurrence: None,
     }));
     view.count = view.items.len();
 }

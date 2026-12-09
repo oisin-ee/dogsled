@@ -67,6 +67,7 @@ pub(crate) fn get(tx: &Transaction<'_>, id: &str) -> Result<Option<Record>> {
             revisions,
             annotations,
             decision,
+            dismissed_ms: None,
         },
         delivered: row.get("delivered")?,
     }))
