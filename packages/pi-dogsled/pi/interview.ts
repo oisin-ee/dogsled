@@ -20,9 +20,9 @@ const interviewParameters = {
 	required: ["questions"],
 	properties: {
 		questions: { type: "string", description: "Inline JSON string with questions, or path to a questions JSON file" },
-		timeout: { type: "number", description: "Optional timeout in seconds. Without it, wait until the user answers or rejects the interview.", minimum: 1 },
+		timeout: { type: "number", description: "Optional timeout in seconds. Without it, wait until the user answers, rejects, or dismisses the interview.", minimum: 1 },
 		verbose: { type: "boolean", description: "Enable debug logging", default: false },
-		async: { type: "boolean", description: "Return immediately instead of waiting for the user. The answer arrives later as a message tagged with the returned interview ID; keep working and do not poll.", default: false },
+		async: { type: "boolean", description: "Return immediately instead of waiting. Answers and rejections arrive as messages tagged with the interview ID. Dismissal sends no message. Keep working and do not poll.", default: false },
 		theme: {
 			type: "object",
 			properties: {
@@ -41,7 +41,7 @@ const interviewParameters = {
 const interviewDescription =
 	"Present an interactive form to gather user responses. " +
 	"Adds the form to the Dogsled portal inbox without opening a browser tab. Assume the user can open the portal. " +
-	"The user can answer or reject the interview with a reason. No timeout applies unless you explicitly set one. " +
+	"The user can answer, reject with a reason, or dismiss without an answer. No timeout applies unless you explicitly set one. " +
 	"Use proactively when: choosing between multiple approaches, gathering requirements before implementation, " +
 	"exploring design tradeoffs, or when decisions have multiple dimensions worth discussing. " +
 	"Provides better UX than back-and-forth chat for structured input. " +
@@ -66,9 +66,9 @@ export interface ResponseItem {
 	attachments?: string[];
 }
 
-/** The result shape of pi-interview 0.13.0. */
+/** The tool result, including Dogsled-specific outcomes. */
 export interface InterviewDetails {
-	status: "completed" | "rejected" | "cancelled" | "timeout" | "aborted" | "autonomous" | "queued" | "started";
+	status: "completed" | "rejected" | "dismissed" | "cancelled" | "timeout" | "aborted" | "autonomous" | "queued" | "started";
 	responses: ResponseItem[];
 	reason?: string;
 	url: string;
@@ -201,7 +201,7 @@ function isResponseItem(value: unknown): value is ResponseItem {
 }
 
 interface Outcome {
-	status: "completed" | "rejected" | "cancelled" | "timeout" | "aborted" | "autonomous";
+	status: "completed" | "rejected" | "dismissed" | "cancelled" | "timeout" | "aborted" | "autonomous";
 	text: string;
 	responses: ResponseItem[];
 	reason?: string;
@@ -215,7 +215,7 @@ function autonomousOutcome(): Outcome {
 }
 
 function interviewResult({ text, ...details }: Outcome, url = ""): AgentToolResult<InterviewDetails> {
-	const visibleUrl = details.status !== "autonomous" ? url : "";
+	const visibleUrl = details.status === "autonomous" || details.status === "dismissed" ? "" : url;
 	return { content: [{ type: "text", text: visibleUrl ? `${text}\n\n${visibleUrl}` : text }], details: { ...details, url: visibleUrl } };
 }
 
@@ -265,7 +265,7 @@ export class InterviewTool {
 		if (!id) throw new Error("dogsled web did not return an interview id");
 		const url = portalUrl(`/?question=${encodeURIComponent(id)}&pane=${encodeURIComponent(pane)}`, this.client.env);
 		onUpdate?.({
-			content: [{ type: "text", text: `Interview ${id} is in the Dogsled inbox: ${url}. Waiting for answers or rejection.` }],
+			content: [{ type: "text", text: `Interview ${id} is in the Dogsled inbox: ${url}. Waiting for an answer, rejection, or dismissal.` }],
 			details: { status: "started", responses: [], url },
 		});
 
@@ -277,12 +277,12 @@ export class InterviewTool {
 		this.pending.set(own, answer);
 		if (params.async) {
 			void answer.then(outcome => {
-				if (!own.signal.aborted) this.deliver(`Interview ${id} ${outcome.status}.\n\n${outcome.text}`);
+				if (!own.signal.aborted && outcome.status !== "dismissed") this.deliver(`Interview ${id} ${outcome.status}.\n\n${outcome.text}`);
 			}).catch(error => {
 				if (!own.signal.aborted) this.deliver(`Interview ${id} did not finish: ${error instanceof Error ? error.message : String(error)}`);
 			});
 			return {
-				content: [{ type: "text", text: `Interview ${id} is in the Dogsled inbox: ${url}. The outcome arrives later as a message; keep working and do not poll.` }],
+				content: [{ type: "text", text: `Interview ${id} is in the Dogsled inbox: ${url}. Answers and rejections arrive as messages. Dismissal sends no message; keep working and do not poll.` }],
 				details: { status: "started", responses: [], url },
 			};
 		}
@@ -371,9 +371,16 @@ export class InterviewTool {
 	}
 
 	/** Resolve saved outcomes consistently in sync, async, and cancellation races. */
-	/** Dogsled writes the text the agent reads, so every harness reads the same outcome. */
 	private outcome(payload: unknown): Outcome {
-		if (payload && typeof payload === "object" && "released" in payload && payload.released === true) return autonomousOutcome();
+		if (payload && typeof payload === "object") {
+			if ("released" in payload && payload.released === true) return autonomousOutcome();
+			if ("dismissed" in payload && payload.dismissed === true) {
+				return {
+					status: "dismissed", responses: [],
+					text: "The owner dismissed this interview without an answer. Do not ask it again.",
+				};
+			}
+		}
 		const { responses, rejection, text } = parseAnswers(payload);
 		if (rejection) return { status: "rejected", responses: [], reason: rejection.reason, text };
 		return { status: "completed", responses, text };
