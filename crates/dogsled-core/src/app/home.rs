@@ -348,6 +348,9 @@ pub enum NeedKind {
     Prompt,
     /// "Idle": opens the worker.
     Idle,
+    /// The agent ended its turn with `end_turn` ask: opens its plan, its open questions,
+    /// or both.
+    Ask,
 }
 
 #[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

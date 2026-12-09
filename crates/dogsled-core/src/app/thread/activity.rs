@@ -258,7 +258,10 @@ pub(super) fn now(model: &Model, target: &AgentKey) -> Now {
                     && i.pane == target.pane
                     && matches!(
                         i.kind,
-                        InboxKind::Question | InboxKind::Review | InboxKind::Prompt
+                        InboxKind::Ask
+                            | InboxKind::Question
+                            | InboxKind::Review
+                            | InboxKind::Prompt
                     )
             });
     let (phase, detail) = if !super::connected(model, target) {

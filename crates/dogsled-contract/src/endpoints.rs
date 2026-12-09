@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     BoardView, DecodeFailure, EndpointError, NoError,
     agents::{KeysBody, PromptBody, Screen},
+    asks,
     questions::{AnswerBody, Answered, Dismissed, PendingList, Rejected, Rejection},
     reviews,
 };
@@ -188,6 +189,149 @@ crate::endpoint!(
     (),
     NoError,
     success: 204
+);
+
+/// An ask belongs to one host, even when another host uses the same ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskPath {
+    pub host: String,
+    pub id: String,
+}
+
+/// Why an owner write on an ask did not apply. `dogsled web` answers each with
+/// `{"error": ...}`, so a reader decides it by status alone ([`AskRefused::from_status`]).
+/// None of the cases says that this client saved anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AskRefused {
+    /// 409: the ask already has an outcome, or a new turn withdrew it.
+    Closed,
+    /// 410: the ask is not there.
+    Gone,
+    /// 422: Approve while a question has no answer that counts.
+    Unanswered,
+}
+
+impl AskRefused {
+    /// The case of a status, or `None` for any other status.
+    #[must_use]
+    pub const fn from_status(status: u16) -> Option<Self> {
+        match status {
+            409 => Some(Self::Closed),
+            410 => Some(Self::Gone),
+            422 => Some(Self::Unanswered),
+            _ => None,
+        }
+    }
+}
+
+impl EndpointError for AskRefused {
+    fn status(&self) -> u16 {
+        match self {
+            Self::Closed => 409,
+            Self::Gone => 410,
+            Self::Unanswered => 422,
+        }
+    }
+    fn tag(&self) -> &'static str {
+        match self {
+            Self::Closed => "Closed",
+            Self::Gone => "Gone",
+            Self::Unanswered => "Unanswered",
+        }
+    }
+    fn body(&self) -> Result<serde_json::Value, serde_json::Error> {
+        serde_json::to_value(self)
+    }
+    /// `dogsled web` sends no envelope for these cases: only the status decides.
+    fn decode(_: u16, _: &str, _: serde_json::Value) -> Option<Result<Self, DecodeFailure>> {
+        None
+    }
+}
+
+crate::endpoint!(
+    /// The open asks of one host, oldest first. A host that the reply lists in `gaps` was
+    /// not read: its list is unknown, not empty.
+    ListHostAsks,
+    Get,
+    "/api/hosts/{host}/asks",
+    HostPath,
+    (),
+    (),
+    asks::AskList,
+    NoError
+);
+
+crate::endpoint!(
+    /// One ask, open or closed, with every revision and the owner's drafts.
+    GetHostAsk,
+    Get,
+    "/api/hosts/{host}/asks/{id}",
+    AskPath,
+    (),
+    (),
+    asks::Ask,
+    NoError
+);
+
+crate::endpoint!(
+    /// The line diff between two revisions of a plan ask.
+    GetHostAskDiff,
+    Get,
+    "/api/hosts/{host}/asks/{id}/diff",
+    AskPath,
+    DiffQuery,
+    (),
+    reviews::DiffView,
+    NoError
+);
+
+crate::endpoint!(
+    /// Replace the draft notes of a plan ask. Each note points at the latest revision.
+    PutAskNotes,
+    Put,
+    "/api/hosts/{host}/asks/{id}/notes",
+    AskPath,
+    (),
+    asks::NotesBody,
+    asks::Ask,
+    AskRefused
+);
+
+crate::endpoint!(
+    /// Replace the draft answers of an ask. A next revision of the same path keeps them.
+    PutAskAnswers,
+    Put,
+    "/api/hosts/{host}/asks/{id}/answers",
+    AskPath,
+    (),
+    asks::AnswersBody,
+    asks::Ask,
+    AskRefused
+);
+
+crate::endpoint!(
+    /// Replace the owner's note on the ask as a whole.
+    PutAskGeneral,
+    Put,
+    "/api/hosts/{host}/asks/{id}/general",
+    AskPath,
+    (),
+    reviews::GeneralBody,
+    asks::Ask,
+    AskRefused
+);
+
+crate::endpoint!(
+    /// Send the outcome with the saved drafts. The agent's inbox gets its text. 400 is an
+    /// outcome that does not fit the ask ([`asks::OutcomeRefusal::Unfit`]).
+    SendAskOutcome,
+    Post,
+    "/api/hosts/{host}/asks/{id}/outcome",
+    AskPath,
+    (),
+    asks::OutcomeBody,
+    asks::Ask,
+    AskRefused
 );
 
 /// A server-issued name for an image stored at the portal origin.
