@@ -784,10 +784,20 @@ fn defer(
         })
         .collect::<Vec<_>>()
         .join("\n");
+    let queued = queued_request(fleet.ledger, &request.id)?;
     let id = enqueue(fleet.ledger, request.clone(), false, now)?;
-    update_ticket(fleet.ledger, &id, |t| {
-        t.wait_reason = (!reason.is_empty()).then_some(reason);
-    })?;
+    let explain = || {
+        update_ticket(fleet.ledger, &id, |t| {
+            t.wait_reason = (!reason.is_empty()).then_some(reason);
+        })
+    };
+    // A new reason for a ticket that already waits wakes no observation pass. Live host
+    // figures change it on most attempts, and the next scheduled pass shows it.
+    if queued {
+        crate::store::observing(explain)?;
+    } else {
+        explain()?;
+    }
     Ok(())
 }
 
@@ -3322,10 +3332,14 @@ fn admit(fleet: &ActionFleet, now: u64) -> Result<()> {
             if hosts.iter().all(|h| full.contains(h)) {
                 return Ok(());
             }
-            let claimed = update_ticket(fleet.ledger, &ticket.id, |t| {
-                if t.state == "pending" {
-                    t.state = "admitting".into();
-                }
+            // The claim alone wakes no observation pass: an attempt that finds no room
+            // returns the ticket to `pending`, and a launch's own writes wake observation.
+            let claimed = crate::store::observing(|| {
+                update_ticket(fleet.ledger, &ticket.id, |t| {
+                    if t.state == "pending" {
+                        t.state = "admitting".into();
+                    }
+                })
             })?;
             if claimed.state != "admitting" {
                 return Ok(());
@@ -3334,7 +3348,7 @@ fn admit(fleet: &ActionFleet, now: u64) -> Result<()> {
             let outcome = perform_locked(fleet, &claimed.request, now);
             launch_test_barrier("BEFORE_FINALIZATION")?;
             let no_room = matches!(&outcome, Ok(None));
-            update_ticket(fleet.ledger, &ticket.id, |t| match outcome {
+            let finish = |t: &mut Ticket| match outcome {
                 Ok(Some(result)) if result["status"] == "pending_release" => {
                     t.state = "pending".into();
                     t.result = Some(result);
@@ -3364,9 +3378,14 @@ fn admit(fleet: &ActionFleet, now: u64) -> Result<()> {
                         error.to_string()
                     });
                 }
-            })?;
+            };
             if no_room {
+                // The ticket waits as before, so the attempt wakes nothing. Each lane round
+                // retries it, and the next scheduled pass shows its new wait reason.
+                crate::store::observing(|| update_ticket(fleet.ledger, &ticket.id, finish))?;
                 full.extend(hosts);
+            } else {
+                update_ticket(fleet.ledger, &ticket.id, finish)?;
             }
             Ok(())
         });
