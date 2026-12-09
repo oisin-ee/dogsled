@@ -113,8 +113,6 @@ pub(crate) struct PromptHistory {
     pub(crate) working_turn: Option<crate::done::Turn>,
     #[serde(default)]
     pub(crate) last_observed_working: bool,
-    #[serde(default)]
-    pub(crate) last_observed_ms: Option<u64>,
 }
 
 impl PromptHistory {
@@ -134,7 +132,6 @@ impl PromptHistory {
             self.working_turn = Some(turn);
         }
         self.last_observed_working = working;
-        self.last_observed_ms = Some(now);
     }
 
     fn eligible(&self, now: u64) -> bool {
@@ -811,7 +808,6 @@ fn stopped_prompts(
                 turn: crate::done::Turn::of_agent(agent),
                 working_turn: None,
                 last_observed_working: false,
-                last_observed_ms: Some(now),
             },
         );
         // The durable id, attempt budget and fresh history precede the put, even if it
@@ -831,7 +827,6 @@ fn stopped_prompts(
                     turn: crate::done::Turn::of_agent(agent),
                     working_turn: None,
                     last_observed_working: false,
-                    last_observed_ms: Some(now),
                 },
             );
         }
