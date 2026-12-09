@@ -5,22 +5,22 @@
   font-size: 14px;
 }
 .console-provider .console-shell .review-empty {
-  color: var(--console-muted);
+  color: var(--text-muted);
 }
 .console-provider .console-shell .review-note {
   margin-bottom: 10px;
   padding: 10px 12px;
-  border: 1px solid var(--console-line);
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--console-raised);
+  background: light-dark(var(--sunken), var(--raised));
   overflow-wrap: anywhere;
 }
 .console-provider .console-shell .review-note blockquote {
   margin: 0 0 6px;
   padding-left: 8px;
-  border-left: 2px solid var(--console-waiting);
+  border-left: 2px solid var(--line);
   font-size: 12px;
-  color: var(--console-muted);
+  color: var(--text-muted);
 }
 .console-provider .console-shell .review-note-actions {
   display: flex;
@@ -32,13 +32,13 @@
   max-width: min(640px, calc(100vw - 48px));
   max-height: calc(100dvh - 48px);
   overflow: auto;
-  border: 1px solid var(--console-line);
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--console-panel);
-  color: var(--console-text);
+  background: var(--raised);
+  color: var(--text);
   font: inherit;
   text-align: left;
-  box-shadow: none;
+  box-shadow: 0 8px 24px color-mix(in srgb, light-dark(var(--text), var(--sunken)) 12%, transparent);
 }
 .console-provider .console-shell .review-dialog-content {
   display: grid;
@@ -95,7 +95,7 @@
 .console-provider .console-shell .question-option-row [role="radio"]::before {
   flex: none;
   margin-top: 3px;
-  border: 1px solid var(--console-muted);
+  border: 1px solid var(--text-muted);
 }
 .console-provider .console-shell .question-option-row [role="checkbox"] {
   flex: none;
@@ -107,8 +107,8 @@
   max-width: none;
   overflow: visible;
   white-space: nowrap;
-  background: var(--console-accent);
-  color: var(--console-on-accent);
+  background: var(--primary);
+  color: var(--on-primary);
   border: 0;
   height: 18px;
   padding: 0 7px;
@@ -157,7 +157,7 @@
 .console-provider .console-shell .question-markdown a {
   color: inherit;
   text-decoration: underline;
-  text-decoration-color: var(--console-accent);
+  text-decoration-color: var(--primary);
   text-underline-offset: 0.2em;
 }
 .console-provider .console-shell .prompt-measure pre {
@@ -166,9 +166,9 @@
   overflow: auto;
   margin: 16px 0;
   padding: 16px;
-  border: 1px solid var(--console-line);
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--console-panel);
+  background: var(--surface);
   font-family: var(--console-mono);
   font-size: 12px;
 }
@@ -189,5 +189,5 @@
   border: 0;
   background: transparent;
   box-shadow: none;
-  color: var(--console-text);
+  color: var(--text);
 }

@@ -152,7 +152,7 @@ components:
 
 # Trailhead design system
 
-**Status.** The web shell moves to Trailhead [unit by unit](plans/trailhead-redesign.md). Until W1a lands, it still uses the slate and indigo palette of the Quiet Console.
+**Status.** The web console stylesheets use the shared Trailhead color roles. The brand fonts and artwork follow in [W1a-rust](plans/trailhead-redesign.md).
 
 ## Overview
 

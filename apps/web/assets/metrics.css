@@ -20,18 +20,18 @@
   gap: 2px;
   padding: 2px;
   border-radius: 7px;
-  background: var(--console-panel);
+  background: var(--sunken);
 }
 .console-provider .console-shell .metrics-window button {
   height: 24px;
   min-height: 24px;
   padding: 0 8px;
   font-size: 12px;
-  color: var(--console-muted);
+  color: var(--text-muted);
 }
 .console-provider .console-shell .metrics-window button[aria-pressed="true"] {
-  background: var(--console-line);
-  color: var(--console-text);
+  background: var(--selected);
+  color: var(--text);
 }
 .console-provider .console-shell .metrics-runs-header[data-slot="card-header"] {
   display: flex;
@@ -61,18 +61,18 @@
   padding: 2px 8px;
   white-space: normal;
   overflow-wrap: anywhere;
-  border: 1px solid var(--console-line);
+  border: 1px solid var(--line);
   background: transparent;
-  color: var(--console-muted);
+  color: var(--text-muted);
 }
 .console-provider .console-shell .metrics-filled {
-  background: var(--console-raised);
-  color: var(--console-text);
+  background: light-dark(var(--sunken), var(--raised));
+  color: var(--text);
   font-weight: 600;
 }
 .console-provider .console-shell .metrics-coverage > .metrics-filled {
-  background: var(--console-raised);
-  color: var(--console-text);
+  background: light-dark(var(--sunken), var(--raised));
+  color: var(--text);
 }
 .console-provider .console-shell .metrics-section[data-slot="card"] {
   display: block;
@@ -105,7 +105,7 @@
 }
 .console-provider .console-shell .metrics-section :is(td, th) {
   padding: 6px 8px;
-  border-bottom: 1px solid var(--console-line);
+  border-bottom: 1px solid var(--line);
   text-align: right;
   white-space: nowrap;
 }
@@ -113,7 +113,7 @@
   font-weight: 500;
 }
 .console-provider .console-shell .metrics-section thead th {
-  color: var(--console-muted);
+  color: var(--text-muted);
 }
 .console-provider .console-shell .metrics-section :is(td, th):first-child {
   text-align: left;
@@ -128,14 +128,14 @@
 }
 .console-provider .console-shell .metrics-section th[aria-sort="descending"],
 .console-provider .console-shell .metrics-section th[aria-sort="ascending"] {
-  color: var(--console-text);
+  color: var(--text);
 }
 .console-provider .console-shell .metrics-tool {
   font-family: var(--console-mono);
 }
 .console-provider .console-shell .metrics-empty {
   padding: 16px 0;
-  color: var(--console-muted);
+  color: var(--text-muted);
 }
 .console-provider .console-shell .metrics-loading {
   display: grid;
@@ -156,15 +156,15 @@
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--console-muted);
+  color: var(--text-muted);
   font-size: 13px;
   font-weight: 500;
 }
 .console-provider .console-shell .console-metrics:not(:disabled):hover {
-  background: var(--console-raised);
-  color: var(--console-text);
+  background: light-dark(var(--sunken), var(--raised));
+  color: var(--text);
 }
 .console-provider .console-shell .console-metrics[aria-pressed="true"] {
-  background: var(--console-selected);
-  color: var(--console-text);
+  background: var(--selected);
+  color: var(--text);
 }
