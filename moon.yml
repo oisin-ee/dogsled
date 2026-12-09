@@ -44,7 +44,7 @@ tasks:
   # The momokaya template's format check, limited to the template's files. It uses
   # the template's Ultracite style from the root oxfmt.config.ts.
   format-template:
-    command: oxfmt --check apps/web apps/ios apps/android brand crates/dogsled-core crates/dogsled-contract scripts/generate-dev-keys.ts dev-stack.config.ts process-compose.yaml portless.json oxfmt.config.ts oxlint.config.ts .jscpd.json sgconfig.yml AGENTS.md docs/adr
+    command: oxfmt --check apps/web apps/ios apps/android brand crates/dogsled-core crates/dogsled-contract dev-stack.config.ts process-compose.yaml portless.json oxfmt.config.ts oxlint.config.ts .jscpd.json sgconfig.yml AGENTS.md docs/adr
     toolchain: javascript
     deps: [install]
     inputs:
@@ -56,7 +56,6 @@ tasks:
       - "!brand/node_modules/**/*"
       - "crates/dogsled-core/**/*"
       - "crates/dogsled-contract/**/*"
-      - "scripts/generate-dev-keys.ts"
       - "dev-stack.config.ts"
       - "process-compose.yaml"
       - "portless.json"
@@ -68,7 +67,7 @@ tasks:
       - "docs/adr/**/*"
     tags: [precommit]
   fix-template:
-    command: oxfmt apps/web apps/ios apps/android brand crates/dogsled-core crates/dogsled-contract scripts/generate-dev-keys.ts dev-stack.config.ts process-compose.yaml portless.json oxfmt.config.ts oxlint.config.ts .jscpd.json sgconfig.yml AGENTS.md docs/adr
+    command: oxfmt apps/web apps/ios apps/android brand crates/dogsled-core crates/dogsled-contract dev-stack.config.ts process-compose.yaml portless.json oxfmt.config.ts oxlint.config.ts .jscpd.json sgconfig.yml AGENTS.md docs/adr
     toolchain: javascript
     deps: [install]
     options:
@@ -202,18 +201,9 @@ tasks:
       - typecheck
       - test-shim
   # The momokaya-template tasks of the root project.
-  # Sign-in credentials are generated once per checkout. CI runs it before `env`.
-  dev-keys:
-    command: node scripts/generate-dev-keys.ts
-    deps: [install]
-    options:
-      cache: false
-      runInCI: true
   # Bootstrap prepares the development environments.
   bootstrap:
     deps:
-      # Sign-in requires local credentials.
-      - dev-keys
       # Each stack gets its own environment.
       - env
       - dev-env-e2e
@@ -228,19 +218,13 @@ tasks:
   # interactive tasks in CI.
   env:
     command: pnpm exec dev-stack env
-    deps:
-      - install
-      # Sign-in requires local credentials.
-      - dev-keys
+    deps: [install]
     options:
       cache: false
       runInCI: true
   dev-env-e2e:
     command: pnpm exec dev-stack env --stack e2e
-    deps:
-      - install
-      # Sign-in requires local credentials.
-      - dev-keys
+    deps: [install]
     preset: utility
   # The web app reads the brand tokens. The native dev tasks also build them
   # through their own dependencies. scripts/dev-dogsled.sh runs process-compose

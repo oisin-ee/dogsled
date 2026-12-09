@@ -1,6 +1,6 @@
 # Android
 
-The Compose shell executes the core's Auth, Http, and Render effects. Supabase Auth stores and refreshes the session. The core owns the greeting and screen state. Crux and BoltFFI generate all wire types. Do not edit `generated/`.
+The Compose shell pairs with the direct entrance and executes the core's Http, Live, and Render effects. The core owns the screen state. Crux and BoltFFI generate all wire types. Do not edit `generated/`.
 
 ## Theme
 
@@ -18,7 +18,7 @@ The Compose shell executes the core's Auth, Http, and Render effects. Supabase A
 4. Set `gpr.user` and `gpr.key` in your private Gradle properties, or set `GITHUB_ACTOR` and `GITHUB_TOKEN`.
 5. From the workspace root, run `moon run dev-android`.
 
-The launcher boots an owned read-only AVD instance and stops it when the command exits. The API and Auth use `10.0.2.2` inside the emulator. The canonical JWT issuer stays on the host URL. Open the canonical email verification URL on the host. Then open its callback URL on the emulator.
+The launcher boots an owned read-only AVD instance and stops it when the command exits. The dev stack sets `ANDROID_API_URL` to use `10.0.2.2` inside the emulator. Debug and release builds both generate their network policy from this setting.
 
 ## Snapshot baseline maintenance
 
@@ -45,4 +45,8 @@ Run `moon run android:check` for ktlint, lint, the debug build, and a compile of
 
 Run `moon run e2e:android` from the workspace root. It runs the Android flows in `apps/e2e/src` against a separate stack. Results go to `apps/e2e/test-results/android`.
 
-For direct Gradle builds, provide `-Pdogsled.apiUrl`, `-Pdogsled.supabaseUrl`, and `-Pdogsled.supabaseKey`. The corresponding environment variables are `ANDROID_API_URL`, `ANDROID_SUPABASE_URL`, and `SUPABASE_PUBLISHABLE_KEY`. `moon run dev-android` and the end-to-end launcher provide these values from the generated stack configuration.
+For direct Gradle builds, set `dogsled.apiUrl` (or `ANDROID_API_URL`) to `http://<IPv4>:<port>`. Use a canonical IPv4 address and an explicit port, without a trailing slash. The network policy selects the host; the client enforces the full origin. On [Android 17 and later](https://developer.android.com/privacy-and-security/security-config#Localhost), the platform adds an implicit localhost allowance. The release client still rejects loopback for HTTP and live connections.
+
+Release builds require a tailnet address. The release job supplies `dogsled.approvedOrigin` (or `DOGSLED_APPROVED_ORIGIN`) separately from a protected environment secret. The two origins must match exactly. Keep the approved origin, APK, and decoded policy out of Git, logs, and public artifacts.
+
+The release verifier reads the compiled policy with [AAPT2](https://developer.android.com/tools/aapt2#dump). It checks the packaged `BuildConfig` with [apkanalyzer](https://developer.android.com/tools/apkanalyzer#commands). The release runner needs Android SDK Command-Line Tools in `cmdline-tools/latest`.

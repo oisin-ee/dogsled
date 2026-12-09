@@ -1,5 +1,8 @@
 //! Page *logical* transcript groups. Fold ranges borrow F1's records; only a bounded
 //! window crosses the bridge. No markup or optimistic records enter the transcript.
+pub use HistoryTool as Tool;
+pub use HistoryWindow as Window;
+
 use super::{AgentKey, Cmd, Intent, Key, Model, Region, composer, render};
 use crate::app::home::ReceiptKey;
 use dogsled_contract::agents::{
@@ -24,7 +27,7 @@ pub struct Anchor {
 }
 #[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
-pub enum Window {
+pub enum HistoryWindow {
     Earlier,
     From,
     Work { offset: u64 },
@@ -76,7 +79,7 @@ pub struct Record {
     pub continuation: Option<Anchor>,
 }
 #[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Tool {
+pub struct HistoryTool {
     pub operation: Option<String>,
     pub outcome: String,
     pub earlier_lines: u32,

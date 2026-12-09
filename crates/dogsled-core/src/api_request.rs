@@ -10,6 +10,7 @@ type ResultFor<E> = Result<<E as Endpoint>::Response, RequestFailure<<E as Endpo
 
 /// Send a contract request and decode its reply strictly: a failure must be a declared
 /// or a common error envelope. Without a token the request has no `Authorization` header.
+#[cfg(test)]
 pub(crate) fn request<E, Ef, Ev>(
     origin: &str,
     token: Option<&str>,
@@ -448,8 +449,8 @@ pub(crate) fn render_path(template: &str, params: &impl Serialize) -> crux_http:
 #[cfg(test)]
 mod tests {
     use crate::{
-        Effect, Event, Sample,
         logging::tests::{capture, records},
+        sample::{Effect, Event, Sample},
     };
     use crux_core::Core;
     use crux_http::protocol::{HttpResponse, HttpResult};

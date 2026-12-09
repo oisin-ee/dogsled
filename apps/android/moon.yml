@@ -10,10 +10,9 @@ tasks:
     args: [ktlintFormat]
     env:
       ANDROID_API_URL: null
-      ANDROID_SUPABASE_URL: null
     deps: [workspace:env]
     options:
-      envFile: [/.env.dev, /.config/android/$os.env, /.dev-environment/.env]
+      envFile: [/.config/android/$os.env, /.dev-environment/.env]
       cache: false
       internal: false
       runInCI: false
@@ -22,7 +21,6 @@ tasks:
     args: ["-Pdogsled.buildProfile=dev", ":app:assembleDebug"]
     env:
       ANDROID_API_URL: null
-      ANDROID_SUPABASE_URL: null
     deps:
       [
         workspace:env,
@@ -32,7 +30,7 @@ tasks:
       ]
     outputs: [app/build/outputs/apk/debug]
     options:
-      envFile: [/.env.dev, /.config/android/$os.env, /.dev-environment/.env]
+      envFile: [/.config/android/$os.env, /.dev-environment/.env]
       internal: false
   build-e2e:
     extends: build
@@ -49,10 +47,11 @@ tasks:
       mergeArgs: replace
       mergeDeps: replace
       mergeOutputs: replace
-      envFile: [/.env.dev, /.config/android/$os.env, /.dev-environment/.env.e2e]
+      envFile: [/.config/android/$os.env, /.dev-environment/.env.e2e]
   build-release:
     extends: android-gradle-base
     args: [":app:assembleRelease"]
+    inputs: ["$DOGSLED_APPROVED_ORIGIN"]
     deps: [core:generate-kotlin, core:pack-android-release, brand:tokens]
     outputs: [app/build/outputs/apk/release]
     options:
@@ -69,7 +68,6 @@ tasks:
       ]
     env:
       ANDROID_API_URL: null
-      ANDROID_SUPABASE_URL: null
     deps:
       [
         build,
@@ -85,7 +83,7 @@ tasks:
         app/build/outputs/apk/androidTest/debug,
       ]
     options:
-      envFile: [/.env.dev, /.config/android/$os.env, /.dev-environment/.env]
+      envFile: [/.config/android/$os.env, /.dev-environment/.env]
       cache: false
       internal: false
   test:
@@ -93,7 +91,6 @@ tasks:
     args: ["-Pdogsled.buildProfile=dev", ":app:testDebugUnitTest"]
     env:
       ANDROID_API_URL: null
-      ANDROID_SUPABASE_URL: null
     deps:
       [
         workspace:env,
@@ -107,7 +104,7 @@ tasks:
         app/build/reports/tests/testDebugUnitTest,
       ]
     options:
-      envFile: [/.env.dev, /.config/android/$os.env, /.dev-environment/.env]
+      envFile: [/.config/android/$os.env, /.dev-environment/.env]
       cache: false
       internal: false
   release-check:
@@ -118,6 +115,7 @@ tasks:
         ":app:lintRelease",
         ":app:testReleaseUnitTest",
       ]
+    inputs: ["$DOGSLED_APPROVED_ORIGIN"]
     deps:
       [
         build-release,
@@ -152,7 +150,6 @@ tasks:
       ]
     env:
       ANDROID_API_URL: null
-      ANDROID_SUPABASE_URL: null
     deps:
       [
         workspace:install,
@@ -163,7 +160,7 @@ tasks:
         brand:tokens,
       ]
     options:
-      envFile: [/.env.dev, /.config/android/$os.env, /.dev-environment/.env]
+      envFile: [/.config/android/$os.env, /.dev-environment/.env]
       internal: false
   dev:
     extends: android-device-base
@@ -182,7 +179,6 @@ tasks:
       ]
     env:
       ANDROID_API_URL: null
-      ANDROID_SUPABASE_URL: null
     deps:
       [
         workspace:install,
@@ -193,5 +189,5 @@ tasks:
       ]
     preset: server
     options:
-      envFile: [/.env.dev, /.config/android/$os.env, /.dev-environment/.env]
+      envFile: [/.config/android/$os.env, /.dev-environment/.env]
       internal: false

@@ -22,7 +22,6 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -31,10 +30,7 @@ import androidx.compose.ui.test.then
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
-import app.Event
-import app.Submission
 import ee.dogsled.android.designsystem.theme.BrandTheme
-import ee.dogsled.android.shell.AccountMenu
 import ee.dogsled.android.shell.BrandScaffold
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -56,11 +52,10 @@ class NavigationTest(
     @get:Rule
     val compose = createComposeRule()
 
-    private val events = mutableListOf<Event>()
     private var backs = 0
 
     @Test
-    fun destinationsSelectAndKeepBackAndAccountReachable() {
+    fun destinationsSelectAndKeepBackReachable() {
         mount(destinations = true)
         val labels = listOf("Overview", "Details")
         compose.onNodeWithText(labels[0]).assertIsSelected().assertIsDisplayed()
@@ -70,13 +65,9 @@ class NavigationTest(
             compose.onNodeWithText(label).performClick()
             compose.onNodeWithText(label).assertIsSelected()
             compose.onNodeWithContentDescription(text(R.string.back)).assertIsDisplayed()
-            assertAccountActions()
         }
         compose.onNodeWithContentDescription(text(R.string.back)).performClick()
         compose.runOnIdle { assertEquals(1, backs) }
-        compose.onNodeWithContentDescription(text(R.string.account)).performClick()
-        compose.onNodeWithText(text(R.string.sign_out)).assertIsDisplayed().performClick()
-        compose.runOnIdle { assertEquals(listOf<Event>(Event.SignOut), events) }
     }
 
     @Test
@@ -104,7 +95,6 @@ class NavigationTest(
     fun noDestinationsShowNoBarOrRail() {
         mount(destinations = false)
         compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).assertCountEquals(0)
-        assertAccountActions()
         compose.onNodeWithTag("screen-content").assertIsDisplayed()
         compose.onAllNodesWithContentDescription(text(R.string.back)).assertCountEquals(1)
     }
@@ -120,7 +110,6 @@ class NavigationTest(
                     BrandScaffold(
                         title = "Sample",
                         onBack = { backs += 1 },
-                        actions = { AccountMenu(Submission.Idle, events::add) },
                         destinations =
                             if (destinations) {
                                 {
@@ -142,13 +131,6 @@ class NavigationTest(
                 }
             }
         }
-    }
-
-    private fun assertAccountActions() {
-        val accountActions = listOf<String>(text(R.string.account))
-        compose.onAllNodesWithContentDescription("Account").assertCountEquals(accountActions.size)
-        compose.onAllNodesWithText("Sign out").assertCountEquals(0)
-        compose.onNodeWithContentDescription(text(R.string.account)).assertIsDisplayed()
     }
 
     private fun text(id: Int): String = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)

@@ -1,9 +1,9 @@
 import com.android.build.api.artifact.SingleArtifact
+import com.android.build.api.variant.Aapt2
 import com.android.build.api.variant.BuiltArtifactsLoader
-import groovy.json.JsonSlurper
-import java.net.URI
-import java.util.Base64
+import java.io.ByteArrayOutputStream
 import java.util.zip.ZipFile
+import javax.inject.Inject
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 
@@ -33,6 +33,9 @@ fun setting(
 
 fun quoted(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
+val configuredApiUrl = setting("apiUrl", "ANDROID_API_URL")
+val approvedReleaseOrigin = setting("approvedOrigin", "DOGSLED_APPROVED_ORIGIN")
+
 android {
     namespace = "ee.dogsled.android"
     compileSdk = 37
@@ -45,9 +48,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "API_URL", quoted(setting("apiUrl", "ANDROID_API_URL").get()))
-        buildConfigField("String", "SUPABASE_URL", quoted(setting("supabaseUrl", "ANDROID_SUPABASE_URL").get()))
-        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", quoted(setting("supabaseKey", "SUPABASE_PUBLISHABLE_KEY").get()))
+        buildConfigField("String", "API_URL", quoted(configuredApiUrl.get()))
     }
     buildFeatures {
         buildConfig = true
@@ -89,49 +90,58 @@ momokayaNative {
     }
 }
 
-abstract class VerifyReleaseConfiguration : DefaultTask() {
-    @get:Input abstract val apiUrl: Property<String>
+object DirectEntrance {
+    private val format = Regex("""http://([0-9]{1,3}(?:\.[0-9]{1,3}){3}):([0-9]{1,5})""")
 
-    @get:Input abstract val supabaseUrl: Property<String>
-
-    @get:Input abstract val publishableKey: Property<String>
-
-    @TaskAction
-    fun verify() {
-        listOf(apiUrl.get(), supabaseUrl.get()).forEach { value ->
-            val uri = runCatching { URI(value) }.getOrNull()
-            check(uri != null && uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null) {
-                "Release endpoints require HTTPS URLs without credentials."
-            }
-            val host = uri.host.lowercase()
-            check(
-                host !in setOf("localhost", "0.0.0.0", "10.0.2.2", "::1", "[::1]") &&
-                    !host.startsWith("127.") &&
-                    !host.endsWith(".localhost"),
-            ) {
-                "Release endpoints must not use development hosts."
-            }
-        }
-        val key = publishableKey.get()
-        val legacyAnon =
-            runCatching {
-                val parts = key.split('.')
-                check(parts.size == 3)
-                val payload = String(Base64.getUrlDecoder().decode(parts[1]), Charsets.UTF_8)
-                (JsonSlurper().parseText(payload) as? Map<*, *>)?.get("role") == "anon"
-            }.getOrDefault(false)
-        check((key.startsWith("sb_publishable_") && key.length > "sb_publishable_".length) || legacyAnon) {
-            "Set a public Supabase publishable or legacy anon key for release."
-        }
+    fun host(
+        origin: String,
+        requireTailnet: Boolean,
+    ): String {
+        val match = requireNotNull(format.matchEntire(origin)) { "Use http://<IPv4>:<port> for the direct entrance." }
+        val (host, port) = match.destructured
+        val octets = host.split('.')
+        require(octets.all { it.toInt() in 0..255 && it.toInt().toString() == it }) { "Invalid direct entrance IPv4 address." }
+        require(port.toInt() in 1..65535 && port.toInt().toString() == port) { "Invalid direct entrance port." }
+        require(!requireTailnet || (octets[0] == "100" && octets[1].toInt() in 64..127)) { "Release requires a tailnet IPv4 address." }
+        return host
     }
 }
 
-val verifyReleaseConfiguration =
-    tasks.register<VerifyReleaseConfiguration>("verifyReleaseConfiguration") {
-        apiUrl.set(setting("apiUrl", "ANDROID_API_URL"))
-        supabaseUrl.set(setting("supabaseUrl", "ANDROID_SUPABASE_URL"))
-        publishableKey.set(setting("supabaseKey", "SUPABASE_PUBLISHABLE_KEY"))
+abstract class GenerateDirectEntrance : DefaultTask() {
+    @get:Input abstract val apiUrl: Property<String>
+
+    @get:OutputDirectory abstract val resources: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val host = DirectEntrance.host(apiUrl.get(), requireTailnet = false)
+        val policy = resources.file("xml/direct_entrance.xml").get().asFile
+        policy.parentFile.mkdirs()
+        policy.writeText(
+            """
+            <network-security-config>
+                <base-config cleartextTrafficPermitted="false" />
+                <domain-config cleartextTrafficPermitted="true">
+                    <domain includeSubdomains="false">$host</domain>
+                </domain-config>
+            </network-security-config>
+            """.trimIndent(),
+        )
     }
+}
+
+abstract class VerifyReleaseConfiguration : DefaultTask() {
+    @get:Input abstract val apiUrl: Property<String>
+
+    @get:Input abstract val approvedOrigin: Property<String>
+
+    @TaskAction
+    fun verify() {
+        val origin = apiUrl.get()
+        DirectEntrance.host(origin, requireTailnet = true)
+        check(origin == approvedOrigin.get()) { "The release endpoint differs from the approved origin." }
+    }
+}
 
 abstract class VerifyReleaseArtifact : DefaultTask() {
     @get:InputDirectory
@@ -141,6 +151,18 @@ abstract class VerifyReleaseArtifact : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val mergedManifest: RegularFileProperty
+
+    @get:Nested abstract val aapt2: Property<Aapt2>
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val apkAnalyzer: RegularFileProperty
+
+    @get:Input abstract val appNamespace: Property<String>
+
+    @get:Inject abstract val execOperations: ExecOperations
+
+    @get:Input abstract val approvedOrigin: Property<String>
 
     @get:Input abstract val expectedAbis: ListProperty<String>
 
@@ -163,18 +185,20 @@ abstract class VerifyReleaseArtifact : DefaultTask() {
         val application = document.getElementsByTagName("application").item(0) as org.w3c.dom.Element
         val namespace = "http://schemas.android.com/apk/res/android"
         check(application.getAttributeNS(namespace, "debuggable") != "true") { "Release must not be debuggable." }
-        check(application.getAttributeNS(namespace, "usesCleartextTraffic") != "true") { "Release must not allow cleartext traffic." }
+        check(application.getAttributeNS(namespace, "networkSecurityConfig") == "@xml/direct_entrance") {
+            "Release must reference the direct entrance policy."
+        }
+        val approvedHost = DirectEntrance.host(approvedOrigin.get(), requireTailnet = true)
         val artifacts = checkNotNull(builtArtifacts.get().load(apkDirectory.get())) { "Release APK metadata is missing." }
         check(artifacts.elements.isNotEmpty()) { "Release APKs are missing." }
         val libraries = mutableSetOf<String>()
         artifacts.elements.forEach { artifact ->
+            verifyPolicy(artifact.outputFile, approvedHost)
+            verifyBuildConfig(artifact.outputFile)
             ZipFile(artifact.outputFile).use { apk ->
                 apk.entries().asSequence().forEach { entry ->
                     check(!entry.name.startsWith("fixtures/") && !entry.name.contains("desktopJniLibs/")) {
                         "Host JNI or test fixtures entered the release APK."
-                    }
-                    check(!entry.name.endsWith("/network_security_config.xml")) {
-                        "Debug network policy entered the release APK."
                     }
                     if (entry.name.startsWith("lib/") && entry.name.endsWith(".so")) {
                         libraries.add(entry.name)
@@ -190,10 +214,73 @@ abstract class VerifyReleaseArtifact : DefaultTask() {
             }
         }
     }
-}
 
-tasks.matching { it.name == "preReleaseBuild" }.configureEach {
-    dependsOn(verifyReleaseConfiguration)
+    // Both tools can print the private origin. Keep their output in memory, not in the build log.
+    private fun inspect(
+        tool: File,
+        vararg arguments: String,
+    ): String {
+        val output = ByteArrayOutputStream()
+        execOperations.exec {
+            executable(tool)
+            args(*arguments)
+            standardOutput = output
+            errorOutput = ByteArrayOutputStream()
+        }
+        return output.toString(Charsets.UTF_8.name())
+    }
+
+    private fun verifyBuildConfig(apk: String) {
+        val fields =
+            inspect(apkAnalyzer.get().asFile, "dex", "code", "--class", "${appNamespace.get()}.BuildConfig", apk)
+                .lineSequence()
+                .filter { it.startsWith(".field ") }
+                .map { it.substringBefore(" = ").substringAfterLast(' ').substringBefore(':') to it.substringAfter(" = ", "") }
+                .toList()
+        // AGP supplies the standard fields. API_URL is the only permitted project setting.
+        val allowed = setOf("APPLICATION_ID", "BUILD_TYPE", "DEBUG", "VERSION_CODE", "VERSION_NAME", "API_URL")
+        val apiUrl = fields.singleOrNull { it.first == "API_URL" }?.second
+        check(fields.all { it.first in allowed } && apiUrl == "\"${approvedOrigin.get()}\"") {
+            "The packaged BuildConfig must contain only the approved API URL and standard Android fields."
+        }
+    }
+
+    private fun verifyPolicy(
+        apk: String,
+        host: String,
+    ) {
+        // Resolve the compiled resource, rejecting aliases and configuration-specific replacements.
+        val tool =
+            aapt2
+                .get()
+                .executable
+                .get()
+                .asFile
+        val table = inspect(tool, "dump", "resources", apk).lines()
+        val resource = Regex("""    resource 0x[0-9a-f]+ xml/direct_entrance(?: .*)?""")
+        val index = table.indices.singleOrNull { resource.matches(table[it]) }
+        checkNotNull(index) { "Expected one direct entrance resource in the release APK." }
+        val values = table.drop(index + 1).takeWhile { it.startsWith("      ") }
+        val file = Regex("""      \(\) \(file\) (\S+) type=XML""").matchEntire(values.singleOrNull().orEmpty())
+        checkNotNull(file) { "The direct entrance policy must be a single, unqualified XML file." }
+
+        // Compare the entire compiled tree, including nesting, attributes and domain text.
+        val elementLine = Regex("""(?m)^( *E: [\w-]+) \(line=[0-9]+\)$""")
+        val tree = inspect(tool, "dump", "xmltree", "--file", file.groupValues[1], apk).trimEnd().replace(elementLine, "$1")
+        check(
+            tree ==
+                """
+                E: network-security-config
+                    E: base-config
+                      A: cleartextTrafficPermitted=false
+                    E: domain-config
+                      A: cleartextTrafficPermitted=true
+                        E: domain
+                          A: includeSubdomains=false
+                            T: '$host'
+                """.trimIndent(),
+        ) { "The compiled release policy does not allow exactly the approved host." }
+    }
 }
 
 ktlint {
@@ -238,11 +325,26 @@ androidComponents {
         checkNotNull(builder.hostTests["UnitTest"]).enable = true
     }
     onVariants { variant ->
+        val policy =
+            tasks.register<GenerateDirectEntrance>("generate${variant.name.replaceFirstChar { it.uppercase() }}DirectEntrance") {
+                apiUrl.set(configuredApiUrl)
+            }
+        checkNotNull(variant.sources.res).addGeneratedSourceDirectory(policy, GenerateDirectEntrance::resources)
         if (variant.buildType == "release") {
+            val verifyReleaseConfiguration =
+                tasks.register<VerifyReleaseConfiguration>("verifyReleaseConfiguration") {
+                    apiUrl.set(configuredApiUrl)
+                    approvedOrigin.set(approvedReleaseOrigin)
+                }
+            tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifyReleaseConfiguration) }
             tasks.register<VerifyReleaseArtifact>("verifyReleaseArtifact") {
                 dependsOn(verifyReleaseConfiguration)
                 apkDirectory.set(variant.artifacts.get(SingleArtifact.APK))
                 mergedManifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
+                aapt2.set(androidComponents.sdkComponents.aapt2)
+                apkAnalyzer.set(androidComponents.sdkComponents.sdkDirectory.map { it.file("cmdline-tools/latest/bin/apkanalyzer") })
+                appNamespace.set(variant.namespace)
+                approvedOrigin.set(approvedReleaseOrigin)
                 builtArtifacts.set(variant.artifacts.getBuiltArtifactsLoader())
                 expectedAbis.set(nativeAbis)
                 requiredLibraries.set(listOf("libdogsled_core.so"))
@@ -275,8 +377,10 @@ androidComponents {
 
 dependencies {
     deployer("ee.momokaya:android-deployer:9.4.1")
-    implementation("io.github.jan-tennert.supabase:auth-kt:3.8.0")
-    implementation("io.ktor:ktor-client-okhttp:3.5.1")
+    implementation("androidx.camera:camera-camera2:1.7.0")
+    implementation("androidx.camera:camera-lifecycle:1.7.0")
+    implementation("androidx.camera:camera-view:1.7.0")
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))

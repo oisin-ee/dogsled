@@ -35,6 +35,8 @@
 //! 6. A question card opens its item's typed destination. Repository buttons send a team
 //!    intent with the displayed card instance. The shell never constructs a branch request.
 
+pub use HomeEvent as Event;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use crux_core::Command;
@@ -51,7 +53,7 @@ pub(super) mod navigation;
 /// Home's events. Every public variant stays before the skipped one.
 #[derive(Facet, Clone, Serialize, Deserialize)]
 #[repr(C)]
-pub enum Event {
+pub enum HomeEvent {
     /// What the shell shows: the list, and the details of one host by its meter `id`.
     Observe {
         list_visible: bool,

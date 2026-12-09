@@ -6,9 +6,6 @@ options:
   deploymentTarget:
     iOS: "26.0"
 packages:
-  supabase-swift:
-    url: https://github.com/supabase/supabase-swift
-    exactVersion: 2.55.3
   DogsledCore:
     path: Packages/DogsledCore
   AppTypes:
@@ -44,8 +41,6 @@ targetTemplates:
         Release:
           CODE_SIGN_ENTITLEMENTS: Config/Release.entitlements
     dependencies:
-      - package: supabase-swift
-        product: Supabase
       - package: DogsledCore
       - package: AppTypes
         product: app

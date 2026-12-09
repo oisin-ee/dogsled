@@ -1,4 +1,10 @@
-import App
+import enum App.Freshness
+import enum App.Recovery
+import enum App.Refresh
+import enum App.RequestError
+import enum App.ThreadError
+import struct App.LiveView
+import struct App.ViewError
 import SwiftUI
 
 /// A failed read without usable content. The core supplies copy and actions.
@@ -75,30 +81,30 @@ extension RequestError {
             return view
         }
     }
+}
 
-    var requiresSignIn: Bool {
+extension ThreadError {
+    var viewError: ViewError {
         switch self {
-        case .signedOut: return true
-        case .notFound, .denied, .badInput, .rateLimited, .unavailable, .offline, .invalidReply:
-            return false
+        case let .common(error): error.viewError
+        case let .blockedNonReply(view), let .notSent(view): view
         }
     }
 }
 
-extension Refresh {
-    var requiresSignIn: Bool {
-        switch self {
-        case .idle, .refreshing: return false
-        case let .failed(error): return error.requiresSignIn
-        }
+extension LiveView {
+    /// A stopped stream owns recovery for all its lanes. Otherwise show the relevant lane failure.
+    func failure(in lanes: Freshness...) -> RequestError? {
+        if case let .ended(error) = connection { return error }
+        return portal.failure ?? lanes.lazy.compactMap(\.failure).first
     }
 }
 
-extension Submission {
-    var requiresSignIn: Bool {
+private extension Freshness {
+    var failure: RequestError? {
         switch self {
-        case .idle, .pending: return false
-        case let .failed(error): return error.requiresSignIn
+        case let .stale(error), let .unavailable(error): error
+        case .waiting, .current: nil
         }
     }
 }
@@ -113,22 +119,6 @@ struct RefreshNotice: View {
             EmptyView()
         case .refreshing:
             ProgressView().accessibilityLabel("Refreshing")
-        case let .failed(error):
-            RequestErrorView(error: error, presentation: .inline, recover: recover)
-        }
-    }
-}
-
-struct SubmissionStatus: View {
-    let submission: Submission
-    let recover: (Recovery) -> Void
-
-    var body: some View {
-        switch submission {
-        case .idle:
-            EmptyView()
-        case .pending:
-            ProgressView().accessibilityLabel("Loading")
         case let .failed(error):
             RequestErrorView(error: error, presentation: .inline, recover: recover)
         }
