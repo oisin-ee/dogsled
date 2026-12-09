@@ -119,9 +119,9 @@ Nothing auto-merges the release PR.
 
 ### Native release check
 
-Configure a required reviewer for the `native-release` environment.
-Set its deployment branch rule to allow only `release-please--branches--main`.
-Set its `DOGSLED_APPROVED_ORIGIN` environment secret to the approved origin (`http://<IPv4>:<port>`).
+The `native-release` environment allows deployments only from `release-please--branches--main`.
+Administrators cannot bypass that rule.
+Its `DOGSLED_APPROVED_ORIGIN` environment secret holds the approved origin (`http://<IPv4>:<port>`).
 
 1. When the user requests a release, dispatch `native-release.yml` at the head of the open release PR:
 
@@ -129,7 +129,7 @@ Set its `DOGSLED_APPROVED_ORIGIN` environment secret to the approved origin (`ht
    gh workflow run native-release.yml --ref release-please--branches--main
    ```
 
-2. Before you approve the environment jobs, confirm that the run SHA matches the release PR head.
+2. Confirm that the run SHA matches the release PR head.
 3. If the head changes, dispatch a new run for the new head.
 4. Merge the release PR only after both native jobs pass for its current head.
 
