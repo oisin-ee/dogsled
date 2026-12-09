@@ -527,7 +527,7 @@ fn InputForm(target: AgentKey, generation: Option<u64>) -> Element {
 }
 const fn kind(kind: CommandKind) -> &'static str {
     match kind {
-        CommandKind::Extension => "command",
+        CommandKind::Command => "command",
         CommandKind::Prompt => "prompt",
         CommandKind::Skill => "skill",
     }
