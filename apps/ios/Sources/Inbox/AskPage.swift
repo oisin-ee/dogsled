@@ -166,7 +166,7 @@ struct AskPage: View {
                         if data.total > 0 { Button("Save draft answers") { send(.saveAnswers) } }
                         Button("Save draft note") { send(.saveGeneral) }
                     }
-                    if let dismiss = ask.dismiss, dismiss.allowed, dismiss.key.revision == UInt64(data.revision) {
+                    if let dismiss = ask.dismiss, dismiss.allowed, dismiss.key.item.revision == UInt64(data.revision) {
                         Button("Dismiss without replying") {
                             guard core.view?.ask?.control == ask.control else { return }
                             core.dispatch(.inbox(.dismiss(item: dismiss.key)))
