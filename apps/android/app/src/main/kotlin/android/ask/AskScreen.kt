@@ -113,7 +113,7 @@ internal fun AskScreen(
                         }
 
                         Tab.CHANGES -> {
-                            askSettled(data.settled)
+                            askSettled(data.settled, data.revision)
                             view.diff?.let { changes(it, dispatch) }
                             if (view.diff is Diff.Failed) item { RetryAsk { act(AskIntent.Retry) } }
                         }
@@ -145,15 +145,22 @@ private fun AskHeader(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap)) {
         SectionHeading(data.title)
-        Text(
-            listOfNotNull(
-                stringResource(R.string.revision_number, data.revision.toLong()),
-                data.total.takeIf { it > 0u }?.let { pluralStringResource(R.plurals.ask_questions, it.toInt(), it.toLong()) },
-                view.lead ?: data.pane,
-                view.repository,
-            ).joinToString(" · "),
-            style = MaterialTheme.typography.labelLarge,
-        )
+        val metadata =
+            if (data.path != null) {
+                val open = (data.total.toLong() - data.answered.toLong()).coerceAtLeast(0L)
+                listOfNotNull(
+                    stringResource(R.string.revision_number, data.revision.toLong()),
+                    if (open > 0) pluralStringResource(R.plurals.ask_open_questions, open.toInt(), open) else null,
+                    view.lead,
+                )
+            } else {
+                listOfNotNull(
+                    pluralStringResource(R.plurals.ask_questions, data.total.toInt(), data.total.toLong()),
+                    view.lead,
+                    view.repository,
+                )
+            }
+        Text(metadata.joinToString(" · "), style = MaterialTheme.typography.labelLarge)
         data.path?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         data.description?.let { Text(it) }
         if (data.path != null) {

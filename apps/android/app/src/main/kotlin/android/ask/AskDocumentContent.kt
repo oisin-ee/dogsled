@@ -25,6 +25,7 @@ import app.Event
 import ee.dogsled.android.R
 import ee.dogsled.android.designsystem.components.SectionHeading
 import ee.dogsled.android.designsystem.theme.BrandTheme
+import ee.dogsled.android.designsystem.theme.compactGap
 import ee.dogsled.android.designsystem.theme.contentGap
 import ee.dogsled.android.inbox.AttachmentPreview
 import ee.dogsled.android.inbox.FieldMedia
@@ -50,7 +51,7 @@ internal fun LazyListScope.askDocument(
             }
 
             is AskBlock.Question -> {
-                key(view.control, block.field.id) { AskQuestion(block, view, act, dispatch) }
+                key(view.control, block.field.id) { AskQuestion(block, data.total, view, act, dispatch) }
             }
         }
     }
@@ -59,15 +60,24 @@ internal fun LazyListScope.askDocument(
 @Composable
 private fun AskQuestion(
     block: AskBlock.Question,
+    total: UInt,
     view: AskView,
     act: (AskIntent) -> Unit,
     dispatch: (Event) -> Unit,
 ) {
     val field = block.field
     OutlinedCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(BrandTheme.contentGap)) {
+        Column(
+            Modifier.padding(BrandTheme.contentGap),
+            verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
+        ) {
+            Text(
+                stringResource(R.string.ask_question_number, field.number.toLong(), total.toLong()),
+                style = MaterialTheme.typography.labelLarge,
+            )
             QuestionField(
                 field = field,
+                title = field.question,
                 writable = view.writable,
                 choose = { act(AskIntent.Choose(field.id, it)) },
                 editText = { act(AskIntent.EditText(field.id, it)) },
@@ -88,9 +98,13 @@ private fun AskQuestion(
     }
 }
 
-internal fun LazyListScope.askSettled(settled: List<AskSettled>) {
+internal fun LazyListScope.askSettled(
+    settled: List<AskSettled>,
+    revision: UInt,
+) {
     if (settled.isEmpty()) return
-    item { SectionHeading(stringResource(R.string.ask_settled_questions)) }
+    val previous = (revision.toLong() - 1).coerceAtLeast(0L)
+    item { SectionHeading(stringResource(R.string.ask_settled_revision, previous)) }
     items(settled) { question ->
         Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.contentGap)) {
             Text(question.question, style = MaterialTheme.typography.titleMedium)

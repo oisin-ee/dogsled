@@ -46,10 +46,15 @@
     <string name="ask_question_state">%1$s · %2$s</string>
     <string name="ask_answered">Answered</string>
     <string name="ask_unanswered">Unanswered</string>
-    <string name="ask_settled_questions">Settled questions</string>
+    <string name="ask_question_number">Open question %1$d of %2$d</string>
+    <string name="ask_settled_revision">Settled in revision %1$d</string>
     <string name="ask_no_answer">No answer recorded.</string>
     <string name="ask_no_notes">No notes.</string>
     <plurals name="ask_questions">
+        <item quantity="one">%1$d question</item>
+        <item quantity="other">%1$d questions</item>
+    </plurals>
+    <plurals name="ask_open_questions">
         <item quantity="one">%1$d open question</item>
         <item quantity="other">%1$d open questions</item>
     </plurals>

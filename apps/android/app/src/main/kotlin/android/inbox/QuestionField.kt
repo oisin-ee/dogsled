@@ -38,6 +38,7 @@ internal fun QuestionField(
     dispatch: (Event) -> Unit,
 ) = QuestionField(
     field = field,
+    title = stringResource(R.string.field_number, field.number.toLong(), field.question),
     writable = writable,
     choose = { dispatch(Event.Inbox(InboxEvent.Choose(question, field.id, it))) },
     editText = { dispatch(Event.Inbox(InboxEvent.EditText(question, field.id, it))) },
@@ -48,6 +49,7 @@ internal fun QuestionField(
 @Composable
 internal fun QuestionField(
     field: FieldView,
+    title: String,
     writable: Boolean,
     choose: (String) -> Unit,
     editText: (String) -> Unit,
@@ -56,7 +58,7 @@ internal fun QuestionField(
     answerContent: @Composable () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.contentGap)) {
-        Text(stringResource(R.string.field_number, field.number.toLong(), field.question), style = MaterialTheme.typography.titleMedium)
+        Text(title, style = MaterialTheme.typography.titleMedium)
         field.context?.let { Text(it) }
         field.content?.let { Text(it.source) }
         val media = field.media
