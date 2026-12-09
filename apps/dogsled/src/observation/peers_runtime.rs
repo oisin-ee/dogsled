@@ -179,6 +179,7 @@ impl Composed {
         input
             .local
             .insert(project::inbox::DOMAIN.into(), self.inbox.clone());
+        input.local.remove(project::STATUS_INPUT);
         // The only view field that just copies the current publication timestamp is
         // portal.data.published_ms. Other ages use captured time or affect the key above.
         let now = serde_json::Value::from(input.published_ms);

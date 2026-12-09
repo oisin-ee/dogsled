@@ -1,7 +1,6 @@
 //! One prompt-context formatter for Pi, Claude Code, and Codex.
 
 use crate::autonomy::{PublishedAutonomy, VIEW as AUTONOMY};
-use crate::commands::Status;
 use crate::error::Result;
 use crate::gate::Findings;
 use crate::observation::{Published, display::Display, read};
@@ -35,11 +34,12 @@ pub enum Event {
 
 /// What `format` reads.
 pub(crate) fn select() -> crate::observation::ipc::Select {
-    crate::observation::ipc::Select::views(read::BOARD.into_iter().chain(read::FINDINGS).chain([
-        "status",
-        "status_display",
-        AUTONOMY,
-    ]))
+    crate::observation::ipc::Select::views(
+        read::BOARD
+            .into_iter()
+            .chain(read::FINDINGS)
+            .chain(["status_display", AUTONOMY]),
+    )
 }
 
 /// `owner` is the caller's Herdr pane. Its own children and jobs come first, with those that
@@ -51,7 +51,6 @@ pub fn format(
     published: &Published,
     owner: Option<&str>,
 ) -> Result<String> {
-    let status: Status = read::view(published, "status")?;
     let board = owner
         .map(|owner| read::board(published, Some(owner)))
         .transpose()?;
@@ -67,7 +66,6 @@ pub fn format(
     Ok(text(
         harness,
         event,
-        &status,
         board.as_ref(),
         &display,
         &found,
@@ -87,16 +85,12 @@ pub(crate) const AUTONOMOUS_RULE: &str = concat!(
 fn text(
     harness: Harness,
     event: Event,
-    status: &Status,
     board: Option<&crate::board::Board>,
     display: &Display,
     found: &Findings,
     autonomous: bool,
 ) -> String {
-    if !autonomous
-        && status.hosts.iter().all(|host| host.sampled_ms.is_none())
-        && status.sweep.is_none()
-    {
+    if !autonomous && display.unobserved() {
         return String::new();
     }
     let mut text = board.map_or_else(String::new, crate::board::Board::owner_lines);
@@ -104,7 +98,7 @@ fn text(
         text.push_str(&row);
         text.push('\n');
     }
-    if status.sweep.is_some() && (!found.failures.is_empty() || !found.holds.is_empty()) {
+    if display.cleaned_ms().is_some() && (!found.failures.is_empty() || !found.holds.is_empty()) {
         use std::fmt::Write as _;
         let _ = writeln!(
             text,
@@ -135,7 +129,7 @@ fn text(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::brief;
+    use crate::commands::{Status, brief};
     use crate::hosts::{Host, HostReport};
 
     const DOWN_CONTEXT: &str = concat!(
@@ -155,7 +149,6 @@ mod tests {
         text(
             harness,
             event,
-            status,
             board.as_ref(),
             &Display::capture(status),
             found,

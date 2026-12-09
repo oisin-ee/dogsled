@@ -104,6 +104,9 @@ fn capture_models(
     })
 }
 
+/// The local domain that carries the collected status. Only projection reads it.
+pub(super) const STATUS_INPUT: &str = "status";
+
 fn capture_status(fleet: &Fleet<'_>, input: &Publication, gaps: &mut Vec<Gap>) -> Option<Status> {
     let host_failed = input.gaps.iter().any(|gap| gap.domain == "host");
     capture(
@@ -111,7 +114,7 @@ fn capture_status(fleet: &Fleet<'_>, input: &Publication, gaps: &mut Vec<Gap>) -
         if host_failed {
             super::collect::status(fleet.ledger, Vec::new(), input.published_ms)
         } else {
-            domain::<Status>(&input.local, "status")
+            domain::<Status>(&input.local, STATUS_INPUT)
         },
         gaps,
     )
@@ -454,6 +457,8 @@ pub(super) fn compose(
     input
         .local
         .insert(inbox::DOMAIN.into(), serde_json::to_value(&local.inbox)?);
+    // The local status is an input of the status view, which publishes it once.
+    input.local.remove(STATUS_INPUT);
     ownership.insert(crate::hosts::LOCAL.into(), local.ownership.clone());
     for report in &mut reports {
         for job in &mut report.jobs {
@@ -490,11 +495,14 @@ pub(super) fn compose(
     let views = &mut input.views;
     repos_view(views, local.repos.as_ref(), &gaps)?;
     models_view(views, local.models.as_ref(), &gaps)?;
-    let status_data = serde_json::to_value(status.as_ref())?;
-    let hosts = if status.is_some() {
-        status_data["hosts"].clone()
-    } else {
-        serde_json::to_value(&reports)?
+    let mut status_data = serde_json::to_value(status.as_ref())?;
+    // Host reports are published once, in the hosts view; `read::status` joins them again.
+    let hosts = match status_data
+        .as_object_mut()
+        .and_then(|status| status.remove("hosts"))
+    {
+        Some(hosts) => hosts,
+        None => serde_json::to_value(&reports)?,
     };
     insert_value(views, "hosts", hosts, &gaps)?;
     let inventory = if status.is_some() {

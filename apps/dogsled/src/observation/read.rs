@@ -12,6 +12,7 @@ pub(crate) const SIDEBAR: [&str; 2] = ["sidebars", "empty_sidebar"];
 pub(crate) const FINDINGS: [&str; 1] = ["findings"];
 pub(crate) const JOB_HISTORY: [&str; 2] = ["job_history", "empty_job_history"];
 pub(crate) const INVENTORY: [&str; 3] = ["inventories", "inventory", "empty_inventory"];
+pub(crate) const STATUS: [&str; 2] = ["status", "hosts"];
 
 fn missing(domain: &str) -> Error {
     Error::Invalid(format!(
@@ -65,6 +66,13 @@ pub(crate) fn view<T: DeserializeOwned>(published: &Published, domain: &str) -> 
             ))
         }
     })
+}
+
+/// The fleet status: the status view with the host reports of the hosts view.
+pub(crate) fn status(published: &Published) -> Result<crate::commands::Status> {
+    let mut status: crate::commands::Status = view(published, "status")?;
+    status.hosts = view(published, "hosts")?;
+    Ok(status)
 }
 
 pub(crate) fn local<T: DeserializeOwned>(published: &Published, domain: &str) -> Result<T> {

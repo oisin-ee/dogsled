@@ -167,160 +167,6 @@
       "branches": []
     },
     "sidebar_preferences": {},
-    "status": {
-      "holds": [
-        {
-          "code": "checkout",
-          "command_argv": [
-            "dogsled",
-            "close",
-            "w2:p1",
-            "--host",
-            "local"
-          ],
-          "command_host": "local",
-          "host": "local",
-          "next_command": "dogsled close w2:p1 --host local",
-          "owner": "w9:p9",
-          "owner_pane": "w9:p9",
-          "reason": "open child retains its resources",
-          "request_id": "theirs",
-          "resource": "checkout /fixture/context/worker"
-        }
-      ],
-      "hosts": [
-        {
-          "error": null,
-          "handoffs": [
-            {
-              "after": 0,
-              "marked_ms": 1,
-              "native_done": true,
-              "pane": "w2:p1",
-              "reply": {
-                "captured_ms": 1,
-                "done": true,
-                "seq": 1,
-                "text": "Finished"
-              },
-              "sealed": 1,
-              "session": "worker-session"
-            }
-          ],
-          "headroom": {
-            "eligible": true,
-            "headroom": 7.0,
-            "host": "local",
-            "live_agents": 1
-          },
-          "holds": [],
-          "id": "local",
-          "job_validity": 2,
-          "jobs": [],
-          "label": "local",
-          "probe": {
-            "agent_panes": [
-              {
-                "agent": "pi",
-                "agent_session": "worker-session",
-                "completion_seq": 1,
-                "cwd": "/fixture/context/worker",
-                "done": true,
-                "handoff": "recorded",
-                "lifecycle": "done",
-                "name": "worker",
-                "pane": "w2:p1",
-                "repository": "github.com/fixture/context",
-                "signal": null,
-                "stalled_since_ms": null,
-                "state": "idle",
-                "state_change_seq": 1,
-                "state_since_ms": 10000,
-                "terminal_id": "term_worker",
-                "transcript": null,
-                "transcript_modified": null,
-                "worktree": {
-                  "ahead": 2,
-                  "base": "5fc2dec4f6afe2b119ae56279a5ab3801025db68",
-                  "branch": "feat/x",
-                  "dirty": false,
-                  "head": "c222478b5f14c09c9c0aa7921c3c0afc7ce17707",
-                  "landed": false,
-                  "path": "/fixture/context/worker"
-                }
-              }
-            ],
-            "agents": {
-              "by_status": {
-                "idle": 1
-              },
-              "total": 1
-            },
-            "busy": 0.125,
-            "cores": 8,
-            "cpu_ticks": {
-              "busy": 171,
-              "total": 621
-            },
-            "disk_free_percent": 50.0,
-            "host": "local",
-            "label": "local",
-            "load1": 1.0,
-            "memory": {
-              "pressure_level": null,
-              "total_bytes": 8589934592,
-              "used_bytes": 1073741824
-            },
-            "panes": [],
-            "reservations": []
-          },
-          "reachable": true,
-          "sampled_ms": 10000,
-          "service": "up",
-          "service_lanes": []
-        }
-      ],
-      "items": [
-        {
-          "closed_ms": null,
-          "created_ms": 1,
-          "host": "local",
-          "id": "mine",
-          "kind": "agent",
-          "name": "worker",
-          "native_done": true,
-          "owner_pane": "w1:p1",
-          "pane": "w2:p1",
-          "reply": {
-            "captured_ms": 1,
-            "done": true,
-            "seq": 1,
-            "text": "Finished"
-          }
-        },
-        {
-          "closed_ms": null,
-          "created_ms": 1,
-          "host": "local",
-          "id": "theirs",
-          "kind": "agent",
-          "name": "other",
-          "native_done": true,
-          "owner_pane": "w9:p9",
-          "pane": "w2:p1",
-          "reply": {
-            "captured_ms": 1,
-            "done": true,
-            "seq": 1,
-            "text": "Finished"
-          }
-        }
-      ],
-      "orphans": [],
-      "queue": [],
-      "stopped_activity": {},
-      "sweep": null
-    },
     "terminals": {
       "agents": [
         {
@@ -1253,98 +1099,6 @@
             "resource": "checkout /fixture/context/worker"
           }
         ],
-        "hosts": [
-          {
-            "error": null,
-            "handoffs": [
-              {
-                "after": 0,
-                "marked_ms": 1,
-                "native_done": true,
-                "pane": "w2:p1",
-                "reply": {
-                  "captured_ms": 1,
-                  "done": true,
-                  "seq": 1,
-                  "text": "Finished"
-                },
-                "sealed": 1,
-                "session": "worker-session"
-              }
-            ],
-            "headroom": {
-              "eligible": true,
-              "headroom": 7.0,
-              "host": "local",
-              "live_agents": 1
-            },
-            "holds": [],
-            "id": "local",
-            "job_validity": 2,
-            "jobs": [],
-            "label": "local",
-            "probe": {
-              "agent_panes": [
-                {
-                  "agent": "pi",
-                  "agent_session": "worker-session",
-                  "completion_seq": 1,
-                  "cwd": "/fixture/context/worker",
-                  "done": true,
-                  "handoff": "recorded",
-                  "lifecycle": "done",
-                  "name": "worker",
-                  "pane": "w2:p1",
-                  "repository": "github.com/fixture/context",
-                  "signal": null,
-                  "stalled_since_ms": null,
-                  "state": "idle",
-                  "state_change_seq": 1,
-                  "state_since_ms": 10000,
-                  "terminal_id": "term_worker",
-                  "transcript": null,
-                  "transcript_modified": null,
-                  "worktree": {
-                    "ahead": 2,
-                    "base": "5fc2dec4f6afe2b119ae56279a5ab3801025db68",
-                    "branch": "feat/x",
-                    "dirty": false,
-                    "head": "c222478b5f14c09c9c0aa7921c3c0afc7ce17707",
-                    "landed": false,
-                    "path": "/fixture/context/worker"
-                  }
-                }
-              ],
-              "agents": {
-                "by_status": {
-                  "idle": 1
-                },
-                "total": 1
-              },
-              "busy": 0.125,
-              "cores": 8,
-              "cpu_ticks": {
-                "busy": 171,
-                "total": 621
-              },
-              "disk_free_percent": 50.0,
-              "host": "local",
-              "label": "local",
-              "load1": 1.0,
-              "memory": {
-                "pressure_level": null,
-                "total_bytes": 8589934592,
-                "used_bytes": 1073741824
-              },
-              "panes": [],
-              "reservations": []
-            },
-            "reachable": true,
-            "sampled_ms": 10000,
-            "service": "up",
-            "service_lanes": []
-          }
-        ],
         "items": [
           {
             "closed_ms": null,
@@ -1397,26 +1151,6 @@
           "queued": 0,
           "stalls": 0
         },
-        "holds": [
-          {
-            "code": "checkout",
-            "command_argv": [
-              "dogsled",
-              "close",
-              "w2:p1",
-              "--host",
-              "local"
-            ],
-            "command_host": "local",
-            "host": "local",
-            "next_command": "dogsled close w2:p1 --host local",
-            "owner": "w9:p9",
-            "owner_pane": "w9:p9",
-            "reason": "open child retains its resources",
-            "request_id": "theirs",
-            "resource": "checkout /fixture/context/worker"
-          }
-        ],
         "hosts": [
           {
             "agents": [
@@ -1434,8 +1168,9 @@
               "state": "eligible"
             },
             "condition": "service: up",
+            "ended_jobs": [],
             "error": null,
-            "finished_jobs": [],
+            "failed_jobs": 0,
             "id": "local",
             "jobs": [],
             "lanes": [],

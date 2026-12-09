@@ -568,11 +568,28 @@ impl Shape {
             Shape::Grouped
         }
     }
+
+    /// The views that this shape reads.
+    fn views(self) -> &'static [&'static str] {
+        match self {
+            Shape::Line | Shape::Brief => &["status_display"],
+            Shape::Grouped => &["status_display", "status"],
+            Shape::All => &["status_display", "status", "jobs"],
+        }
+    }
 }
 
 /// The status command: the fleet's state, printed once or watched.
 fn status_command(client: &observation::ipc::Client, ask: Watch, json: bool) -> Result<()> {
-    let select = observation::ipc::Select::views(["status", "status_display"]);
+    let select = observation::ipc::Select::views(
+        if json {
+            &observation::read::STATUS
+        } else {
+            ask.shape.views()
+        }
+        .iter()
+        .copied(),
+    );
     let mut subscription = ask.watch.then(|| client.subscribe(&select)).transpose()?;
     let mut published = match &subscription {
         Some(subscription) => (*subscription.current().publication).clone(),
@@ -580,23 +597,27 @@ fn status_command(client: &observation::ipc::Client, ask: Watch, json: bool) -> 
     };
     loop {
         observation::read::report(&published, None);
-        let status: commands::Status = observation::read::view(&published, "status")?;
         if ask.watch && !json && matches!(ask.shape, Shape::Grouped | Shape::All) {
             print!("\x1b[2J\x1b[H");
         }
-        let text = if json {
-            String::new()
+        if json {
+            print(true, &observation::read::status(&published)?, String::new)?;
         } else {
             let display: observation::display::Display =
                 observation::read::view(&published, "status_display")?;
-            match ask.shape {
+            let text = match ask.shape {
                 Shape::Line => display.line(),
                 Shape::Brief => display.brief(now_ms()),
-                Shape::Grouped => display.render(now_ms(), false),
-                Shape::All => display.render(now_ms(), true),
-            }
-        };
-        print(json, &status, || text)?;
+                Shape::Grouped | Shape::All => {
+                    let status: commands::Status = observation::read::view(&published, "status")?;
+                    let jobs: Option<Vec<jobs::Job>> = (ask.shape == Shape::All)
+                        .then(|| observation::read::view(&published, "jobs"))
+                        .transpose()?;
+                    display.render(now_ms(), &status.holds, jobs.as_deref())
+                }
+            };
+            print(false, &(), || text)?;
+        }
         if !ask.watch {
             break;
         }
