@@ -5,7 +5,7 @@ The brand tokens are the only source of the app colors, the corner radius, the s
 | File | Contents |
 | --- | --- |
 | `palette.tokens.json` | The palette. The theme roles and the Android Material roles refer to it. |
-| `theme.tokens.json` | The light roles: background, surface, text, muted text, border, primary, on-primary, focus, error. The `portal` roles of the dark Dogsled console, which the web `console.css` reads as `--console-*`. |
+| `theme.tokens.json` | The light Trailhead roles: `background`, `surface`, `sunken`, `raised`, `selected`, `line`, `border`, `text`, `text-muted`, `text-dim`, `primary`, `on-primary`, `primary-soft`, `focus`, `waiting`, `on-waiting`, `waiting-text`, `waiting-soft`, `running`, `on-running`, `running-soft`, and `error`. The `portal` roles supply the dark console colors to `console.css`. |
 | `theme.dark.tokens.json` | The dark value of each role. |
 | `android-material.tokens.json` | The Material 3 color roles of the Android light theme. Only Android uses them. |
 | `android-material.dark.tokens.json` | The same roles for the Android dark theme. |

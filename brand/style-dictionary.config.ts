@@ -2,6 +2,8 @@
 // stack. The dark theme is a second build (`style-dictionary.dark.config.ts`).
 // The display-font transform writes a Swift string; other transforms and
 // all formats are predefined by Style Dictionary.
+import { fileURLToPath } from "node:url";
+
 import {
   formats,
   transformGroups,
@@ -22,7 +24,10 @@ import {
 } from "./style-dictionary.shared.ts";
 
 const styleDictionary: Config = {
-  include: ["tokens/palette.tokens.json"],
+  include: [
+    fileURLToPath(import.meta.resolve("@oisin-ee/momokaya-brand/tokens.json")),
+    "tokens/palette.tokens.json",
+  ],
   source: [
     "tokens/theme.tokens.json",
     "tokens/size.tokens.json",
