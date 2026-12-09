@@ -23,6 +23,15 @@ test("ask sends its form to dogsled and reads back dogsled's note", async () => 
 	assert.equal(result.terminate, true);
 });
 
+test("ask sends its plan document to dogsled and keeps the ask id in the receipt", async () => {
+	const note = "Turn ended. Your owner sees the ask on the portal, and the outcome comes to your inbox. Write nothing more.";
+	const r = tool({ code: 0, stdout: JSON.stringify({ kind: "ask", ask: "a1", note }), stderr: "" });
+	const result = await r.execute({ kind: "ask", message: "Plan ready.", document: "plans/plan.md" }) as { content: { text: string }[]; details: unknown };
+	assert.deepEqual(r.calls.at(-1), ["end-turn", "--kind", "ask", "--message", "Plan ready.", "--document", "plans/plan.md", "--json"]);
+	assert.equal(result.content[0]?.text, note);
+	assert.deepEqual(result.details, { kind: "ask", ask: "a1" });
+});
+
 test("a refused call shows the reason dogsled wrote to stdout", async () => {
 	const reason = "end_turn ask needs questions: the form your owner answers on the portal";
 	const r = tool({ code: 2, stdout: `${JSON.stringify({ error: reason, deadline: false })}\n`, stderr: "" });

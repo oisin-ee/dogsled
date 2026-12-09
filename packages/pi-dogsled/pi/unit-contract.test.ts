@@ -17,7 +17,7 @@ import { imported as importedUnit } from "./todo/src/wasm.ts";
 import { branchSnapshot } from "./todo/src/state.ts";
 
 test("native turn guidance agrees across launch, MCP, and Pi without changing todo", async () => {
-	const guidance = "done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else). With ask, give questions: the form your owner answers. The answer comes to your inbox.";
+	const guidance = "done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else). With ask, give exactly one of document (your Markdown plan file) and questions (a form). The outcome comes to your inbox.";
 	for (const path of ["../../../apps/dogsled/src/done.rs", "../../../apps/dogsled/src/mcp.rs", "./end-turn.ts"]) {
 		const text = await readFile(new URL(path, import.meta.url), "utf8");
 		assert.ok(text.includes(guidance), path);

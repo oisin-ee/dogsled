@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { deliveredIds, InboxReader, MESSAGE_TYPE, type WatchDirectory } from "./inbox.ts";
+import { deliveredIds, deliveredRecords, InboxReader, MESSAGE_TYPE, type WatchDirectory } from "./inbox.ts";
 
 function record(id: string, text = `text ${id}`) {
 	return { id, kind: "reply", text, created_ms: 1, message: `dogsled reply from w (w1:p2 on m):\n${text}`, sender: "w (w1:p2 on m)", state: "claimed" };
@@ -123,4 +123,14 @@ test("a failing claim is reported once and delivery resumes when it recovers", a
 	r.queue(record("m2"));
 	await r.reader.drain(r.ctx);
 	assert.equal(r.sent.length, 1, "a stopped reader claims nothing");
+});
+
+test("an ask outcome keeps its ask reference from the claim to the finished message", async () => {
+	const r = rig();
+	const ask = { ask: "a1", revision: 2, path: "plans/plan.md", outcome: "approve" };
+	r.queue({ ...record("answer-a1-2"), kind: "answer", ask }, { ...record("m2"), ask: { ask: "a2" } });
+	await r.reader.start(r.ctx);
+	const finished = { role: "custom", ...r.sent[0]!.message };
+	assert.deepEqual(deliveredRecords(finished).map(d => d.ask), [ask, undefined]);
+	r.reader.stop();
 });

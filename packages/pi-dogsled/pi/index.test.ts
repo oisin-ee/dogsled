@@ -784,6 +784,7 @@ test("plan mode frames the task as a conversation message, not a system prompt c
 	assert.equal(r.sent.length, 1);
 	const [message] = r.sent[0] as [{ customType: string; content: string; display: boolean }];
 	assert.equal(message.customType, "dogsled:plan-mode");
-	assert.match(message.content, /submit_plan/);
+	assert.match(message.content, /end_turn kind ask and document/);
+	assert.match(message.content, /```question/);
 	assert.equal(message.display, true);
 });
