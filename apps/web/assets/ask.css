@@ -23,8 +23,9 @@
   grid-template-columns: auto minmax(0, 1fr) auto auto;
 }
 
-.ask-screen .ask-header .frame-back {
-  display: inline-flex;
+.ask-screen .ask-header .ask-back {
+  padding-inline: 8px;
+  color: var(--console-muted);
 }
 
 .ask-heading h1,
@@ -89,6 +90,15 @@
   width: auto;
   margin: 0;
   padding: 0;
+  line-height: 1.5;
+}
+
+.ask-measure .ask-prose > :first-child {
+  margin-block-start: 0;
+}
+
+.ask-measure .ask-prose > :last-child {
+  margin-block-end: 0;
 }
 
 .ask-intro h2,
@@ -104,12 +114,13 @@
   scroll-margin-block: 12px;
 }
 
-.ask-question [data-part="question-block"] {
+.console-provider .console-shell .ask-question [data-part="question-block"] {
   display: grid;
   gap: 6px;
   padding: 14px 16px;
   border: 1px solid var(--console-line-strong);
   border-inline-start: 3px solid var(--console-accent);
+  border-radius: 8px;
   background: var(--console-panel);
   overflow-wrap: anywhere;
 }
@@ -150,7 +161,20 @@
 }
 
 .ask-question .question-option {
-  padding: 3px 0;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 0;
+}
+
+.ask-question .question-option [data-slot="item-footer"] {
+  padding-inline-start: 26px;
+}
+
+.ask-question .question-option [data-slot="item-footer"] textarea {
+  min-height: 0;
+  max-width: 24rem;
+  padding: 4px 8px;
 }
 
 .ask-question .question-inputs textarea {

@@ -79,7 +79,7 @@ pub(crate) fn AskScreen(host: String, id: String, pane: String) -> Element {
 
 #[component]
 fn Back(close: Callback<()>) -> Element {
-    rsx! { Button { class: "frame-back", variant: ButtonVariant::Ghost, aria_label: "Back to conversation", onclick: move |_| close.call(()), ChevronLeft { size: 20, "aria-hidden": "true" } } }
+    rsx! { Button { class: "ask-back", variant: ButtonVariant::Ghost, aria_label: "Back to conversation", onclick: move |_| close.call(()), ChevronLeft { size: 20, "aria-hidden": "true" } } }
 }
 
 #[component]
@@ -194,7 +194,12 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
 }
 
 fn metadata(data: &AskData, lead: Option<&str>, repository: Option<&str>) -> String {
-    let count = data.total;
+    let open = data.path.is_some();
+    let count = if open {
+        data.total.saturating_sub(data.answered)
+    } else {
+        data.total
+    };
     let noun = if count == 1 { "question" } else { "questions" };
     let mut parts = Vec::new();
     if let Some(path) = &data.path {
