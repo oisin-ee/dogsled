@@ -354,8 +354,7 @@ fn status_rows_derive_lifecycle_even_without_a_published_label() {
         rig.put("agents.json", &json!({"result":{"agents":[{"pane_id":"w1:p1","agent":"pi","agent_status":terminal}]}}));
         let _observer = rig.serve();
         super::wait_publication(&rig, |frame| {
-            frame["views"]["status"]["data"]["hosts"][0]["probe"]["agent_panes"][0]["state"]
-                == terminal
+            frame["views"]["hosts"]["data"][0]["probe"]["agent_panes"][0]["state"] == terminal
         });
         let output = rig.run(&["status"]);
         assert!(output.status.success());

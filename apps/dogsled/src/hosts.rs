@@ -50,6 +50,9 @@ pub struct HostReport {
     /// Why an unreachable host could not be read. Never raw ssh or remote text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<Failure>,
+    /// The hosts view publishes the facts only. Jobs, handoffs and holds have their own
+    /// views, and `observation::read::hosts` joins them again.
+    #[serde(default)]
     pub jobs: Vec<crate::jobs::Job>,
     #[serde(default)]
     pub handoffs: Vec<crate::done::Mark>,
@@ -197,18 +200,21 @@ fn autonomy_refusal(args: &[String], out: &crate::shell::Output) -> Option<crate
     .then_some(crate::error::Refusal::AutonomyUnsupported)
 }
 
-/// Classify only the old peer's clap rejection of the recorded drop command.
-fn drop_recorded_refusal(
+/// Classify only an old peer's clap rejection of a host command it predates.
+fn unsupported_refusal(
     args: &[String],
     out: &crate::shell::Output,
 ) -> Option<crate::error::Refusal> {
-    (args.first().map(String::as_str) == Some("drop-recorded")
-        && out.status == i32::from(crate::error::EXIT_ERROR)
-        && out
-            .stderr
-            .lines()
-            .any(|line| line == "error: unrecognized subcommand 'drop-recorded'"))
-    .then_some(crate::error::Refusal::DropUnsupported)
+    let command = args.first()?;
+    let refusal = match command.as_str() {
+        "drop-recorded" => crate::error::Refusal::DropUnsupported,
+        "close-lead" => crate::error::Refusal::CloseLeadUnsupported,
+        _ => return None,
+    };
+    let rejection = format!("error: unrecognized subcommand '{command}'");
+    (out.status == i32::from(crate::error::EXIT_ERROR)
+        && out.stderr.lines().any(|line| line == rejection))
+    .then_some(refusal)
 }
 
 fn record_ssh_detail(target: &str, detail: &str) {
@@ -309,7 +315,7 @@ fn parse_machine_list(text: &str) -> Result<Vec<Host>> {
         .collect())
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Cached {
     #[serde(default)]
     pub(crate) service_lanes: Vec<crate::tables::ServiceLane>,
@@ -475,13 +481,14 @@ impl<'a> ActionFleet<'a> {
         policy: &'a Policy,
         home: String,
     ) -> Result<Self> {
-        let published = crate::observation::ipc::Client::at(&ledger.dir)
-            .current(&crate::observation::ipc::Select::views(["hosts"]))?;
+        let published = crate::observation::ipc::Client::at(&ledger.dir).current(
+            &crate::observation::ipc::Select::views(crate::observation::read::HOSTS),
+        )?;
         Self::new(shell, ledger, policy, home, std::sync::Arc::new(published))
     }
 
     pub(crate) fn reports(&self) -> Result<Vec<HostReport>> {
-        crate::observation::read::view(&self.published, "hosts")
+        crate::observation::read::hosts(&self.published)
     }
 }
 
@@ -699,7 +706,7 @@ impl<'a> Fleet<'a> {
         if out.status != 0
             && let Some(refusal) = agent_files_refusal(args, out)
                 .or_else(|| autonomy_refusal(args, out))
-                .or_else(|| drop_recorded_refusal(args, out))
+                .or_else(|| unsupported_refusal(args, out))
         {
             return Err(Error::Ssh {
                 target: host.label.clone(),
@@ -1055,10 +1062,10 @@ impl Fleet<'_> {
     /// Neither this command nor the status read starts SSH.
     pub fn retry_now(&self, host: &Host) -> Result<HostReport> {
         if host.is_local() {
-            let reports: Vec<HostReport> = crate::observation::read::view(
-                &crate::observation::ipc::Client::at(&self.ledger.dir)
-                    .current(&crate::observation::ipc::Select::views(["hosts"]))?,
-                "hosts",
+            let reports = crate::observation::read::hosts(
+                &crate::observation::ipc::Client::at(&self.ledger.dir).current(
+                    &crate::observation::ipc::Select::views(crate::observation::read::HOSTS),
+                )?,
             )?;
             return reports
                 .into_iter()
@@ -1069,10 +1076,11 @@ impl Fleet<'_> {
         }
         self.ledger.with_lock(&Self::peer_lock(host), || {
             crate::store::write(self.ledger, |tx| {
-                if let Some(mut cached) = crate::host_store::peer_row(tx, &host.id)? {
+                if let Some(stored) = crate::host_store::peer_row(tx, &host.id)? {
+                    let mut cached = stored.clone();
                     cached.retry.reset();
                     cached.fetched_ms = 0;
-                    crate::host_store::put_peer_row(tx, &host.id, &cached)?;
+                    crate::host_store::put_peer_row(tx, &host.id, Some(&stored), &cached)?;
                 }
                 Ok(())
             })
@@ -1746,20 +1754,24 @@ mod tests {
     }
 
     #[test]
-    fn legacy_drop_recorded_rejection_is_scoped_to_the_command_and_exit_code() {
-        let mut output = crate::shell::Output {
-            status: 2,
-            stdout: String::new(),
-            stderr: "error: unrecognized subcommand 'drop-recorded'\n\nUsage: dogsled host [OPTIONS] <COMMAND>\n".into(),
-        };
-        let args = ["drop-recorded".into()];
-        assert_eq!(
-            drop_recorded_refusal(&args, &output),
-            Some(Refusal::DropUnsupported)
-        );
-        assert_eq!(drop_recorded_refusal(&["snapshot".into()], &output), None);
-        output.status = SSH_FAILED;
-        assert_eq!(drop_recorded_refusal(&args, &output), None);
+    fn legacy_host_command_rejection_is_scoped_to_the_command_and_exit_code() {
+        for (command, refusal) in [
+            ("drop-recorded", Refusal::DropUnsupported),
+            ("close-lead", Refusal::CloseLeadUnsupported),
+        ] {
+            let mut output = crate::shell::Output {
+                status: 2,
+                stdout: String::new(),
+                stderr: format!(
+                    "error: unrecognized subcommand '{command}'\n\nUsage: dogsled host [OPTIONS] <COMMAND>\n"
+                ),
+            };
+            let args = [command.into()];
+            assert_eq!(unsupported_refusal(&args, &output), Some(refusal));
+            assert_eq!(unsupported_refusal(&["snapshot".into()], &output), None);
+            output.status = SSH_FAILED;
+            assert_eq!(unsupported_refusal(&args, &output), None);
+        }
     }
 
     #[test]

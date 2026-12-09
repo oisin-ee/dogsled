@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 
 pub(crate) mod accept;
 mod scheduler;
+#[cfg(test)]
+mod tests;
 
 #[path = "observation/wake.rs"]
 pub(crate) mod wake;
@@ -66,10 +68,17 @@ struct LaneDiagnostics {
 
 impl LaneDiagnostics {
     fn record(&mut self, ledger: &Ledger, name: &'static str, error: Option<&str>) -> bool {
-        match crate::store::write(ledger, |tx| {
-            crate::tables::record_lane(tx, name, error, now_ms())
+        // Every pass is recorded, but observation publishes only failing lanes. The pass of
+        // a lane that was and stays healthy changes nothing that observation reads.
+        match crate::store::observing(|| {
+            crate::store::write(ledger, |tx| {
+                crate::tables::record_lane(tx, name, error, now_ms())
+            })
         }) {
             Ok(changed) => {
+                if changed || error.is_some() {
+                    wake::notify(ledger);
+                }
                 self.unrecorded.remove(name);
                 if changed {
                     if let Some(error) = error {
@@ -544,6 +553,25 @@ impl Observation {
         Ok(())
     }
 
+    /// Debug builds: with `DOGSLED_TEST_OBSERVATION_SETTLED`, record the opened Herdr
+    /// subscriptions whenever no wake is pending and the baseline is not due. A CLI test
+    /// then waits for the reconcile pass of a subscription, not for a quiet window.
+    fn report_settled(&self, dirty: &wake::Dirty, baseline_due: bool) {
+        let opened = self.herdr.opened();
+        let settled = !baseline_due && !dirty.pending();
+        #[cfg(debug_assertions)]
+        if settled && let Some(path) = std::env::var_os("DOGSLED_TEST_OBSERVATION_SETTLED") {
+            let path = std::path::PathBuf::from(path);
+            let next = path.with_extension("next");
+            if let Err(error) = std::fs::write(&next, opened.to_string())
+                .and_then(|()| std::fs::rename(&next, &path))
+            {
+                eprintln!("dogsled service settled fixture: {error}");
+            }
+        }
+        let _ = (opened, settled);
+    }
+
     fn frame_ready(&mut self) {
         if let Some(send) = self.first_frame.take() {
             let _ = send.send(Event::LanesReady);
@@ -739,6 +767,16 @@ impl Drop for LeadWorker {
 
 const BASELINE_SAMPLE_DELAY: Duration = Duration::from_secs(1);
 
+/// The first interval boundary after `now`. A pass that overran one or more intervals
+/// skips them, so the missed passes do not run back to back.
+fn following(mut next: Instant, interval: Duration, now: Instant) -> Instant {
+    next += interval;
+    while next <= now {
+        next += interval;
+    }
+    next
+}
+
 fn start_sweep(
     node: &Node<'_>,
     policy: &Policy,
@@ -790,7 +828,6 @@ fn run(
             policy,
             interval,
             observation.publisher.subscribe(),
-            dirty.clone(),
             Arc::clone(&diagnostics),
             send.clone(),
         )
@@ -878,7 +915,7 @@ impl Service {
                 {
                     workers.start_once(node, policy, &self.send, &self.observation.publisher)?;
                 }
-                next += interval;
+                next = following(next, interval, Instant::now());
             }
             // Recover durable requests even when their wake was lost or the socket could not bind.
             if !self.draining {
@@ -888,21 +925,29 @@ impl Service {
                 self.requested |= crate::sweep::pending(node.ledger)?;
             }
             self.leads.wake();
-            if !self.wait(node, policy, once, Observation::due(next, baseline))? {
+            if !self.wait(
+                node,
+                policy,
+                once,
+                (Observation::due(next, baseline), baseline.is_some()),
+            )? {
                 return Ok(());
             }
         }
     }
 
-    /// Process events until a refresh is due or the service finishes.
+    /// Process events until a refresh is due or the service finishes. `due` is when the
+    /// next refresh is due and whether the baseline sample is still due.
     fn wait(
         &mut self,
         node: &Node<'_>,
         policy: &Policy,
         once: bool,
-        observation_due: Instant,
+        due: (Instant, bool),
     ) -> Result<bool> {
+        let (observation_due, baseline_due) = due;
         loop {
+            self.observation.report_settled(&self.dirty, baseline_due);
             if self.draining
                 && self.scheduler.is_none()
                 && self.workers.as_ref().is_none_or(Workers::idle)

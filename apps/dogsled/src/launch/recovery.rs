@@ -51,8 +51,9 @@ pub(super) fn owns_pane(progress: &Progress, current: Option<&str>) -> bool {
     }
 }
 
-/// Only a closed launch gives up a reused pane. An open launch whose terminal changed still
-/// claims the pane, so a lookup refuses the changed ownership or keeps the pane.
+/// A closed launch gives up a reused pane, and so does a launch that a later launch replaced
+/// (see `unreplaced`). An open launch whose terminal changed still claims the pane, so a
+/// lookup refuses the changed ownership or keeps the pane.
 pub(super) fn claims_pane(progress: &Progress, current: Option<&str>) -> bool {
     progress.closed_ms.is_none() || owns_pane(progress, current)
 }
@@ -63,9 +64,61 @@ pub(super) fn owned_candidates(
     pane: &str,
     terminal: Option<&str>,
 ) -> Result<Vec<(String, Progress)>> {
-    let mut found = candidates(ledger, Some(pane))?;
+    let mut found = unreplaced(ledger, pane)?;
     found.retain(|(_, progress)| claims_pane(progress, terminal));
     Ok(found)
+}
+
+/// The launch records of `pane`, without those that a later launch replaced.
+///
+/// Herdr reuses pane IDs, for example after its server restarts. A launch whose host later
+/// confirmed another launch in a different terminal of the same pane has lost that pane:
+/// the later start proved that another terminal ran there. Such a record never claims the
+/// pane again, also when its own close was never recorded or the current terminal is
+/// unknown. Without both terminals and both confirmation times, nothing is proven and the
+/// record stays.
+fn unreplaced(ledger: &Ledger, pane: &str) -> Result<Vec<(String, Progress)>> {
+    let found = candidates(ledger, Some(pane))?;
+    let replaced: Vec<bool> = found
+        .iter()
+        .map(|(_, progress)| {
+            let (Some(terminal), Some(confirmed)) =
+                (known_terminal(progress), confirmed_ms(progress))
+            else {
+                return false;
+            };
+            found.iter().any(|(_, later)| {
+                known_terminal(later).is_some_and(|other| other != terminal)
+                    && confirmed_ms(later).is_some_and(|other| other > confirmed)
+            })
+        })
+        .collect();
+    Ok(found
+        .into_iter()
+        .zip(replaced)
+        .filter_map(|(found, replaced)| (!replaced).then_some(found))
+        .collect())
+}
+
+fn known_terminal(progress: &Progress) -> Option<&str> {
+    progress
+        .terminal
+        .as_deref()
+        .filter(|terminal| !terminal.is_empty())
+}
+
+/// When the pane's host confirmed the start, by its own clock: one clock orders every
+/// launch of a pane.
+fn confirmed_ms(progress: &Progress) -> Option<u64> {
+    progress
+        .confirmed
+        .then(|| {
+            progress
+                .result
+                .get("launch_confirmed_ms")
+                .and_then(serde_json::Value::as_u64)
+        })
+        .flatten()
 }
 
 fn observed_candidates(
@@ -74,7 +127,7 @@ fn observed_candidates(
     pane: &str,
     keep: fn(&Progress, Option<&str>) -> bool,
 ) -> Result<Vec<(String, Progress)>> {
-    let mut found = candidates(ledger, Some(pane))?;
+    let mut found = unreplaced(ledger, pane)?;
     if !found.is_empty() {
         let current = terminal(shell, pane).ok();
         found.retain(|(_, progress)| keep(progress, current.as_deref()));

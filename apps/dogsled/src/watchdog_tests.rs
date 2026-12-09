@@ -515,7 +515,6 @@ fn stopped_prompt_working_observation_survives_restart() {
             saved.prompted_after[&key].last_observed_working,
             raw == "working"
         );
-        assert_eq!(saved.prompted_after[&key].last_observed_ms, Some(now));
     }
     tick(
         &rig.fleet(),
@@ -526,7 +525,6 @@ fn stopped_prompt_working_observation_survives_restart() {
     assert_eq!(stopped_messages(&rig).len(), 1);
     let saved: State = crate::host_store::watchdog(&rig.ledger).unwrap().unwrap();
     assert!(!saved.prompted_after[&key].last_observed_working);
-    assert_eq!(saved.prompted_after[&key].last_observed_ms, Some(140_000));
 }
 
 #[test]
@@ -540,11 +538,9 @@ fn stopped_prompt_legacy_history_defaults_to_not_working() {
     let key = session_key("local", "session-child");
     let history = saved["prompted_after"][&key].as_object_mut().unwrap();
     history.remove("last_observed_working");
-    history.remove("last_observed_ms");
     crate::host_store::put_watchdog(&rig.ledger, &serde_json::from_value(saved).unwrap()).unwrap();
     let legacy: State = crate::host_store::watchdog(&rig.ledger).unwrap().unwrap();
     assert!(!legacy.prompted_after[&key].last_observed_working);
-    assert_eq!(legacy.prompted_after[&key].last_observed_ms, None);
     for (now, raw) in [(130_000, "working"), (140_000, "idle")] {
         tick(&rig.fleet(), &stopped_reports(&rig, now, raw, 7, now), now).unwrap();
     }

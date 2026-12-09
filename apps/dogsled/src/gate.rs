@@ -156,7 +156,9 @@ fn route_findings(
 /// What `notices` and the owner's board read.
 pub(crate) fn select() -> crate::observation::ipc::Select {
     use crate::observation::read::{BOARD, FINDINGS};
-    crate::observation::ipc::Select::views(BOARD.into_iter().chain(FINDINGS).chain(["status"]))
+    crate::observation::ipc::Select::views(
+        BOARD.into_iter().chain(FINDINGS).chain(["status_display"]),
+    )
 }
 
 pub fn notices(
@@ -164,8 +166,9 @@ pub fn notices(
     published: &crate::observation::Published,
     owner: &str,
 ) -> Result<Vec<Notice>> {
-    let status: crate::commands::Status = crate::observation::read::view(published, "status")?;
-    let Some(report) = status.sweep else {
+    let display: crate::observation::display::Display =
+        crate::observation::read::view(published, "status_display")?;
+    let Some(cleaned_ms) = display.cleaned_ms() else {
         return Ok(Vec::new());
     };
     let Findings {
@@ -178,7 +181,7 @@ pub fn notices(
         notices.push(Notice {
             key: "failures",
             signature: failures.iter().map(|s| (s.clone(), None, false)).collect(),
-            text: format!("Cleanup pass at {} ms failed:\n{}\nRead `dogsled status` for the last pass. Hand the fix to a dogsled agent. Do not bypass cleanup safeguards.", report.finished_ms, failures.into_iter().collect::<Vec<_>>().join("\n")),
+            text: format!("Cleanup pass at {} ms failed:\n{}\nRead `dogsled status` for the last pass. Hand the fix to a dogsled agent. Do not bypass cleanup safeguards.", cleaned_ms, failures.into_iter().collect::<Vec<_>>().join("\n")),
         });
     }
     if !holds.is_empty() {

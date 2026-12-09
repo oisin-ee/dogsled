@@ -251,6 +251,37 @@ It does not select another host or fall back to local recovery after a peer erro
 
 Source: [`src/preservation.rs`](../src/preservation.rs), [`src/runtime.rs`](../src/runtime.rs), and [`src/cli.rs`](../src/cli.rs).
 
+## Close a lead
+
+```sh
+dogsled close LEAD_NAME
+```
+
+Who closes the lead sets what closes:
+
+| Close | What closes |
+| --- | --- |
+| An agent: the `close` tool, or `dogsled close` in an agent's pane | The lead's pane only, and only when the lead is idle. Its repository, children, and branches stay. |
+| The owner: **Close** on the portal, the sidebar, or `dogsled close` in a terminal that runs no agent | The lead's pane, all its children, and their branches. |
+
+When you close a lead, Dogsled:
+
+1. Closes the lead's pane, also when the lead is in a turn. The lead cannot start new work after this step.
+2. Records the prune, and cancels the queued launches of the lead and its children.
+3. On each service pass, on every host:
+   - stops each running job of the lead;
+   - closes each child whose turn has ended, as your own `dogsled close` does, and saves uncommitted work as a pinned recovery;
+   - drops each closed child's retained branch, locally and on origin, as `dogsled drop` does.
+
+A child in a turn finishes that turn first. Dogsled then closes it and drops its branch, with no action from you.
+If a child cannot close, for example because its host is unavailable or its checkout is held, the service log names the reason. The next pass tries again.
+The lead's name, pane, or `lead-<id>` selects the lead.
+
+A lead that disappears without a close, for example in a crash or a restart, is not pruned.
+Its leftover branches show in the portal's toolbar list, where **Drop** deletes each one.
+
+Source: [`src/lead_prune.rs`](../src/lead_prune.rs), [`src/close.rs`](../src/close.rs), and [`src/runtime.rs`](../src/runtime.rs).
+
 ## Repository lock and checkout identity
 
 Repository lifecycle operations share a lock in the canonical Git common directory.
@@ -261,6 +292,18 @@ A path alone does not identify a checkout.
 The identity includes the Git common directory, administrative directory, and a write-once checkout generation.
 A replacement checkout at the same path does not inherit removal authority.
 Verified absence permits record reconciliation. An unreadable or changed identity does not prove absence.
+
+Herdr reuses pane IDs, for example after its server restarts, so a pane ID alone does not identify a launch either.
+A launch record claims its pane until Dogsled records its close.
+It also stops claiming the pane when its host confirmed a later launch in a different terminal of that pane.
+The later start proves that another terminal ran there, also when the pane is now gone.
+Without both terminals and both confirmation times, the earlier record keeps its claim, and a close of that pane refuses.
+The refusal names each launch and the checkout it saved.
+
+When an unfinished close of another pane owns a checkout, a new close of that checkout refuses.
+The refusal names the close that finishes the other one: `dogsled close <item>` on the host of the item's owner, or `dogsled close <pane>` on this host for a close without an item.
+It also names the recovery and the `dogsled recovery show` command for it.
+A close of the same pane whose terminal, checkout, or caller changed also refuses, names what changed, and names the same close.
 
 The outer lock order is admission, preparation receipt, repository lifecycle, `done`, launch, then launch pane.
 Short store locks come last. Callers skip unused levels.

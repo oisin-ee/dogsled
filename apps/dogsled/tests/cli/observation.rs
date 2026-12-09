@@ -213,12 +213,19 @@ pub(super) fn host_display(
 
 pub(super) fn display(hosts: Vec<Value>) -> Value {
     let hosts = Value::Array(hosts);
-    json!({"hosts":hosts,"counts":{"open":0,"finished":0,"orphans":null,"queued":0,"stalls":0},"holds":[],"sweep":null,"items":[],"queue":[]})
+    json!({"hosts":hosts,"counts":{"open":0,"finished":0,"orphans":null,"queued":0,"stalls":0},"sweep":null,"items":[],"queue":[]})
+}
+
+/// What `status --json` prints: the status view with the host reports of the hosts view.
+pub(super) fn status_json(frame: &Value) -> Value {
+    let mut status = frame["views"]["status"]["data"].clone();
+    status["hosts"] = frame["views"]["hosts"]["data"].clone();
+    status
 }
 
 pub(super) fn publication(revision: u64) -> Value {
     let board = json!({"hosts":[{"label":format!("published-{revision}"),"service":"up","reachable":true,"cores":8,"eligible":false}],"rows":[]});
-    let status = json!({"hosts":[],"items":[],"queue":[],"orphans":[],"sweep":null,"stopped_activity":{"revision":revision.to_string()},"holds":[]});
+    let status = json!({"items":[],"queue":[],"orphans":[],"sweep":null,"stopped_activity":{"revision":revision.to_string()},"holds":[]});
     let host = json!({"service_lanes":[],"running":true,"handoffs":[],"job_validity":2,"request_validity":1,"placement_replay":3,"holds":[]});
     let todos = json!([]);
     let job = json!({"id":format!("job-{revision}"),"cmd":["true"],"cwd":"/foreign/tree","host":"foreign","owner":"w1:p1","pane":"foreign:p1","state":"running"});
@@ -226,7 +233,7 @@ pub(super) fn publication(revision: u64) -> Value {
     let view = |data: Value| json!({"data":data,"gaps":[]});
     json!({"version":2,"epoch":"supplied","revision":revision,"local_revision":1,"published_ms":revision,"sources":{"local":{},"peers":{}},
         "local":{"host":host,"todos":["not-the-todos-view"],"status":{"items":["not-the-status-view"]}},
-        "views":{"status":view(status),"status_display":view(display(vec![host_display(&format!("published-{revision}"), "0/8", "eligible", Some(1), "service: up")])), "board":view(board.clone()),"boards":view(json!({"w1:p1":board.clone()})),"empty_board":view(board),
+        "views":{"status":view(status),"hosts":view(json!([])),"handoffs":view(json!({})),"holds":view(json!({})),"status_display":view(display(vec![host_display(&format!("published-{revision}"), "0/8", "eligible", Some(1), "service: up")])), "board":view(board.clone()),"boards":view(json!({"w1:p1":board.clone()})),"empty_board":view(board),
             "todos":view(todos),"inventory":view(inventory.clone()),"inventories":view(json!({"w1:p1":inventory})),"empty_inventory":view(json!({"items":[],"queue":[]})),
             "jobs":view(json!([job.clone()])),"active_jobs":view(json!([job.clone()])),
             "job_history":view(json!({"w1:p1":{"jobs":[job],"hosts":[{"id":"foreign","label":format!("published-{revision}")}]}})),
@@ -422,7 +429,7 @@ mod readers {
         let _locks = isolate(&rig);
         let before = rig.log("reader-access.log");
         for (args, expected) in [
-            (vec!["status"], frame["views"]["status"]["data"].clone()),
+            (vec!["status"], status_json(&frame)),
             (
                 vec!["board", "--all"],
                 frame["views"]["board"]["data"].clone(),
@@ -671,11 +678,11 @@ mod readers {
         server.requested("subscribe");
         let first: Value =
             serde_json::from_str(&lines.recv_timeout(PROCESS_DEADLINE).unwrap()).unwrap();
-        assert_eq!(first, publication(1)["views"]["status"]["data"]);
+        assert_eq!(first, status_json(&publication(1)));
         server.updates.send(Some(publication(2))).unwrap();
         let next: Value =
             serde_json::from_str(&lines.recv_timeout(PROCESS_DEADLINE).unwrap()).unwrap();
-        assert_eq!(next, publication(2)["views"]["status"]["data"]);
+        assert_eq!(next, status_json(&publication(2)));
         drop(server);
         assert!(!child.wait().success());
         let error: Value =

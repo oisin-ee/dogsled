@@ -551,7 +551,7 @@ fn parse_usage(pool: Pool, account: &str, body: &Value) -> Collected<Vec<Row>> {
     Ok(rows)
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Refresh {
     pub(crate) attempted_ms: u64,
     pub(crate) attempts: u64,

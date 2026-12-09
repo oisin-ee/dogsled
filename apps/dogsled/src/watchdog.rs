@@ -75,14 +75,14 @@ pub fn age(ms: u64) -> String {
     }
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Event {
     pub(crate) signature: String,
     pub(crate) last_ms: u64,
     pub(crate) urgent: bool,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct State {
     pub(crate) last_scan_ms: Option<u64>,
     pub(crate) sent: BTreeMap<String, u64>,
@@ -95,7 +95,7 @@ pub(crate) struct State {
     pub(crate) prompted_after: BTreeMap<String, PromptHistory>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct StoppedEpisode {
     pub(crate) pane: String,
     pub(crate) agent_session: String,
@@ -106,15 +106,13 @@ pub(crate) struct StoppedEpisode {
     pub(crate) prompted_after: Option<u64>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct PromptHistory {
     pub(crate) prompted_after: u64,
     pub(crate) turn: crate::done::Turn,
     pub(crate) working_turn: Option<crate::done::Turn>,
     #[serde(default)]
     pub(crate) last_observed_working: bool,
-    #[serde(default)]
-    pub(crate) last_observed_ms: Option<u64>,
 }
 
 impl PromptHistory {
@@ -134,7 +132,6 @@ impl PromptHistory {
             self.working_turn = Some(turn);
         }
         self.last_observed_working = working;
-        self.last_observed_ms = Some(now);
     }
 
     fn eligible(&self, now: u64) -> bool {
@@ -147,7 +144,7 @@ impl PromptHistory {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Parent {
     pub(crate) transcript: Option<String>,
 }
@@ -812,7 +809,6 @@ fn stopped_prompts(
                 turn: crate::done::Turn::of_agent(agent),
                 working_turn: None,
                 last_observed_working: false,
-                last_observed_ms: Some(now),
             },
         );
         // The durable id, attempt budget and fresh history precede the put, even if it
@@ -832,7 +828,6 @@ fn stopped_prompts(
                     turn: crate::done::Turn::of_agent(agent),
                     working_turn: None,
                     last_observed_working: false,
-                    last_observed_ms: Some(now),
                 },
             );
         }

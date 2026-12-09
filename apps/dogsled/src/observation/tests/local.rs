@@ -855,7 +855,7 @@ fn failed_local_capture_keeps_inventory_and_peer_only_composition_immutable() {
             &mut input,
         )
         .unwrap();
-        let report = &input.views["status"]["data"]["hosts"][0];
+        let report = &input.views["hosts"]["data"][0];
         assert_eq!(report["service"], "unavailable");
         assert!(
             input

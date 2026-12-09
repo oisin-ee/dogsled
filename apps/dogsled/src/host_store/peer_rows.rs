@@ -76,6 +76,40 @@ CREATE TABLE host_peer_service_lanes (
  CHECK ((error IS NULL) = (since_ms IS NULL))
 ) STRICT;
 ";
+/// Store a peer's handoffs, keyed by their identity.
+pub(super) fn sync_handoffs(
+    tx: &Transaction<'_>,
+    owner: &str,
+    handoffs: &[crate::done::Mark],
+) -> Result<()> {
+    let stored = self::handoffs(tx, owner)?
+        .into_iter()
+        .map(|(position, _, mark)| (position, mark))
+        .collect();
+    super::sync(
+        tx,
+        ("host_peer_handoffs", owner),
+        stored,
+        handoffs,
+        |mark| Ok(crate::done::key(mark)),
+        |tx, owner, position, mark| put_handoff(tx, owner, position, "", mark),
+    )
+}
+/// Store a peer's resource holds. A hold has no identity apart from its value.
+pub(super) fn sync_holds(
+    tx: &Transaction<'_>,
+    owner: &str,
+    holds: &[crate::holds::Hold],
+) -> Result<()> {
+    super::sync(
+        tx,
+        ("host_peer_holds", owner),
+        positioned_holds(tx, owner)?,
+        holds,
+        |hold| Ok(serde_json::to_string(hold)?),
+        put_hold,
+    )
+}
 /// Replace the service lanes a peer reported.
 pub(super) fn put_service_lanes(
     tx: &Transaction<'_>,
@@ -123,7 +157,7 @@ pub(super) fn service_lanes(
     }
     Ok(lanes)
 }
-pub(super) fn put_handoff(
+fn put_handoff(
     tx: &Transaction<'_>,
     owner: &str,
     position: i64,
@@ -312,7 +346,7 @@ pub(super) fn handoffs(
         .collect())
 }
 
-pub(super) fn put_hold(
+fn put_hold(
     tx: &Transaction<'_>,
     owner: &str,
     position: i64,
@@ -343,6 +377,12 @@ pub(super) fn put_hold(
     Ok(())
 }
 pub(super) fn holds(tx: &Transaction<'_>, owner: &str) -> Result<Vec<crate::holds::Hold>> {
+    Ok(positioned_holds(tx, owner)?
+        .into_iter()
+        .map(|(_, hold)| hold)
+        .collect())
+}
+fn positioned_holds(tx: &Transaction<'_>, owner: &str) -> Result<Vec<(i64, crate::holds::Hold)>> {
     let mut statement =
         tx.prepare_cached("SELECT * FROM host_peer_holds WHERE owner=?1 ORDER BY position")?;
     let mut cursor = statement.query([owner])?;
@@ -355,18 +395,22 @@ pub(super) fn holds(tx: &Transaction<'_>, owner: &str) -> Result<Vec<crate::hold
             )?
             .query_map([id], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
-        holds.push(crate::holds::Hold {
-            host: rows::required(row, "host")?,
-            resource: rows::required(row, "resource")?,
-            owner: rows::required(row, "hold_owner")?,
-            owner_pane: rows::text(row, "owner_pane")?,
-            code: rows::required(row, "code")?,
-            reason: rows::required(row, "reason")?,
-            next_command: rows::required(row, "next_command")?,
-            command_host: rows::required(row, "command_host")?,
-            request_id: rows::text(row, "request_id")?,
-            command_argv,
-        });
+        let position = row.get("position")?;
+        holds.push((
+            position,
+            crate::holds::Hold {
+                host: rows::required(row, "host")?,
+                resource: rows::required(row, "resource")?,
+                owner: rows::required(row, "hold_owner")?,
+                owner_pane: rows::text(row, "owner_pane")?,
+                code: rows::required(row, "code")?,
+                reason: rows::required(row, "reason")?,
+                next_command: rows::required(row, "next_command")?,
+                command_host: rows::required(row, "command_host")?,
+                request_id: rows::text(row, "request_id")?,
+                command_argv,
+            },
+        ));
     }
     Ok(holds)
 }

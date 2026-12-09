@@ -349,6 +349,48 @@ fn checkout_for_reused_pane_selects_current_terminal() {
     std::fs::remove_dir_all(ledger.dir).unwrap();
 }
 
+/// Herdr reuses pane IDs after its server restarts. A finished launch whose close was never
+/// recorded must not claim the pane that a later launch got: local-mac `w1HG:p1` refused every
+/// close with "conflicting checkout identities".
+#[test]
+fn a_later_launch_in_another_terminal_replaces_a_reused_panes_earlier_launch() {
+    let tree = |path: &str| crate::cleanup::Tree {
+        repo: "/repo".into(),
+        path: path.into(),
+        branch: path.trim_start_matches('/').into(),
+        head: "head".into(),
+        identity: None,
+    };
+    // `w1HG:p1` kept an open earlier launch; `w1HF:p1` kept a closed one with no current terminal.
+    for earlier_closed in [None, Some(15)] {
+        let ledger = Ledger::temporary();
+        let pane = "w2:p2";
+        for (id, terminal, confirmed, closed) in [
+            ("earlier", "term_earlier", 10, earlier_closed),
+            ("later", "term_later", 20, None),
+        ] {
+            crate::launch_store::put_progress_value(&ledger, id, &json!({
+                "request":{"id":id,"action":{"type":"agent","kind":"pi","name":id,"message":"go"},
+                    "host":"local","cwd":format!("/{id}"),"owner":"w1:p1"},
+                "pane":pane,"terminal":terminal,"attempted":true,"confirmed":true,"closed_ms":closed,
+                "result":{"checkout":tree(&format!("/{id}")),"launch_confirmed_ms":confirmed},
+                "error":null
+            }))
+            .unwrap();
+        }
+
+        let later = Some(tree("/later"));
+        assert_eq!(
+            checkout_for_pane(&ledger, pane, Some("term_later")).unwrap(),
+            later
+        );
+        // The pane is gone: the later launch still proves that the earlier one lost it.
+        assert_eq!(checkout_for_pane(&ledger, pane, None).unwrap(), later);
+        crate::launch::validate_checkout_owner(&ledger, pane, Some("later"), None).unwrap();
+        std::fs::remove_dir_all(ledger.dir).unwrap();
+    }
+}
+
 #[test]
 fn missing_terminal_identity_is_not_proof_that_a_record_has_lost_ownership() {
     for saved in [None, Some("")] {

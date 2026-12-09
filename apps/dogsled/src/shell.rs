@@ -399,7 +399,7 @@ fn capture(
 
 /// Capture and cleanup share one owner. The explicit reap transition prevents
 /// deadline cleanup from signalling a recycled leader PID.
-struct CommandChild {
+pub(crate) struct CommandChild {
     pid: u32,
     child: Option<CommandState>,
 }
@@ -410,14 +410,18 @@ enum CommandState {
 }
 
 impl CommandChild {
-    fn new(child: std::process::Child) -> Self {
+    pub(crate) fn new(child: std::process::Child) -> Self {
         Self {
             pid: child.id(),
             child: Some(CommandState::Running(child)),
         }
     }
 
-    fn try_wait(&mut self) -> Result<Option<std::process::ExitStatus>> {
+    pub(crate) fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    pub(crate) fn try_wait(&mut self) -> Result<Option<std::process::ExitStatus>> {
         let status = match self.child.as_mut() {
             Some(CommandState::Running(child)) => child.try_wait()?,
             Some(CommandState::Reaped(status)) => Some(*status),
@@ -427,6 +431,101 @@ impl CommandChild {
             self.child = Some(CommandState::Reaped(status));
         }
         Ok(status)
+    }
+
+    /// Reap the leader, waiting for it to exit.
+    pub(crate) fn wait(&mut self) -> Result<std::process::ExitStatus> {
+        let status = match self.child.as_mut() {
+            Some(CommandState::Running(child)) => child.wait()?,
+            Some(CommandState::Reaped(status)) => *status,
+            None => return Err(Error::Invalid("command child unavailable".into())),
+        };
+        self.child = Some(CommandState::Reaped(status));
+        Ok(status)
+    }
+}
+
+/// Whether an owned child has exited, observed without reaping it. Until its owner reaps
+/// it, the child's zombie reserves its PID, and so the ID of the process group it leads.
+pub(crate) struct Exit {
+    #[cfg(target_os = "linux")]
+    pid: nix::unistd::Pid,
+    #[cfg(target_os = "macos")]
+    queue: nix::sys::event::Kqueue,
+    exited: bool,
+}
+
+impl Exit {
+    /// Watch the owned child `pid`, which its owner has not reaped.
+    pub(crate) fn watch(pid: u32) -> Result<Self> {
+        let pid = i32::try_from(pid).map_err(|error| Error::Invalid(error.to_string()))?;
+        #[cfg(target_os = "linux")]
+        return Ok(Self {
+            pid: nix::unistd::Pid::from_raw(pid),
+            exited: false,
+        });
+        #[cfg(target_os = "macos")]
+        {
+            use nix::sys::event::{EvFlags, EventFilter, FilterFlag, KEvent, Kqueue};
+            let queue = Kqueue::new().map_err(std::io::Error::from)?;
+            let exit = KEvent::new(
+                usize::try_from(pid).map_err(|error| Error::Invalid(error.to_string()))?,
+                EventFilter::EVFILT_PROC,
+                EvFlags::EV_ADD | EvFlags::EV_ONESHOT,
+                FilterFlag::NOTE_EXIT,
+                0,
+                0,
+            );
+            // Darwin refuses to watch a child that has already exited.
+            let exited = match queue.kevent(&[exit], &mut [], Some(Self::NOW)) {
+                Ok(_) => false,
+                Err(nix::errno::Errno::ESRCH) => true,
+                Err(error) => return Err(std::io::Error::from(error).into()),
+            };
+            Ok(Self { queue, exited })
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    const NOW: nix::libc::timespec = nix::libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+
+    /// Whether the child has exited, without waiting.
+    pub(crate) fn exited(&mut self) -> Result<bool> {
+        if !self.exited {
+            self.exited = self.poll()?;
+        }
+        Ok(self.exited)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn poll(&self) -> Result<bool> {
+        use nix::sys::wait::{Id, WaitPidFlag, WaitStatus, waitid};
+        let flags = WaitPidFlag::WEXITED | WaitPidFlag::WNOHANG | WaitPidFlag::WNOWAIT;
+        Ok(
+            waitid(Id::Pid(self.pid), flags).map_err(std::io::Error::from)?
+                != WaitStatus::StillAlive,
+        )
+    }
+
+    #[cfg(target_os = "macos")]
+    fn poll(&self) -> Result<bool> {
+        use nix::sys::event::{EvFlags, EventFilter, FilterFlag, KEvent};
+        let mut events = [KEvent::new(
+            0,
+            EventFilter::EVFILT_PROC,
+            EvFlags::empty(),
+            FilterFlag::empty(),
+            0,
+            0,
+        )];
+        Ok(self
+            .queue
+            .kevent(&[], &mut events, Some(Self::NOW))
+            .map_err(std::io::Error::from)?
+            > 0)
     }
 }
 
@@ -446,9 +545,9 @@ impl Drop for CommandChild {
 /// Signal the group while its leader PID is pinned, then reap or kill the leader.
 /// Darwin refuses (EPERM) to signal a group whose members are all zombies or are
 /// still exiting. Then the leader is reaped, waiting at most until `end`, the
-/// caller's deadline, and a probe after the reap may confirm that the group is
-/// gone. The probe never signals a potentially reused ID.
-fn kill_child_group(child: &mut CommandChild, end: std::time::Instant) -> Result<()> {
+/// caller's deadline, and probes after the reap confirm that the group is gone.
+/// The probes never signal a potentially reused ID.
+pub(crate) fn kill_child_group(child: &mut CommandChild, end: std::time::Instant) -> Result<()> {
     let Some(CommandState::Running(leader)) = child.child.as_mut() else {
         return Ok(());
     };
@@ -484,8 +583,16 @@ fn kill_child_group(child: &mut CommandChild, end: std::time::Instant) -> Result
         let group = nix::unistd::Pid::from_raw(
             i32::try_from(child.pid).map_err(|error| Error::Invalid(error.to_string()))?,
         );
-        if nix::sys::signal::killpg(group, None) == Err(nix::errno::Errno::ESRCH) {
-            return Ok(());
+        // No member could take the signal, and a zombie or an exiting process starts no
+        // new member. The remaining members leave the group as they finish exiting.
+        loop {
+            if nix::sys::signal::killpg(group, None) == Err(nix::errno::Errno::ESRCH) {
+                return Ok(());
+            }
+            if std::time::Instant::now() >= end {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
     killed
@@ -1052,24 +1159,23 @@ mod tests {
     #[test]
     fn kill_child_group_reaps_an_exited_leader() {
         use std::os::unix::process::CommandExt as _;
-        let child = std::process::Command::new("true")
-            .process_group(0)
-            .spawn()
-            .unwrap();
-        // Wait, without reaping, until the leader is a zombie. Its group then still exists:
+        let mut child = CommandChild::new(
+            std::process::Command::new("true")
+                .process_group(0)
+                .spawn()
+                .unwrap(),
+        );
+        // Wait, without reaping, until the leader has exited. Its group then still exists:
         // Darwin refuses to signal it (EPERM) and Linux accepts.
-        let pid = child.id().to_string();
-        while !String::from_utf8_lossy(
-            &std::process::Command::new("ps")
-                .args(["-o", "stat=", "-p", &pid])
-                .output()
-                .unwrap()
-                .stdout,
-        )
-        .trim_start()
-        .starts_with('Z')
-        {}
-        let mut child = CommandChild::new(child);
+        let mut exit = Exit::watch(child.pid()).unwrap();
+        while !exit.exited().unwrap() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let group = nix::unistd::Pid::from_raw(i32::try_from(child.pid()).unwrap());
+        assert_ne!(
+            nix::sys::signal::killpg(group, None),
+            Err(nix::errno::Errno::ESRCH)
+        );
         kill_child_group(
             &mut child,
             std::time::Instant::now() + crate::test_support::WAIT_DEADLINE,

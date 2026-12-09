@@ -163,6 +163,24 @@ gh workflow run release.yml --ref vX.Y.Z -f tag=vX.Y.Z
 Never move an existing tag.
 A partial publication can leave conflicting assets and requires review before a retry.
 
+### Internal TestFlight
+
+`ios-testflight.yml` uploads one signed iOS build to the internal TestFlight group `Momokaya`.
+The build holds the private origin, so only internal testers can install it.
+The `testflight` environment allows deployments only from `main` and `v*` tags.
+Administrators cannot bypass that rule.
+Its secrets hold the App Store Connect team key (`ASC_PRIVATE_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID`), the Apple Distribution certificate (`ASC_DISTRIBUTION_P12_B64`, `ASC_DISTRIBUTION_P12_PASSWORD`, `ASC_DISTRIBUTION_CERT_ID`), and `DOGSLED_APPROVED_ORIGIN`.
+
+After dist publishes a release, dispatch the upload on its tag:
+
+```sh
+gh workflow run ios-testflight.yml --ref vX.Y.Z
+```
+
+The build gets the version in `.release-please-manifest.json` and the run number as its build number.
+A rerun of a run verifies the build that the run uploaded.
+The job uploads no artifacts.
+
 ## Web portal
 
 Run the portal with `dogsled web`, then open `http://127.0.0.1:7465`.
@@ -395,6 +413,8 @@ A claim refuses a wrong host, a live custodian, an unproven orphan, a stale revi
 Both commands support `--json`. MCP exposes `claim` and `accept`, named `mcp__dogsled__claim` and `mcp__dogsled__accept` in Pi. Pi stores successful receipts with the custom type `dogsled.custody.v1`. These entries are audit receipts only. They do not call todo or its provider, and they do not change task state.
 
 `dogsled close` waits for the result. `--host` defaults to the host of the pane's open item, or local if there is no open item.
+
+When you close a lead from the portal, the sidebar, or a terminal that runs no agent, Dogsled closes the lead's pane at once, also during a turn. It then closes all the lead's children and drops their branches, locally and on origin. A child in a turn finishes that turn first. An agent's close of a lead closes only its idle pane. See [Close a lead](docs/lifecycle.md#close-a-lead).
 
 For an owned child, the `close` tool can return `closing` after 30 seconds. The service sends the result to your inbox. A `closing` child still counts as open for `done`.
 
@@ -1037,7 +1057,7 @@ For launchd, replace `@HOME@` with the absolute, XML-escaped home path, create `
 The service runs git, Herdr, and the harness CLIs. Make sure that their directories are on the service's `PATH`.
 If the binary is at a different path, change the executable path in the template.
 
-The pre-commit hook runs `moon run :#precommit --affected --status staged`: Rust format, Clippy, TypeScript typecheck, and Pi extension tests. The Rust tests run in CI and in `moon run :check`, not at commit.
+The pre-commit hook runs `moon run :#precommit --affected --status staged`: Rust and oxfmt format checks, the ast-grep policy, oxlint, SwiftLint, and the Swift duplicate check. It builds no Rust, so Clippy and the Rust tests run in CI and in `moon run :check`, not at commit.
 CLI behavior tests use private state and fake Herdr/SSH executables. Time-sensitive unit tests inject timestamps.
 See [the design](docs/design.md) for watchdog delivery guarantees and cleanup scope.
 
