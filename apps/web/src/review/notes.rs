@@ -13,7 +13,7 @@ use crate::{
         label::Label,
         textarea::Textarea,
     },
-    home::{Alert, Status},
+    home::Alert,
 };
 use dioxus::{html::HasFileData, prelude::*};
 use dioxus_icons::lucide::{Pencil, Trash, X};

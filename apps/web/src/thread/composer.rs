@@ -7,7 +7,7 @@ use crate::{
         input::Input,
         textarea::Textarea,
     },
-    home::{Alert, Screen, Status, use_screen},
+    home::{Alert, Screen, use_screen},
     inbox::media::AttachmentImage,
 };
 use dioxus::{
