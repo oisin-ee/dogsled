@@ -6,7 +6,7 @@ The app targets iOS 26. Native `Form`, `List`, `Section`, and buttons own layout
 
 The sample has one top-level destination, so it has no tab bar. Its existing core-owned note route and recovery actions remain unchanged. Future apps with multiple destinations use native tabs and keep a separate navigation history for each tab. Sign-out clears session-bound navigation.
 
-Body text and controls use semantic system fonts. `Font.brandDisplay` applies the display token to selected headings and numbers, with Dynamic Type scaling. The default token value, `system-ui`, uses the system font. The template bundles no font.
+Body text and controls use semantic system fonts. `Font.brandDisplay` applies the display token to selected headings and numbers, with Dynamic Type scaling. The template default, `system-ui`, uses the system font. For Trailhead, the owner chose Nunito on 2026-12-09. Dogsled sets `font.display` to Nunito's PostScript name. Unit N1 of the [Trailhead plan](../../plans/trailhead-redesign.md) bundles the licensed face from `@oisin-ee/momokaya-brand` by the steps below.
 
 Shared themes live in `Sources/DesignSystem/Theme`. Shared components live in `Sources/DesignSystem/Components` and must have real callers. A loading state uses `SledRunView` or `SledLabel`, the Sled Run loaders of `DESIGN.md`, not an indeterminate `ProgressView` (owner, 2026-12-09). A determinate meter stays a `ProgressView`. Feature views stay beside their screen. Components accept plain values and actions, not domain models. The inline failure component serves request failures and shell failures; typed adapters retain the core's error policy.
 
@@ -32,7 +32,7 @@ Lint rejects fixed frame heights, one-line limits, text shrinking, direct genera
 
 Review real Simulator captures in light, dark, Increase Contrast, the largest accessibility size, and Bold Text. Keep meaningful text visible and preserve VoiceOver order. Use stable accessibility identifiers for test targets. Scroll bottom-edge targets into view before tapping; do not center every row.
 
-Acceptance generates both variants and runs their Maestro flows, including native Maestro on macOS. No product screens, bundled font, custom control catalog, or additional core behavior are part of this foundation.
+Acceptance generates both variants and runs their Maestro flows, including native Maestro on macOS. The template foundation adds no product screens, bundled font, custom controls, or core behavior. Trailhead's acceptance checks are in its plan.
 
 ## Primary references
 

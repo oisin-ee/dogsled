@@ -402,8 +402,10 @@ fn the_board_publishes_the_lifecycle_state_beside_its_own_word() {
 fn an_unobserved_child_is_unknown_and_never_claims_a_landed_result() {
     let rig = Rig::new("context-starting");
     rig.snapshot("state", now(), 1.0, 8);
+    // The child's pane exists but has no agent facts. A pane missing from Herdr would let
+    // the first lane round close the item before the test reads the board.
     rig.put_items(
-        &json!([{"id":"mine","kind":"agent","host":"local","pane":"w1:p2","owner_pane":"w1:p1",
+        &json!([{"id":"mine","kind":"agent","host":"local","pane":"w2:p1","owner_pane":"w1:p1",
              "name":"worker","created_ms":1,"closed_ms":null}]),
     );
     let _observer = rig.serve();
