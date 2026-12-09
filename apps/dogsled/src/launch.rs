@@ -2172,7 +2172,7 @@ pub fn checkout_for_request(
 #[derive(Debug, thiserror::Error)]
 pub enum CheckoutOwnerError {
     #[error("refuse: {0}; nothing was closed")]
-    Refused(&'static str),
+    Refused(String),
     #[error(transparent)]
     Evidence(#[from] Error),
 }
@@ -2180,7 +2180,7 @@ pub enum CheckoutOwnerError {
 impl From<CheckoutOwnerError> for Error {
     fn from(error: CheckoutOwnerError) -> Self {
         match error {
-            CheckoutOwnerError::Refused(reason) => crate::worktree::refuse(reason),
+            CheckoutOwnerError::Refused(reason) => crate::worktree::refuse(&reason),
             CheckoutOwnerError::Evidence(error) => error,
         }
     }
@@ -2198,9 +2198,16 @@ pub fn validate_checkout_owner(
         .filter(|(_, progress)| progress.result.get("checkout").is_some())
         .collect();
     let [(id, progress)] = captured.as_slice() else {
-        return Err(CheckoutOwnerError::Refused(
-            "checkout has no unique saved launch owner",
-        ));
+        let ids: Vec<&str> = captured.iter().map(|(id, _)| id.as_str()).collect();
+        return Err(CheckoutOwnerError::Refused(if ids.is_empty() {
+            format!("pane {pane} has no saved launch with a checkout")
+        } else {
+            format!(
+                "pane {pane} has {} saved launches with a checkout ({}), so its checkout has no unique owner",
+                ids.len(),
+                ids.join(", ")
+            )
+        }));
     };
     if request.is_some_and(|request| request != id)
         || terminal.is_some_and(|terminal| progress.terminal.as_deref() != Some(terminal))
@@ -2211,9 +2218,9 @@ pub fn validate_checkout_owner(
                 && item.id != *id
         })
     {
-        return Err(CheckoutOwnerError::Refused(
-            "pane or item belongs to another checkout owner",
-        ));
+        return Err(CheckoutOwnerError::Refused(format!(
+            "pane {pane} or its item belongs to another checkout owner than launch {id}"
+        )));
     }
     Ok(())
 }
@@ -2225,8 +2232,8 @@ pub fn checkout_for_pane(
     terminal: Option<&str>,
 ) -> Result<Option<crate::cleanup::Tree>> {
     let candidates = recovery::owned_candidates(ledger, pane, terminal)?;
-    let mut captured = None;
-    for (_, progress) in candidates {
+    let mut captured: Option<(String, crate::cleanup::Tree)> = None;
+    for (id, progress) in candidates {
         if let Some(value) = progress.result.get("checkout") {
             let tree: crate::cleanup::Tree = serde_json::from_value(value.clone())?;
             if tree
@@ -2236,15 +2243,17 @@ pub fn checkout_for_pane(
             {
                 continue;
             }
-            if captured.as_ref().is_some_and(|old| old != &tree) {
-                return Err(crate::worktree::refuse(
-                    "pane has conflicting checkout identities",
-                ));
+            if let Some((other, old)) = captured.as_ref().filter(|(_, old)| *old != tree) {
+                // Name both launches: the reader can tell which one still runs in the pane.
+                return Err(crate::worktree::refuse(&format!(
+                    "pane {pane} has conflicting checkout identities: launch {other} saved {} and launch {id} saved {}, and no later launch in another terminal replaced either",
+                    old.path, tree.path
+                )));
             }
-            captured = Some(tree);
+            captured = Some((id, tree));
         }
     }
-    Ok(captured)
+    Ok(captured.map(|(_, tree)| tree))
 }
 
 #[cfg(test)]

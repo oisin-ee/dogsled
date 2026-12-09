@@ -271,7 +271,8 @@ pub fn hold(
     Ok(pending_for(ledger, tree)?.first().map(|operation| {
         operation
             .refusal(format!(
-                "unfinished preservation operation; checkout retained; `dogsled close {}` resumes it, or withdraws it once that pane is gone",
+                "unfinished preservation operation; checkout retained; {} resumes it, or withdraws it once pane {} is gone",
+                operation.resume_command(),
                 operation.expectation.pane
             ))
             .to_string()
@@ -309,20 +310,27 @@ impl Operation {
         ledger: &crate::ledger::Ledger,
         expectation: CloseExpectation,
     ) -> crate::error::Result<Self> {
-        if pending_for(ledger, &expectation.tree)?
-            .iter()
-            .any(|operation| !operation.matches_expectation(&expectation))
+        if let Some(other) = pending_for(ledger, &expectation.tree)?
+            .into_iter()
+            .find(|operation| !operation.matches_expectation(&expectation))
         {
-            return Err(crate::worktree::refuse(
-                "another unfinished preservation operation owns this checkout; inspect its recovery before retrying",
-            ));
+            // Only the close that started the other operation can finish it: name that close.
+            return Err(other.refusal(format_args!(
+                "refuse: an unfinished preservation operation of pane {pane} owns this checkout, so nothing was closed; finish its close with {command}",
+                pane = other.expectation.pane,
+                command = other.resume_command(),
+            )));
         }
         if let Some(mut saved) = operation(ledger, &expectation.pane, expectation.request.as_ref())?
         {
             if !saved.matches_expectation(&expectation) {
-                return Err(crate::worktree::refuse(
-                    "preservation close expectation changed",
-                ));
+                return Err(saved.refusal(format_args!(
+                    "refuse: preservation close expectation changed ({}) since this close began, so nothing was closed; {} from the original caller {} resumes it, or withdraws it once pane {} is gone",
+                    saved.changed(&expectation).join(", "),
+                    saved.resume_command(),
+                    saved.expectation.caller.pane.as_deref().unwrap_or("outside Herdr"),
+                    saved.expectation.pane,
+                )));
             }
             if saved.expectation.request != expectation.request {
                 saved.expectation.request = expectation.request;
@@ -407,6 +415,40 @@ impl Operation {
             crate::shell::quote(id),
             crate::shell::quote(&self.expectation.tree.repo)
         ))
+    }
+
+    /// The parts of a new close that differ from the close that began this operation.
+    fn changed(&self, expectation: &CloseExpectation) -> Vec<&'static str> {
+        let saved = &self.expectation;
+        [
+            (saved.terminal != expectation.terminal, "pane terminal"),
+            (!self.accepts_request(expectation.request.as_ref()), "item"),
+            (saved.launch != expectation.launch, "launch"),
+            (saved.owners != expectation.owners, "owners"),
+            (saved.tree != expectation.tree, "checkout"),
+            (saved.mode != expectation.mode, "close mode"),
+            (saved.caller != expectation.caller, "caller"),
+        ]
+        .into_iter()
+        .filter_map(|(changed, part)| changed.then_some(part))
+        .collect()
+    }
+
+    /// The close that resumes this operation. An operation for an item accepts only a close
+    /// that carries the item's request, and only its owner's host records the item. A close
+    /// of a vanished pane withdraws the operation and keeps its recovery.
+    fn resume_command(&self) -> String {
+        match &self.expectation.request {
+            Some(request) => format!(
+                "`dogsled close {}` on the host of its owner {}",
+                crate::shell::quote(&request.item),
+                request.owner_pane
+            ),
+            None => format!(
+                "`dogsled close {}` on this host",
+                crate::shell::quote(&self.expectation.pane)
+            ),
+        }
     }
 
     fn live_content(&self) -> &'static str {
@@ -2617,6 +2659,79 @@ mod tests {
             interrupted.advance(&ledger, Stage::Normalizing).unwrap();
             interrupted.check_retry(&CloseMode::Owner).unwrap();
         }
+    }
+
+    /// A close that an unfinished operation refuses names the close that finishes it.
+    #[test]
+    fn a_refused_close_names_the_close_that_finishes_the_unfinished_one() {
+        let repo = Repo::new(true);
+        let ledger = crate::ledger::Ledger::new(repo.scratch.0.join("state"));
+        let request = CloseRequest {
+            item: "child".into(),
+            created_ms: 1,
+            owner_pane: "w1:p1".into(),
+            owner_session: None,
+            host: "local".into(),
+        };
+        let expected = CloseExpectation {
+            pane: "w2:p2".into(),
+            terminal: Some("terminal".into()),
+            request: Some(request.clone()),
+            launch: Some(request.item.clone()),
+            owners: vec![request],
+            tree: crate::worktree::with_lifecycle(
+                &System::default(),
+                &ledger,
+                &repo.path,
+                |guard| {
+                    Ok(guard
+                        .discover(&System::default(), repo.path.to_str().unwrap())?
+                        .unwrap()
+                        .tree())
+                },
+            )
+            .unwrap(),
+            mode: CloseMode::Owner,
+            caller: crate::close::Caller::default(),
+        };
+        Operation::begin(&ledger, expected.clone()).unwrap();
+
+        let other_pane = Operation::begin(
+            &ledger,
+            CloseExpectation {
+                pane: "w3:p3".into(),
+                request: None,
+                launch: None,
+                owners: Vec::new(),
+                ..expected.clone()
+            },
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            other_pane.contains("unfinished preservation operation of pane w2:p2")
+                && other_pane.contains("`dogsled close child` on the host of its owner w1:p1")
+                && other_pane.contains("dogsled recovery show"),
+            "{other_pane}"
+        );
+
+        let other_caller = Operation::begin(
+            &ledger,
+            CloseExpectation {
+                caller: crate::close::Caller {
+                    pane: Some("w4:p4".into()),
+                    ..Default::default()
+                },
+                ..expected
+            },
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            other_caller.contains("preservation close expectation changed (caller)")
+                && other_caller.contains("withdraws it once pane w2:p2 is gone"),
+            "{other_caller}"
+        );
     }
 
     fn tree_files(root: &Path) -> std::collections::BTreeMap<PathBuf, (u32, Vec<u8>)> {
