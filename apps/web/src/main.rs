@@ -71,7 +71,6 @@ fn Portal() -> Element {
         Screen::new(
             shell.regions().home,
             shell.regions().inbox,
-            shell.regions().review,
             shell.regions().thread,
             shell.regions().team,
             shell.regions().lead,

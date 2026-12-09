@@ -26,13 +26,13 @@ pub mod inbox;
 pub mod lead;
 mod lead_start;
 mod media;
-pub mod review;
 mod session;
 pub mod team;
 pub mod thread;
 
 pub use crate::api_request::PortalHttp;
 pub use draft::MessageDraft;
+pub use media::{AttachmentState, Bytes};
 pub use session::{Entrance, valid_device_token};
 pub(crate) use session::{deny, require_pair};
 
@@ -58,10 +58,9 @@ pub enum Event {
     Recover(Recovery),
     /// Home: what needs the owner, the leads, and the hosts. See the module docs of `home`.
     Home(home::Event),
-    /// The inbox detail: a question form or a terminal prompt, and the owner's writes on
-    /// them. See the module docs of `inbox`.
+    /// The inbox detail: a terminal prompt, and the owner's writes on it. See the module docs
+    /// of `inbox`.
     Inbox(inbox::Event),
-    Review(review::Event),
     EditMessageDraft {
         target: AgentKey,
         generation: u64,
@@ -184,12 +183,10 @@ pub struct ViewModel {
     /// Home, at the portal only. The list and a host's details are present only while the
     /// shell observes them.
     pub home: Option<home::HomeView>,
-    /// The inbox detail, at the portal only. Its form or prompt is present only while the
-    /// shell's demand resolves to one.
+    /// The inbox detail, at the portal only. Its prompt is present only while the shell's
+    /// demand resolves to one.
     pub inbox: Option<inbox::InboxView>,
     pub ask: Option<ask::AskView>,
-    pub review: Option<review::ReviewView>,
-    pub review_list_error: Option<review::ListError>,
     pub message_draft: Option<MessageDraft>,
     pub thread: Option<thread::ThreadView>,
     pub team: Option<team::TeamView>,
@@ -205,7 +202,6 @@ pub struct Model {
     pub(crate) home: home::Home,
     pub(crate) inbox: inbox::Inbox,
     pub(crate) ask: ask::State,
-    pub(crate) review: review::State,
     drafts: draft::Drafts,
     team: team::State,
     starts: lead_start::State,
@@ -223,11 +219,10 @@ impl App for Dogsled {
     type Effect = Effect;
 
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
-        // The shell's one clock also ages the shown form.
         let clock = match &event {
-            Event::Home(home::Event::Clock { now_ms }) => inbox::clock(model, *now_ms)
-                .and(thread::clock(model, *now_ms))
-                .and(team::clock(model, *now_ms)),
+            Event::Home(home::Event::Clock { now_ms }) => {
+                thread::clock(model, *now_ms).and(team::clock(model, *now_ms))
+            }
             _ => Command::done(),
         };
         let command = match event {
@@ -242,7 +237,6 @@ impl App for Dogsled {
             Event::Team(event) => team::update(model, event),
             Event::LeadAccepted { stamp, result } => lead_start::accepted(model, stamp, *result),
             Event::Ask(event) => ask::update(event, model),
-            Event::Review(event) => review::update(event, model),
             Event::EditMessageDraft {
                 target,
                 generation,
@@ -254,12 +248,11 @@ impl App for Dogsled {
             Event::LiveAck => Command::done(),
             // Slices: each adds `Event::X(event) => x::update(event, model)` here.
         };
-        // Refresh both host lists before the inbox resolves its screen and write generation.
+        // Read the asks before the inbox resolves its screen and write generation.
         clock
             .and(command)
             .and(inbox::sync_reads(model))
             .and(ask::sync(model))
-            .and(review::sync(model))
             .and(inbox::sync(model))
             .and(thread::sync(model))
             .and(team::sync(model))
@@ -278,8 +271,6 @@ impl App for Dogsled {
             home: home::view(model),
             inbox: inbox::view(model),
             ask: ask::view(model),
-            review: review::view(model),
-            review_list_error: review::list_error(model),
             message_draft: draft::view(model),
             thread: thread::view(model),
             team: team::view(model),

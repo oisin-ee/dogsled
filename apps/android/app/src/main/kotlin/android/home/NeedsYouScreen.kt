@@ -152,8 +152,6 @@ private fun badgeLabel(badge: NeedsBadge): String? =
 private fun kindLabel(kind: NeedKind): Int =
     when (kind) {
         NeedKind.ASK -> R.string.ask
-        NeedKind.QUESTION -> R.string.question
-        NeedKind.REVIEW -> R.string.plan_review
         NeedKind.BLOCKED -> R.string.blocked
         NeedKind.PROMPT -> R.string.prompt
         NeedKind.IDLE -> R.string.idle

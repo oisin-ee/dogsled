@@ -15,8 +15,6 @@ pub(super) fn publish(
 ) -> Result<PortalState> {
     let inbox = super::inbox::view(
         &board,
-        &super::reviews::pending(ledger)?,
-        &super::store::pending(ledger)?,
         &crate::web_store::asks::pending(ledger)?,
         &agents,
         board.generated_ms,

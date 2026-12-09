@@ -11,8 +11,6 @@ use crate::hosts::{Fleet, HostReport};
 use crate::web_store::dismissals::{self, Dismissals};
 use dogsled_contract::agents::AgentView;
 use dogsled_contract::asks::AskSummary;
-use dogsled_contract::questions::Pending;
-use dogsled_contract::reviews::Review;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,8 +45,6 @@ pub(crate) struct LocalInputs {
     findings: Option<BTreeMap<String, crate::gate::Findings>>,
     agents: Option<Vec<AgentView>>,
     asks: Option<Vec<AskSummary>>,
-    questions: Option<Vec<Pending>>,
-    reviews: Option<Vec<Review>>,
     inbox: inbox::OwnerInbox,
     dismissals: Option<Dismissals>,
     pull_requests: pull_requests::HostPullRequests,
@@ -197,16 +193,6 @@ impl LocalInputs {
             crate::web_store::asks::pending(fleet.ledger),
             &mut gaps,
         );
-        let questions = capture(
-            "questions",
-            crate::web::store::pending(fleet.ledger),
-            &mut gaps,
-        );
-        let reviews = capture(
-            "reviews",
-            crate::web::reviews::pending(fleet.ledger),
-            &mut gaps,
-        );
         let dismissals = capture("inbox", dismissals::load(fleet.ledger), &mut gaps);
         let repos = capture_repos(&input.local, &mut gaps);
         let models = capture_models(&input.local, &mut gaps);
@@ -236,8 +222,6 @@ impl LocalInputs {
             findings,
             agents,
             asks,
-            questions,
-            reviews,
             inbox: inbox::OwnerInbox::Unavailable,
             dismissals,
             pull_requests: domain(&input.local, super::pull_requests::DOMAIN).unwrap_or_default(),
@@ -271,8 +255,6 @@ impl LocalInputs {
             .collect();
         Some(inbox::summaries(
             &board,
-            self.reviews.as_deref()?,
-            self.questions.as_deref()?,
             self.asks.as_deref()?,
             self.agents.as_deref()?,
             |row| timestamps.get(row.id.as_str()).copied(),
@@ -498,8 +480,7 @@ pub(super) fn compose(
     for (domain, available) in [
         ("board", local.enrichment.is_some()),
         ("agents", local.agents.is_some()),
-        ("questions", local.questions.is_some()),
-        ("reviews", local.reviews.is_some()),
+        ("asks", local.asks.is_some()),
         ("findings", local.findings.is_some()),
         ("stopped_activity", local.watchdog.is_some()),
     ] {

@@ -7,11 +7,11 @@ enum QuestionFieldEdit {
     case text(String), choose(String), note(label: String, value: String)
 }
 
-/// Shared controls; the caller routes edits and attachment reads to its own form session.
+/// One open question of an ask; the caller routes edits and image reads to its ask.
 struct QuestionField<HostImage: View, Answer: View>: View {
     let field: FieldView
     var editable = true
-    var askTotal: UInt32?
+    let total: UInt32
     let edit: (QuestionFieldEdit) -> Void
     @ViewBuilder let hostImage: (String, String, String) -> HostImage
     @ViewBuilder let answer: () -> Answer
@@ -30,21 +30,16 @@ struct QuestionField<HostImage: View, Answer: View>: View {
             answer()
             if field.mediaPlacement != .above, let media = field.media { QuestionMedia(media: media, hostImage: hostImage) }
         } header: {
-            if let askTotal {
-                VStack(alignment: .leading, spacing: 4) {
-                    // A section header bases its hierarchical styles on the secondary label
-                    // color, so `.primary` would draw the question gray. Name the colors.
-                    Text("Open question \(field.number) of \(askTotal)")
-                        .font(.caption).foregroundStyle(Color.secondary)
-                    Text(field.question)
-                        .font(.headline).foregroundStyle(Color.primary)
-                        .accessibilityAddTraits(.isHeader)
-                }
-                .textCase(nil)
-            } else {
-                Text("\(field.number). \(field.question)")
+            VStack(alignment: .leading, spacing: 4) {
+                // A section header bases its hierarchical styles on the secondary label
+                // color, so `.primary` would draw the question gray. Name the colors.
+                Text("Open question \(field.number) of \(total)")
+                    .font(.caption).foregroundStyle(Color.secondary)
+                Text(field.question)
+                    .font(.headline).foregroundStyle(Color.primary)
                     .accessibilityAddTraits(.isHeader)
             }
+            .textCase(nil)
         }
         .accessibilityIdentifier("question-\(field.id)")
     }

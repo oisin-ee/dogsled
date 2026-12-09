@@ -1,4 +1,4 @@
-package ee.dogsled.android.inbox
+package ee.dogsled.android.ask
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,35 +16,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import app.AttachmentView
-import app.Event
 import app.FieldInput
 import app.FieldView
-import app.InboxEvent
 import app.MediaPlacement
 import app.MediaView
 import app.OptionView
-import app.QuestionKey
 import ee.dogsled.android.R
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.contentGap
-
-@Composable
-internal fun QuestionField(
-    field: FieldView,
-    question: QuestionKey,
-    writable: Boolean,
-    attachments: List<AttachmentView>,
-    dispatch: (Event) -> Unit,
-) = QuestionField(
-    field = field,
-    title = stringResource(R.string.field_number, field.number.toLong(), field.question),
-    writable = writable,
-    choose = { dispatch(Event.Inbox(InboxEvent.Choose(question, field.id, it))) },
-    editText = { dispatch(Event.Inbox(InboxEvent.EditText(question, field.id, it))) },
-    editNote = { label, note -> dispatch(Event.Inbox(InboxEvent.EditNote(question, field.id, label, note))) },
-    mediaContent = { FieldMedia(it, question, attachments, dispatch) },
-)
 
 @Composable
 internal fun QuestionField(

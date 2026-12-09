@@ -1,14 +1,13 @@
 use dogsled_contract::{
     asks::Block,
+    documents::Annotation,
     questions::{Question, QuestionKind, ResponseItem},
-    reviews::Annotation,
 };
 
 use super::{AgentKey, Cmd, Document, Intent, Model, reads, render, writable, writes};
 use crate::app::{
+    ask::{Tab, form, notes::Draft as NoteDraft},
     draft,
-    inbox::form,
-    review::{Tab, editor::Draft as NoteDraft},
 };
 
 #[derive(Default)]
@@ -209,7 +208,7 @@ fn quote(model: &mut Model, instance: u64) -> Cmd {
     let Some(note) = editor(model, instance) else {
         return Cmd::done();
     };
-    let text = crate::app::review::editor::quoted(note);
+    let text = super::notes::quoted(note);
     let Some(target) = model
         .ask
         .target

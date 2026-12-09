@@ -1,12 +1,12 @@
 //! Typed host-local portal, inbox, board, and sidebar state.
 
 pub(crate) mod asks;
+pub(crate) mod attachments;
 pub(crate) mod board;
 pub(crate) mod command;
 pub(crate) mod dismissals;
 pub(crate) mod inbox;
-pub(crate) mod questions;
-pub(crate) mod reviews;
+pub(crate) mod legacy;
 
 #[cfg(test)]
 mod tests;
@@ -17,6 +17,9 @@ fn index(row: &rusqlite::Row<'_>, column: &str) -> crate::error::Result<usize> {
         .map_err(|_| crate::error::Error::Invalid(format!("{column} exceeds an index")))
 }
 
+// The question and review tables of earlier releases. Nothing writes them now: store
+// revision 22 moves their rows into the ask tables (`legacy`). They stay in the schema,
+// because an earlier release of this store version may still open the store.
 macro_rules! question_table {
     ($table:literal, $states:expr) => {
         concat!(

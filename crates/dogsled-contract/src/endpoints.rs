@@ -9,9 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     BoardView, DecodeFailure, EndpointError, NoError,
     agents::{KeysBody, PromptBody, Screen},
-    asks,
-    questions::{AnswerBody, Answered, Dismissed, PendingList, Rejected, Rejection},
-    reviews,
+    asks, documents,
 };
 
 /// A projection read's header: the `version` of the publication that the body was cut from.
@@ -62,117 +60,11 @@ crate::endpoint!(
     success: 202
 );
 
-/// The path of an owner write on one question: the fleet host label and the question ID.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct QuestionPath {
-    pub host: String,
-    pub id: String,
-}
-
-/// A review belongs to one host, even when another host uses the same ID.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReviewPath {
-    pub host: String,
-    pub id: String,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiffQuery {
     pub from: u32,
     pub to: u32,
 }
-
-crate::endpoint!(
-    ListHostReviews,
-    Get,
-    "/api/hosts/{host}/reviews",
-    HostPath,
-    (),
-    (),
-    reviews::ReviewList,
-    NoError
-);
-
-crate::endpoint!(
-    GetHostReview,
-    Get,
-    "/api/hosts/{host}/reviews/{id}",
-    ReviewPath,
-    (),
-    (),
-    reviews::Review,
-    NoError
-);
-
-crate::endpoint!(
-    GetHostReviewDiff,
-    Get,
-    "/api/hosts/{host}/reviews/{id}/diff",
-    ReviewPath,
-    DiffQuery,
-    (),
-    reviews::DiffView,
-    NoError
-);
-
-crate::endpoint!(
-    PutReviewAnnotations,
-    Put,
-    "/api/hosts/{host}/reviews/{id}/annotations",
-    ReviewPath,
-    (),
-    reviews::AnnotationsBody,
-    reviews::Review,
-    NoError
-);
-
-crate::endpoint!(
-    PutReviewGeneral,
-    Put,
-    "/api/hosts/{host}/reviews/{id}/general",
-    ReviewPath,
-    (),
-    reviews::GeneralBody,
-    reviews::Review,
-    NoError
-);
-
-crate::endpoint!(
-    ApproveReview,
-    Post,
-    "/api/hosts/{host}/reviews/{id}/approve",
-    ReviewPath,
-    (),
-    reviews::ApproveBody,
-    reviews::Review,
-    NoError
-);
-
-crate::endpoint!(
-    RequestReviewChanges,
-    Post,
-    "/api/hosts/{host}/reviews/{id}/request-changes",
-    ReviewPath,
-    (),
-    (),
-    reviews::Review,
-    NoError
-);
-
-crate::endpoint!(
-    /// Close a review without a decision. The session gets no decision event. The reply is
-    /// the review with `dismissed_ms` set. A review that already has a decision or a
-    /// dismissal is returned unchanged, so a repeated dismiss is not an error. 404 is a
-    /// review that is not there.
-    DismissReview,
-    Post,
-    "/api/hosts/{host}/reviews/{id}/dismiss",
-    ReviewPath,
-    (),
-    (),
-    reviews::Review,
-    NoError
-);
 
 crate::endpoint!(
     /// Acknowledge one occurrence of a derived Needs you item (`Blocked` or
@@ -286,7 +178,7 @@ crate::endpoint!(
     AskPath,
     DiffQuery,
     (),
-    reviews::DiffView,
+    documents::DiffView,
     NoError
 );
 
@@ -321,7 +213,7 @@ crate::endpoint!(
     "/api/hosts/{host}/asks/{id}/general",
     AskPath,
     (),
-    reviews::GeneralBody,
+    asks::GeneralBody,
     asks::Ask,
     AskRefused
 );
@@ -393,7 +285,7 @@ crate::endpoint!(
     HostPath,
     (),
     Vec<u8>,
-    reviews::Attachment,
+    documents::Attachment,
     NoError
 );
 
@@ -403,66 +295,6 @@ pub struct AgentPath {
     pub host: String,
     pub pane: String,
 }
-
-/// Why an answer or a rejection did not apply: the question was closed before it arrived.
-/// `dogsled web` answers each with `{"error": ...}`, so a reader decides it by status alone
-/// ([`QuestionClosed::from_status`]). Neither case says that this client saved anything.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum QuestionClosed {
-    /// 409: the question is already answered, or the interview already resolved.
-    Resolved,
-    /// 410: the question is not there.
-    Gone,
-}
-
-impl QuestionClosed {
-    /// The case of a status, or `None` for any other status.
-    #[must_use]
-    pub const fn from_status(status: u16) -> Option<Self> {
-        match status {
-            409 => Some(Self::Resolved),
-            410 => Some(Self::Gone),
-            _ => None,
-        }
-    }
-}
-
-impl EndpointError for QuestionClosed {
-    fn status(&self) -> u16 {
-        match self {
-            Self::Resolved => 409,
-            Self::Gone => 410,
-        }
-    }
-    fn tag(&self) -> &'static str {
-        match self {
-            Self::Resolved => "Resolved",
-            Self::Gone => "Gone",
-        }
-    }
-    fn body(&self) -> Result<serde_json::Value, serde_json::Error> {
-        serde_json::to_value(self)
-    }
-    /// `dogsled web` sends no envelope for these cases: only the status decides.
-    fn decode(_: u16, _: &str, _: serde_json::Value) -> Option<Result<Self, DecodeFailure>> {
-        None
-    }
-}
-
-crate::endpoint!(
-    /// The pending questions of one host, oldest first. A host that the reply lists in `gaps`
-    /// was not read: its list is unknown, not empty. 500 is a store failure and 502 a
-    /// host, IPC or peer failure, each with `{"error": ...}`. There is no read of one
-    /// question by its ID.
-    ListHostQuestions,
-    Get,
-    "/api/hosts/{host}/questions",
-    HostPath,
-    (),
-    (),
-    PendingList,
-    NoError
-);
 
 /// The path of a host attachment: the fleet host label and the attachment's file name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -482,9 +314,9 @@ pub struct Attachment {
 }
 
 crate::endpoint!(
-    /// One attachment that the owning host serves, for display only: a question form's image
-    /// media. 200 carries the raw bytes ([`Attachment`]). 404 is an invalid or missing name
-    /// or file, 500 another storage failure, and 502 a forwarding failure or an invalid binary
+    /// One attachment that the owning host serves, for display only: the image media of a
+    /// question in an ask. 200 carries the raw bytes ([`Attachment`]). 404 is an invalid or
+    /// missing name or file, 500 another storage failure, and 502 a forwarding failure or an invalid binary
     /// relay, each with `{"error": ...}`.
     GetHostAttachment,
     Get,
@@ -494,50 +326,6 @@ crate::endpoint!(
     (),
     Attachment,
     NoError
-);
-
-crate::endpoint!(
-    /// Answer a question: one `{id, value}` per answer field, in form order. The server
-    /// checks no revision and no required field. 409 is an answered question and 410 a
-    /// question that is not there; 400 a malformed body, 413 an oversized one, 500 a store
-    /// failure and 502 a forwarding failure.
-    AnswerQuestion,
-    Post,
-    "/api/hosts/{host}/questions/{id}/answer",
-    QuestionPath,
-    (),
-    AnswerBody,
-    Answered,
-    QuestionClosed
-);
-
-crate::endpoint!(
-    /// Reject an interview with an optional reason, without its draft answers. 409 is a
-    /// resolved interview and 410 a question that is not there; the other statuses are those
-    /// of `AnswerQuestion`.
-    RejectQuestion,
-    Post,
-    "/api/hosts/{host}/questions/{id}/reject",
-    QuestionPath,
-    (),
-    Rejection,
-    Rejected,
-    QuestionClosed
-);
-
-crate::endpoint!(
-    /// Close a question without an answer. The agent gets no reply: an `end_turn` ask gets
-    /// no answer record, and a waiting `interview` poll ends as dismissed. 409 is a resolved
-    /// interview and 410 a question that is not there; each means the item is already
-    /// closed. The other statuses are those of `AnswerQuestion`.
-    DismissQuestion,
-    Post,
-    "/api/hosts/{host}/questions/{id}/dismiss",
-    QuestionPath,
-    (),
-    (),
-    Dismissed,
-    QuestionClosed
 );
 
 crate::endpoint!(

@@ -15,9 +15,6 @@ import app.FieldInput
 import app.Note
 import ee.dogsled.android.R
 import ee.dogsled.android.designsystem.components.SectionHeading
-import ee.dogsled.android.review.PasteNoteImage
-import ee.dogsled.android.review.PlanNote
-import ee.dogsled.android.review.PlanNoteDialog
 
 internal fun LazyListScope.askQuestionIndex(
     blocks: List<AskBlock>,

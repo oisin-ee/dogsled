@@ -339,7 +339,7 @@ fn the_production_registry_finds_every_read_region() -> Result<()> {
         .iter()
         .map(|region| region.name.name.as_str())
         .collect();
-    assert_eq!(names, ["BoardRegion"]);
+    assert_eq!(names, ["AskDocument", "BoardRegion"]);
     assert!(
         plan.regions
             .iter()

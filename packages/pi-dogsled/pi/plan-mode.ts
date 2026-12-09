@@ -3,12 +3,11 @@
 // While planning, the gate stops the model from changing anything but a
 // markdown file. It is a guard against mistakes, not a sandbox: it can be
 // wrong, and it does not cover every tool that can change a file.
-import { readFile } from "node:fs/promises";
 import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI, ExtensionContext, ToolCallEvent, ToolCallEventResult } from "@earendil-works/pi-coding-agent";
 import { Key } from "@earendil-works/pi-tui";
 import type { Delivered } from "./inbox.ts";
-import { type PortalClient, portalUrl, sleep } from "./portal-client.ts";
+import type { PortalClient } from "./portal-client.ts";
 import { ServeClient } from "./serve-client.ts";
 
 /** The custom message the framing note joins the conversation as. */
@@ -30,15 +29,6 @@ const PLANNING_MESSAGE =
 
 /** The bash commands the gate blocks while planning. */
 const BLOCKED_COMMANDS = ["tee", "rm", "mv", "cp", "mkdir", "touch", "sed -i", "git commit", "git push", "git checkout", "git reset", "npm install"];
-
-/** The portal's decision about one plan. */
-export interface Decision {
-	review_id: string;
-	path: string;
-	decision: "approved" | "changes_requested";
-	message: string;
-	plan_content: string;
-}
 
 /** The approved document and reviewer feedback passed to pi-todo. */
 export interface PlanApproved {
@@ -112,8 +102,6 @@ function planningBlock(event: ToolCallEvent, cwd: string): string | undefined {
 	return undefined;
 }
 
-interface ReviewCreated { id: string; revision: number }
-
 /** The part of a served ask that the approval handoff reads. */
 interface ServedAsk { revisions?: { n?: unknown; content?: unknown }[] }
 
@@ -124,13 +112,8 @@ export class PlanMode {
 	private readonly approved: (plan: PlanApproved, ctx: ExtensionContext) => void;
 	private planning = false;
 	private framed = false;
-	private watching: AbortController | undefined;
 	/** The approved ask revisions this session already handed on. */
 	private readonly handed = new Set<string>();
-	/** The reviews this session already delivered, so a reconnect never delivers one twice. */
-	private readonly delivered = new Set<string>();
-	/** The reviews the portal acknowledged. A review that was delivered but not acked is acked again, not delivered again. */
-	private readonly acked = new Set<string>();
 
 	constructor(pi: PlanHost, approved: (plan: PlanApproved, ctx: ExtensionContext) => void, client: PortalClient = new ServeClient()) {
 		this.pi = pi;
@@ -189,119 +172,11 @@ export class PlanMode {
 		this.handed.add(key);
 		this.stop();
 	}
-
-	/** Send a plan to the portal and start waiting for its decision. */
-	async submit(filePath: string, ctx: ExtensionContext): Promise<ReviewCreated & { url: string }> {
-		const path = isAbsolute(filePath) ? filePath : resolve(ctx.cwd, filePath);
-		const content = await readFile(path, "utf8");
-		const created = await this.client.json<ReviewCreated>("POST", "/api/reviews", {
-			path, content, pane: process.env["HERDR_PANE_ID"] ?? "",
-			session: ctx.sessionManager.getSessionId(), cwd: ctx.cwd,
-		});
-		const id = typeof created?.id === "string" ? created.id : "";
-		const revision = Number(created?.revision);
-		if (!id || !Number.isFinite(revision)) throw new Error("dogsled web did not return a review id and revision");
-		const url = portalUrl(`/?review=${encodeURIComponent(id)}`, this.client.env);
-		this.watch(ctx);
-		return { id, revision, url };
-	}
-
-	/** Hold one decisions stream open until the session ends. */
-	private watch(ctx: ExtensionContext): void {
-		if (this.watching) return;
-		const controller = new AbortController();
-		this.watching = controller;
-		const session = ctx.sessionManager.getSessionId();
-		void this.stream(session, controller.signal, ctx);
-	}
-
-	/** Close the decisions stream. */
-	stopWatching(): void {
-		this.watching?.abort();
-		this.watching = undefined;
-	}
-
-	private async stream(session: string, signal: AbortSignal, ctx: ExtensionContext): Promise<void> {
-		let backoff = 500;
-		while (!signal.aborted) {
-			try {
-				const events = await this.client.events(`/api/sessions/${encodeURIComponent(session)}/decisions`, signal);
-				for await (const event of events) {
-					if (signal.aborted) break;
-					if (event.event !== "decision") continue;
-					await this.decision(event.data, ctx);
-				}
-				backoff = 500;
-			} catch {
-				// The portal may be restarting. Reconnect with a longer wait.
-			}
-			if (signal.aborted) break;
-			await sleep(backoff, signal);
-			backoff = Math.min(backoff * 2, 30_000);
-		}
-	}
-
-	/** Deliver one decision, acknowledge it, and hand the approved plan on. */
-	async decision(payload: string, ctx: ExtensionContext): Promise<void> {
-		let decision: Partial<Decision> | null;
-		try { decision = JSON.parse(payload) as Partial<Decision> | null; }
-		catch { return; }
-		if (!decision || typeof decision.review_id !== "string" || !decision.review_id
-			|| (decision.decision !== "approved" && decision.decision !== "changes_requested")
-			|| typeof decision.path !== "string" || typeof decision.message !== "string" || typeof decision.plan_content !== "string") {
-			return;
-		}
-		const review = decision.review_id;
-		// A review the portal did not acknowledge is acked again, never delivered again.
-		if (!this.delivered.has(review)) {
-			this.delivered.add(review);
-			const message = typeof decision.message === "string" ? decision.message : "";
-			if (message) {
-				// A running agent is steered, so the message joins the turn that is running.
-				if (ctx.isIdle()) this.pi.sendUserMessage(message);
-				else this.pi.sendUserMessage(message, { deliverAs: "steer" });
-			}
-			if (decision.decision === "approved") {
-				const approved: PlanApproved = {
-					cwd: ctx.cwd,
-					planFilePath: typeof decision.path === "string" ? decision.path : "",
-					planContent: typeof decision.plan_content === "string" ? decision.plan_content : "",
-					...(message ? { feedback: message } : {}),
-				};
-				this.approved(approved, ctx);
-				this.stop();
-			}
-		}
-		if (this.acked.has(review)) return;
-		await this.client.json<unknown>("POST", `/api/decisions/${encodeURIComponent(review)}/ack`).catch(() => undefined);
-		this.acked.add(review);
-	}
 }
 
-/** Register the plan mode: the submit tool, the command, and the shortcut. */
+/** Register the plan mode: the command and the shortcut. */
 export function registerPlanMode(pi: ExtensionAPI, approved: (plan: PlanApproved, ctx: ExtensionContext) => void, client: PortalClient = new ServeClient()): PlanMode {
 	const mode = new PlanMode(pi, approved, client);
-	pi.registerTool({
-		name: "submit_plan",
-		label: "Submit plan",
-		description: "Send the plan file to the Dogsled inbox without opening a browser tab. Write the plan as one markdown file in the working directory, then call this with its path. The decision arrives later as a message.",
-		promptSnippet: "Send a written plan for review and wait for the decision.",
-		parameters: {
-			type: "object",
-			required: ["filePath"],
-			properties: { filePath: { type: "string", description: "Path of the markdown plan file, absolute or relative to the working directory" } },
-		} as const,
-		executionMode: "sequential",
-		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-			const filePath = (params as { filePath?: unknown }).filePath;
-			if (typeof filePath !== "string" || !filePath) throw new Error("submit_plan needs the path of the plan file");
-			const review = await mode.submit(filePath, ctx);
-			return {
-				content: [{ type: "text", text: `Submitted revision ${review.revision}: ${review.url}. The decision arrives later as a message; end your turn.` }],
-				details: review,
-			};
-		},
-	});
 	pi.registerCommand("plan", {
 		description: "Toggle plan mode (Ctrl+Alt+P)",
 		handler: async () => { mode.toggle(); },

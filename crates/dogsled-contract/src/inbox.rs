@@ -7,8 +7,6 @@ use serde::{Deserialize, Serialize};
 pub enum InboxKind {
     /// An agent ended its turn with `end_turn` ask: a plan, open questions, or both.
     Ask,
-    Review,
-    Question,
     /// A terminal prompt on the agent's screen.
     Prompt,
     UnseenWorker,
@@ -22,7 +20,7 @@ pub struct InboxItem {
     pub host: String,
     pub kind: InboxKind,
     pub id: String,
-    /// The number of submitted revisions of a review or an ask; 0 for other kinds.
+    /// The number of submitted revisions of an ask; 0 for other kinds.
     #[serde(default)]
     pub revision: u64,
     /// The questions of an ask with no answer that counts; 0 for other kinds.

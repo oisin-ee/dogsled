@@ -27,6 +27,7 @@ macro_rules! endpoint {
 pub mod agents;
 pub mod asks;
 pub mod autonomy;
+pub mod documents;
 pub mod endpoints;
 pub mod errors;
 pub mod files;
@@ -36,7 +37,6 @@ pub mod live;
 pub mod metrics;
 pub mod models;
 pub mod questions;
-pub mod reviews;
 #[cfg(test)]
 mod tests;
 

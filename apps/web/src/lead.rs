@@ -91,40 +91,22 @@ pub(crate) fn use_visibility(route: Route, phone: bool, overlays: Overlays) {
             .into_iter()
             .find(|o| overlays.is_open(*o));
         let agent = (|| {
-            let (host, pane, tab, question) = match &route {
-                Route::Lead { host, pane } => (host, pane, LeadTab::Chat, false),
-                Route::LeadPanel { host, pane, tab } => (host, pane, *tab, false),
-                Route::Question { host, pane, .. } => (host, pane, LeadTab::Chat, true),
+            let (host, pane, tab) = match &route {
+                Route::Lead { host, pane } => (host, pane, LeadTab::Chat),
+                Route::LeadPanel { host, pane, tab } => (host, pane, *tab),
                 _ => return None,
             };
-            let resolved = match &route {
-                Route::Question { id, .. } if pane.is_empty() => {
-                    crate::inbox::question_pane(screen.inbox.detail.read().as_ref(), host, Some(id))
-                }
-                _ => None,
-            };
-            let pane = resolved.as_ref().unwrap_or(pane);
             let selected = screen.inbox.selection.read();
             let target = selected
                 .as_ref()
                 .filter(|k| k.host == *host && k.pane == *pane)?;
-            if !question
-                && screen.review.detail.read().as_ref().is_some_and(|r| {
-                    !r.recorded
-                        && r.control.key.host == *host
-                        && r.pane.as_ref() == Some(&target.pane)
-                })
-            {
+            if crate::ask::replacing_thread(screen, target).is_some() {
                 return None;
             }
             let dock = screen.team.status_only.read().is_none()
                 && (tab == LeadTab::Todos
                     || tab == LeadTab::Chat
-                        && !crate::inbox::takes_chat(
-                            screen.inbox.detail.read().as_ref(),
-                            target,
-                            question,
-                        ));
+                        && !crate::inbox::takes_chat(screen.inbox.detail.read().as_ref(), target));
             let recorded = screen.thread.generation(target).is_some()
                 && screen
                     .thread

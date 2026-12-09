@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The picker grants access to a local file, not to the paired server. Only core can upload it.
-struct ReviewImageImport: View {
+struct ImageImport: View {
     let upload: ([UInt8]) -> Void
     @State private var choosing = false
     @State private var readFailed = false

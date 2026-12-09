@@ -41,6 +41,13 @@ fn item(host: &str, pane: &str, kind: &str, id: &str, age_ms: u64) -> Value {
            "agent_title": null, "repository": null, "age_ms": age_ms})
 }
 
+/// An ask with plan text.
+fn plan(host: &str, pane: &str, id: &str, age_ms: u64) -> Value {
+    let mut plan = item(host, pane, "ask", id, age_ms);
+    plan["plan"] = true.into();
+    plan
+}
+
 /// A snapshot of `hosts`, board `repos`, `agents` and `teams`.
 fn snapshot(revision: u64, hosts: &Value, repos: &Value, agents: &Value, teams: &Value) -> String {
     let mut snapshot: PortalSnapshot = test_shell::snapshot("serve", revision);
@@ -112,10 +119,7 @@ fn the_same_pane_on_two_hosts_is_two_leads_and_each_item_finds_its_own_host() {
     shell.text(1, snapshot(1, &hosts, &json!([]), &agents, &json!([])));
     shell.text(
         1,
-        inbox(
-            &json!([item("peer", "w1", "question", "q1", 0)]),
-            &json!([]),
-        ),
+        inbox(&json!([item("peer", "w1", "ask", "q1", 0)]), &json!([])),
     );
     let list = list(&shell);
     let rows: Vec<(String, &str)> = list
@@ -138,7 +142,7 @@ fn the_same_pane_on_two_hosts_is_two_leads_and_each_item_finds_its_own_host() {
         key("peer", "w1"),
         "never the local pane"
     );
-    assert_eq!(list.needs[0].items[0].kind, NeedKind::Question);
+    assert_eq!(list.needs[0].items[0].kind, NeedKind::Ask);
     assert_eq!(list.needs_badge, NeedsBadge::Exact(1));
     assert_eq!(home(&shell).bar.need_count, Some(1));
 }
@@ -171,8 +175,8 @@ fn legacy_link_finds_an_unlisted_worker_and_detects_a_collision_with_a_visible_l
         1,
         inbox(
             &json!([
-                item("peer", "p", "question", "1", 0),
-                item("local", "p", "review", "1", 0)
+                item("peer", "p", "ask", "1", 0),
+                item("local", "p", "blocked", "1", 0)
             ]),
             &json!([]),
         ),
@@ -193,8 +197,8 @@ fn legacy_link_finds_an_unlisted_worker_and_detects_a_collision_with_a_visible_l
         1,
         inbox(
             &json!([
-                item("peer", "p", "question", "1", 0),
-                item("local", "p", "question", "1", 0)
+                item("peer", "p", "ask", "1", 0),
+                item("local", "p", "ask", "1", 0)
             ]),
             &json!([]),
         ),
@@ -204,7 +208,7 @@ fn legacy_link_finds_an_unlisted_worker_and_detects_a_collision_with_a_visible_l
 }
 
 #[test]
-fn legacy_link_resolves_an_ask_without_selecting_a_review_with_the_same_id() {
+fn legacy_link_resolves_an_ask_without_selecting_another_kind_with_the_same_id() {
     let mut shell = shown();
     shell.event(AppEvent::Home(Event::LookupLegacy(Some(LegacyLink::Ask(
         "1".into(),
@@ -213,7 +217,7 @@ fn legacy_link_resolves_an_ask_without_selecting_a_review_with_the_same_id() {
         1,
         inbox(
             &json!([
-                item("local", "p", "review", "1", 0),
+                item("local", "p", "blocked", "1", 0),
                 item("peer", "p2", "ask", "1", 0),
             ]),
             &json!([]),
@@ -236,10 +240,7 @@ fn legacy_link_only_confirms_absence_from_a_complete_live_inbox() {
     let gap = json!([{"host": "peer", "error": "timeout"}]);
     shell.text(1, inbox(&json!([]), &gap));
     assert_eq!(resolution(&shell), LegacyResolution::Wait);
-    shell.text(
-        1,
-        inbox(&json!([item("local", "p", "review", "r1", 0)]), &gap),
-    );
+    shell.text(1, inbox(&json!([item("local", "p", "ask", "r1", 0)]), &gap));
     assert_eq!(
         resolution(&shell),
         LegacyResolution::Open(key("local", "p"))
@@ -260,7 +261,7 @@ fn legacy_link_only_confirms_absence_from_a_complete_live_inbox() {
     shell.event(AppEvent::Home(Event::LookupLegacy(None)));
     shell.text(
         1,
-        inbox(&json!([item("peer", "p", "review", "r1", 0)]), &json!([])),
+        inbox(&json!([item("peer", "p", "ask", "r1", 0)]), &json!([])),
     );
     assert!(home(&shell).legacy_lookup.is_none());
 }
@@ -308,8 +309,8 @@ fn a_worker_request_rolls_up_under_its_lead_and_the_lead_keeps_its_row() {
         1,
         inbox(
             &json!([
-                item("local", "lead", "review", "r1", 90_000),
-                item("local", "worker", "question", "q1", 1_000),
+                plan("local", "lead", "r1", 90_000),
+                item("local", "worker", "ask", "q1", 1_000),
                 item("local", "other", "blocked", "b1", 500),
             ]),
             &json!([]),
@@ -343,7 +344,7 @@ fn a_worker_request_rolls_up_under_its_lead_and_the_lead_keeps_its_row() {
     assert_eq!(card.owner, key("local", "lead"));
     assert!(card.worker, "the newest item targets the worker");
     let titles: Vec<&str> = card.items.iter().map(|item| item.title.as_str()).collect();
-    assert_eq!(titles, ["question q1", "review r1"], "increasing age");
+    assert_eq!(titles, ["Questions", "Plan"], "increasing age");
     assert_eq!(
         card.items
             .iter()
@@ -357,8 +358,8 @@ fn a_worker_request_rolls_up_under_its_lead_and_the_lead_keeps_its_row() {
         1,
         inbox(
             &json!([
-                item("local", "worker", "question", "q1", 1_000),
-                item("local", "lead", "review", "r1", 90_000)
+                item("local", "worker", "ask", "q1", 1_000),
+                plan("local", "lead", "r1", 90_000)
             ]),
             &json!([]),
         ),
@@ -390,7 +391,7 @@ fn partial_paused_and_delayed_are_different_states() {
     ]);
     let agents = json!([agent("local", "w1", &json!({"name": "lead"}))]);
     shell.text(1, snapshot(1, &hosts, &json!([]), &agents, &json!([])));
-    let items = json!([item("local", "w1", "question", "q1", 0)]);
+    let items = json!([item("local", "w1", "ask", "q1", 0)]);
     // Delayed: a peer is unreachable, the inbox is complete.
     shell.text(1, inbox(&items, &json!([])));
     let view = home(&shell);
@@ -769,8 +770,8 @@ fn the_home_view_stays_small_and_ignores_conversation_growth() {
         1,
         inbox(
             &json!([
-                item("local", "w0", "question", "q1", 0),
-                item("peer-a", "w1", "review", "r1", 0),
+                item("local", "w0", "ask", "q1", 0),
+                plan("peer-a", "w1", "r1", 0),
                 item("peer-b", "w2", "blocked", "b1", 0)
             ]),
             &json!([]),
@@ -881,10 +882,7 @@ fn the_first_team_in_order_owns_a_worker_by_its_board_row_or_its_membership() {
     shell.text(1, snapshot(1, &hosts, &repos, &agents, &teams));
     shell.text(
         1,
-        inbox(
-            &json!([item("local", "w", "question", "q1", 0)]),
-            &json!([]),
-        ),
+        inbox(&json!([item("local", "w", "ask", "q1", 0)]), &json!([])),
     );
     let list = list(&shell);
     assert_eq!(list.needs.len(), 1);

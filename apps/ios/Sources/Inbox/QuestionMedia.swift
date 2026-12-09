@@ -1,9 +1,6 @@
-import struct App.AttachmentKey
 import enum App.AttachmentState
-import struct App.AttachmentView
 import enum App.ImageSource
 import enum App.MediaView
-import struct App.QuestionKey
 import enum App.Recovery
 import SwiftUI
 
@@ -49,17 +46,6 @@ struct QuestionMedia<HostImage: View>: View {
                 InlineImage(data: data, label: label)
             } else { Text(label) }
         }
-    }
-}
-
-extension InboxDetailScreen {
-    func questionAttachment(host: String, name: String, label: String, key: QuestionKey, attachments: [AttachmentView]) -> some View {
-        let attachment = AttachmentKey(question: QuestionKey(host: host, id: key.id), name: name)
-        let state = attachments.first { $0.key == attachment }?.state
-        return AttachmentImage(state: state, label: label, recover: core.recover)
-            .task(id: attachment) {
-                if state == nil { core.dispatch(.inbox(.showAttachment(attachment: attachment))) }
-            }
     }
 }
 

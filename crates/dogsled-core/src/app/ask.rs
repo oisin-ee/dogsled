@@ -7,9 +7,9 @@ use crux_core::Command;
 use dogsled_contract::{
     NoError,
     asks::Ask as Document,
+    documents::{Attachment, DiffView},
     endpoints::{AskPath, AskRefused},
     inbox::{InboxItem, InboxKind},
-    reviews::{Attachment, DiffView},
 };
 use facet::Facet;
 use serde::{Deserialize, Serialize};
@@ -25,12 +25,19 @@ use super::{
 use crate::request_failure::RequestFailure;
 
 mod drafts;
+pub(super) mod form;
+mod notes;
 mod project;
 mod reads;
 #[cfg(test)]
 mod tests;
 mod writes;
 
+pub use form::{
+    ContentView, FieldInput, FieldView, ImageSource, MediaPlacement, MediaView, NoteView,
+    OptionView, Weight,
+};
+pub use notes::{Change, Diff, Editor, IMAGE_LIMIT, IMAGE_REFUSED, Line, Note, NoteImage, Tab};
 pub(super) use project::view;
 pub use project::{AskAction, AskBlock, AskData, AskDocument, AskOutcome, AskSettled, AskView};
 pub(super) use reads::sync;
@@ -97,7 +104,7 @@ impl From<dogsled_contract::asks::OutcomeKind> for AskOutcomeKind {
 #[repr(C)]
 pub enum AskIntent {
     Retry,
-    Tab(super::review::Tab),
+    Tab(Tab),
     Choose {
         field: String,
         label: String,
@@ -213,7 +220,7 @@ pub(crate) struct State {
     target: Option<Target>,
     read: reads::DocumentRead,
     diff: reads::DiffRead,
-    tab: super::review::Tab,
+    tab: Tab,
     draft: drafts::Draft,
     images: BTreeMap<String, reads::Image>,
     writes: BTreeMap<AskKey, writes::Pending>,
@@ -244,7 +251,7 @@ impl State {
             self.target = target;
             self.read = reads::DocumentRead::default();
             self.diff = reads::DiffRead::default();
-            self.tab = super::review::Tab::Plan;
+            self.tab = Tab::Plan;
             self.draft = drafts::Draft::default();
             self.images.clear();
             self.submission = AskSubmission::Idle;

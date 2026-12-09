@@ -661,29 +661,17 @@ fn all_views_share_one_capture_and_published_revision() {
 #[test]
 fn closed_owner_requests_leave_publication_but_keep_durable_history() {
     let mut fixture = Fixture::new();
-    let question: crate::web::store::Entry = serde_json::from_value(json!({
-        "pending": {
-            "id":"question-one","pane":"local-worker","session":"local-session",
-            "cwd":"/repo","created_ms":1,
-            "questions":{"questions":[{"id":"q","type":"text","question":"Which?"}]}
-        }
-    }))
+    let review = crate::web_store::asks::fixture::open(
+        &fixture.ledger,
+        "plan",
+        "local-worker",
+        Some("plans/change.md"),
+        false,
+    )
     .unwrap();
-    let review: crate::web::reviews::Record = serde_json::from_value(json!({
-        "review": {
-            "id":"review-one","pane":"local-worker","session":"local-session",
-            "cwd":"/repo","path":"plans/change.md",
-            "revisions":[{"n":1,"content":"# Plan","submitted_ms":1}],
-            "annotations":[],"general":"","decision":null
-        },
-        "delivered":false
-    }))
-    .unwrap();
-    crate::store::write(&fixture.ledger, |tx| {
-        crate::web_store::questions::put(tx, &question)?;
-        crate::web_store::reviews::put(tx, &review)
-    })
-    .unwrap();
+    let question =
+        crate::web_store::asks::fixture::open(&fixture.ledger, "form", "local-worker", None, false)
+            .unwrap();
     let mut projector = project::Projector::default();
     let mut publisher = Publisher::new().unwrap();
     let mut input = fixture.input();
@@ -698,8 +686,8 @@ fn closed_owner_requests_leave_publication_but_keep_durable_history() {
     let first = publisher.replace(input).unwrap();
     assert_eq!(first.views["inbox"]["data"]["count"], 2);
     let requests = &first.views["inbox"]["data"]["items"];
-    assert_eq!(requests[0]["id"], review.review.id);
-    assert_eq!(requests[1]["id"], question.pending.id);
+    assert_eq!(requests[0]["id"], question.ask.id);
+    assert_eq!(requests[1]["id"], review.ask.id);
 
     let mut items = crate::items::list(&fixture.ledger).unwrap();
     let closed = items
@@ -755,12 +743,12 @@ fn closed_owner_requests_leave_publication_but_keep_durable_history() {
     );
     let retained = crate::store::read(&fixture.ledger, |tx| {
         Ok((
-            crate::web_store::questions::get(tx, "question-one")?,
-            crate::web_store::reviews::get(tx, "review-one")?,
+            crate::web_store::asks::get(tx, "form")?.map(|entry| entry.ask),
+            crate::web_store::asks::get(tx, "plan")?.map(|entry| entry.ask),
         ))
     })
     .unwrap();
-    assert_eq!(json!(retained), json!((question, review)));
+    assert_eq!(retained, (Some(question.ask), Some(review.ask)));
 }
 
 #[test]

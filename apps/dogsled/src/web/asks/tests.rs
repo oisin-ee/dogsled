@@ -3,7 +3,7 @@ use std::path::Path;
 
 use dogsled_contract::asks::{AskList, Block, OutcomeKind};
 use dogsled_contract::autonomy::DecisionSource;
-use dogsled_contract::reviews::{ChangeKind, DiffView};
+use dogsled_contract::documents::{ChangeKind, DiffView};
 use serde_json::Value;
 
 use super::*;
@@ -377,6 +377,7 @@ fn ask_autonomy_uses_recommendations_and_records_each_decision() -> Result<()> {
     assert_eq!(retry, plan);
     let records = fixture.records()?;
     assert_eq!(records.len(), 2);
+    let plan_id = plan.id.clone();
     for (ask, kind) in [
         (form, OutcomeKind::SendAnswers),
         (plan, OutcomeKind::Approve),
@@ -392,13 +393,19 @@ fn ask_autonomy_uses_recommendations_and_records_each_decision() -> Result<()> {
         );
     }
     let decisions = crate::autonomy::decisions(&fixture.ledger, Some(PANE))?;
-    assert_eq!(decisions.len(), 2);
+    let (plans, answers): (Vec<_>, Vec<_>) = decisions
+        .iter()
+        .partition(|decision| decision.source == DecisionSource::Plan);
+    assert_eq!(answers.len(), 2);
     assert!(
-        decisions
+        answers
             .iter()
             .all(|decision| decision.decision == "CSV"
                 && decision.source == DecisionSource::Question)
     );
+    // The approved plan names its ask, so the team panel links to it.
+    assert_eq!(plans.len(), 1);
+    assert_eq!(plans[0].review.as_deref(), Some(plan_id.as_str()));
     assert_eq!(records::pending(&fixture.ledger)?, []);
     Ok(())
 }

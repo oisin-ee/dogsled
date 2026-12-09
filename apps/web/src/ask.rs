@@ -6,10 +6,9 @@ use dogsled_core::{
         AgentKey, Event,
         ask::{
             AskAction, AskData, AskDocument, AskFailure, AskOutcomeKind, AskSubmission, AskView,
-            Event as AskEvent, Intent,
+            Event as AskEvent, Intent, Tab,
         },
         inbox::PendingRef,
-        review::Tab,
     },
     region::{Refresh, ViewError},
 };
@@ -23,15 +22,29 @@ use crate::{
         textarea::Textarea,
     },
     frame::ConsoleWidth,
-    home::{Alert, Status, error_view, use_screen},
-    inbox::{form::failure_text, open_chat},
+    home::{Alert, Status, error_view, failure_text, use_screen},
+    inbox::open_chat,
     routes::Route,
     sled::{SledRun, Sledding},
 };
 
 mod document;
-pub(crate) mod media;
+pub(crate) mod form;
+mod media;
 mod notes;
+
+/// The ask that takes `target`'s whole thread: the one the core shows for that pane.
+pub(crate) fn replacing_thread(screen: crate::home::Screen, target: &AgentKey) -> Option<String> {
+    screen
+        .inbox
+        .ask
+        .read()
+        .as_ref()
+        .filter(|ask| {
+            ask.control.key.host == target.host && ask.pane.as_ref() == Some(&target.pane)
+        })
+        .map(|ask| ask.control.key.id.clone())
+}
 
 #[component]
 pub(crate) fn AskScreen(host: String, id: String, pane: String) -> Element {

@@ -10,8 +10,8 @@ use super::{
 };
 use crate::{
     app::{
-        inbox::{DismissControl, FieldInput, FieldView, dismiss, form},
-        review::{Diff, Editor, Image, Note, Tab},
+        ask::{Diff, Editor, FieldInput, FieldView, Note, NoteImage as Image, Tab, form},
+        inbox::{DismissControl, dismiss},
     },
     region::{Refresh, region},
 };

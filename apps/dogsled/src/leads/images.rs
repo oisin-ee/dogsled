@@ -7,8 +7,8 @@ use std::path::Path;
 use crate::error::{Error, Result};
 use crate::launch_files::{self, Inputs};
 use crate::ledger::Ledger;
-use crate::web::reviews::{attachments, image_extension, valid_attachment_name};
-use crate::web_store::reviews as records;
+use crate::web::attachments::{attachments, image_extension, valid_attachment_name};
+use crate::web_store::attachments as records;
 
 fn unique_names(names: &[String]) -> Vec<&str> {
     let mut seen = BTreeSet::new();

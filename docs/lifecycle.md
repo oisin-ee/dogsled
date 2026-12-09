@@ -73,6 +73,7 @@ The CLI exposes the same signals:
 ```sh
 dogsled end-turn --kind done --message "Merged in #12."
 dogsled end-turn --kind ask --message "I need one choice." --questions questions.json
+dogsled end-turn --kind ask --message "Please review the plan." --document plans/plan.md
 dogsled done
 dogsled ask "Which API owns this operation?"
 dogsled blocked "The required host is unavailable."
@@ -99,27 +100,35 @@ For a signal with no form, such as `dogsled ask`, the owner answers through `sen
 The next positively identified turn clears the visible signal, but not an undelivered event.
 Questions and blockers never replace the final reply.
 
-### Ask with a form
+### Ask
 
-`end_turn` kind `ask` needs `questions`: the form that the owner answers on the portal.
-The form has the schema of the `interview` form. The other kinds refuse `questions`.
-Dogsled saves the question, the turn that asked it, and the ask signal in one transaction.
+`end_turn` kind `ask` needs exactly one of these:
+
+- `document`: a Markdown plan file in the working directory. Each fenced `question` block in it holds one question as JSON.
+- `questions`: a form with no plan, as `{ title?, description?, questions: [...] }`.
+
+The other kinds refuse both.
+Dogsled saves the ask, the turn that asked it, and the ask signal in one transaction.
 If the transaction fails, Dogsled saves none of them.
-Local image paths in the form go into the attachment store.
+Local image paths in the ask go into the attachment store.
 
-Dogsled refuses `ask` in these conditions, and records nothing:
+A new ask from the same session with the same document is the next revision of that ask.
+The owner's notes move to the matching lines of the new revision.
 
-- The agent's terminal has no dogsled inbox reader, so the answer cannot get to the agent.
-- Autonomous mode is on for the agent. The agent decides, records the decision with `decide`, and continues.
+Dogsled refuses `ask` when the agent's terminal has no dogsled inbox reader, so the outcome cannot get to the agent.
+It records nothing.
 
-A retry in the same turn returns the question that is already open.
-A lead can end with `ask`. Dogsled posts the form and records no signal for the lead.
+In autonomous mode, Dogsled closes the ask itself. It approves a plan and sends the recommended answers.
+It records each choice as a decision. If a question has no recommended answer, Dogsled refuses the ask.
 
-When the owner answers or rejects the form, Dogsled puts one inbox record of kind `answer` for the agent.
-It does this in the same transaction as the answer.
-The record text is the text that the `interview` tool returns.
-The form stays open until the owner answers, rejects, or dismisses it.
-Withdrawal or a later `end_turn ask` from the same pane also closes the form.
+A retry in the same turn returns the ask that is already open.
+A lead can end with `ask`. Dogsled posts the ask and records no signal for the lead.
+
+The owner chooses one outcome: **Approve**, **Request changes**, **Send answers**, or **Reject**.
+Dogsled then puts one inbox record of kind `answer` for the agent, in the same transaction as the outcome.
+The record text gives the outcome, the answers, and the owner's notes.
+**Dismiss** closes the ask and sends nothing to the agent.
+Withdrawal or a later `end_turn ask` from the same pane also closes the ask.
 
 ### End states on the portal
 
@@ -146,8 +155,7 @@ A `blocked` ending also adds a Needs you item with the message as its title.
 
 | Item | Effect |
 | --- | --- |
-| Question | Closes the form without an answer or rejection. |
-| Plan review | Closes the review without a decision. A new submission of the same plan opens a new review. |
+| Ask | Closes the ask without an outcome. A new ask with the same plan opens a new ask. |
 | Blocked | Hides this blocker from Needs you. The Workers tab still shows the agent as blocked. |
 | Idle | Hides the item for this worker message without marking the message as read. |
 

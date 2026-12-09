@@ -208,8 +208,8 @@ Below the top bar, the columns sit side by side. Each column has a body that scr
 - **Wide (1400px and up):** a 292px sidebar, a full-width conversation with 16px side padding and a 400px right column.
 - **Medium (1100–1399px):** the right column folds into `Chat` / `Todos` / `Workers` / `Files` / `Decisions` tabs in the conversation header. The Now panel moves above the composer.
 - **Narrow (800–1099px):** the sidebar stays. The conversation keeps its tabs. The minimum supported width is 800px.
-- **Plan review:** replaces everything right of the sidebar. The plan sits at a 680px measure with a 300px notes margin and a decision bar pinned to the bottom. Below 1100px, the notes become a `Notes N` tab.
-- **Questions and key prompts:** replace the conversation in the centre column.
+- **Ask:** replaces everything right of the sidebar. The plan and its open questions sit at a 680px measure with a 300px notes margin and a decision bar pinned to the bottom. Below 1100px, the notes become a `Notes N` tab.
+- **Key prompts:** replace the conversation in the centre column.
 
 The composer is pinned to the bottom of the conversation. Spacing follows a 4px base with steps of 4, 6, 8, 12, 16, 20 and 28px.
 

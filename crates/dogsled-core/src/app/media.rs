@@ -1,4 +1,4 @@
-//! Binary transport for an image already authorized by the active form or review.
+//! Binary transport for an image already authorized by the open ask or a draft.
 use super::{Effect, Event as AppEvent, Model};
 use crate::region::RequestError;
 use crux_core::{Command, command::RequestBuilder};

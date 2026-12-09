@@ -148,30 +148,6 @@ pub enum Command {
         #[arg(long, value_name = "ID")]
         revoke: Option<String>,
     },
-    /// Print a temporary interview URL to stderr, then print the answers to stdout.
-    Interview {
-        #[arg(long)]
-        file: PathBuf,
-        #[arg(long, default_value = "")]
-        pane: String,
-        #[arg(long, default_value = "")]
-        session: String,
-        #[arg(long)]
-        cwd: Option<String>,
-        #[arg(long, default_value_t = 1200)]
-        timeout: u64,
-    },
-    /// Print a temporary plan review URL to stderr, then print the decision to stdout.
-    Review {
-        #[arg(long)]
-        file: PathBuf,
-        #[arg(long)]
-        pane: String,
-        #[arg(long)]
-        session: String,
-        #[arg(long)]
-        cwd: String,
-    },
     /// Retire one historical preparation claim without settling its task.
     RetirePreparation {
         request_id: String,
@@ -498,6 +474,12 @@ impl Command {
 
 #[derive(Debug, Subcommand)]
 pub enum StateCommand {
+    /// Read one stored ask, or write it from an ask entry on stdin.
+    Ask {
+        id: String,
+        #[arg(long)]
+        put: bool,
+    },
     /// Project initialized stored fixture rows without observation or mutation.
     #[cfg(debug_assertions)]
     #[command(hide = true)]
@@ -544,20 +526,6 @@ pub enum StateCommand {
     },
     Dock {
         tab: String,
-        #[arg(long)]
-        put: bool,
-        #[arg(long)]
-        delete: bool,
-    },
-    Question {
-        id: String,
-        #[arg(long)]
-        put: bool,
-        #[arg(long)]
-        delete: bool,
-    },
-    Review {
-        id: String,
         #[arg(long)]
         put: bool,
         #[arg(long)]

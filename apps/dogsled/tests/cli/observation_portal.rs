@@ -745,10 +745,15 @@ fn portal_readers_share_one_revision_and_one_subscription_without_observation() 
             "pane_id":"w1:p1", "agent":"pi", "agent_status":"working", "name":"New agent"
         }]}}),
     );
-    rig.put_state(&["state", "question", "waiting", "--put"], &json!({"pending":{
-        "id":"waiting", "pane":"w1:p1", "session":"session", "cwd":"/repo", "created_ms":now(),
-        "questions":{"title":"Choose", "questions":[{"id":"q", "type":"text", "question":"Which?"}]}
-    }}));
+    let question = json!({"id":"q", "type":"text", "question":"Which?"});
+    rig.put_state(&["state", "ask", "waiting", "--put"], &json!({
+        "ask": {
+            "id":"waiting", "pane":"w1:p1", "session":"session", "cwd":"/repo", "title":"Choose",
+            "revisions":[{"n":1, "content":"", "submitted_ms":now(),
+                "blocks":[{"kind":"question", "question":question}]}]
+        },
+        "terminal":"term", "turn":{"state_change_seq":null, "state_since_ms":null}, "source":""
+    }));
     let mut second = capture(&rig);
     for domain in ["board", "agents", "inbox"] {
         assert_ne!(

@@ -32,6 +32,8 @@ pub struct ThreadRegions {
     files: composer::DraftFiles,
     outbox: Signal<Vec<Outgoing>>,
     closed: Signal<Option<AgentKey>>,
+    /// The unsent message of the selected session, which ask notes can also quote into.
+    pub draft: Signal<Option<dogsled_core::app::MessageDraft>>,
 }
 impl Default for ThreadRegions {
     fn default() -> Self {
@@ -51,6 +53,7 @@ impl ThreadRegions {
             composer: Signal::new(None),
             files: composer::DraftFiles::new(),
             outbox: Signal::new(Vec::new()),
+            draft: Signal::new(None),
             closed: Signal::new(None),
         }
     }
@@ -128,10 +131,9 @@ pub(crate) fn use_visibility(route: Route, wide: bool) {
     let screen = use_screen();
     let demand = use_memo(use_reactive!(|route, wide| {
         let none = (None, Vec::new());
-        let (host, pane, tab, question) = match &route {
-            Route::Lead { host, pane } => (host, pane, LeadTab::Chat, false),
-            Route::LeadPanel { host, pane, tab } => (host, pane, *tab, false),
-            Route::Question { host, pane, .. } => (host, pane, LeadTab::Chat, true),
+        let (host, pane, tab) = match &route {
+            Route::Lead { host, pane } => (host, pane, LeadTab::Chat),
+            Route::LeadPanel { host, pane, tab } => (host, pane, *tab),
             _ => return none,
         };
         let Some(target) = screen
@@ -143,15 +145,11 @@ pub(crate) fn use_visibility(route: Route, wide: bool) {
         else {
             return none;
         };
-        if !question
-            && screen.review.detail.read().as_ref().is_some_and(|r| {
-                !r.recorded && r.control.key.host == *host && r.pane.as_ref() == Some(&target.pane)
-            })
-        {
+        if crate::ask::replacing_thread(screen, &target).is_some() {
             return none;
         }
         let chat = (wide || tab == LeadTab::Chat)
-            && !inbox::takes_chat(screen.inbox.detail.read().as_ref(), &target, question);
+            && !inbox::takes_chat(screen.inbox.detail.read().as_ref(), &target);
         let mut regions = vec![Region::Header];
         if wide || chat {
             regions.push(Region::Now);
@@ -181,19 +179,6 @@ pub(crate) fn use_closed_route() {
         let same = match router.current::<Route>() {
             Route::Lead { host, pane } | Route::LeadPanel { host, pane, .. } => {
                 host == key.host && pane == key.pane
-            }
-            Route::Question { host, pane, id } if host == key.host => {
-                pane == key.pane
-                    || pane.is_empty()
-                        && screen
-                            .inbox
-                            .detail
-                            .peek()
-                            .as_ref()
-                            .and_then(|v| v.question.as_ref()?.form.as_ref())
-                            .is_some_and(|f| {
-                                f.question.id == id && f.question.host == host && f.pane == key.pane
-                            })
             }
             _ => false,
         };

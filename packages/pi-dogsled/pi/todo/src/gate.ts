@@ -15,8 +15,6 @@ const planningSelections = new Set(["plan-claude", "plan-gpt"]),
   controls = new Set([
     "ask",
     "codemode",
-    "interview",
-    "submit_plan",
     "todo",
     "tool_search",
     "read",

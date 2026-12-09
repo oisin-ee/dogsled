@@ -188,11 +188,11 @@ The local browser entrance listens only on the loopback address and needs no sig
 The port defaults to 7465. Set `[web] port` in the Dogsled host config, or pass `dogsled web --port PORT`.
 If the portal uses another port, set `DOGSLED_WEB_PORT` for Pi so its links open the correct portal.
 
-Pi sessions send activity, model settings, interviews, plan reviews, and images to their own host's `dogsled serve`.
+Pi sessions send activity and model settings to their own host's `dogsled serve`.
 They do not require `dogsled web` on that host.
 `serve` answers them on `producer.sock` in the state directory on every host. The socket has mode 0600, so it needs no token.
-The Mac portal reads each host through `serve` and shows pending interviews and reviews in its inbox and agent views.
-Owner actions include the owning host. Answers and review decisions wake Pi through the same host's `serve`.
+The Mac portal reads each host through `serve` and shows pending asks in its inbox and agent views.
+Owner actions include the owning host. The outcome of an ask comes to the agent through its dogsled inbox.
 An unreachable host appears as an inbox gap, not an empty list.
 Pi links keep their item id. The portal resolves the host from its aggregated inbox, never from the pane id.
 If two hosts have the same item id, the portal shows an ambiguity error instead of choosing a host.
@@ -209,12 +209,11 @@ With `direct_port` set, `dogsled web` listens on the host’s tailnet IPv4 addre
 Release archives include `dev.dogsled.web.plist` for the macOS login service.
 It runs `dogsled web`, and launchd starts it again after it exits.
 
-Pi sends plans and questions to the existing portal inbox. Neither submission opens a browser tab.
-If Pi cannot reach `dogsled serve`, it reports the error instead of starting a separate portal.
+An agent asks its owner with `end_turn` kind `ask`. The ask goes to the existing portal inbox and does not open a browser tab.
 
-For a standalone interview or review, run `dogsled interview --file questions.json` or `dogsled review --file plan.md --pane PANE --session SESSION --cwd DIR`.
+For a standalone ask, run `dogsled ask --document plan.md` or `dogsled ask --questions questions.json`.
 The command prints a temporary URL to stderr. Open it manually in your existing tab.
-After the interaction, the command prints the result as JSON to stdout and closes its server.
+After the owner decides, the command prints the outcome as JSON to stdout and closes its server.
 
 ## Commands
 
@@ -347,10 +346,10 @@ New inbox work accepted during that same working turn cancels its mark. After th
 
 End each turn with the native `end_turn` tool: `end_turn({ kind, message })`. The message is the turn's final reply.
 The portal, `read`, and the inbox show that message as the reply, even when a check-in, a reminder, or more work follows it. That later content folds under "N follow-ups". Only a new `end_turn` call replaces the message.
-`kind` is `done`, `ask`, `blocked`, `waiting`, or `reply`. `ask` posts a question form to the owner. `blocked` records an external blocker. Neither completes the task.
-`ask` needs `questions`: the form the owner answers on the portal, with the schema of the `interview` form. The other kinds refuse `questions`. The form, its question and the ask signal are saved together, or none of them is saved.
-`ask` is refused when autonomous mode is on for the agent, or when the agent's terminal has no dogsled inbox reader. A lead can end with `ask`: the form is posted with no signal.
-When the owner answers or rejects the form, the answer comes to the agent's inbox. If the agent starts a new turn before the answer, Dogsled removes the form.
+`kind` is `done`, `ask`, `blocked`, `waiting`, or `reply`. `ask` shows the owner a plan, questions, or both. `blocked` records an external blocker. Neither completes the task.
+`ask` needs exactly one of `document` and `questions`. `document` is a Markdown plan file in the working directory. Each fenced `question` block in it holds one question. `questions` is a form with no plan. The other kinds refuse both. The ask and the ask signal are saved together, or none of them is saved.
+`ask` is refused when the agent's terminal has no dogsled inbox reader. In autonomous mode, Dogsled approves the plan or sends the recommended answers itself, and records each choice as a decision. A lead can end with `ask`: the ask is posted with no signal.
+The owner approves, requests changes, sends answers, rejects, or dismisses the ask. Each outcome except a dismissal comes to the agent's inbox. If the agent starts a new turn before the outcome, Dogsled withdraws the ask.
 The portal shows each end as a glyph: `ask` a yellow `?`, `blocked` a yellow `!`, `waiting` a green ring with team pips, and `done` an indigo check. `reply` keeps the blue unread dot.
 `waiting` is refused unless the caller owns open children or queued work. `reply` records no signal. A refused call returns an error and pins nothing.
 Dogsled also derives `waiting` from open items and pending or admitting child tickets.

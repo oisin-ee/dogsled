@@ -2,13 +2,14 @@ use std::collections::VecDeque;
 
 use dogsled_contract::{
     Endpoint,
+    asks::GeneralBody,
     asks::{AnswersBody, NotesBody, OutcomeBody, OutcomeKind, OutcomeRefusal},
+    documents::{Annotation, Attachment},
     endpoints::{
         AskPath, AskRefused, HostPath, PutAskAnswers, PutAskGeneral, PutAskNotes, SendAskOutcome,
         UploadHostAttachment,
     },
     questions::{ResponseItem, has_answer},
-    reviews::{Annotation, Attachment, GeneralBody},
 };
 use facet::Facet;
 use serde::Serialize;
@@ -19,7 +20,7 @@ use super::{
 };
 use crate::{
     api_request::{self, Body},
-    app::{inbox::form, review::editor},
+    app::ask::{form, notes as editor},
     messages,
     region::{RequestError, ViewError},
     request_failure::RequestFailure,
@@ -307,11 +308,7 @@ pub(super) fn upload(model: &mut Model, target: UploadTarget, mut files: VecDequ
     if !editor::valid_image(&bytes) {
         model.ask.submission = AskSubmission::Failed(
             RequestError::BadInput {
-                view: messages::error(
-                    "Could not upload this image",
-                    "Use a PNG, JPEG, GIF, or WebP of at most 10 MB.",
-                    None,
-                ),
+                view: messages::error("Could not upload this image", editor::IMAGE_REFUSED, None),
                 message: String::new(),
             }
             .into(),

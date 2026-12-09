@@ -1,11 +1,8 @@
 use dioxus::{html::HasFileData, prelude::*};
 use dioxus_icons::lucide::{Pencil, Trash};
-use dogsled_core::app::{
-    ask::Intent,
-    review::{Editor, Note},
-};
+use dogsled_core::app::ask::{Editor, Intent, Note};
 
-use super::media::Images;
+use super::media::{Images, use_image_files};
 use crate::{
     components::{
         button::{Button, ButtonVariant},
@@ -15,7 +12,6 @@ use crate::{
         textarea::Textarea,
     },
     home::Alert,
-    review::media::use_image_files,
 };
 
 #[component]

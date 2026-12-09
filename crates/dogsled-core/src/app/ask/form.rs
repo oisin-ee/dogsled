@@ -1,17 +1,126 @@
-//! One question form: its values, their defaults, the Submit check and the wire answers.
-//! The shell renders the form in `apps/web/src/inbox/form.rs`.
+//! The questions of an ask: the owner's values, the Other check, the wire answers, and the
+//! view of each question.
 
 use std::collections::BTreeMap;
 
 use dogsled_contract::questions::{
-    ChartMedia, Media, MediaPosition, Pending, Question, QuestionKind, ResponseItem,
+    ChartMedia, Media, MediaPosition, Question, QuestionKind, ResponseItem,
 };
+use facet::Facet;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{
-    ContentView, FieldInput, FieldView, ImageSource, MediaPlacement, MediaView, NoteView,
-    OptionView, Weight,
-};
+#[derive(Facet, Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FieldView {
+    pub id: String,
+    /// From 1, over every field.
+    pub number: u32,
+    pub question: String,
+    pub context: Option<String>,
+    pub weight: Weight,
+    pub content: Option<ContentView>,
+    pub media: Option<MediaView>,
+    pub media_placement: MediaPlacement,
+    pub input: FieldInput,
+}
+
+#[derive(Facet, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub enum Weight {
+    Normal,
+    Critical,
+    Minor,
+}
+
+#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContentView {
+    pub source: String,
+    /// Render it as Markdown, escaping raw HTML; otherwise show the source.
+    pub markdown: bool,
+}
+
+/// Above comes before the input; the others after it.
+#[derive(Facet, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub enum MediaPlacement {
+    Above,
+    Below,
+    Side,
+}
+
+#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub enum MediaView {
+    Image {
+        source: ImageSource,
+        alt: Option<String>,
+        caption: Option<String>,
+    },
+    Table {
+        headers: Vec<String>,
+        rows: Vec<Vec<String>>,
+        highlights: Vec<u32>,
+        caption: Option<String>,
+    },
+    /// The data, then the options, as source.
+    Chart {
+        source: String,
+        caption: Option<String>,
+    },
+    Mermaid {
+        source: String,
+        caption: Option<String>,
+    },
+    /// HTML for a sandboxed frame.
+    Html {
+        html: String,
+        caption: Option<String>,
+    },
+    Unsupported(String),
+}
+
+#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub enum ImageSource {
+    /// An attachment that the owning host serves; the shell fetches it as a display resource.
+    HostAttachment {
+        host: String,
+        name: String,
+    },
+    Remote(String),
+    /// Inline data: display only, never a navigation target.
+    Inline(String),
+}
+
+#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub enum FieldInput {
+    Single(Vec<OptionView>),
+    Multi(Vec<OptionView>),
+    Text(String),
+    Info,
+    Unsupported(String),
+}
+
+#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OptionView {
+    pub label: String,
+    pub recommended: bool,
+    pub selected: bool,
+    pub content: Option<ContentView>,
+    /// The note of a selected option.
+    pub note: Option<NoteView>,
+}
+
+#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteView {
+    /// "More context (optional)", or "Your answer" for Other.
+    pub label: String,
+    pub text: String,
+    pub required: bool,
+    /// A Submit found it blank.
+    pub missing: bool,
+}
 
 /// The label that every choice field offers, as a writable alternative.
 const OTHER: &str = "Other";
@@ -81,44 +190,6 @@ pub(in crate::app) fn restore(values: &mut Values, question: &Question, value: &
     values.insert(question.id.clone(), field);
 }
 
-/// A draft's form: its question and its producer's session. A form of another producer
-/// session starts again.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct FormKey {
-    pub(super) host: String,
-    pub(super) id: String,
-    pub(super) session: String,
-}
-
-impl FormKey {
-    pub(super) fn of(pending: &Pending) -> Self {
-        Self {
-            host: pending.host.clone(),
-            id: pending.id.clone(),
-            session: pending.session.clone(),
-        }
-    }
-}
-
-/// The owner's draft of one form: its values, its rejection reason, and whether a Submit
-/// was tried.
-#[derive(Debug, Clone)]
-pub(super) struct Draft {
-    pub(super) values: Values,
-    pub(super) reason: String,
-    pub(super) attempted: bool,
-}
-
-impl Draft {
-    pub(super) fn new(pending: &Pending) -> Self {
-        Self {
-            values: initial(&pending.questions.questions),
-            reason: String::new(),
-            attempted: false,
-        }
-    }
-}
-
 /// A field that takes an answer: single, multi or text.
 const fn takes_an_answer(kind: &QuestionKind) -> bool {
     matches!(
@@ -137,37 +208,6 @@ fn recommended(question: &Question) -> Vec<String> {
             .collect(),
         _ => Vec::new(),
     }
-}
-
-fn slight(question: &Question) -> bool {
-    question.conviction.as_ref().and_then(Value::as_str) == Some("slight")
-}
-
-/// The values a form starts with: the first recommendation of a single field and every one of
-/// a multi field, unless the conviction is slight. A slight recommendation still shows its
-/// badge.
-pub(super) fn initial(questions: &[Question]) -> Values {
-    questions
-        .iter()
-        .filter_map(|question| {
-            let value = match question.kind {
-                QuestionKind::Single | QuestionKind::Multi if slight(question) => return None,
-                QuestionKind::Single => FieldValue::Single(
-                    recommended(question)
-                        .first()
-                        .map(|label| Choice::plain(label)),
-                ),
-                QuestionKind::Multi => FieldValue::Multi(
-                    recommended(question)
-                        .iter()
-                        .map(|label| Choice::plain(label))
-                        .collect(),
-                ),
-                _ => return None,
-            };
-            Some((question.id.clone(), value))
-        })
-        .collect()
 }
 
 /// An option's label: the string, or the object's `label`, or the object's JSON text.
@@ -304,59 +344,6 @@ pub(in crate::app) fn responses(questions: &[Question], values: &Values) -> Vec<
         .collect()
 }
 
-/// The answer fields that hold a nonblank choice or text, over all answer fields. It counts
-/// fields, not options, and it gates nothing: empty fields may be sent.
-pub(super) fn answered(questions: &[Question], values: &Values) -> (u32, u32) {
-    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-    let fields = questions
-        .iter()
-        .filter(|question| takes_an_answer(&question.kind));
-    let answered = fields
-        .clone()
-        .filter(|question| match values.get(&question.id) {
-            Some(FieldValue::Text(text)) => !text.trim().is_empty(),
-            _ => selected(values, &question.id)
-                .iter()
-                .any(|choice| !choice.label.trim().is_empty()),
-        })
-        .count();
-    (count(answered), count(fields.count()))
-}
-
-/// The title: the supplied title, the first question, then "Question".
-pub(super) fn title(pending: &Pending) -> String {
-    pending
-        .questions
-        .title
-        .clone()
-        .or_else(|| {
-            pending
-                .questions
-                .questions
-                .first()
-                .map(|question| question.question.clone())
-        })
-        .unwrap_or_else(|| "Question".to_owned())
-}
-
-/// A short age without a space: seconds, minutes, hours or days.
-pub(super) fn age(ms: u64) -> String {
-    match ms / 1000 {
-        seconds @ 0..=59 => format!("{seconds}s"),
-        seconds @ 60..=3599 => format!("{}m", seconds / 60),
-        seconds @ 3600..=86399 => format!("{}h", seconds / 3600),
-        seconds => format!("{}d", seconds / 86400),
-    }
-}
-
-/// Every field in supplied order, numbered from 1.
-pub(super) fn fields(pending: &Pending, values: &Values, attempted: bool) -> Vec<FieldView> {
-    (1_u32..)
-        .zip(&pending.questions.questions)
-        .map(|(number, question)| field(&pending.host, number, question, values, attempted))
-        .collect()
-}
-
 pub(in crate::app) fn field(
     host: &str,
     number: u32,
@@ -455,18 +442,6 @@ fn content(content: &Value) -> ContentView {
 
 /// The attachment prefix of a producer's image: the owning host serves it.
 const ATTACHMENT_PREFIX: &str = "/api/attachments/";
-
-/// The names of the host attachments that a form's image media show, in field order.
-pub(super) fn attachments(pending: &Pending) -> impl Iterator<Item = &str> {
-    pending
-        .questions
-        .questions
-        .iter()
-        .filter_map(|question| match question.media.as_ref()? {
-            Media::Image { src, .. } => src.strip_prefix(ATTACHMENT_PREFIX),
-            _ => None,
-        })
-}
 
 fn media_view(host: &str, media: &Media) -> MediaView {
     match media {

@@ -1,4 +1,4 @@
-package ee.dogsled.android.review
+package ee.dogsled.android.ask
 
 import android.content.ClipboardManager
 import androidx.compose.material3.OutlinedButton

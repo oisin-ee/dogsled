@@ -46,8 +46,6 @@ extension NeedItem {
 extension NeedKind {
     var label: String {
         switch self {
-        case .question: "Questions"
-        case .review: "Plan review"
         case .ask: "Ask"
         case .blocked: "Blocked"
         case .prompt: "Prompt"

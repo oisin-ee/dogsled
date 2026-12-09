@@ -1,7 +1,7 @@
 use dogsled_contract::{
+    documents::DiffView,
     endpoints::{DiffQuery, GetHostAsk, GetHostAskDiff},
     questions::Media,
-    reviews::DiffView,
 };
 
 use super::{
@@ -10,7 +10,6 @@ use super::{
 };
 use crate::{
     api_request::{self, Body},
-    app::review::Tab,
     live::Freshness,
     messages,
     region::{Refresh, RequestError},
@@ -263,7 +262,7 @@ fn sync_diff(model: &mut Model) -> Cmd {
         model.ask.diff = DiffRead::default();
         return Cmd::done();
     };
-    if model.ask.tab != Tab::Changes || !readable(model, &target.key.host) {
+    if model.ask.tab != super::Tab::Changes || !readable(model, &target.key.host) {
         return Cmd::done();
     }
     let query = DiffQuery {

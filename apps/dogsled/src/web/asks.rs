@@ -4,10 +4,11 @@ use axum::Json;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use dogsled_contract::asks::{
-    AnswersBody, Ask, AskList, Block, DismissBody, NotesBody, OutcomeBody, OutcomeRefusal,
+    AnswersBody, Ask, AskList, Block, DismissBody, GeneralBody, NotesBody, OutcomeBody,
+    OutcomeRefusal,
 };
+use dogsled_contract::documents::DiffView;
 use dogsled_contract::inbox::HostGap;
-use dogsled_contract::reviews::{DiffView, GeneralBody};
 use serde_json::json;
 
 use super::producer::Interactive;
@@ -181,7 +182,7 @@ fn load(web: &Ledger, id: &str) -> Reply<Ask> {
 }
 
 fn diff(ask: &Ask, query: Option<&str>) -> std::result::Result<DiffView, Refusal> {
-    use super::reviews::{line_diff, number};
+    use super::attachments::{line_diff, number};
     let latest = ask.latest().map_or(0, |revision| revision.n);
     let from = number(query, "from")
         .map_err(Refusal::Invalid)?

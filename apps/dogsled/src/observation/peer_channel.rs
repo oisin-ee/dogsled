@@ -24,7 +24,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 const VERSION: u32 = 1;
-const CAPABILITIES: [&str; 5] = ["export", "read", "follow", "metrics", "history"];
+const CAPABILITIES: [&str; 6] = ["export", "read", "follow", "metrics", "history", "asks"];
 const IN_FLIGHT: usize = 16;
 const FOLLOW_QUEUE: usize = 4;
 const START_TIMEOUT: Duration = Duration::from_secs(5);
@@ -90,10 +90,7 @@ fn read_name(operation: &PeerOperation) -> Option<&'static str> {
         PeerOperation::Metrics(_) => "metrics",
         PeerOperation::History(_) => "history",
         PeerOperation::Interactive(operation) => match operation {
-            Interactive::Questions => "questions",
-            Interactive::Reviews => "reviews",
-            Interactive::Show { .. } => "question",
-            Interactive::Diff { .. } => "review diff",
+            Interactive::Ask(command) if command.is_read() => "asks",
             Interactive::Attachment { .. } => "attachment",
             _ => return None,
         },
@@ -688,7 +685,9 @@ impl Registry {
             .ok_or_else(|| Problem::new(Cause::Invalid, "peer operation is not a read"))?;
         // Older channels cannot decode read variants that they do not advertise.
         let capability = match &operation {
-            PeerOperation::Metrics(_) | PeerOperation::History(_) => name,
+            PeerOperation::Metrics(_)
+            | PeerOperation::History(_)
+            | PeerOperation::Interactive(Interactive::Ask(_)) => name,
             _ => "read",
         };
         let link = self.find(host, name, capability)?;

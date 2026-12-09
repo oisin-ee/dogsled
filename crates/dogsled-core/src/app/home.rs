@@ -130,7 +130,8 @@ impl ReceiptKey {
     }
 }
 
-/// A pending item named by a bookmark without a host.
+/// A pending item named by a bookmark without a host. A question or a plan review that the
+/// store migrated is an ask with the same ID.
 #[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
 pub enum LegacyLink {
@@ -312,10 +313,6 @@ pub struct NeedItem {
 #[derive(Facet, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
 pub enum NeedKind {
-    /// "Questions": opens the question's form.
-    Question,
-    /// "Plan review": opens the plan at the item's revision.
-    Review,
     /// "Blocked": opens the agent's work.
     Blocked,
     /// A pending terminal prompt.

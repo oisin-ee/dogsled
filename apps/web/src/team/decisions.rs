@@ -84,7 +84,7 @@ fn Record(index: usize, record: DecisionRow) -> Element {
                 if let Some(text) = field { div { dt { "{label}" } dd { "{text}" } } }
             } }
             if let Some(plan) = record.plan {
-                a { href: Route::RecordedReview { host: plan.host, id: plan.id }.to_string(), target: "_blank", rel: "noopener noreferrer", "Open plan review" }
+                a { href: Route::Ask { host: plan.host, id: plan.id, pane: String::new() }.to_string(), target: "_blank", rel: "noopener noreferrer", "Open plan" }
             }
         } }
     } }

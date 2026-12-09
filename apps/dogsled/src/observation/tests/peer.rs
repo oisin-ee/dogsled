@@ -1914,19 +1914,19 @@ fn held_channel_routes_reads_and_shared_follows_without_delaying_exports() {
                 .peer_read(&fixture.host.id, "", PeerOperation::Inbox)
                 .unwrap()
         });
-        let reviews = scope.spawn(|| {
+        let asks = scope.spawn(|| {
             client
                 .peer_read(
                     &fixture.host.id,
                     "",
-                    PeerOperation::Interactive(Interactive::Reviews),
+                    PeerOperation::Interactive(Interactive::Ask(crate::web::asks::Command::List)),
                 )
                 .unwrap()
         });
         assert!(inbox.join().unwrap().body.is_object());
-        let reviews = reviews.join().unwrap();
-        assert_eq!(reviews.status, 200);
-        assert!(reviews.body.is_object() || reviews.body.is_array());
+        let asks = asks.join().unwrap();
+        assert_eq!(asks.status, 200);
+        assert!(asks.body["asks"].is_array(), "{:?}", asks.body);
     });
     let refusal = client
         .peer_read(&fixture.host.id, "w1:p1", PeerOperation::Event)
@@ -2250,21 +2250,34 @@ fn held_export_pushes_question_without_restarting_the_peer() {
     );
     assert_eq!(initial, json!({"count": 0, "items": []}));
 
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let id = runtime
-        .block_on(
-            crate::web::store::Store::new(peer.ledger.clone()).create(
-                serde_json::from_value(json!({
-                    "pane": "worker-pane", "session": "session", "cwd": "/repo",
-                    "questions": {"questions": [{"id":"q", "type":"text", "question":"Which?"}]}
-                }))
-                .unwrap(),
-            ),
-        )
-        .unwrap();
+    let agent = crate::probe::Agent {
+        pane: "worker-pane".into(),
+        state: "working".into(),
+        cwd: Some("/repo".into()),
+        agent_session: Some("session".into()),
+        terminal_id: Some("term_worker".into()),
+        state_change_seq: Some(1),
+        ..crate::probe::Agent::default()
+    };
+    let form = serde_json::from_value(
+        json!({"questions": [{"id":"q", "type":"text", "question":"Which?"}]}),
+    )
+    .unwrap();
+    let working = (crate::done::Turn::of_agent(&agent), "session".into());
+    let entry = crate::asks::prepare(
+        &agent,
+        &working,
+        "term_worker".into(),
+        crate::asks::Input::Questions(form),
+        now,
+    )
+    .unwrap();
+    let id = crate::store::write(&peer.ledger, |tx| {
+        crate::asks::submit(tx, &peer.ledger, entry, false, &agent, now)
+    })
+    .unwrap()
+    .ask
+    .id;
     collect(&mut projector, &mut frame, now + 1);
     let changed = publisher.replace(frame.clone()).unwrap();
     let pushed = wait_for(|| session.take_export());
@@ -2275,7 +2288,7 @@ fn held_export_pushes_question_without_restarting_the_peer() {
     assert_eq!(inbox["count"], 1);
     assert_eq!(inbox["items"][0]["id"], id);
     assert_eq!(inbox["items"][0]["host"], origin.host.label);
-    assert_eq!(inbox["items"][0]["kind"], "question");
+    assert_eq!(inbox["items"][0]["kind"], "ask");
     assert!(origin.shell.calls.lock().unwrap().is_empty());
 
     collect(&mut projector, &mut frame, now + 5_000);
@@ -2304,7 +2317,7 @@ fn absent_and_oversized_owner_inboxes_are_distinct_gaps() {
     frame.local.insert(
         "owner_inbox".into(),
         json!({"status":"ready", "items":[{
-            "id": "one", "kind": "question", "pane": "worker", "title": "x".repeat(4096),
+            "id": "one", "kind": "ask", "pane": "worker", "title": "x".repeat(4096),
             "revision": 0, "created_ms": now
         }]}),
     );

@@ -21,7 +21,7 @@ extension AskPage {
     private var canAnnotate: Bool { ask.writable && data.path != nil && ask.editor == nil }
 
     private func askQuestion(_ field: FieldView, images: [String]?) -> some View {
-        QuestionField(field: field, editable: ask.writable, askTotal: data.total) { edit in
+        QuestionField(field: field, editable: ask.writable, total: data.total) { edit in
             switch edit {
             case let .text(value): send(.editText(field: field.id, text: value))
             case let .choose(label): send(.choose(field: field.id, label: label))
@@ -34,7 +34,7 @@ extension AskPage {
                 AskImages(paths: images, label: "Answer image", ask: ask, recover: core.recover, send: send,
                           remove: ask.writable ? { send(.removeAnswerImage(field: field.id, index: $0)) } : nil)
                 if ask.writable {
-                    ReviewImageImport { send(.uploadAnswerImages(field: field.id, files: [$0])) }
+                    ImageImport { send(.uploadAnswerImages(field: field.id, files: [$0])) }
                         .id(ask.control)
                 }
             }

@@ -1,5 +1,5 @@
 //! Safe Markdown shared by the question and plan screens.
-use dogsled_core::app::review::Note;
+use dogsled_core::app::ask::Note;
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd, html};
 use std::sync::LazyLock;
 use std::{collections::BTreeMap, ops::Range};

@@ -212,12 +212,6 @@ impl StatusDeclared for endpoints::AgentSwitchError {
         (status == 409).then_some(Self::AgentSwitchConflict(endpoints::AgentSwitchConflict {}))
     }
 }
-impl StatusDeclared for endpoints::QuestionClosed {
-    fn from_status(status: u16) -> Option<Self> {
-        Self::from_status(status)
-    }
-}
-
 impl StatusDeclared for endpoints::AskRefused {
     fn from_status(status: u16) -> Option<Self> {
         Self::from_status(status)

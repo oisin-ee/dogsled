@@ -412,9 +412,7 @@ fn run(cli: Cli, budget: budget::Budget) -> Result<ExitCode> {
             pairing::command(&shell, &ledger, &policy.web, &name, list, revoke.as_deref())?;
         }
         Command::Update { check } => update_command(&shell, &policy, &ledger, check, cli.json)?,
-        command @ (Command::Interview { .. }
-        | Command::Review { .. }
-        | Command::Ask { question: None, .. }) => {
+        command @ Command::Ask { question: None, .. } => {
             return web::oneshot::command(&shell, &ledger, command);
         }
         Command::Unit(command) => return unit_request::run(&fleet, command),
@@ -1610,8 +1608,7 @@ fn state(cmd: StateCommand, ledger: &ledger::Ledger) -> Result<()> {
         | StateCommand::Todo { .. }
         | StateCommand::Sidebar { .. }
         | StateCommand::Dock { .. }
-        | StateCommand::Question { .. }
-        | StateCommand::Review { .. }
+        | StateCommand::Ask { .. }
         | StateCommand::Attachment { .. }) => {
             print(
                 true,

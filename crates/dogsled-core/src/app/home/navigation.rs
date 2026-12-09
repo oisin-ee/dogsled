@@ -61,11 +61,8 @@ pub(super) fn legacy_link(model: &Model, link: &LegacyLink) -> LegacyResolution 
     let Some(inbox) = &publications.inbox else {
         return LegacyResolution::Wait;
     };
-    let (kind, id) = match link {
-        LegacyLink::Question(id) => (InboxKind::Question, id),
-        LegacyLink::Review(id) => (InboxKind::Review, id),
-        LegacyLink::Ask(id) => (InboxKind::Ask, id),
-    };
+    let (LegacyLink::Question(id) | LegacyLink::Review(id) | LegacyLink::Ask(id)) = link;
+    let kind = InboxKind::Ask;
     let mut matches = inbox
         .items
         .iter()
@@ -545,8 +542,6 @@ impl<'a> Context<'a> {
             pane: source.pane.clone(),
             kind: match source.kind {
                 InboxKind::Ask => NeedKind::Ask,
-                InboxKind::Question => NeedKind::Question,
-                InboxKind::Review => NeedKind::Review,
                 InboxKind::Blocked => NeedKind::Blocked,
                 InboxKind::Prompt => NeedKind::Prompt,
                 InboxKind::UnseenWorker => NeedKind::Idle,

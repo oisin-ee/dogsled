@@ -61,21 +61,19 @@ pub(crate) fn detail_tab(tab: LeadTab, wide: bool) -> LeadTab {
     }
 }
 
-fn visible(route: &Route, wide: bool, selected: Option<&AgentKey>, review_open: bool) -> Region {
+fn visible(route: &Route, wide: bool, selected: Option<&AgentKey>, ask_open: bool) -> Region {
     let (host, pane, tab) = match route {
         Route::Home { query } if query.route().is_none() => return Region::Home,
         Route::Start { id } => return id.parse().map_or(Region::Hidden, Region::Start),
         Route::LeadPanel { host, pane, tab } => (host, pane, *tab),
-        Route::Lead { host, pane } | Route::Question { host, pane, .. } => {
-            (host, pane, LeadTab::Chat)
-        }
+        Route::Lead { host, pane } => (host, pane, LeadTab::Chat),
         _ => return Region::Hidden,
     };
     let Some(target) = selected.filter(|k| &k.host == host && &k.pane == pane && !pane.is_empty())
     else {
         return Region::Hidden;
     };
-    if review_open {
+    if ask_open {
         return Region::Hidden;
     }
     let panel = match detail_tab(tab, wide) {
@@ -95,23 +93,12 @@ fn visible(route: &Route, wide: bool, selected: Option<&AgentKey>, review_open: 
 pub(crate) fn use_visibility(route: Route, wide: bool) {
     let screen = use_screen();
     let region = use_memo(use_reactive!(|route, wide| {
-        // A pane-less link has no visible agent until its own document resolves.
-        let mut route = route;
-        if let Route::Question { host, pane, id } = &mut route
-            && pane.is_empty()
-            && let Some(resolved) =
-                crate::inbox::question_pane(screen.inbox.detail.read().as_ref(), host, Some(id))
-        {
-            *pane = resolved;
-        }
         let selected = screen.inbox.selection.read();
-        let review_open = !matches!(route, Route::Question { .. })
-            && selected.as_ref().is_some_and(|k| {
-                screen.review.detail.read().as_ref().is_some_and(|r| {
-                    !r.recorded && r.control.key.host == k.host && r.pane.as_ref() == Some(&k.pane)
-                })
-            });
-        visible(&route, wide, selected.as_ref(), review_open)
+        // An open ask replaces the whole thread, with its panels.
+        let ask_open = selected
+            .as_ref()
+            .is_some_and(|k| crate::ask::replacing_thread(screen, k).is_some());
+        visible(&route, wide, selected.as_ref(), ask_open)
     }));
     use_effect(move || screen.send(Event::Team(team::Event::Observe { region: region() })));
 }

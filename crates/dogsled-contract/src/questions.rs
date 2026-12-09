@@ -1,5 +1,5 @@
-//! Wire types for the portal's questions: the form an agent asks, the pending
-//! question in the store, and the answers the owner sends back.
+//! Wire types for the questions of an ask: the form an agent asks, and the answers the
+//! owner sends back.
 //!
 //! The form keeps the shape of pi-interview 0.13.0, so the model asks the way
 //! it always did. Fields the schema does not name are kept as they came, so a
@@ -517,28 +517,6 @@ pub struct QuestionSet {
     pub extra: Map<String, Value>,
 }
 
-/// A question that waits for an answer.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Pending {
-    #[serde(default = "crate::inbox::local_host")]
-    pub host: String,
-    pub id: String,
-    pub pane: String,
-    pub session: String,
-    pub cwd: String,
-    pub created_ms: u64,
-    pub questions: QuestionSet,
-}
-
-/// The answers of one question, as the portal keeps them. The answers are the
-/// responses of the form, so their shape belongs to the form and not to the
-/// portal.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Answer {
-    pub id: String,
-    pub answers: Value,
-}
-
 /// One answer of one question, as the portal sends and returns it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ResponseItem {
@@ -546,44 +524,6 @@ pub struct ResponseItem {
     pub value: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachments: Option<Vec<String>>,
-}
-
-/// A terminal interview outcome. Rejections carry no draft responses.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Responses {
-    pub id: String,
-    pub responses: Vec<ResponseItem>,
-    /// A rejected interview is a terminal outcome, not an empty answer.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rejection: Option<Rejection>,
-    /// What the agent reads: `outcome_text` of the form and this outcome.
-    #[serde(default)]
-    pub text: String,
-}
-
-/// What the agent reads when its owner answers or rejects `form`: the answered questions
-/// in the order the form asks them, with their structured data, or the reason of the
-/// rejection.
-#[must_use]
-pub fn outcome_text(
-    form: &QuestionSet,
-    responses: &[ResponseItem],
-    rejection: Option<&Rejection>,
-) -> String {
-    if let Some(rejection) = rejection {
-        let reason = if rejection.reason.is_empty() {
-            "No reason given."
-        } else {
-            rejection.reason.as_str()
-        };
-        return format!(
-            "User rejected the interview. Do not treat this as approval.\n\nReason: {reason}"
-        );
-    }
-    format!(
-        "User completed the interview form.\n\nAnswered responses:\n{}",
-        answered_summary(&form.questions, responses)
-    )
 }
 
 /// The answered questions of `questions`, in their order, as the agent reads them: one line
@@ -655,68 +595,6 @@ fn has_value(value: &Value) -> bool {
 #[must_use]
 pub fn has_answer(response: &ResponseItem) -> bool {
     has_value(&response.value) || response.attachments.as_ref().is_some_and(|f| !f.is_empty())
-}
-
-/// The owner's reason for declining an interview. A reason is optional.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Rejection {
-    #[serde(default)]
-    pub reason: String,
-}
-
-/// The body of the request that asks a question.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct AskBody {
-    pub questions: QuestionSet,
-    #[serde(default)]
-    pub pane: String,
-    #[serde(default)]
-    pub session: String,
-    #[serde(default)]
-    pub cwd: String,
-}
-
-/// The body of the request that answers a question.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct AnswerBody {
-    pub responses: Vec<ResponseItem>,
-}
-
-/// The reply of a saved answer: `{"id": id, "answered": true}`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Answered {
-    pub id: String,
-    pub answered: bool,
-}
-
-/// The reply of a saved rejection: `{"id": id, "rejected": true}`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Rejected {
-    pub id: String,
-    pub rejected: bool,
-}
-
-/// The reply of a dismissed question: `{"id": id, "dismissed": true}`. The owner closed the
-/// question without an answer, and the agent gets no reply. A waiting long poll answers with
-/// the same body.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Dismissed {
-    pub id: String,
-    pub dismissed: bool,
-}
-
-/// The id of a question the portal made.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PendingId {
-    pub id: String,
-}
-
-/// The pending questions, oldest first.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PendingList {
-    pub pending: Vec<Pending>,
-    #[serde(default)]
-    pub gaps: Vec<crate::inbox::HostGap>,
 }
 
 #[cfg(test)]
@@ -845,23 +723,23 @@ mod tests {
 
     #[test]
     fn the_answers_keep_their_own_shape() {
-        let body: AnswerBody = serde_json::from_str(
-            r#"{"responses":[{"id":"q1","value":"B"},{"id":"q2","value":["a","b"],"attachments":["/tmp/a.png"]}]}"#,
+        let responses: Vec<ResponseItem> = serde_json::from_str(
+            r#"[{"id":"q1","value":"B"},{"id":"q2","value":["a","b"],"attachments":["/tmp/a.png"]}]"#,
         )
         .expect("the answers");
-        assert_eq!(body.responses.len(), 2);
-        assert_eq!(body.responses[0].value, serde_json::json!("B"));
+        assert_eq!(responses.len(), 2);
+        assert_eq!(responses[0].value, serde_json::json!("B"));
         assert_eq!(
-            body.responses[1].attachments.as_deref(),
+            responses[1].attachments.as_deref(),
             Some(["/tmp/a.png".to_owned()].as_slice())
         );
-        let back = serde_json::to_string(&body).expect("the answers again");
-        let again: AnswerBody = serde_json::from_str(&back).expect("the answers again");
-        assert_eq!(body, again);
+        let back = serde_json::to_string(&responses).expect("the answers again");
+        let again: Vec<ResponseItem> = serde_json::from_str(&back).expect("the answers again");
+        assert_eq!(responses, again);
     }
 
     #[test]
-    fn the_outcome_text_names_custom_answers_in_form_order() {
+    fn the_answered_summary_names_custom_answers_in_form_order() {
         let form: QuestionSet = serde_json::from_value(serde_json::json!({"questions": [
             {"id": "single", "type": "single", "question": "Which UI?", "options": ["React", "Leptos"]},
             {"id": "multi", "type": "multi", "question": "Which tools?", "options": ["Rust", "React"]},
@@ -876,18 +754,11 @@ mod tests {
             {"id": "empty", "value": " "}
         ]))
         .expect("the answers");
-        let text = outcome_text(&form, &responses, None);
+        let text = answered_summary(&form.questions, &responses);
         assert!(text.starts_with(
-            "User completed the interview form.\n\nAnswered responses:\n- Which UI?: Other (Dioxus) [attachments: /a.png]\n- Which tools?: Rust, Other (Dioxus\nKeep the UI in Rust.)\n- Which language?: Rust (Use it for the UI too.)\n\nStructured response data:\n\n```json\n"
+            "- Which UI?: Other (Dioxus) [attachments: /a.png]\n- Which tools?: Rust, Other (Dioxus\nKeep the UI in Rust.)\n- Which language?: Rust (Use it for the UI too.)\n\nStructured response data:\n\n```json\n"
         ), "{text}");
         assert!(!text.contains("Anything else?") && !text.contains("[object Object]"));
-        assert!(outcome_text(&form, &[], None).ends_with("Answered responses:\n(none)"));
-        let rejected = Rejection {
-            reason: String::new(),
-        };
-        assert_eq!(
-            outcome_text(&form, &responses, Some(&rejected)),
-            "User rejected the interview. Do not treat this as approval.\n\nReason: No reason given."
-        );
+        assert_eq!(answered_summary(&form.questions, &[]), "(none)");
     }
 }

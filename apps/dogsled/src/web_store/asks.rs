@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS inbox_ask_refs (
 
 const OPEN: &str = "outcome IS NULL AND withdrawn_ms IS NULL AND dismissed_ms IS NULL";
 
-#[derive(Debug)]
+#[derive(Debug, serde::Deserialize)]
 pub(crate) struct Entry {
     pub ask: Ask,
     pub terminal: String,
@@ -233,4 +233,77 @@ pub(crate) fn withdraw_earlier(
         agent.state_since_ms.map(rows::integer).transpose()?,
     ])?;
     Ok(())
+}
+
+/// Open asks for tests, saved as `end_turn` saves them.
+#[cfg(test)]
+pub(crate) mod fixture {
+    use dogsled_contract::asks::{Ask, AskRevision};
+    use serde_json::json;
+
+    use super::Entry;
+    use crate::error::{Error, Result};
+    use crate::ledger::Ledger;
+
+    /// The terminal whose inbox gets the outcome.
+    pub(crate) const TERMINAL: &str = "term_a";
+
+    /// An open ask `id` from `pane`: a plan when `path` is given, else one question.
+    /// The question recommends "A" when `recommended` is set.
+    pub(crate) fn open(
+        ledger: &Ledger,
+        id: &str,
+        pane: &str,
+        path: Option<&str>,
+        recommended: bool,
+    ) -> Result<Entry> {
+        let mut question = json!({"id": "q", "type": "single", "question": "Which?",
+            "options": ["A", "B"]});
+        if recommended {
+            question["recommended"] = json!("A");
+        }
+        let invalid = |error: dogsled_contract::asks::AskError| Error::Invalid(error.to_string());
+        let (content, blocks) = if path.is_some() {
+            let content = "# Plan\nShip it.\n".to_owned();
+            let blocks = dogsled_contract::asks::document_blocks(&content).map_err(invalid)?;
+            (content, blocks)
+        } else {
+            let form = serde_json::from_value(json!({"questions": [question]}))?;
+            (
+                String::new(),
+                dogsled_contract::asks::form_blocks(&form).map_err(invalid)?,
+            )
+        };
+        let entry = Entry {
+            ask: Ask {
+                id: id.into(),
+                pane: pane.into(),
+                session: "session".into(),
+                cwd: "/repo".into(),
+                path: path.map(Into::into),
+                title: id.into(),
+                description: None,
+                revisions: vec![AskRevision {
+                    n: 1,
+                    content,
+                    blocks,
+                    submitted_ms: 1,
+                }],
+                notes: Vec::new(),
+                answers: Vec::new(),
+                general: String::new(),
+                outcome: None,
+                withdrawn_ms: None,
+                dismissed_ms: None,
+            },
+            terminal: TERMINAL.into(),
+            turn: crate::done::Turn {
+                state_change_seq: Some(1),
+                state_since_ms: None,
+            },
+            source: id.into(),
+        };
+        crate::store::write(ledger, |tx| super::append(tx, &entry))?;
+        Ok(entry)
+    }
 }

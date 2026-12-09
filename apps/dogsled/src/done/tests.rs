@@ -451,7 +451,7 @@ fn end_turn_routes_each_kind_and_a_refusal_records_nothing() {
     .unwrap();
 }
 
-/// A form of the interview shape, with one question.
+/// A question form with one question.
 fn form() -> dogsled_contract::questions::QuestionSet {
     serde_json::from_value(json!({
         "title": "Format",

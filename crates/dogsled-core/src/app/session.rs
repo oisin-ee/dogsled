@@ -83,7 +83,6 @@ fn clear(model: &mut Model) -> Command<Effect, Event> {
     home::clear(&mut model.home);
     inbox::clear(&mut model.inbox);
     super::ask::clear(&mut model.ask);
-    super::review::clear(&mut model.review);
     model.drafts.clear();
     model.thread.clear();
     super::team::clear(model);

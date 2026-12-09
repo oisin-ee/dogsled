@@ -13,8 +13,8 @@ use std::fmt::{self, Write as _};
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
 
+use crate::documents::{Annotation, plan_title};
 use crate::questions::{self, Question, QuestionKind, QuestionSet, ResponseItem};
-use crate::reviews::{Annotation, plan_title};
 
 /// The info string of a fenced block that holds one open question.
 pub const QUESTION_FENCE: &str = "question";
@@ -629,6 +629,12 @@ pub struct AskList {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotesBody {
     pub notes: Vec<Annotation>,
+}
+
+/// Body of `PUT /api/hosts/{host}/asks/{id}/general`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeneralBody {
+    pub general: String,
 }
 
 /// Body of `PUT /api/hosts/{host}/asks/{id}/answers`: every draft answer.

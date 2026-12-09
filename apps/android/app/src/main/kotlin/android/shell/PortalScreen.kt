@@ -49,8 +49,6 @@ internal fun PortalScreen(
         demand =
             when (need.kind) {
                 NeedKind.ASK -> InboxDemand.Ask(need.host, need.id, need.pane)
-                NeedKind.QUESTION -> InboxDemand.Question(need.host, need.id, need.pane)
-                NeedKind.REVIEW -> InboxDemand.Review(need.host, need.id, need.pane)
                 NeedKind.PROMPT -> InboxDemand.Lead(agent)
                 NeedKind.BLOCKED, NeedKind.IDLE -> InboxDemand.None
             }
@@ -65,8 +63,6 @@ internal fun PortalScreen(
     val title =
         when {
             demand is InboxDemand.Ask -> R.string.ask
-            demand is InboxDemand.Review -> R.string.plan_review
-            demand is InboxDemand.Question -> R.string.question
             demand is InboxDemand.Lead -> R.string.prompt
             target != null -> R.string.message_agent
             hosts -> R.string.host_load

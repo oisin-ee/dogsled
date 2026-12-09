@@ -1,4 +1,4 @@
-package ee.dogsled.android.review
+package ee.dogsled.android.ask
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
@@ -21,17 +21,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import app.Change
 import app.Diff
 import app.Event
-import app.ReviewIntent
 import ee.dogsled.android.R
 import ee.dogsled.android.RegionFailure
 import ee.dogsled.android.designsystem.components.LoadingContent
-
-@Composable
-internal fun PlanText(
-    source: String,
-    annotate: Boolean,
-    act: (ReviewIntent) -> Unit,
-) = SelectablePlanText(source, annotate) { quote, start, end -> act(ReviewIntent.Begin(quote, start, end)) }
 
 @Composable
 internal fun SelectablePlanText(

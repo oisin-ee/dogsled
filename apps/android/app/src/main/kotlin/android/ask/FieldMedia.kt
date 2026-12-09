@@ -1,4 +1,4 @@
-package ee.dogsled.android.inbox
+package ee.dogsled.android.ask
 
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -6,7 +6,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
@@ -14,33 +13,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
-import app.AttachmentKey
 import app.AttachmentState
-import app.AttachmentView
 import app.Event
 import app.ImageSource
-import app.InboxEvent
 import app.MediaView
-import app.QuestionKey
 import ee.dogsled.android.R
 import ee.dogsled.android.RequestErrorNotice
 import ee.dogsled.android.designsystem.components.LoadingContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
-@Composable
-internal fun FieldMedia(
-    media: MediaView,
-    question: QuestionKey,
-    attachments: List<AttachmentView>,
-    dispatch: (Event) -> Unit,
-) = FieldMedia(media) { image, alt ->
-    val key = AttachmentKey(question, image.name)
-    if (image.host == question.host) {
-        LaunchedEffect(key) { dispatch(Event.Inbox(InboxEvent.ShowAttachment(key))) }
-        AttachmentPreview(attachments.find { it.key == key }?.state, alt, dispatch)
-    }
-}
 
 @Composable
 internal fun FieldMedia(

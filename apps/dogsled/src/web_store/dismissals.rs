@@ -31,7 +31,7 @@ fn kind(kind: InboxKind) -> Option<&'static str> {
     match kind {
         InboxKind::Blocked => Some("blocked"),
         InboxKind::UnseenWorker => Some("unseen_worker"),
-        InboxKind::Ask | InboxKind::Prompt | InboxKind::Question | InboxKind::Review => None,
+        InboxKind::Ask | InboxKind::Prompt => None,
     }
 }
 

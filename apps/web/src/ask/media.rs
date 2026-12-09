@@ -1,22 +1,26 @@
-use dioxus::prelude::*;
-use dogsled_core::app::ask::Intent;
+//! The images and media of an ask. Local files become bounded byte payloads; only the
+//! core contacts the ask's host.
+use dioxus::{html::FileData, prelude::*};
+use dogsled_core::app::ask::{IMAGE_LIMIT, IMAGE_REFUSED, ImageSource, Intent, MediaView};
 
 use crate::{
+    attachment::AttachmentImage,
     components::{
+        aspect_ratio::AspectRatio,
         button::{Button, ButtonVariant},
         input::Input,
+        item::{Item, ItemContent, ItemDescription, ItemTitle, ItemVariant},
         label::Label,
+        scroll_area::ScrollArea,
     },
-    home::{Alert, use_screen},
-    inbox::media::AttachmentImage,
-    review::media::use_image_files,
+    home::{Alert, Status, use_screen},
 };
 
 #[derive(Clone, Copy)]
 pub(super) struct AskMedia(pub Callback<Intent>);
 
 #[component]
-pub(crate) fn AskImage(name: String, alt: String) -> Element {
+fn AskImage(name: String, alt: String) -> Element {
     let send = use_context::<AskMedia>().0;
     let screen = use_screen();
     let state = screen.inbox.ask.read().as_ref().and_then(|view| {
@@ -74,5 +78,147 @@ pub(super) fn AnswerImages(field: String, paths: Vec<String>, editable: bool) ->
             }
         }
         if let Some(message) = error() { Alert { "{message}" } }
+    }
+}
+
+/// Snapshot the upload action before reading browser files.
+pub(super) fn use_image_files(
+    send: impl Fn(Vec<Vec<u8>>) + Clone + 'static,
+) -> (Callback<Vec<FileData>>, Signal<Option<String>>) {
+    let mut error = use_signal(|| None);
+    let upload = use_callback(move |files: Vec<FileData>| {
+        if files.is_empty() {
+            return;
+        }
+        error.set(None);
+        let send = send.clone();
+        spawn(async move {
+            let mut batch = Vec::new();
+            for file in files {
+                if usize::try_from(file.size()).map_or(true, |size| size > IMAGE_LIMIT) {
+                    error.set(Some(IMAGE_REFUSED.to_owned()));
+                    break;
+                }
+                match file.read_bytes().await {
+                    Ok(bytes) => batch.push(bytes.to_vec()),
+                    Err(_) => {
+                        error.set(Some("Could not read the selected image.".into()));
+                        break;
+                    }
+                }
+            }
+            if !batch.is_empty() {
+                send(batch);
+            }
+        });
+    });
+    (upload, error)
+}
+
+/// The media of a question: the image, table, chart, diagram or HTML that it shows.
+#[component]
+pub(super) fn MediaBlock(media: MediaView) -> Element {
+    let caption = |caption: Option<String>| {
+        rsx! { if let Some(caption) = caption { ItemDescription { "{caption}" } } }
+    };
+    match media {
+        MediaView::Image {
+            source,
+            alt,
+            caption: text,
+        } => {
+            let alt = alt.unwrap_or_default();
+            let image = match source {
+                // The ask's host serves the image; the core reads it.
+                ImageSource::HostAttachment { name, .. } => {
+                    return rsx! { AskImage { name, alt } {caption(text)} };
+                }
+                // A remote image carries no credential.
+                ImageSource::Remote(src) => rsx! {
+                    a { class: "question-image-link", href: "{src}", target: "_blank", rel: "noopener noreferrer",
+                        title: "Open full-size image in a new tab",
+                        img { class: "question-image", src: "{src}", alt: "{alt}" }
+                    }
+                },
+                // Inline data is safe in an img, not as a navigation target.
+                ImageSource::Inline(src) => rsx! {
+                    img { class: "question-image", src: "{src}", alt: "{alt}" }
+                },
+            };
+            rsx! {
+                Item { variant: ItemVariant::Outline,
+                    ItemContent { {image} {caption(text)} }
+                }
+            }
+        }
+        MediaView::Table {
+            headers,
+            rows,
+            highlights,
+            caption: text,
+        } => rsx! {
+            Item { variant: ItemVariant::Outline,
+                ItemContent {
+                    ScrollArea {
+                        table {
+                            if !headers.is_empty() {
+                                thead { tr { for header in headers.iter() { th { scope: "col", "{header}" } } } }
+                            }
+                            tbody {
+                                for (index, row) in rows.iter().enumerate() {
+                                    tr {
+                                        for cell in row.iter() {
+                                            td {
+                                                if u32::try_from(index).is_ok_and(|index| highlights.contains(&index)) {
+                                                    mark { "{cell}" }
+                                                } else { "{cell}" }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    {caption(text)}
+                }
+            }
+        },
+        MediaView::Chart {
+            source,
+            caption: text,
+        } => rsx! {
+            Item { variant: ItemVariant::Outline,
+                ItemContent {
+                    ItemTitle { "Chart" }
+                    ScrollArea { pre { "{source}" } }
+                    {caption(text)}
+                }
+            }
+        },
+        MediaView::Mermaid {
+            source,
+            caption: text,
+        } => rsx! {
+            Item { variant: ItemVariant::Outline,
+                ItemContent {
+                    ItemTitle { "Diagram" }
+                    ScrollArea { pre { "{source}" } }
+                    {caption(text)}
+                }
+            }
+        },
+        // An empty sandbox: no script, no form, no same-origin access.
+        MediaView::Html {
+            html,
+            caption: text,
+        } => rsx! {
+            Item { variant: ItemVariant::Outline,
+                ItemContent {
+                    AspectRatio { ratio: 16.0 / 9.0, iframe { srcdoc: "{html}", "sandbox": "", title: "HTML content" } }
+                    {caption(text)}
+                }
+            }
+        },
+        MediaView::Unsupported(text) => rsx! { Status { "{text}" } },
     }
 }

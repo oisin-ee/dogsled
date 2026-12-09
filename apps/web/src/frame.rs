@@ -1,8 +1,8 @@
 //! The frame of the web shell: the bar, the list, the main region and the lead's
 //! panels. `assets/frame.css` adds the phone layout and the sheets.
 //!
-//! The bar, the list and Home draw the core's `HomeView` (`crate::home`). A lead's
-//! pending question, plan review or terminal prompt takes Chat's place
+//! The bar, the list and Home draw the core's `HomeView` (`crate::home`). A lead's open
+//! ask takes the thread's place (`crate::ask`), and its terminal prompt takes Chat's place
 //! (`crate::inbox`). The visible detail tab draws its projection from `crate::team`.
 use std::{cell::RefCell, rc::Rc};
 
@@ -24,7 +24,7 @@ use crate::home::{
     FleetTally, LiveNotice, Version, hosts::HostMeters, leads::Leads, leftovers::Leftovers,
     needs::NeedsYou, use_screen,
 };
-use crate::inbox::{self, Aside, show_conversation};
+use crate::inbox::{self, show_conversation};
 use crate::lead::switches::Autonomy;
 use crate::menus::{BarControls, HostsSheet, ThreadMenu, ThreadMenuButton, use_overlays_provider};
 use crate::routes::{LeadTab, Route};
@@ -84,13 +84,7 @@ fn shown(route: &Route) -> (&'static str, LeadTab, Option<(String, String)>) {
         Route::Start { .. } => ("start", LeadTab::Chat, None),
         Route::Lead { host, pane } => ("lead", LeadTab::Chat, Some((host.clone(), pane.clone()))),
         Route::LeadPanel { host, pane, tab } => ("lead", *tab, Some((host.clone(), pane.clone()))),
-        Route::Question { host, pane, .. } => (
-            "question",
-            LeadTab::Chat,
-            Some((host.clone(), pane.clone())),
-        ),
         Route::Ask { .. } => ("ask", LeadTab::Chat, None),
-        Route::Review { .. } | Route::RecordedReview { .. } => ("review", LeadTab::Chat, None),
         Route::Metrics {} => ("metrics", LeadTab::Chat, None),
         Route::NotFound { .. } => ("missing", LeadTab::Chat, None),
     }
@@ -282,7 +276,7 @@ pub fn HomeView(#[props(default)] focus: bool) -> Element {
 /// The lead header: the heading, the narrow tab row, and the lead's actions. A phone
 /// shows Back and ··· instead of the actions; ··· opens the thread menu.
 #[component]
-fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<Aside>) -> Element {
+fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<AgentKey>) -> Element {
     let navigator = use_navigator();
     let screen = use_screen();
     let target = AgentKey {
@@ -356,7 +350,7 @@ fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<Aside>) -> E
                     Button { class: "icon-button", variant: ButtonVariant::Ghost, r#type: "button",
                         aria_label: "Show conversation", title: "Show conversation",
                         onclick: move |_| {
-                            show_conversation(screen, navigator, &aside.target, aside.linked.as_deref(), false);
+                            show_conversation(screen, navigator, &aside, false);
                         },
                         X { size: 16, "aria-hidden": "true" }
                     }
@@ -391,12 +385,12 @@ fn tab_name(tab: LeadTab, h: Option<&Header>) -> String {
     count.map_or_else(|| tab.label().into(), |n| format!("{} {n}", tab.label()))
 }
 
-/// Chat, or its pending form or prompt with its pinned answer bar or reply dock.
+/// Chat, or its pending prompt with its reply dock.
 #[component]
-fn ChatSlot(target: AgentKey, pending: bool, question: Option<String>) -> Element {
+fn ChatSlot(target: AgentKey, pending: bool) -> Element {
     rsx! {
         if pending {
-            div { class: "lead-chat", "data-question": question, inbox::Detail { target, linked: question.clone() } }
+            div { class: "lead-chat", inbox::Detail { target } }
         } else {
             crate::thread::timeline::Chat { key: "{target.host}:{target.pane}", target }
         }
@@ -405,61 +399,26 @@ fn ChatSlot(target: AgentKey, pending: bool, question: Option<String>) -> Elemen
 
 /// A lead's thread. A wide window shows Chat in the centre and Now with the other
 /// tabs in a 400 px column; a narrower one puts all six tabs in the header. A pending
-/// question or prompt takes Chat's place. A review replaces the entire thread.
+/// prompt takes Chat's place. An open ask replaces the entire thread.
 #[component]
-pub fn LeadView(
-    host: String,
-    pane: String,
-    #[props(default)] tab: LeadTab,
-    question: Option<String>,
-) -> Element {
+pub fn LeadView(host: String, pane: String, #[props(default)] tab: LeadTab) -> Element {
     let width = use_context::<ConsoleWidth>().0;
     let wide = width() >= WIDE;
     let navigator = use_navigator();
     let screen = use_screen();
-    let detail = screen.inbox.detail.read();
-    let view = Option::as_ref(&*detail);
-    // A question link without a pane names its lead once the form is known.
-    let pane = if pane.is_empty() {
-        inbox::question_pane(view, &host, question.as_deref()).unwrap_or_default()
-    } else {
-        pane
-    };
     let target = AgentKey {
         host: host.clone(),
         pane: pane.clone(),
     };
-    if question.is_none()
-        && let Some(id) = screen
-            .inbox
-            .ask
-            .read()
-            .as_ref()
-            .filter(|ask| ask.control.key.host == host && ask.pane.as_ref() == Some(&pane))
-            .map(|ask| ask.control.key.id.clone())
-    {
+    if let Some(id) = crate::ask::replacing_thread(screen, &target) {
         return rsx! { crate::ask::AskScreen { host, pane, id } };
     }
-    if question.is_none()
-        && let Some(id) = screen
-            .review
-            .detail
-            .read()
-            .as_ref()
-            .filter(|r| !r.recorded && r.control.key.host == host && r.pane.as_ref() == Some(&pane))
-            .map(|r| r.control.key.id.clone())
-    {
-        return rsx! { crate::review::ReviewScreen { host, pane, id, recorded: false } };
-    }
-    let pending = inbox::takes_chat(view, &target, question.is_some());
-    let can_set_aside = view
-        .and_then(|v| inbox::shown(v, &target, question.as_deref()))
-        .is_some();
+    let detail = screen.inbox.detail.read();
+    let view = Option::as_ref(&*detail);
+    let pending = inbox::takes_chat(view, &target);
+    let can_set_aside = view.and_then(|v| inbox::shown(v, &target)).is_some();
     drop(detail);
-    let aside = (pending && can_set_aside && !pane.is_empty()).then(|| Aside {
-        target: target.clone(),
-        linked: question.clone(),
-    });
+    let aside = (pending && can_set_aside && !pane.is_empty()).then(|| target.clone());
     let detail = crate::team::detail_tab(tab, wide);
     let status_only = screen
         .team
@@ -475,12 +434,12 @@ pub fn LeadView(
     rsx! {
         section { class: "lead-panel", aria_label: "Lead conversation",
             LeadHeader { host: host.clone(), pane: pane.clone(), tabs: !wide, aside }
-            div { class: "lead-notices", crate::review::ListFailure { host: host.clone() }
+            div { class: "lead-notices",
                 if let Some(error) = header.as_ref().and_then(|h| h.feedback.clone()) { crate::thread::Failure { error } }
             }
             if wide {
                 if let Some(text) = &status_only { div { class: "lead-chat", crate::home::Status { "{text}" } } }
-                else { ChatSlot { target: target.clone(), pending, question: question.clone() } }
+                else { ChatSlot { target: target.clone(), pending } }
                 aside { class: "console-todos",
                     section { class: "now-panel", aria_label: "Now",
                         h2 { class: "detail-heading", "Now" }
@@ -512,7 +471,7 @@ pub fn LeadView(
                 TabContent { class: "chat-tab", value: "chat", index: 0usize,
                     if tab == LeadTab::Chat {
                         if let Some(text) = &status_only { crate::home::Status { "{text}" } }
-                        else { ChatSlot { target: target.clone(), pending, question } }
+                        else { ChatSlot { target: target.clone(), pending } }
                     }
                 }
                 TabContent { class: "todos-tab", value: "todos", index: 1usize,

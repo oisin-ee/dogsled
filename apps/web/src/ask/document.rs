@@ -1,22 +1,53 @@
+//! The ask's document: its prose, its questions, the margin and the revision diff.
+//! Browser selections supply only the line range of a note, never a URL or a revision.
 use dioxus::prelude::*;
-use dogsled_core::app::{
-    ask::{AskBlock, AskData, Intent},
-    inbox::FieldView,
-    review::{Change, Diff, Note, Tab},
-};
+use dogsled_core::app::ask::{AskBlock, AskData, Change, Diff, FieldView, Intent, Note, Tab};
 use web_sys::wasm_bindgen::{JsCast, closure::Closure};
 
-use super::{Retry, media::AnswerImages, notes::Notes};
+use super::{
+    Retry,
+    form::{FieldEdit, QuestionField},
+    media::AnswerImages,
+    notes::Notes,
+};
 use crate::{
     components::button::{Button, ButtonVariant},
     home::{Alert, Status, error_view},
-    inbox::{
-        form::{FieldEdit, QuestionField},
-        media::MediaSource,
-    },
-    review::document::selection,
     sled::SledRun,
 };
+
+/// The lines of the selected passage.
+#[derive(Clone, PartialEq)]
+struct Passage {
+    start_line: u32,
+    end_line: u32,
+}
+
+fn block(node: web_sys::Node, selector: &str) -> Option<web_sys::Element> {
+    node.dyn_ref::<web_sys::Element>()
+        .cloned()
+        .or_else(|| node.parent_element())?
+        .closest(selector)
+        .ok()?
+}
+
+/// The one non-empty selection inside the blocks that `selector` names.
+fn selection(selector: &str) -> Option<Passage> {
+    let selected = web_sys::window()?.get_selection().ok()??;
+    if selected.is_collapsed() || selected.range_count() != 1 {
+        return None;
+    }
+    let range = selected.get_range_at(0).ok()?;
+    let first = block(range.start_container().ok()?, selector)?;
+    let last = block(range.end_container().ok()?, selector)?;
+    if String::from(selected.to_string()).trim().is_empty() {
+        return None;
+    }
+    Some(Passage {
+        start_line: first.get_attribute("data-start-line")?.parse().ok()?,
+        end_line: last.get_attribute("data-end-line")?.parse().ok()?,
+    })
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct QuestionJump(pub Signal<Option<u32>>);
@@ -137,7 +168,7 @@ fn Question(
         image_answer.map(|paths| rsx! { AnswerImages { field: id.clone(), paths, editable } });
     rsx! {
         div { id: "ask-question-{number}", class: "ask-question", tabindex: "-1",
-            QuestionField { form: "ask".to_owned(), field, media_source: MediaSource::Ask, ask_total: Some(total), disabled: !editable, image_answer: images,
+            QuestionField { form: "ask".to_owned(), field, total, disabled: !editable, image_answer: images,
                 on_edit: move |edit| {
                     let field = id.clone();
                     let intent = match edit {

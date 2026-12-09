@@ -29,9 +29,7 @@ use dogsled_core::app::{
     BoardRegion, Dogsled, Effect, Entrance, Event, ViewModel,
     home::{Event as HomeEvent, ReceiptKey},
 };
-use dogsled_web::{
-    HomeRegions, InboxRegions, LeadRegions, ReviewRegions, TeamRegions, ThreadRegions,
-};
+use dogsled_web::{HomeRegions, InboxRegions, LeadRegions, TeamRegions, ThreadRegions};
 
 use crate::{
     config, http,
@@ -54,7 +52,6 @@ pub struct Regions {
     pub lead: LeadRegions,
     pub home: HomeRegions,
     pub inbox: InboxRegions,
-    pub review: ReviewRegions,
     pub thread: ThreadRegions,
     pub team: TeamRegions,
 }
@@ -69,7 +66,6 @@ impl Regions {
             lead: LeadRegions::default(),
             home: HomeRegions::new(),
             inbox: InboxRegions::new(),
-            review: ReviewRegions::new(),
             thread: ThreadRegions::new(),
             team: TeamRegions::new(),
         }
@@ -87,10 +83,8 @@ impl Regions {
             view.entrance == Entrance::Portal,
         );
         self.inbox.update(view.inbox, view.selection);
-        set(&mut self.review.detail, view.review);
         set(&mut self.inbox.ask, view.ask);
-        set(&mut self.review.list_error, view.review_list_error);
-        set(&mut self.review.draft, view.message_draft);
+        set(&mut self.thread.draft, view.message_draft);
     }
 }
 

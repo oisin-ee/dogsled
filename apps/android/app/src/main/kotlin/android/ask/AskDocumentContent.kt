@@ -27,11 +27,6 @@ import ee.dogsled.android.designsystem.components.SectionHeading
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.compactGap
 import ee.dogsled.android.designsystem.theme.contentGap
-import ee.dogsled.android.inbox.AttachmentPreview
-import ee.dogsled.android.inbox.FieldMedia
-import ee.dogsled.android.inbox.QuestionField
-import ee.dogsled.android.review.PasteNoteImage
-import ee.dogsled.android.review.SelectablePlanText
 
 internal fun LazyListScope.askDocument(
     data: AskData,
