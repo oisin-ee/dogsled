@@ -3025,18 +3025,6 @@ fn marks_row(tx: &Transaction<'_>, id: &str) -> Result<Option<Marks>> {
             .collect(),
     }))
 }
-fn put_marks_row(tx: &Transaction<'_>, id: &str, value: &Marks) -> Result<()> {
-    tx.execute(
-        "INSERT INTO host_marks(row_key) VALUES (?1) ON CONFLICT(row_key) DO NOTHING",
-        [id],
-    )?;
-    tx.execute("DELETE FROM host_marks_entries WHERE owner = ?1", [id])?;
-    for (position, (key, child)) in (0_i64..).zip(value.entries.iter()) {
-        put_marks_entries(tx, id, position, key, child)?;
-    }
-    Ok(())
-}
-
 fn put_trees_entries(
     tx: &Transaction<'_>,
     owner: &str,
@@ -3769,6 +3757,59 @@ fn put_operations_row(tx: &Transaction<'_>, id: &str, value: &Operations) -> Res
     Ok(())
 }
 
+/// Make the rows of `owner` in `table` hold `values`. `stored` is the rows that the store
+/// holds, with their positions. A row whose value is unchanged is not written. A changed
+/// value keeps the position of its key, and a new value takes the next free position. So
+/// one value that is added or removed rewrites no other row. Rows load in position order.
+pub(super) fn sync<'a, T: PartialEq + 'a>(
+    tx: &Transaction<'_>,
+    (table, owner): (&str, &str),
+    stored: Vec<(i64, T)>,
+    values: impl IntoIterator<Item = &'a T>,
+    key: impl Fn(&T) -> Result<String>,
+    put: impl Fn(&Transaction<'_>, &str, i64, &T) -> Result<()>,
+) -> Result<()> {
+    let mut next = stored
+        .iter()
+        .map(|(position, _)| position + 1)
+        .max()
+        .unwrap_or(0);
+    let mut rows = std::collections::HashMap::<String, Vec<(i64, T)>>::new();
+    for (position, value) in stored {
+        rows.entry(key(&value)?)
+            .or_default()
+            .push((position, value));
+    }
+    let mut writes = Vec::new();
+    for value in values {
+        match rows.get_mut(&key(value)?).and_then(Vec::pop) {
+            Some((_, row)) if row == *value => {}
+            Some((position, _)) => writes.push((position, value)),
+            None => {
+                writes.push((next, value));
+                next += 1;
+            }
+        }
+    }
+    // Removed rows go first, so a new row can take a unique identity that one of them held.
+    let mut delete = tx.prepare_cached(&format!(
+        "DELETE FROM {table} WHERE owner=?1 AND position=?2"
+    ))?;
+    for (position, _) in rows.into_values().flatten() {
+        delete.execute(rusqlite::params![owner, position])?;
+    }
+    for (position, value) in writes {
+        put(tx, owner, position, value)?;
+    }
+    Ok(())
+}
+/// Whether the stored value already equals `value`. A `replace_*` then writes nothing:
+/// rewriting equal rows would only grow the WAL and wake observation for no change. A row
+/// that cannot be read is not proven equal, so it is replaced as before.
+fn unchanged<T: PartialEq<V>, V: ?Sized>(stored: Result<Option<T>>, value: &V) -> bool {
+    matches!(stored, Ok(Some(stored)) if stored == *value)
+}
+
 pub(crate) fn snapshot(ledger: &Ledger) -> Result<Option<crate::node::Snapshot>> {
     crate::store::read(ledger, snapshot_rows)
 }
@@ -3814,6 +3855,9 @@ pub(crate) fn put_watchdog(ledger: &Ledger, value: &crate::watchdog::State) -> R
     crate::store::write(ledger, |tx| replace_watchdog(tx, value))
 }
 pub(crate) fn replace_watchdog(tx: &Transaction<'_>, value: &crate::watchdog::State) -> Result<()> {
+    if unchanged(watchdog_row(tx, "local"), value) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_watchdog WHERE row_key='local'", [])?;
     put_watchdog_row(tx, "local", value)
 }
@@ -3846,6 +3890,9 @@ pub(crate) fn put_quota(ledger: &Ledger, value: &crate::quota::Snapshot) -> Resu
 }
 pub(crate) fn replace_quota(tx: &Transaction<'_>, value: &crate::quota::Snapshot) -> Result<()> {
     value.validate()?;
+    if unchanged(quota_row(tx, "local"), value) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_quota WHERE row_key='local'", [])?;
     put_quota_row(tx, "local", value)
 }
@@ -3862,6 +3909,9 @@ pub(crate) fn replace_quota_refresh(
     tx: &Transaction<'_>,
     value: &crate::quota::Refresh,
 ) -> Result<()> {
+    if unchanged(quota_refresh_row(tx, "local"), value) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_quota_refresh WHERE row_key='local'", [])?;
     put_quota_refresh_row(tx, "local", value)
 }
@@ -3938,13 +3988,21 @@ pub(crate) fn replace_marks(
     tx: &Transaction<'_>,
     value: &BTreeMap<String, crate::done::Mark>,
 ) -> Result<()> {
-    tx.execute("DELETE FROM host_marks WHERE row_key='local'", [])?;
-    put_marks_row(
+    tx.execute(
+        "INSERT INTO host_marks(row_key) VALUES (?1) ON CONFLICT(row_key) DO NOTHING",
+        [MARKS_OWNER],
+    )?;
+    let stored = load_marks_entries(tx, MARKS_OWNER)?
+        .into_iter()
+        .map(|(position, _, mark)| (position, mark))
+        .collect();
+    sync(
         tx,
-        "local",
-        &Marks {
-            entries: value.clone(),
-        },
+        ("host_marks_entries", MARKS_OWNER),
+        stored,
+        value.values(),
+        |mark| Ok(crate::done::key(mark)),
+        |tx, owner, position, mark| put_marks_entries(tx, owner, position, "", mark),
     )
 }
 pub(crate) fn trees(ledger: &Ledger) -> Result<Vec<crate::cleanup::Tree>> {
@@ -3959,6 +4017,12 @@ pub(crate) fn put_trees(ledger: &Ledger, value: &[crate::cleanup::Tree]) -> Resu
     crate::store::write(ledger, |tx| replace_trees(tx, value))
 }
 pub(crate) fn replace_trees(tx: &Transaction<'_>, value: &[crate::cleanup::Tree]) -> Result<()> {
+    if unchanged(
+        trees_row(tx, "local").map(|row| row.map(|stored| stored.entries)),
+        value,
+    ) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_trees WHERE row_key='local'", [])?;
     put_trees_row(
         tx,
@@ -3980,6 +4044,12 @@ pub(crate) fn put_repositories(ledger: &Ledger, value: &BTreeSet<String>) -> Res
     crate::store::write(ledger, |tx| replace_repositories(tx, value))
 }
 pub(crate) fn replace_repositories(tx: &Transaction<'_>, value: &BTreeSet<String>) -> Result<()> {
+    if unchanged(
+        repositories_row(tx, "local").map(|row| row.map(|stored| stored.entries)),
+        value,
+    ) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_repositories WHERE row_key='local'", [])?;
     put_repositories_row(
         tx,
@@ -4004,6 +4074,12 @@ pub(crate) fn replace_custodies(
     tx: &Transaction<'_>,
     value: &[crate::custody::Custody],
 ) -> Result<()> {
+    if unchanged(
+        custodies_row(tx, "local").map(|row| row.map(|stored| stored.entries)),
+        value,
+    ) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_custodies WHERE row_key='local'", [])?;
     put_custodies_row(
         tx,
@@ -4033,6 +4109,12 @@ pub(crate) fn replace_parents(
     tx: &Transaction<'_>,
     value: &BTreeMap<String, crate::watchdog::Parent>,
 ) -> Result<()> {
+    if unchanged(
+        parents_row(tx, "local").map(|row| row.map(|stored| stored.entries)),
+        value,
+    ) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_parents WHERE row_key='local'", [])?;
     put_parents_row(
         tx,
@@ -4057,6 +4139,12 @@ pub(crate) fn replace_landing(
     tx: &Transaction<'_>,
     value: &BTreeMap<String, String>,
 ) -> Result<()> {
+    if unchanged(
+        landing_row(tx, "local").map(|row| row.map(|stored| stored.entries)),
+        value,
+    ) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_landing WHERE row_key='local'", [])?;
     put_landing_row(
         tx,
@@ -4078,6 +4166,12 @@ pub(crate) fn put_orphans(ledger: &Ledger, value: &[crate::sweep::Orphan]) -> Re
     crate::store::write(ledger, |tx| replace_orphans(tx, value))
 }
 pub(crate) fn replace_orphans(tx: &Transaction<'_>, value: &[crate::sweep::Orphan]) -> Result<()> {
+    if unchanged(
+        orphans_row(tx, "local").map(|row| row.map(|stored| stored.entries)),
+        value,
+    ) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_orphans WHERE row_key='local'", [])?;
     put_orphans_row(
         tx,
@@ -4109,6 +4203,12 @@ pub(crate) fn replace_operations(
     tx: &Transaction<'_>,
     value: &BTreeMap<String, crate::preservation::Operation>,
 ) -> Result<()> {
+    if unchanged(
+        operations_row(tx, OPERATIONS_OWNER).map(|row| row.map(|stored| stored.entries)),
+        value,
+    ) {
+        return Ok(());
+    }
     tx.execute(
         "DELETE FROM host_operations WHERE row_key = ?1",
         [OPERATIONS_OWNER],
@@ -4206,6 +4306,9 @@ pub(crate) fn gate(tx: &Transaction<'_>) -> Result<Gate> {
     Ok(gate)
 }
 pub(crate) fn replace_gate(tx: &Transaction<'_>, gate: &Gate) -> Result<()> {
+    if unchanged(self::gate(tx).map(Some), gate) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_gate", [])?;
     for (owner, signatures) in gate {
         tx.execute(

@@ -76,47 +76,6 @@ CREATE TABLE host_peer_service_lanes (
  CHECK ((error IS NULL) = (since_ms IS NULL))
 ) STRICT;
 ";
-/// Make the rows of `owner` in `table` hold `values`. `stored` is the rows that the store
-/// holds, with their positions. A row whose value is unchanged is not written. A changed
-/// value keeps the position of its key, and a new value takes the next free position. So
-/// one value that is added or removed rewrites no other row. Rows load in position order.
-fn sync<T: PartialEq>(
-    tx: &Transaction<'_>,
-    (table, owner): (&str, &str),
-    stored: Vec<(i64, T)>,
-    values: &[T],
-    key: impl Fn(&T) -> Result<String>,
-    put: impl Fn(&Transaction<'_>, &str, i64, &T) -> Result<()>,
-) -> Result<()> {
-    let mut next = stored
-        .iter()
-        .map(|(position, _)| position + 1)
-        .max()
-        .unwrap_or(0);
-    let mut rows = std::collections::HashMap::<String, Vec<(i64, T)>>::new();
-    for (position, value) in stored {
-        rows.entry(key(&value)?)
-            .or_default()
-            .push((position, value));
-    }
-    for value in values {
-        match rows.get_mut(&key(value)?).and_then(Vec::pop) {
-            Some((_, row)) if row == *value => {}
-            Some((position, _)) => put(tx, owner, position, value)?,
-            None => {
-                put(tx, owner, next, value)?;
-                next += 1;
-            }
-        }
-    }
-    let mut delete = tx.prepare_cached(&format!(
-        "DELETE FROM {table} WHERE owner=?1 AND position=?2"
-    ))?;
-    for (position, _) in rows.into_values().flatten() {
-        delete.execute(rusqlite::params![owner, position])?;
-    }
-    Ok(())
-}
 /// Store a peer's handoffs, keyed by their identity.
 pub(super) fn sync_handoffs(
     tx: &Transaction<'_>,
@@ -127,7 +86,7 @@ pub(super) fn sync_handoffs(
         .into_iter()
         .map(|(position, _, mark)| (position, mark))
         .collect();
-    sync(
+    super::sync(
         tx,
         ("host_peer_handoffs", owner),
         stored,
@@ -142,7 +101,7 @@ pub(super) fn sync_holds(
     owner: &str,
     holds: &[crate::holds::Hold],
 ) -> Result<()> {
-    sync(
+    super::sync(
         tx,
         ("host_peer_holds", owner),
         positioned_holds(tx, owner)?,

@@ -496,6 +496,41 @@ fn clear(ledger: &Ledger) {
     consume_sweep_request(ledger, "token").unwrap();
     consume_quota_request(ledger, "token").unwrap();
 }
+/// Storing a value equal to the stored one changes no row, so it neither grows the WAL
+/// nor wakes observation.
+fn rewrite_unchanged(ledger: &Ledger, signatures: &Gate) {
+    let watchdog = watchdog(ledger).unwrap();
+    let (quota, refresh) = (quota(ledger).unwrap(), quota_refresh(ledger).unwrap());
+    let (marks, trees, repositories) = (
+        marks(ledger).unwrap(),
+        trees(ledger).unwrap(),
+        repositories(ledger).unwrap(),
+    );
+    let (custodies, parents, landing) = (
+        custodies(ledger).unwrap(),
+        parents(ledger).unwrap(),
+        landing(ledger).unwrap(),
+    );
+    let (orphans, operations) = (orphans(ledger).unwrap(), operations(ledger).unwrap());
+    let changes = crate::store::write(ledger, |tx| {
+        let before = tx.total_changes();
+        super::replace_watchdog(tx, watchdog.as_ref().unwrap())?;
+        super::replace_quota(tx, quota.as_ref().unwrap())?;
+        super::replace_quota_refresh(tx, refresh.as_ref().unwrap())?;
+        super::replace_marks(tx, &marks)?;
+        super::replace_trees(tx, &trees)?;
+        super::replace_repositories(tx, &repositories)?;
+        super::replace_custodies(tx, &custodies)?;
+        super::replace_parents(tx, &parents)?;
+        super::replace_landing(tx, &landing)?;
+        super::replace_orphans(tx, &orphans)?;
+        super::replace_operations(tx, &operations)?;
+        replace_gate(tx, signatures)?;
+        Ok(tx.total_changes() - before)
+    })
+    .unwrap();
+    assert_eq!(changes, 0);
+}
 #[test]
 fn every_host_table_round_trips_and_replacement_clears_its_children() {
     let ledger = ledger();
@@ -513,6 +548,7 @@ fn every_host_table_round_trips_and_replacement_clears_its_children() {
     )]);
     crate::store::write(&ledger, |tx| replace_gate(tx, &signatures)).unwrap();
     assert_eq!(crate::store::read(&ledger, gate).unwrap(), signatures);
+    rewrite_unchanged(&ledger, &signatures);
     let tables: Vec<String> = crate::store::read(&ledger,|tx|Ok(tx.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE 'host_%' ORDER BY name")?.query_map([],|row|row.get(0))?.collect::<rusqlite::Result<_>>()?)).unwrap();
     for table in &tables {
         let count: i64 = crate::store::read(&ledger, |tx| {
