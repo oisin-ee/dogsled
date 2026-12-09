@@ -24,7 +24,7 @@ import app.Refresh
 import app.Submission
 import ee.dogsled.android.R
 import ee.dogsled.android.SubmissionStatus
-import ee.dogsled.android.designsystem.components.LoadingContent
+import ee.dogsled.android.designsystem.components.LoadingLabel
 import ee.dogsled.android.designsystem.components.SectionHeading
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.contentGap
@@ -48,7 +48,7 @@ internal fun PromptScreen(
             item {
                 when (val refresh = prompt.screenRefresh) {
                     is Refresh.Failed -> InboxReadFailure(refresh.value, prompt.screen != null, generation, dispatch)
-                    Refresh.Refreshing -> LoadingContent(stringResource(R.string.loading))
+                    Refresh.Refreshing -> LoadingLabel(stringResource(R.string.loading))
                     Refresh.Idle -> Unit
                 }
             }

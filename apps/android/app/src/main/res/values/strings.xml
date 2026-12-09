@@ -51,6 +51,7 @@
     <string name="last_known">Last known conversation</string>
     <string name="outbox">Outbox</string>
     <string name="sending">Sending</string>
+    <string name="refreshing">Refreshing</string>
     <string name="queued">Queued</string>
     <string name="sent">Sent</string>
     <string name="not_confirmed">Not confirmed</string>

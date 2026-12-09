@@ -168,7 +168,11 @@ fn ReviewDocument(view: ReviewView, on_close: EventHandler<()>) -> Element {
         if let Some(error) = &view.read_error { Alert { "{error_view(error).title}" } }
         if view.read_error.is_some() && allowed(Actions::Retry) { RetryRead { send } }
     };
-    let notice = rsx! { if let Some(text) = &view.notice { Status { "{text}" } } };
+    let notice = rsx! {
+        if let Some(text) = &view.notice {
+            if view.status == State::Loading { SledRun { "{text}" } } else { Status { "{text}" } }
+        }
+    };
     rsx! {
         Tabs { class: "review-editor", horizontal: true, value: Some(label.to_owned()), on_value_change: move |name: String| {
             let tab = match name.as_str() { "plan" => Tab::Plan, "changes" => Tab::Changes, "notes" => Tab::Notes, _ => return }; send.call(Intent::Tab(tab));

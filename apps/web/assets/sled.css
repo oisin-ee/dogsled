@@ -130,7 +130,8 @@
   content: "";
 }
 
-.sled-glyph {
+/* Element selectors outrank the sidebar's `menu-button svg` size rule. */
+span.sled-track > svg.sled-glyph {
   position: absolute;
   bottom: 1px;
   left: 0;
@@ -196,7 +197,7 @@
     display: none;
   }
 
-  .sled-glyph {
+  span.sled-track > svg.sled-glyph {
     animation: none;
     transform: translateX(7px);
   }
