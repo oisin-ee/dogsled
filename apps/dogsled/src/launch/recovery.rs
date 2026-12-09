@@ -51,13 +51,20 @@ pub(super) fn owns_pane(progress: &Progress, current: Option<&str>) -> bool {
     }
 }
 
+/// Only a closed launch gives up a reused pane. An open launch whose terminal changed still
+/// claims the pane, so a lookup refuses the changed ownership or keeps the pane.
+pub(super) fn claims_pane(progress: &Progress, current: Option<&str>) -> bool {
+    progress.closed_ms.is_none() || owns_pane(progress, current)
+}
+
+/// The launch records that claim `pane` while `terminal` runs in it.
 pub(super) fn owned_candidates(
     ledger: &Ledger,
     pane: &str,
     terminal: Option<&str>,
 ) -> Result<Vec<(String, Progress)>> {
     let mut found = candidates(ledger, Some(pane))?;
-    found.retain(|(_, progress)| owns_pane(progress, terminal));
+    found.retain(|(_, progress)| claims_pane(progress, terminal));
     Ok(found)
 }
 
@@ -65,11 +72,12 @@ fn observed_candidates(
     ledger: &Ledger,
     shell: &dyn Shell,
     pane: &str,
+    keep: fn(&Progress, Option<&str>) -> bool,
 ) -> Result<Vec<(String, Progress)>> {
     let mut found = candidates(ledger, Some(pane))?;
     if !found.is_empty() {
         let current = terminal(shell, pane).ok();
-        found.retain(|(_, progress)| owns_pane(progress, current.as_deref()));
+        found.retain(|(_, progress)| keep(progress, current.as_deref()));
     }
     Ok(found)
 }
@@ -176,7 +184,7 @@ impl Survey {
 /// Final launches must still own the idle shell. Successful records prevent recordless
 /// age-based cleanup; unresolved ownership also prevents closing by another shell rule.
 pub fn final_pane(ledger: &Ledger, shell: &dyn Shell, pane: &str) -> Result<PaneLaunch> {
-    let found = observed_candidates(ledger, shell, pane)?;
+    let found = observed_candidates(ledger, shell, pane, owns_pane)?;
     if found.is_empty() {
         return Ok(PaneLaunch::Unrecorded);
     }
@@ -220,7 +228,9 @@ fn close(
     pane: &str,
     eligible: fn(&Progress, Option<&Receipt>) -> bool,
 ) -> Result<bool> {
-    let found = observed_candidates(ledger, shell, pane)?;
+    // Classification ignores a changed terminal, but recovery still refuses a competing
+    // open record.
+    let found = observed_candidates(ledger, shell, pane, claims_pane)?;
     let mut selected = None;
     for (id, progress) in &found {
         if eligible(
