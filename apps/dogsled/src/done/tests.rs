@@ -1240,6 +1240,12 @@ fn retention_only_proves_a_gone_branch_with_two_absent_heads() -> Result<()> {
         mark.branch.as_mut().unwrap().name = name.into();
         marks.insert(key(&mark), mark);
     }
+    // A mark saved before items carried IDs is probed too.
+    let mut itemless = original.clone();
+    itemless.item = None;
+    itemless.pane = "w9:p9".into();
+    itemless.branch.as_mut().unwrap().name = "itemless".into();
+    marks.insert(key(&itemless), itemless);
     crate::host_store::put_marks(&ledger, &marks)?;
     crate::items::record(
         &ledger,
@@ -1261,7 +1267,12 @@ fn retention_only_proves_a_gone_branch_with_two_absent_heads() -> Result<()> {
     let observed = list(&ledger)?;
     for mark in &observed {
         let branch = mark.branch.as_ref().unwrap();
-        assert_eq!(branch.gone, (branch.name == "feature").then_some(now));
+        assert_eq!(
+            branch.gone,
+            ["feature", "itemless"]
+                .contains(&branch.name.as_str())
+                .then_some(now)
+        );
         assert!(!branch.landed);
         assert_eq!(branch.ahead, 7);
     }
@@ -1279,13 +1290,13 @@ fn retention_only_proves_a_gone_branch_with_two_absent_heads() -> Result<()> {
             .filter(|call| call.contains(" ls-remote "))
             .count()
     };
-    assert_eq!(probes_count(), 2);
+    assert_eq!(probes_count(), 3);
     BranchProbes::default().run(&ledger, &repo, now + BRANCH_PROBE_INTERVAL_MS - 1)?;
-    assert_eq!(probes_count(), 2);
+    assert_eq!(probes_count(), 3);
 
     repo.git(&["remote", "set-url", "origin", "./missing.git"]);
     probes.run(&ledger, &repo, now + BRANCH_PROBE_INTERVAL_MS)?;
-    assert_eq!(probes_count(), 4);
+    assert_eq!(probes_count(), 6);
     assert_eq!(list(&ledger)?, observed);
     Ok(())
 }

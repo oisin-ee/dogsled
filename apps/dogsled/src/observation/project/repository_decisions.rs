@@ -54,7 +54,7 @@ pub(in crate::observation) fn candidates(ledger: &Ledger, now: u64) -> Result<Ve
             attributed.insert(key);
             return;
         }
-        if branch.ahead == 0 || branch.landed || id.is_some_and(|id| dropped.contains(id)) {
+        if branch.ahead == 0 || !branch.open() || id.is_some_and(|id| dropped.contains(id)) {
             return;
         }
         let row = id.and_then(|id| by_id.get(id));

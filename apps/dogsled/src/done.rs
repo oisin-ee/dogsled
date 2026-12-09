@@ -103,6 +103,14 @@ pub struct Branch {
     pub gone: Option<u64>,
 }
 
+impl Branch {
+    /// Work that may still need landing: not merged, and not proven absent locally and on
+    /// origin. Record retirement keeps its own fences; this answers only what to report.
+    pub fn open(&self) -> bool {
+        !self.landed && self.gone.is_none()
+    }
+}
+
 /// A live working turn. Missing evidence remains missing across restore.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Turn {
@@ -1074,8 +1082,9 @@ fn branch_candidates(
     shell: &dyn crate::shell::Shell,
 ) -> Result<BTreeMap<(std::path::PathBuf, String), Vec<Mark>>> {
     let mut candidates: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    // A mark saved before items carried IDs still retains its branch, so it is probed too.
     for mark in list(ledger)?.into_iter().filter(|mark| {
-        mark.item.as_ref().is_some_and(|id| !id.is_empty())
+        mark.item.as_ref().is_none_or(|id| !id.is_empty())
             && mark
                 .session
                 .as_ref()

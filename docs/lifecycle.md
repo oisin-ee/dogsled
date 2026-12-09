@@ -482,7 +482,9 @@ Service retention expires eligible finished records after 30 days. It keeps reco
 
 A retained branch is **gone** only if its execution host finds no local head and the configured origin confirms that the same head is absent. A **landed** branch has merge evidence.
 
-For a closed item without a done mark, the origin host saves the matching branch observation. A later observation of a present head clears the proof. A stale report or failed probe does not create proof. Retention waits until the item has no unresolved references or retained execution.
+The execution host probes the branch of each closed done mark, including a mark saved before items had IDs. For a closed item without a closed done mark, the origin host saves the matching branch observation. A mark that was never closed keeps the branch as its done turn saw it, so it never replaces that observation. A later observation of a present head clears the proof. A stale report or failed probe does not create proof. Retention waits until the item has no unresolved references or retained execution.
+
+A landed or gone branch has nothing to land. The board, `dogsled status`, the portal and the stop gate do not report it, even while retention waits.
 
 The retention pass retires only the matching branch record. It does not delete Git refs, worktrees, or recovery snapshots, and does not record a merge.
 

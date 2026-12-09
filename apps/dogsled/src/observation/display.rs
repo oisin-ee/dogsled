@@ -128,7 +128,7 @@ impl Display {
                 branch: item
                     .branch
                     .as_ref()
-                    .filter(|branch| !branch.landed)
+                    .filter(|branch| branch.open())
                     .map(|branch| Branch {
                         name: item.name.clone().unwrap_or_else(|| item.pane.clone()),
                         branch: branch.name.clone(),
