@@ -242,8 +242,10 @@
 .console-provider .console-shell .question-heading .question-age {
   font-size: 12px;
 }
-.console-provider .console-shell [data-part="question-block"][data-slot="card"],
-.console-provider .console-shell [data-part="question-rejection"][data-slot="card"] {
+.console-provider
+  .console-shell
+  .question-form
+  :is([data-part="question-block"], [data-part="question-rejection"])[data-slot="card"] {
   min-width: 0;
   gap: 12px;
   padding: 20px 0;

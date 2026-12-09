@@ -11,13 +11,20 @@ pub(super) fn use_files(
     editor: u64,
 ) -> (Callback<Vec<FileData>>, Signal<Option<String>>) {
     let screen = use_screen();
+    use_image_files(move |files| act(screen, &control, Intent::Upload { editor, files }))
+}
+
+/// Snapshot the upload action before reading browser files.
+pub(crate) fn use_image_files(
+    send: impl Fn(Vec<Vec<u8>>) + Clone + 'static,
+) -> (Callback<Vec<FileData>>, Signal<Option<String>>) {
     let mut error = use_signal(|| None);
     let upload = use_callback(move |files: Vec<FileData>| {
         if files.is_empty() {
             return;
         }
         error.set(None);
-        let control = control.clone();
+        let send = send.clone();
         spawn(async move {
             let mut batch = Vec::new();
             for file in files {
@@ -34,14 +41,7 @@ pub(super) fn use_files(
                 }
             }
             if !batch.is_empty() {
-                act(
-                    screen,
-                    &control,
-                    Intent::Upload {
-                        editor,
-                        files: batch,
-                    },
-                );
+                send(batch);
             }
         });
     });

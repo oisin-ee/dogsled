@@ -88,6 +88,7 @@ impl Regions {
         );
         self.inbox.update(view.inbox, view.selection);
         set(&mut self.review.detail, view.review);
+        set(&mut self.inbox.ask, view.ask);
         set(&mut self.review.list_error, view.review_list_error);
         set(&mut self.review.draft, view.message_draft);
     }

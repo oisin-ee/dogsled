@@ -34,7 +34,7 @@ mod writes;
 pub(super) use project::view;
 pub use project::{AskAction, AskBlock, AskData, AskDocument, AskOutcome, AskSettled, AskView};
 pub(super) use reads::sync;
-pub use writes::{AskFailure, AskSubmission};
+pub use writes::{AskFailure, AskRefusal, AskSubmission};
 
 type Cmd = Command<Effect, AppEvent>;
 type Read<T> = Result<T, RequestFailure<NoError>>;
