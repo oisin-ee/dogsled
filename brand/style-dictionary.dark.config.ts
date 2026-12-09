@@ -2,6 +2,8 @@
 // while the device uses dark mode: CSS through `prefers-color-scheme`,
 // Android through `values-night`, and iOS through the trait collection. The
 // Material color roles are only in the Android output.
+import { fileURLToPath } from "node:url";
+
 import { formats, transformGroups } from "style-dictionary/enums";
 import type { Config } from "style-dictionary/types";
 
@@ -13,7 +15,10 @@ import {
 } from "./style-dictionary.shared.ts";
 
 const styleDictionary: Config = {
-  include: ["tokens/palette.tokens.json"],
+  include: [
+    fileURLToPath(import.meta.resolve("@oisin-ee/momokaya-brand/tokens.json")),
+    "tokens/palette.tokens.json",
+  ],
   source: [
     "tokens/theme.dark.tokens.json",
     "tokens/android-material.dark.tokens.json",

@@ -119,6 +119,136 @@
         }
       }
     },
+    "trailhead": {
+      "$description": "The Trailhead colors that the Momokaya palette does not supply.",
+      "light": {
+        "text-muted": {
+          "$description": "Secondary text on light surfaces.",
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [0.294118, 0.341176, 0.392157],
+            "hex": "#4b5764"
+          }
+        },
+        "text-dim": {
+          "$description": "Low-emphasis text on light surfaces.",
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [0.372549, 0.431373, 0.494118],
+            "hex": "#5f6e7e"
+          }
+        },
+        "waiting-text": {
+          "$description": "Text on a light soft waiting fill.",
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [0.478431, 0.337255, 0],
+            "hex": "#7a5600"
+          }
+        },
+        "selected": {
+          "$description": "The light selected surface and soft primary fill.",
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [0.882353, 0.929412, 0.964706],
+            "hex": "#e1edf6"
+          }
+        },
+        "waiting-soft": {
+          "$description": "The light soft waiting fill.",
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [0.988235, 0.945098, 0.8],
+            "hex": "#fcf1cc"
+          }
+        },
+        "running-soft": {
+          "$description": "The light soft running fill.",
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [0.862745, 0.937255, 0.909804],
+            "hex": "#dcefe8"
+          }
+        }
+      },
+      "dark": {
+        "surface": {
+          "$description": "The dark card and panel surface.",
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [0.098039, 0.109804, 0.129412],
+            "hex": "#191c21"
+          }
+        },
+        "sunken": {
+          "$description": "The dark sunken surface.",
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [0.043137, 0.05098, 0.062745],
+            "hex": "#0b0d10"
+          }
+        },
+        "selected": {
+          "$description": "The dark selected surface.",
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [0.168627, 0.192157, 0.223529],
+            "hex": "#2b3139"
+          }
+        },
+        "line": {
+          "$description": "Decorative rules on dark surfaces.",
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [0.164706, 0.184314, 0.211765],
+            "hex": "#2a2f36"
+          }
+        },
+        "text-muted": {
+          "$description": "Secondary text on dark surfaces.",
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [0.701961, 0.741176, 0.784314],
+            "hex": "#b3bdc8"
+          }
+        },
+        "text-dim": {
+          "$description": "Low-emphasis text on dark surfaces.",
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [0.517647, 0.568627, 0.627451],
+            "hex": "#8491a0"
+          }
+        },
+        "primary-soft": {
+          "$description": "Sky at 14% opacity on dark surfaces.",
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [0.54902, 0.843137, 0.960784],
+            "alpha": 0.14,
+            "hex": "#8cd7f5"
+          }
+        },
+        "waiting-soft": {
+          "$description": "Butter at 14% opacity on dark surfaces.",
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [0.94902, 0.776471, 0.301961],
+            "alpha": 0.14,
+            "hex": "#f2c64d"
+          }
+        },
+        "running-soft": {
+          "$description": "Mint at 14% opacity on dark surfaces.",
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [0.498039, 0.847059, 0.690196],
+            "alpha": 0.14,
+            "hex": "#7fd8b0"
+          }
+        }
+      }
+    },
     "white": {
       "$value": {
         "colorSpace": "srgb",
