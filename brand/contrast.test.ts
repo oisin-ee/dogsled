@@ -42,6 +42,7 @@ const pairs = [
 const softPairs = [
   { foreground: "primary", fill: "primary-soft" },
   { foreground: "running", fill: "running-soft" },
+  { foreground: "waiting-text", fill: "waiting-soft" },
 ];
 
 // The pairs that the Dogsled console uses (apps/web/assets/console.css, DESIGN.md).
@@ -154,11 +155,7 @@ describe.each([
 });
 
 describe.each([
-  {
-    name: "light",
-    theme: light,
-    pairs: [...softPairs, { foreground: "waiting-text", fill: "waiting-soft" }],
-  },
+  { name: "light", theme: light, pairs: softPairs },
   { name: "dark", theme: dark, pairs: softPairs },
 ])("soft fills on the $name surface", ({ theme, pairs: fills }) => {
   it.each(fills)(
