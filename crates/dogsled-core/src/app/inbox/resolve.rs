@@ -15,6 +15,11 @@ pub(in crate::app) enum Resolved {
     None,
     Question(Wanted),
     Review(AgentKey, String),
+    Ask {
+        host: String,
+        id: String,
+        pane: Option<String>,
+    },
     Prompt(AgentKey),
 }
 
@@ -119,7 +124,7 @@ pub(super) fn reading(model: &Model) -> Option<Wanted> {
         id: None,
     };
     match &model.inbox.demand {
-        Demand::None | Demand::RecordedReview { .. } => None,
+        Demand::None | Demand::RecordedReview { .. } | Demand::Ask { .. } => None,
         Demand::Review { host, id, pane } => {
             let pane = super::super::review::pane(model, host, id, pane.as_deref())?;
             let target = AgentKey {
@@ -180,6 +185,9 @@ fn confirmed_none(model: &Model, wanted: &Wanted) -> bool {
 /// A lead's own pending work, in main's order: a review, its first question, its terminal
 /// prompt. A blocked *ending* is not a prompt.
 fn automatic(model: &Model, target: &AgentKey) -> Resolved {
+    if let Some(ask) = super::super::ask::first_open(model, target) {
+        return ask;
+    }
     if let Some(id) = super::super::review::first_open(model, target) {
         return Resolved::Review(target.clone(), id);
     }
@@ -215,6 +223,11 @@ pub(in crate::app) fn resolve(model: &Model) -> Resolved {
                 automatic(model, &target)
             }
         }
+        Demand::Ask { host, id, pane } => Resolved::Ask {
+            host: host.clone(),
+            id: id.clone(),
+            pane: pane.clone(),
+        },
         Demand::Lead(target) => automatic(model, target),
         Demand::Question { host, id, pane } => {
             let pane = pane.clone().or_else(|| known_pane(model, host, id));
@@ -269,6 +282,7 @@ pub(super) fn reference(model: &Model, resolved: &Resolved) -> Option<PendingRef
             .or_else(|| wanted.id.clone())
             .map(PendingRef::Question),
         Resolved::Review(_, id) => Some(PendingRef::Review(id.clone())),
+        Resolved::Ask { id, .. } => Some(PendingRef::Ask(id.clone())),
         Resolved::Prompt(_) => Some(PendingRef::Prompt),
     }
 }

@@ -40,6 +40,7 @@ pub(super) fn view(model: &Model) -> InboxView {
         }
         Resolved::Question(wanted) => view.question = Some(question(model, &wanted)),
         Resolved::Review(target, id) => view.review = Some(ReviewRef { target, id }),
+        Resolved::Ask { .. } => {}
         Resolved::Prompt(target) => view.prompt = Some(prompt_view(model, target)),
     }
     view

@@ -218,6 +218,12 @@ impl StatusDeclared for endpoints::QuestionClosed {
     }
 }
 
+impl StatusDeclared for endpoints::AskRefused {
+    fn from_status(status: u16) -> Option<Self> {
+        Self::from_status(status)
+    }
+}
+
 /// Send an owner write, or an unstamped owner read, to `dogsled web`. Only a declared classifier inspects its bounded refusal body, and the status classifies it before any collapse: 401 is signed out,
 /// 403 denied, a status that the endpoint declares (409 or 410 of an answer or a
 /// rejection) is that case, 404 not found, any other 4xx a refusal (`BadInput`: nothing was

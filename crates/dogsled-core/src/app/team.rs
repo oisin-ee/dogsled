@@ -144,7 +144,7 @@ fn detail(model: &Model) -> Option<(&AgentKey, Panel)> {
         || matches!(model.inbox.demand, inbox::Demand::RecordedReview { .. })
         || matches!(
             inbox::resolve::resolve(model),
-            inbox::resolve::Resolved::Review(..)
+            inbox::resolve::Resolved::Review(..) | inbox::resolve::Resolved::Ask { .. }
         )
     {
         return None;

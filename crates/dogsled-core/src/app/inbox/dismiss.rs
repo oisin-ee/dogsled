@@ -3,7 +3,11 @@
 use crux_core::Command;
 use dogsled_contract::{
     NoError,
-    endpoints::{DismissNeed, DismissQuestion, DismissReview, QuestionPath, ReviewPath},
+    asks::DismissBody,
+    endpoints::{
+        AskPath, AskRefused, DismissAsk, DismissNeed, DismissQuestion, DismissReview, QuestionPath,
+        ReviewPath,
+    },
     inbox::{InboxItem, InboxKind, InboxView, NeedDismissal},
 };
 
@@ -13,7 +17,7 @@ use super::{
 };
 use crate::{
     api_request,
-    app::{Event as AppEvent, home, render, review, session},
+    app::{Event as AppEvent, ask, home, render, review, session},
     region::{RequestError, Submission},
     request_failure::RequestFailure,
 };
@@ -28,6 +32,7 @@ pub(super) enum Write {
 #[derive(Clone)]
 pub enum Outcome {
     Closed,
+    StaleAsk,
     Refused(RequestFailure<NoError>),
     Failed(RequestError),
 }
@@ -71,7 +76,8 @@ impl DismissKey {
                 };
                 (kind, Some(occurrence.clone()))
             }
-            InboxKind::Ask | InboxKind::Prompt => return None,
+            InboxKind::Ask => (DismissKind::Ask, None),
+            InboxKind::Prompt => return None,
         };
         Some(Self {
             item: ItemKey {
@@ -109,6 +115,9 @@ fn can_start(model: &Model, key: &DismissKey) -> bool {
         DismissKind::Review => {
             !pending(model, key.kind, &item.host, &item.id) && review::can_dismiss(model, item)
         }
+        DismissKind::Ask => {
+            !pending(model, key.kind, &item.host, &item.id) && ask::can_dismiss(model, item)
+        }
         DismissKind::Blocked | DismissKind::Idle => true,
     }
 }
@@ -123,6 +132,9 @@ pub(in crate::app) fn pending(model: &Model, kind: DismissKind, host: &str, id: 
 }
 
 pub(in crate::app) fn control(model: &Model, item: &InboxItem) -> Option<DismissControl> {
+    if hidden(model, item) {
+        return None;
+    }
     let key = DismissKey::of(item)?;
     refresh_control(model, key)
 }
@@ -155,8 +167,9 @@ pub(in crate::app) fn detail(
 }
 
 pub(in crate::app) fn hidden(model: &Model, item: &InboxItem) -> bool {
-    DismissKey::of(item)
-        .is_some_and(|key| matches!(model.inbox.dismissals.get(&key), Some(Write::Settled)))
+    ask::hidden(model, item)
+        || DismissKey::of(item)
+            .is_some_and(|key| matches!(model.inbox.dismissals.get(&key), Some(Write::Settled)))
 }
 
 pub(super) fn prune(inbox: &mut super::Inbox, published: &InboxView) {
@@ -181,7 +194,7 @@ pub(super) fn start(model: &mut Model, item: DismissKey) -> Command<Effect, AppE
     let derived = match item.kind {
         DismissKind::Blocked => Some(InboxKind::Blocked),
         DismissKind::Idle => Some(InboxKind::UnseenWorker),
-        DismissKind::Question | DismissKind::Review => None,
+        DismissKind::Question | DismissKind::Review | DismissKind::Ask => None,
     }
     .zip(item.occurrence.clone())
     .map(|(kind, occurrence)| NeedDismissal {
@@ -247,6 +260,40 @@ pub(super) fn start(model: &mut Model, item: DismissKey) -> Command<Effect, AppE
                 })
             },
         ),
+        (DismissKind::Ask, _) => {
+            let Ok(revision) = u32::try_from(path.revision) else {
+                return Command::done();
+            };
+            let pane = path.pane.clone();
+            api_request::portal_write::<DismissAsk, _, _>(
+                url,
+                token,
+                &AskPath {
+                    host: path.host.clone(),
+                    id: id.clone(),
+                },
+                &DismissBody { revision },
+                move |result| {
+                    complete(match result {
+                        Ok(response)
+                            if response.id == id
+                                && response.pane == pane
+                                && response.latest().is_some_and(|latest| latest.n == revision)
+                                && response.is_closed() =>
+                        {
+                            Outcome::Closed
+                        }
+                        Err(
+                            RequestFailure::Declared(AskRefused::Gone | AskRefused::Closed)
+                            | RequestFailure::NotFound,
+                        ) => Outcome::Closed,
+                        Err(RequestFailure::Declared(AskRefused::Stale)) => Outcome::StaleAsk,
+                        Ok(_) => Outcome::Failed(Outcome::invalid_reply()),
+                        Err(error) => Outcome::failed(error, |_| Outcome::invalid_reply()),
+                    })
+                },
+            )
+        }
         (_, Some(body)) => {
             api_request::portal_write::<DismissNeed, _, _>(url, token, &(), &body, move |result| {
                 complete(match result {
@@ -291,9 +338,24 @@ pub(super) fn complete(
                     inbox.settled = inbox.settled.wrapping_add(1);
                 }
                 DismissKind::Review => review::settle_dismissal(model, path),
+                DismissKind::Ask => ask::settle_dismissal(model, path),
                 DismissKind::Blocked | DismissKind::Idle => {}
             }
             model.inbox.dismissals.insert(item, Write::Settled);
+        }
+        Outcome::StaleAsk => {
+            ask::stale_dismissal(model, &item.item);
+            model.inbox.dismissals.insert(
+                item,
+                Write::Failed(RequestError::BadInput {
+                    view: crate::messages::error(
+                        TITLE,
+                        "A newer revision is available. Nothing was dismissed.",
+                        None,
+                    ),
+                    message: String::new(),
+                }),
+            );
         }
         Outcome::Failed(error) => {
             model.inbox.dismissals.insert(item, Write::Failed(error));

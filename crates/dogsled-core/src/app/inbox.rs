@@ -59,7 +59,7 @@ use crate::{
 };
 
 pub(super) mod dismiss;
-mod form;
+pub(super) mod form;
 mod media;
 mod project;
 mod prompt;
@@ -262,6 +262,7 @@ pub enum DismissKind {
     Review,
     Blocked,
     Idle,
+    Ask,
 }
 
 /// The core's action and write feedback for one Needs you item.
@@ -302,6 +303,12 @@ pub enum InboxDemand {
         target: AgentKey,
         instead_of: PendingRef,
     },
+    /// A link to an ask; its document can still be read after it closes.
+    Ask {
+        host: String,
+        id: String,
+        pane: Option<String>,
+    },
 }
 
 impl Demand {
@@ -313,9 +320,9 @@ impl Demand {
                 Some((&target.host, Some(&target.pane)))
             }
             Self::RecordedReview { host, .. } => Some((host, None)),
-            Self::Question { host, pane, .. } | Self::Review { host, pane, .. } => {
-                Some((host, pane.as_deref()))
-            }
+            Self::Question { host, pane, .. }
+            | Self::Review { host, pane, .. }
+            | Self::Ask { host, pane, .. } => Some((host, pane.as_deref())),
         }
     }
 }
@@ -327,6 +334,7 @@ pub enum PendingRef {
     Question(String),
     Review(String),
     Prompt,
+    Ask(String),
 }
 
 /// The inbox detail, at the portal only. At most one of `question`, `review` and `prompt`.
