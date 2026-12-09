@@ -199,10 +199,7 @@ internal fun AskWriteStatus(
         is AskSubmission.Failed -> {
             when (val failure = submission.value) {
                 is AskFailure.Common -> RequestErrorNotice(failure.value, dispatch)
-                is AskFailure.Closed -> InlineErrorNotice(failure.value, dispatch)
-                is AskFailure.Gone -> InlineErrorNotice(failure.value, dispatch)
-                is AskFailure.Unanswered -> InlineErrorNotice(failure.value, dispatch)
-                is AskFailure.Stale -> InlineErrorNotice(failure.value, dispatch)
+                is AskFailure.Declared -> InlineErrorNotice(failure.view, dispatch)
             }
         }
     }
