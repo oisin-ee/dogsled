@@ -1,0 +1,20 @@
+Use your built-in image generation tool (gpt-image). Draw ONE new illustration: the base pose of an animated loading mascot. It will be cut into separate pieces (heads, ears, scarf ends, tail, sled body) and each piece will be moved by code, so the pieces must be cleanly separable.
+
+THE DOGS ARE REAL. They are the owner's two Siberian huskies, Momo and Kaya. sled-banner-crop.png (the README picture) shows them on this exact sled, and their likeness must match it: the same faces, head shapes, ear shapes, eye colours, nose colours, coat colours and markings, the same open happy mouths with long pink tongues out, and the same yellow scarves.
+- Momo sits at the FRONT, on the LEFT: silver-grey and white coat, white face mask with a silver-grey cap and a grey stripe up the forehead, bright BLUE eyes, PINK mottled nose.
+- Kaya sits BEHIND Momo, on the RIGHT: black and white coat, white face mask with a black cap and black around the eyes like the reference, warm BROWN eyes, BLACK nose, a bushy black tail with a white tip.
+- Exactly two dogs. Each dog shows exactly two front paws, both gripping the sled's wooden hand rail in front of it. No other paws in front.
+
+STYLE: the momokaya-brand mascot sticker style of primary-duo.png and duo-heads-side.png: crisp dark outlines, clean cel shading, soft simplified fur, cute rounded proportions, readable at 240 px wide. No white sticker border, no drop shadow, no text.
+
+POSE AND LAYOUT (side three-quarter view, like the README picture):
+- The wooden toboggan faces LEFT: its curled front is at the LEFT. It is LEVEL: the bottoms of both runners lie on one straight horizontal line.
+- Both dogs sit upright in the sled, facing left, heads turned three-quarters toward the viewer as in the README picture.
+- Momo's head and Kaya's head must NOT touch or overlap: leave a clear gap of background between the two heads.
+- All FOUR ears stand up fully against the plain background. Nothing overlaps any ear.
+- Each dog wears a yellow scarf knotted at the neck. Momo's scarf has no loose ends. Kaya's scarf has two loose ends that stream straight back to the RIGHT, fully against the plain background, not touching Kaya's head, body or tail.
+- Kaya's tail curls up behind her back on the right, fully against the plain background, not touching the scarf ends.
+
+BACKGROUND: a perfectly flat, uniform, pure chroma-key green #00FF00 everywhere around the subject: no ground, no snow, no scenery, no shadow, no gradient, and no green spill or fringe on the fur or the scarves.
+FRAMING: landscape 1536x1024. The whole subject is fully visible with a clear green margin on every side; it fills about 80% of the width.
+Save the final PNG to the output file and print that absolute path.

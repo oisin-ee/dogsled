@@ -1,14 +1,156 @@
-//! The Sled Run loaders. While a region loads, Momo and Kaya ride the sled of the
-//! README picture past the mountains. Beside inline words, a small sled glides along
-//! its track. The words stay: they are the status that a screen reader announces.
-//! `sled.css` stops every movement when the reader asks for reduced motion.
+//! The Sled Run loaders. While a region loads, Momo and Kaya ride their sled past the
+//! mountains: the sled bobs, their heads nod, their ears flap, Kaya's scarf streams and
+//! her tail wags. Beside inline words, a small sled glides along its track. The words
+//! stay: they are the status that a screen reader announces. `sled.css` stops every
+//! movement when the reader asks for reduced motion.
 use dioxus::prelude::*;
 
 use crate::components::item::{Item, ItemContent, ItemMedia, ItemTitle, ItemVariant};
 
-/// Momo (left) and Kaya (right) on the sled, cut from the README picture.
-/// `assets/loader/derive.py` writes it from `assets/loader/sled-duo.png`.
-const SLED_DUO: Asset = asset!("/assets/sled-duo.webp");
+mod rig;
+
+/// A sine wave over time: `amplitude * sin(2π t / period + phase)`.
+struct Wave {
+    amplitude: f32,
+    period: f32,
+    phase: f32,
+}
+
+impl Wave {
+    /// The CSS animation runs from `-amplitude` to `amplitude` and back, with a sine
+    /// ease, so it starts a quarter period before the sine's zero. The negative delay
+    /// moves it to the phase.
+    fn delay(&self) -> f32 {
+        let turns = (self.phase / std::f32::consts::TAU + 0.25).rem_euclid(1.0);
+        -turns * self.period
+    }
+}
+
+/// A piece of art and where it sits, in scene units from the duo's top left corner.
+struct Art {
+    image: Asset,
+    frame: [f32; 4],
+}
+
+/// A node of the rig. It turns its art and its children around the pivot and lifts them.
+struct Node {
+    parent: Option<usize>,
+    art: Option<Art>,
+    pivot: [f32; 2],
+    turn: Option<Wave>,
+    lift: Option<Wave>,
+}
+
+/// The snow that the back of the runners throws up.
+struct Spray {
+    at: [f32; 2],
+    travel: [f32; 2],
+    period: f32,
+    radii: &'static [f32],
+}
+
+fn percent(value: f32, whole: f32) -> f32 {
+    value / whole * 100.0
+}
+
+fn node_style(node: &Node) -> String {
+    let [width, height] = rig::SIZE;
+    let mut style = format!(
+        "transform-origin:{}% {}%;",
+        percent(node.pivot[0], width),
+        percent(node.pivot[1], height)
+    );
+    if let Some(turn) = &node.turn {
+        style += &format!(
+            "--turn:{}deg;--turn-time:{}s;--turn-delay:{}s;",
+            turn.amplitude,
+            turn.period / 2.0,
+            turn.delay()
+        );
+    }
+    if let Some(lift) = &node.lift {
+        style += &format!(
+            "--lift:{}%;--lift-time:{}s;--lift-delay:{}s;",
+            percent(lift.amplitude, height),
+            lift.period / 2.0,
+            lift.delay()
+        );
+    }
+    style
+}
+
+fn art_style(art: &Art) -> String {
+    let [width, height] = rig::SIZE;
+    let [left, top, wide, tall] = art.frame;
+    format!(
+        "left:{}%;top:{}%;width:{}%;height:{}%;",
+        percent(left, width),
+        percent(top, height),
+        percent(wide, width),
+        percent(tall, height)
+    )
+}
+
+/// A node, its art, then its children: the rig's drawing order.
+fn rig_node(index: usize) -> Element {
+    let node = &rig::NODES[index];
+    let children =
+        (index + 1..rig::NODES.len()).filter(move |&child| rig::NODES[child].parent == Some(index));
+    rsx! {
+        div {
+            class: "sled-piece",
+            class: if node.turn.is_some() { "sled-turns" },
+            class: if node.lift.is_some() { "sled-lifts" },
+            style: node_style(node),
+            if let Some(art) = &node.art {
+                img {
+                    class: "sled-piece-art",
+                    src: art.image,
+                    style: art_style(art),
+                    alt: "",
+                    draggable: "false",
+                }
+            }
+            for child in children {
+                {rig_node(child)}
+            }
+        }
+    }
+}
+
+/// Momo and Kaya on the sled, with the snow that the runners throw up behind them.
+#[component]
+fn SledDuo() -> Element {
+    let [width, height] = rig::SIZE;
+    let spray = &rig::SPRAY;
+    let at = format!(
+        "left:{}%;top:{}%;--travel-x:{}px;--travel-y:{}px;",
+        percent(spray.at[0], width),
+        percent(spray.at[1], height),
+        spray.travel[0],
+        spray.travel[1]
+    );
+    let ground = rig::GROUND;
+    rsx! {
+        div {
+            class: "sled-run-duo",
+            style: "aspect-ratio:{width} / {height};bottom:{ground}px;",
+            {rig_node(0)}
+            span { class: "sled-run-spray", style: at,
+                for (index, radius) in spray.radii.iter().enumerate() {
+                    i {
+                        style: format!(
+                            "--size:{}px;animation-duration:{}s;animation-delay:{}s;",
+                            radius * 2.0,
+                            spray.period,
+                            -(index as f32) * spray.period / spray.radii.len() as f32
+                        ),
+                    }
+                }
+            }
+        }
+    }
+}
 
 /// A region whose content is loading: the sled scene above the words.
 #[component]
@@ -22,8 +164,7 @@ pub fn SledRun(
                 span { class: "sled-run-ridge" }
                 span { class: "sled-run-pines" }
                 span { class: "sled-run-snow" }
-                img { class: "sled-run-duo", src: SLED_DUO, alt: "", draggable: "false" }
-                span { class: "sled-run-spray", i {} i {} i {} }
+                SledDuo {}
             }
             p { class: "sled-run-label", {children} }
         }

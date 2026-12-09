@@ -58,44 +58,64 @@
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='2'%3E%3Cpath d='M0 0H10V2H0Z M18 0H22V2H18Z'/%3E%3C/svg%3E");
 }
 
+/* Momo and Kaya on the sled: the rig of src/sled/rig.rs. Each piece is a box over the
+   whole duo, so a child turns about its pivot inside its parent's movement. Every
+   movement is a sine wave: the sine ease, there and back. */
 .sled-run-duo {
+  --sled-sine: cubic-bezier(0.37, 0, 0.63, 1);
   position: absolute;
-  bottom: -1px;
   left: 50%;
   width: 220px;
   max-width: 76%;
-  height: auto;
   translate: -50% 0;
-  transform-origin: 30% 100%;
   user-select: none;
-  animation: sled-run-bob 0.7s ease-in-out infinite;
 }
 
-/* Snow that the back of the runners throws up. */
+.sled-piece {
+  position: absolute;
+  inset: 0;
+}
+
+.sled-piece-art {
+  position: absolute;
+  display: block;
+  max-width: none;
+  pointer-events: none;
+}
+
+.sled-turns {
+  animation: sled-turn var(--turn-time) var(--sled-sine) var(--turn-delay)
+    infinite alternate;
+}
+
+.sled-lifts {
+  animation: sled-lift var(--lift-time) var(--sled-sine) var(--lift-delay)
+    infinite alternate;
+}
+
+.sled-turns.sled-lifts {
+  animation:
+    sled-turn var(--turn-time) var(--sled-sine) var(--turn-delay) infinite
+      alternate,
+    sled-lift var(--lift-time) var(--sled-sine) var(--lift-delay) infinite
+      alternate;
+}
+
+/* Snow that the back of the runners throws up: each puff flies back and up and fades. */
 .sled-run-spray {
   position: absolute;
-  bottom: 4px;
-  left: calc(50% + 86px);
 }
 
 .sled-run-spray i {
   position: absolute;
-  width: 3px;
-  height: 3px;
+  width: var(--size);
+  height: var(--size);
   border-radius: 50%;
   background: var(--console-text);
-  opacity: 0;
-  animation: sled-run-spray 0.9s ease-out infinite;
-}
-
-.sled-run-spray i:nth-child(2) {
-  width: 2px;
-  height: 2px;
-  animation-delay: 0.3s;
-}
-
-.sled-run-spray i:nth-child(3) {
-  animation-delay: 0.6s;
+  translate: -50% -50%;
+  animation-name: sled-run-spray;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
 }
 
 .sled-run-label {
@@ -149,24 +169,32 @@ span.sled-track > svg.sled-glyph {
   }
 }
 
-@keyframes sled-run-bob {
-  0%,
-  100% {
-    transform: translateY(0) rotate(0);
+@keyframes sled-turn {
+  from {
+    rotate: calc(-1 * var(--turn));
   }
-  50% {
-    transform: translateY(-3px) rotate(-1.5deg);
+  to {
+    rotate: var(--turn);
+  }
+}
+
+@keyframes sled-lift {
+  from {
+    translate: 0 var(--lift);
+  }
+  to {
+    translate: 0 calc(-1 * var(--lift));
   }
 }
 
 @keyframes sled-run-spray {
-  0% {
+  from {
     opacity: 1;
     transform: translate(0, 0);
   }
-  100% {
+  to {
     opacity: 0;
-    transform: translate(26px, -14px);
+    transform: translate(var(--travel-x), var(--travel-y));
   }
 }
 
@@ -189,7 +217,7 @@ span.sled-track > svg.sled-glyph {
   .sled-run-ridge,
   .sled-run-pines,
   .sled-run-snow,
-  .sled-run-duo {
+  .sled-run-duo .sled-piece {
     animation: none;
   }
 
