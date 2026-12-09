@@ -1009,6 +1009,14 @@ dogsled-read-edge { display: block; height: 1px; }
   border-color: var(--console-running);
   background: var(--console-running);
 }
+/* While the agent works, the Sled Run track takes the dot's place. */
+.console-provider .console-shell .conversation-activity[data-state="working"] {
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+}
+.console-provider .console-shell .conversation-activity > .sled-track {
+  margin-top: 3px;
+  color: var(--console-running);
+}
 .console-provider .console-shell .conversation-activity[data-state="blocked"] .activity-dot {
   border-color: var(--console-waiting);
   background: var(--console-waiting);
@@ -1266,6 +1274,9 @@ dogsled-read-edge { display: block; height: 1px; }
 }
 .console-provider .console-shell .now-panel .conversation-activity {
   grid-template-columns: 8px minmax(0, 1fr);
+}
+.console-provider .console-shell .now-panel .conversation-activity[data-state="working"] {
+  grid-template-columns: 34px minmax(0, 1fr);
 }
 .console-provider .console-shell .now-panel .activity-clock {
   display: flex;

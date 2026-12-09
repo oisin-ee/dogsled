@@ -20,7 +20,7 @@
     <string name="partial">Partial</string>
     <string name="partial_count">%1$d known · partial</string>
     <string name="nothing_pending">Nothing needs you right now.</string>
-    <string name="connecting">Connecting…</string>
+    <string name="connecting">Connecting</string>
     <string name="live">Live</string>
     <string name="paused">Live updates paused</string>
     <string name="delayed">Updates delayed</string>
@@ -38,7 +38,7 @@
     <string name="cpu_reading">CPU: %1$s</string>
     <string name="last_update">Last update: %1$s</string>
     <string name="next_check">Next check: %1$s</string>
-    <string name="requesting">Requesting…</string>
+    <string name="requesting">Requesting</string>
     <string name="check_now">Check now</string>
     <string name="check_requested">Check requested.</string>
     <string name="close">Close</string>
@@ -50,7 +50,8 @@
     <string name="history_unavailable">Waiting for conversation history.</string>
     <string name="last_known">Last known conversation</string>
     <string name="outbox">Outbox</string>
-    <string name="sending">Sending…</string>
+    <string name="sending">Sending</string>
+    <string name="refreshing">Refreshing</string>
     <string name="queued">Queued</string>
     <string name="sent">Sent</string>
     <string name="not_confirmed">Not confirmed</string>

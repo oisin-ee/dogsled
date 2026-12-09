@@ -34,6 +34,7 @@ import ee.dogsled.android.R
 import ee.dogsled.android.RequestErrorNotice
 import ee.dogsled.android.designsystem.components.EmptyContent
 import ee.dogsled.android.designsystem.components.LoadingContent
+import ee.dogsled.android.designsystem.components.LoadingLabel
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.contentGap
 import ee.dogsled.android.designsystem.theme.screenGutter
@@ -111,7 +112,11 @@ private fun HostDetail(
     info.details.forEach { Text(it) }
     info.check?.let { check ->
         Button(enabled = check.enabled, onClick = { dispatch(Event.Home(HomeEvent.CheckHost(info.id))) }) {
-            Text(stringResource(if (check.state == CheckState.Requesting) R.string.requesting else R.string.check_now))
+            if (check.state == CheckState.Requesting) {
+                LoadingLabel(stringResource(R.string.requesting))
+            } else {
+                Text(stringResource(R.string.check_now))
+            }
         }
         when (val state = check.state) {
             CheckState.Idle, CheckState.Requesting -> Unit

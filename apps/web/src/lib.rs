@@ -13,6 +13,7 @@ pub mod markdown;
 pub mod menus;
 pub mod review;
 pub mod routes;
+pub mod sled;
 pub mod team;
 #[cfg(test)]
 mod test_tree;

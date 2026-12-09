@@ -1,5 +1,6 @@
 //! Browser selections supply text and the two enclosing Markdown blocks, never a URL or revision.
 use super::RetryRead;
+use crate::sled::SledRun;
 use crate::{
     components::button::{Button, ButtonVariant},
     home::{Alert, Status, error_view},
@@ -101,7 +102,7 @@ pub(super) fn Plan(
 pub(super) fn Changes(diff: Diff, host: String, retry: bool, send: Callback<Intent>) -> Element {
     match diff {
         Diff::Waiting => rsx! { Status { "Waiting for {host} to load these changes." } },
-        Diff::Loading => rsx! { Status { "Loading changes…" } },
+        Diff::Loading => rsx! { SledRun { "Loading changes" } },
         Diff::Failed(error) => {
             rsx! { Alert { "{error_view(&error).title}" } if retry { RetryRead { send } } }
         }

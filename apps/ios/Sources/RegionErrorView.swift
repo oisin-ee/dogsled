@@ -118,7 +118,7 @@ struct RefreshNotice: View {
         case .idle:
             EmptyView()
         case .refreshing:
-            ProgressView().accessibilityLabel("Refreshing")
+            SledLabel("Refreshing")
         case let .failed(error):
             RequestErrorView(error: error, presentation: .inline, recover: recover)
         }

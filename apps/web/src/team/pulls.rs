@@ -1,4 +1,4 @@
-use crate::{components::scroll_area::ScrollArea, home::Status};
+use crate::{components::scroll_area::ScrollArea, home::Status, sled::Sledding};
 use dioxus::prelude::*;
 use dioxus_primitives::scroll_area::ScrollDirection;
 use dogsled_core::app::team::Pulls;
@@ -21,7 +21,9 @@ pub(super) fn PullsPanel(view: Pulls) -> Element {
                     }
                 }
             }
-            if let Some(text) = view.notice { Status { "{text}" } }
+            if let Some(text) = view.notice {
+                if view.reading { Sledding { "{text}" } } else { Status { "{text}" } }
+            }
         }
     } }
 }

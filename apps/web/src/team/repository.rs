@@ -4,13 +4,14 @@ use crate::{
     components::button::{Button, ButtonVariant},
     home::{Alert, RequestAlert, Status, error_view, use_screen},
     routes::Route,
+    sled::Sledding,
 };
 use crate::{components::scroll_area::ScrollArea, frame::BackLink};
 use dioxus::prelude::*;
 use dioxus_primitives::scroll_area::ScrollDirection;
 use dogsled_core::app::{
     Event,
-    team::{self, CardActions, DropFailure, DropProgress},
+    team::{self, CardActions, DropFailure, DropProgress, DropStatus},
 };
 
 pub(super) fn submit_start(
@@ -55,7 +56,9 @@ pub(crate) fn Actions(actions: CardActions) -> Element {
                 }, "{label}" }
         }
         if let Some(text) = error() { Alert { "{text}" } }
-        if let Some(text) = actions.status.filter(|s| actions.drop_progress.as_ref().is_none_or(|d| d.notice != *s)) { Status { "{text}" } }
+        if let Some(text) = actions.status.filter(|s| actions.drop_progress.as_ref().is_none_or(|d| d.notice != *s)) {
+            Status { "{text}" }
+        }
         if let Some(progress) = actions.drop_progress { DropReceipt { progress } }
     }
 }
@@ -67,7 +70,7 @@ fn DropReceipt(progress: DropProgress) -> Element {
         DropFailure::Conflict(v) => v,
     });
     rsx! { section { class: "drop-receipt", aria_label: "Branch drop: {progress.repository}",
-        Status { "{progress.notice}" }
+        if progress.status == DropStatus::Dropping { Sledding { "{progress.notice}" } } else { Status { "{progress.notice}" } }
         if !progress.confirmed.is_empty() { p { "Dropped:" } ul { for name in progress.confirmed { li { "{name}" } } } }
         if let Some(name) = progress.branch { p { "Branch: {name}" } }
         if let Some(e) = failure { RequestAlert { view: e.clone() } }
@@ -82,7 +85,6 @@ pub(crate) fn HomeProgress() -> Element {
         for p in team.drops.read().iter() {
             article { key: "{p.repository}", class: "repository-decision", h3 { "Branch drop · {p.repository}" } DropReceipt { progress: p.clone() } }
         }
-
     }
 }
 

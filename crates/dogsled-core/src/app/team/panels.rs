@@ -358,6 +358,8 @@ pub(super) fn todos_view(
 #[derive(Facet, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Decisions {
     pub notice: Option<String>,
+    /// The notice says that the first read is in progress.
+    pub loading: bool,
     pub gaps: Vec<String>,
     pub error: Option<RequestError>,
     pub retry: Option<u64>,
@@ -543,6 +545,7 @@ pub(super) fn decisions(model: &Model, target: &AgentKey) -> Decisions {
     let mut view = Decisions {
         rows: Arc::default(),
         notice: None,
+        loading: false,
         gaps: vec![],
         error: None,
         retry: None,
@@ -555,7 +558,10 @@ pub(super) fn decisions(model: &Model, target: &AgentKey) -> Decisions {
         None if !crate::app::reachable(model, &target.host) => {
             format!("Waiting for {} to load decisions.", target.host)
         }
-        None => "Loading decisions…".into(),
+        None => {
+            view.loading = true;
+            "Loading decisions".into()
+        }
         Some(Err(e)) => {
             view.error = Some(e.clone());
             view.retry = w.map(|w| w.stamp.id);

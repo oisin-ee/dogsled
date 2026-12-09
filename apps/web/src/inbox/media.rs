@@ -20,6 +20,7 @@ use crate::components::{
     scroll_area::ScrollArea,
 };
 use crate::home::{Alert, Status, error_view, use_screen};
+use crate::sled::Sledding;
 
 #[component]
 pub fn MediaBlock(
@@ -179,7 +180,7 @@ pub(crate) fn AttachmentImage(state: Option<AttachmentState>, alt: String) -> El
             let title = error_view(&error).title.clone();
             rsx! { Alert { "{title}" } }
         }
-        _ => rsx! { Status { "Loading image…" } },
+        _ => rsx! { Sledding { "Loading image" } },
     }
 }
 

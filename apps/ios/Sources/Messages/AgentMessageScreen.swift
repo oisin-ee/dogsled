@@ -30,7 +30,10 @@ struct AgentMessageScreen: View {
                             ForEach(composer.outbox, id: \.id) { entry in
                                 VStack(alignment: .leading) {
                                     Text(entry.message)
-                                    Text(entry.delivery.label).font(.subheadline).foregroundStyle(.secondary)
+                                    Group {
+                                        if case .sending = entry.delivery { SledLabel(entry.delivery.label) } else { Text(entry.delivery.label) }
+                                    }
+                                    .font(.subheadline).foregroundStyle(.secondary)
                                 }
                                 .accessibilityElement(children: .combine)
                             }
@@ -38,7 +41,7 @@ struct AgentMessageScreen: View {
                     }
                 }
             } else {
-                ProgressView("Loading agent")
+                SledRunView("Loading agent")
             }
         }
         .navigationTitle("Message to an agent")
@@ -60,7 +63,7 @@ struct AgentMessageScreen: View {
 
     @ViewBuilder private func availability(_ state: Availability, view: ViewModel) -> some View {
         switch state {
-        case .loading: ProgressView("Loading conversation")
+        case .loading: SledRunView("Loading conversation")
         case .missing: Text("This agent is no longer available.")
         case .current: EmptyView()
         case .lastKnown, .disconnected:
@@ -82,7 +85,7 @@ struct AgentMessageScreen: View {
 private extension Delivery {
     var label: String {
         switch self {
-        case .sending: "Sending…"
+        case .sending: "Sending"
         case .queued: "Queued"
         case .sent: "Sent"
         case .notConfirmed: "Not confirmed"

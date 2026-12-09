@@ -8,7 +8,7 @@ import SwiftUI
 extension InboxDetailScreen {
     @ViewBuilder func questionDetail(_ question: QuestionDetail, generation: UInt64, attachments: [AttachmentView]) -> some View {
         switch question.status {
-        case .loading: ProgressView()
+        case .loading: SledRunView("Loading question")
         case let .delayed(text), let .absent(text): Text(text)
         case let .failed(error): retryInboxRead(error, retained: question.form != nil, generation: generation)
         case .ready: EmptyView()
@@ -34,7 +34,7 @@ extension InboxDetailScreen {
             .disabled(!form.writable || form.write == .pending)
             Section {
                 if let stale = form.stale { Text(stale) }
-                submission(form.write, pending: form.rejecting ? "Rejecting…" : "Sending answers…")
+                submission(form.write, pending: form.rejecting ? "Rejecting" : "Sending answers")
                 Text("\(form.answered) of \(form.total) answered")
                 Button("Send answers") { send(.submit(question: key, generation: generation)) }
                     .disabled(!form.writable || form.write == .pending)

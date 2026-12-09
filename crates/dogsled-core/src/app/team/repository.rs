@@ -217,7 +217,7 @@ fn actions_for(model: &Model, card: &Card) -> CardActions {
     let enabled = card.eligible && !blocked_start && !blocked_drop;
     let status = card.error.clone().or_else(|| {
         if !card.eligible { Some("Repository actions are unavailable until the recording hosts are current.".into()) }
-        else if blocked_drop { Some(if drop.is_some_and(|d|d.pending.is_some()) {"Dropping…"} else {"Inspect the recorded branches before taking another action."}.into()) }
+        else if blocked_drop { Some(if drop.is_some_and(|d|d.pending.is_some()) {"Dropping"} else {"Inspect the recorded branches before taking another action."}.into()) }
         else if slug(repo).is_none() { Some("The GitHub repository is unavailable. Dogsled cannot start a lead for these branches.".into()) }
         else { None }
     });
@@ -457,7 +457,7 @@ fn progress(d: &Drop) -> DropProgress {
     );
     let branch = tried.then(|| name(&branches[d.confirmed]));
     let notice = match d.status {
-        DropStatus::Dropping => "Dropping…",
+        DropStatus::Dropping => "Dropping",
         DropStatus::Confirmed => "Recorded branches dropped.",
         DropStatus::Refused => "The service refused the drop. No further branches were attempted.",
         DropStatus::Unconfirmed => {

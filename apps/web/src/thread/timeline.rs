@@ -4,6 +4,7 @@ use super::{
     composer::Dock,
     events::{Message, RecordTime, assembled},
 };
+use crate::sled::{SledRun, SledWords};
 use crate::{
     components::{
         button::{Button, ButtonVariant},
@@ -152,7 +153,7 @@ fn Timeline(target: AgentKey) -> Element {
                     }
                 } else {
                     rsx! {
-                        p { key: "{r.id}", "data-record-id": "{r.id}", "Loading record…" }
+                        p { key: "{r.id}", "data-record-id": "{r.id}", SledWords { "Loading record" } }
                     }
                 }
             }
@@ -178,7 +179,7 @@ fn Timeline(target: AgentKey) -> Element {
     rsx! {
         match available {
             Availability::Loading => rsx! {
-                Status { "Loading conversation…" }
+                SledRun { "Loading conversation" }
             },
             Availability::Missing => rsx! {
                 Status { "This agent is no longer available." }

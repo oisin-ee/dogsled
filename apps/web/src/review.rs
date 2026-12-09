@@ -1,5 +1,6 @@
 //! The admitted review region. The core owns every edit and permit; the screen owns
 //! navigation, DOM selection, image input and the document's responsive layout.
+use crate::sled::{SledRun, Sledding};
 use crate::{
     components::{
         button::{Button, ButtonVariant},
@@ -114,7 +115,7 @@ pub fn ReviewScreen(host: String, id: String, pane: String, recorded: bool) -> E
                 ReviewDocument { key: "{recorded}:{host}:{id}", view: view.clone(), on_close: close }
             } else {
                 header { class: "review-header", CloseBack { on_close: close } h1 { class: "review-heading", "Plan review" } CloseX { on_close: close } }
-                Status { "Loading plan…" }
+                SledRun { "Loading plan" }
             }
         }
     } }
@@ -167,7 +168,11 @@ fn ReviewDocument(view: ReviewView, on_close: EventHandler<()>) -> Element {
         if let Some(error) = &view.read_error { Alert { "{error_view(error).title}" } }
         if view.read_error.is_some() && allowed(Actions::Retry) { RetryRead { send } }
     };
-    let notice = rsx! { if let Some(text) = &view.notice { Status { "{text}" } } };
+    let notice = rsx! {
+        if let Some(text) = &view.notice {
+            if view.status == State::Loading { SledRun { "{text}" } } else { Status { "{text}" } }
+        }
+    };
     rsx! {
         Tabs { class: "review-editor", horizontal: true, value: Some(label.to_owned()), on_value_change: move |name: String| {
             let tab = match name.as_str() { "plan" => Tab::Plan, "changes" => Tab::Changes, "notes" => Tab::Notes, _ => return }; send.call(Intent::Tab(tab));
@@ -211,7 +216,7 @@ fn ReviewDocument(view: ReviewView, on_close: EventHandler<()>) -> Element {
                 footer { class: "review-decision", "data-frame-footer": "true", {errors} {notice}
                     if view.editor.is_none() {
                         FeedbackNotice { feedback: view.feedback, retry: allowed(Actions::Retry) && view.read_error.is_none(), send }
-                        if view.write == Submission::Pending { Status { "Saving…" } }
+                        if view.write == Submission::Pending { Sledding { "Saving" } }
                     }
                     div { class: "review-decision-controls",
                         Textarea { id: "review-general", aria_label: "Note for the whole plan", name: "general", rows: "1", value: view.general.clone(), disabled: !allowed(Actions::EditGeneral), oninput: move |e: FormEvent| send.call(Intent::EditGeneral { text: e.value() }), onblur: move |_| send.call(Intent::BlurGeneral) }

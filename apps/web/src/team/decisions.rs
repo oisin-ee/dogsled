@@ -6,6 +6,7 @@ use crate::{
     },
     home::{Alert, RequestAlert, Status, error_view, use_screen},
     routes::Route,
+    sled::Sledding,
 };
 use dioxus::prelude::*;
 use dioxus_primitives::scroll_area::ScrollDirection;
@@ -28,7 +29,10 @@ pub(super) fn DecisionsPanel(view: Decisions) -> Element {
                 for gap in &view.gaps { p { "{gap}" } }
             } }
         } else if view.rows.is_empty() {
-            if let Some(text) = &view.notice { Status { "data-part": "column-empty", "{text}" } }
+            if let Some(text) = &view.notice {
+                if view.loading { Sledding { "data-part": "column-empty", "{text}" } }
+                else { Status { "data-part": "column-empty", "{text}" } }
+            }
         }
         if !view.rows.is_empty() {
             Accordion { "data-part": "decision-rows", allow_multiple_open: true, horizontal: false,

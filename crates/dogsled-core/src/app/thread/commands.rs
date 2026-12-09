@@ -17,7 +17,9 @@ const LIMIT: usize = 100;
 #[derive(Facet, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
 pub enum CommandKind {
-    Extension,
+    /// A command that a Pi extension registers. The name is not `Extension`,
+    /// because the Swift shell cannot declare a case named `extension`.
+    Command,
     Prompt,
     Skill,
 }
@@ -83,7 +85,7 @@ fn choices(commands: &[SessionCommand], query: &str) -> Vec<CommandChoice> {
             name: c.name.clone(),
             description: c.description.clone(),
             kind: match c.source {
-                CommandSource::Extension => CommandKind::Extension,
+                CommandSource::Extension => CommandKind::Command,
                 CommandSource::Prompt => CommandKind::Prompt,
                 CommandSource::Skill => CommandKind::Skill,
             },

@@ -13,7 +13,7 @@ struct NeedsYouScreen: View {
                 switch view.board {
                 case let .ready(_, refresh): RefreshNotice(refresh: refresh, recover: core.recover)
                 case let .failed(error): RequestErrorView(error: error, recover: core.recover)
-                case .loading: ProgressView("Loading board")
+                case .loading: SledLabel("Loading board")
                 }
                 if let list = home.list {
                     needs(list, live: view.live, count: home.bar.needCount)
@@ -32,7 +32,7 @@ struct NeedsYouScreen: View {
                         }
                     }
                 } else {
-                    ProgressView("Loading Needs you")
+                    SledRunView("Loading Needs you")
                 }
             }
         }
@@ -55,11 +55,11 @@ struct NeedsYouScreen: View {
             }
             if failure == nil {
                 switch list.state {
-                case .loading: ProgressView("Loading agents")
+                case .loading: SledLabel("Loading agents")
                 case .unavailable: EmptyView() // The core's notices explain this state.
                 case .empty, .populated:
                     if live.inbox == .waiting || list.needsBadge == .unknown {
-                        ProgressView("Loading inbox")
+                        SledLabel("Loading inbox")
                     } else if list.needsBadge == .hidden, live.inbox == .current, count == nil {
                         Text("Nothing needs you")
                     }
@@ -87,7 +87,7 @@ struct NeedsYouScreen: View {
     @ViewBuilder private func liveStatus(_ status: LiveStatus) -> some View {
         switch status {
         case .live: Label("Live", systemImage: "antenna.radiowaves.left.and.right")
-        case .connecting: ProgressView("Connecting")
+        case .connecting: SledLabel("Connecting")
         case .paused: Label("Live updates paused", systemImage: "pause.circle")
         case let .delayed(hosts): Label("Updates delayed: \(hosts.joined(separator: ", "))", systemImage: "clock")
         }

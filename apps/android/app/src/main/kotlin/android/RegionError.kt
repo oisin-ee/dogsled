@@ -27,7 +27,7 @@ import app.Submission
 import app.ViewError
 import ee.dogsled.android.designsystem.components.EmptyContent
 import ee.dogsled.android.designsystem.components.InlineFailure
-import ee.dogsled.android.designsystem.components.LoadingContent
+import ee.dogsled.android.designsystem.components.LoadingLabel
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.contentGap
 
@@ -111,7 +111,7 @@ fun RefreshNotice(
 ) {
     when (refresh) {
         Refresh.Idle -> Unit
-        Refresh.Refreshing -> LoadingContent(stringResource(R.string.loading))
+        Refresh.Refreshing -> LoadingLabel(stringResource(R.string.refreshing))
         is Refresh.Failed -> RequestErrorNotice(refresh.value, dispatch, enabled)
     }
 }
@@ -124,7 +124,7 @@ fun SubmissionStatus(
 ) {
     when (submission) {
         Submission.Idle -> Unit
-        Submission.Pending -> LoadingContent(stringResource(R.string.loading))
+        Submission.Pending -> LoadingLabel(stringResource(R.string.loading))
         is Submission.Failed -> RequestErrorNotice(submission.value, dispatch, enabled)
     }
 }
