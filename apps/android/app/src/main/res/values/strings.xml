@@ -16,6 +16,8 @@
     <string name="bridge_unavailable">The Dogsled core is unavailable.</string>
     <string name="needs_you">Needs you</string>
     <string name="needs_count">Needs you · %1$s</string>
+    <string name="dismiss_need">Dismiss</string>
+    <string name="dismissing_need">Dismissing…</string>
     <string name="unknown">—</string>
     <string name="partial">Partial</string>
     <string name="partial_count">%1$d known · partial</string>
