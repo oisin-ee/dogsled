@@ -67,7 +67,7 @@ pub(crate) fn get(tx: &Transaction<'_>, id: &str) -> Result<Option<Record>> {
             revisions,
             annotations,
             decision,
-            dismissed_ms: None,
+            dismissed_ms: rows::number(row, "dismissed_ms")?,
         },
         delivered: row.get("delivered")?,
     }))
@@ -101,6 +101,7 @@ pub(crate) fn put(tx: &Transaction<'_>, record: &Record) -> Result<()> {
         None
     };
     columns.number("decided_ms", decided_ms)?;
+    columns.number("dismissed_ms", review.dismissed_ms)?;
     match &review.decision {
         Some(Decision::Approved { notes }) => {
             columns.text("decision", Some("approved"));
@@ -148,6 +149,15 @@ pub(crate) fn put(tx: &Transaction<'_>, record: &Record) -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+pub(crate) fn dismiss(tx: &Transaction<'_>, id: &str, now: u64) -> Result<Option<Record>> {
+    tx.execute(
+        "UPDATE web_reviews SET dismissed_ms = ?2
+         WHERE id = ?1 AND decision IS NULL AND dismissed_ms IS NULL",
+        rusqlite::params![id, rows::integer(now)?],
+    )?;
+    get(tx, id)
 }
 
 pub(crate) fn remove(tx: &Transaction<'_>, id: &str) -> Result<()> {

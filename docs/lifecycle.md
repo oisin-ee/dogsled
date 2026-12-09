@@ -118,7 +118,8 @@ A lead can end with `ask`. Dogsled posts the form and records no signal for the 
 When the owner answers or rejects the form, Dogsled puts one inbox record of kind `answer` for the agent.
 It does this in the same transaction as the answer.
 The record text is the text that the `interview` tool returns.
-The form stays open until the owner answers or rejects it, someone withdraws it, or a later `end_turn ask` from the same pane replaces it.
+The form stays open until the owner answers, rejects, or dismisses it.
+Withdrawal or a later `end_turn ask` from the same pane also closes the form.
 
 ### End states on the portal
 
@@ -137,7 +138,21 @@ The published agent has an `ending` field with the kind.
 Dogsled sets it from the lifecycle state: asking, blocked by a signal, waiting, finishing or done.
 For a turn with no signal, such as a lead's `ask`, it uses the kind of the `end_turn` call that pinned the final reply.
 The field is absent while the agent works.
-A `blocked` ending is also a Needs you item of kind `blocked`, with the message as its title.
+A `blocked` ending also adds a Needs you item with the message as its title.
+
+### Dismiss from Needs you
+
+**Dismiss** sends no reply to the agent.
+
+| Item | Effect |
+| --- | --- |
+| Question | Closes the form without an answer or rejection. |
+| Plan review | Closes the review without a decision. A new submission of the same plan opens a new review. |
+| Blocked | Hides this blocker from Needs you. The Workers tab still shows the agent as blocked. |
+| Idle | Hides the item for this worker message without marking the message as read. |
+
+A new blocker or worker message can add a new item.
+A terminal prompt has no **Dismiss** action. It leaves Needs you when it leaves the terminal.
 
 Source: [`src/done.rs`](../src/done.rs), [`src/items.rs`](../src/items.rs), and [`src/inbox.rs`](../src/inbox.rs).
 
@@ -447,6 +462,8 @@ Source: [`src/jobs.rs`](../src/jobs.rs), [`src/runtime.rs`](../src/runtime.rs), 
 ## Migration
 
 The current CLI can read legacy records for inspection.
+The dismiss action upgrades the state database to schema version 19 on first open.
+Older binaries cannot open the upgraded database.
 Legacy records without execution-validity evidence do not authorize new job execution.
 Old peers cannot safely accept unsupported preparation, placement, or job protocols.
 
