@@ -281,6 +281,8 @@ pub(super) struct Observer {
     child: Owned,
     events: std::os::unix::net::UnixStream,
     subscriptions: Vec<Value>,
+    /// The subscriptions the fixture acknowledged, up to and including the held one.
+    acknowledged: u64,
 }
 
 impl Observer {
@@ -305,23 +307,30 @@ impl Observer {
     fn spawn(rig: Rig, interval: &str, configure: impl FnOnce(&mut Command)) -> Self {
         rig.script("df", OBSERVER_DF);
         let (subscribed, subscriptions) = std::sync::mpsc::channel();
+        let mut acknowledged = 0;
         rig.on_herdr("events.subscribe", move |mut stream, request| {
             let filters = request["params"]["subscriptions"].as_array().unwrap();
             if herdr_fixture::Server::reply(
                 &mut stream,
                 &request,
                 json!({"result":{"type":"subscription_started"}}),
-            ) && filters.iter().any(|filter| filter["pane_id"] == "w1:p1")
-            {
-                let _ = subscribed.send((stream, filters.clone()));
+            ) {
+                acknowledged += 1;
+                if filters.iter().any(|filter| filter["pane_id"] == "w1:p1") {
+                    let _ = subscribed.send((stream, filters.clone(), acknowledged));
+                }
             }
         });
         let mut cmd = rig.cmd(&["serve", "--interval", interval]);
+        cmd.env(
+            "DOGSLED_TEST_OBSERVATION_SETTLED",
+            rig.dir.join("observation.settled"),
+        );
         configure(&mut cmd);
         cmd.stdout(Stdio::null())
             .stderr(fs::File::create(rig.dir.join("journal")).unwrap());
         let child = Owned::spawn(&mut cmd);
-        let (events, subscriptions) = subscriptions
+        let (events, subscriptions, acknowledged) = subscriptions
             .recv_timeout(PROCESS_DEADLINE)
             .unwrap_or_else(|error| panic!("Herdr subscription missing: {error}"));
         Self {
@@ -329,6 +338,7 @@ impl Observer {
             child,
             events,
             subscriptions,
+            acknowledged,
         }
     }
 
@@ -364,7 +374,15 @@ impl Observer {
                     .is_some_and(|at| at >= self.rig.origin_ms + 1_000)
                 && frame["local"]["host"]["probe"]["busy"].is_number()
         });
-        self.quiet();
+        // Each subscription marks a reconcile pass. A quiet window can end before that pass
+        // starts on a loaded host, so wait until serve reports it taken and published.
+        let settled = self.rig.dir.join("observation.settled");
+        self.wait(|_| {
+            fs::read_to_string(&settled)
+                .ok()
+                .and_then(|opened| opened.parse::<u64>().ok())
+                .is_some_and(|opened| opened >= self.acknowledged)
+        });
     }
 
     pub(super) fn current(&self) -> Value {
@@ -512,8 +530,8 @@ fn observation_commit_wakes_inventory_without_terminal_resampling() {
     let before = observer.samples();
     let item = json!({"id":"new","kind":"agent","host":"local","pane":"gone:p1","owner_pane":"w1:p1","created_ms":1,"closed_ms":2});
     observer.rig.put_items(&json!([item]));
-    let frame = observer.wait(|frame| frame["local"]["status"]["items"][0]["id"] == "new");
-    assert_eq!(frame["local"]["status"]["items"][0]["closed_ms"], 2);
+    let frame = observer.wait(|frame| frame["views"]["status"]["data"]["items"][0]["id"] == "new");
+    assert_eq!(frame["views"]["status"]["data"]["items"][0]["closed_ms"], 2);
     assert_eq!(
         observer.samples(),
         before,
@@ -609,9 +627,8 @@ fn observation_herdr_status_event_wakes_local_collection() {
         .unwrap()
         .as_millis();
     observer.event("pane.agent_status_changed");
-    // The reconcile pass of the new subscription can still be due on a loaded host, and it
-    // coalesces with this event. Either way, a local collection that started after the event
-    // samples the host and reads the changed pane. The coalescing test owns the pass count.
+    // A local collection that started after the event samples the host and reads the changed
+    // pane. The coalescing test owns the pass count.
     let frame = observer.wait(|frame| {
         frame["local"]["host"]["probe"]["panes"][0]["name"] == "changed"
             && frame["local"]["host"]["sampled_ms"]

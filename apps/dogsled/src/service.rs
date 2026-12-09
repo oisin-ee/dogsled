@@ -553,6 +553,25 @@ impl Observation {
         Ok(())
     }
 
+    /// Debug builds: with `DOGSLED_TEST_OBSERVATION_SETTLED`, record the opened Herdr
+    /// subscriptions whenever no wake is pending and the baseline is not due. A CLI test
+    /// then waits for the reconcile pass of a subscription, not for a quiet window.
+    fn report_settled(&self, dirty: &wake::Dirty, baseline_due: bool) {
+        let opened = self.herdr.opened();
+        let settled = !baseline_due && !dirty.pending();
+        #[cfg(debug_assertions)]
+        if settled && let Some(path) = std::env::var_os("DOGSLED_TEST_OBSERVATION_SETTLED") {
+            let path = std::path::PathBuf::from(path);
+            let next = path.with_extension("next");
+            if let Err(error) = std::fs::write(&next, opened.to_string())
+                .and_then(|()| std::fs::rename(&next, &path))
+            {
+                eprintln!("dogsled service settled fixture: {error}");
+            }
+        }
+        let _ = (opened, settled);
+    }
+
     fn frame_ready(&mut self) {
         if let Some(send) = self.first_frame.take() {
             let _ = send.send(Event::LanesReady);
@@ -896,21 +915,29 @@ impl Service {
                 self.requested |= crate::sweep::pending(node.ledger)?;
             }
             self.leads.wake();
-            if !self.wait(node, policy, once, Observation::due(next, baseline))? {
+            if !self.wait(
+                node,
+                policy,
+                once,
+                (Observation::due(next, baseline), baseline.is_some()),
+            )? {
                 return Ok(());
             }
         }
     }
 
-    /// Process events until a refresh is due or the service finishes.
+    /// Process events until a refresh is due or the service finishes. `due` is when the
+    /// next refresh is due and whether the baseline sample is still due.
     fn wait(
         &mut self,
         node: &Node<'_>,
         policy: &Policy,
         once: bool,
-        observation_due: Instant,
+        due: (Instant, bool),
     ) -> Result<bool> {
+        let (observation_due, baseline_due) = due;
         loop {
+            self.observation.report_settled(&self.dirty, baseline_due);
             if self.draining
                 && self.scheduler.is_none()
                 && self.workers.as_ref().is_none_or(Workers::idle)
