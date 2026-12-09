@@ -4,8 +4,7 @@ use axum::Json;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use dogsled_contract::asks::{
-    AnswersBody, Ask, AskList, Block, DismissBody, NotesBody, OutcomeBody, OutcomeKind,
-    OutcomeRefusal,
+    AnswersBody, Ask, AskList, Block, DismissBody, NotesBody, OutcomeBody, OutcomeRefusal,
 };
 use dogsled_contract::inbox::HostGap;
 use dogsled_contract::reviews::{DiffView, GeneralBody};
@@ -252,16 +251,6 @@ fn mutate(web: &Ledger, id: &str, change: Edit) -> Reply<Ask> {
             Edit::Outcome(body) => {
                 if let Err(error) = ask.check_outcome(body.kind, body.revision) {
                     return Ok(Err(Refusal::Outcome(error)));
-                }
-                if body.kind == OutcomeKind::SendAnswers {
-                    let open = ask.open_questions();
-                    if !open.is_empty() {
-                        let ids = open
-                            .into_iter()
-                            .map(|question| question.id.clone())
-                            .collect();
-                        return Ok(Err(Refusal::Outcome(OutcomeRefusal::Unanswered(ids))));
-                    }
                 }
                 let outcome = crate::asks::outcome(ask, body.kind, body.reason, false, now);
                 if outcome.text.len() > crate::inbox::MAX_TEXT {

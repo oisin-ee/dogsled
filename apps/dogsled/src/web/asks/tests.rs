@@ -1,7 +1,7 @@
 use std::io::{Read as _, Write as _};
 use std::path::Path;
 
-use dogsled_contract::asks::{AskList, Block};
+use dogsled_contract::asks::{AskList, Block, OutcomeKind};
 use dogsled_contract::autonomy::DecisionSource;
 use dogsled_contract::reviews::{ChangeKind, DiffView};
 use serde_json::Value;
@@ -331,10 +331,11 @@ async fn ask_outcomes_put_one_structured_record_in_the_inbox() -> Result<()> {
             "Do not treat this as approval",
         ),
     ] {
+        // The form's question has no answer: only Approve needs every answer.
         let ask = if is_plan {
             fixture.document(&document(SUGGESTED), turn, false)?
         } else {
-            fixture.form(SUGGESTED, turn, false)?
+            fixture.form(QUESTION, turn, false)?
         };
         let path = format!("/{}/outcome", ask.id);
         let body = json!({"kind":kind,"reason":"Not yet","revision":1});
