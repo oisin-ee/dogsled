@@ -2251,7 +2251,7 @@ fn peer_unavailable(frame: &Value) -> bool {
         && frame["sources"]["peers"]["8103"]["received_ms"]
             .as_u64()
             .is_some_and(|time| time > 0)
-        && frame["views"]["status"]["data"]["hosts"]
+        && frame["views"]["hosts"]["data"]
             .as_array()
             .is_some_and(|hosts| {
                 hosts.iter().any(|host| {

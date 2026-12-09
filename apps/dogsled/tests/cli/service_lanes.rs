@@ -98,7 +98,7 @@ fn lane_errors_persist_across_service_runs_and_recover_once() {
     fs::write(rig.dir.join("clock"), (first_ms + 2_000).to_string()).unwrap();
     let mut observer = rig.serve_at(&rig.dir.join("state"), "3600");
     super::wait_publication(&rig, |frame| {
-        frame["views"]["status"]["data"]["hosts"][0]["service_lanes"]
+        frame["views"]["hosts"]["data"][0]["service_lanes"]
             .as_array()
             .is_some_and(|lanes| {
                 lanes
@@ -194,7 +194,7 @@ fn remote_lane_failures_reach_full_brief_and_context_status() {
     rig.put("remote.json", &remote);
     let _observer = rig.serve();
     super::wait_publication(&rig, |frame| {
-        frame["views"]["status"]["data"]["hosts"][1]["service_lanes"] == remote["service_lanes"]
+        frame["views"]["hosts"]["data"][1]["service_lanes"] == remote["service_lanes"]
     });
     let expected = "netcup service: admission lane failing since 12:01 UTC (x340): remote admission cannot read state";
     for args in [vec!["status"], vec!["status", "--brief"]] {
@@ -529,7 +529,8 @@ fn serve_publishes_a_store_larger_than_one_frame() {
     use std::io::{BufRead as _, BufReader, Write as _};
     const FRAME: usize = 1024 * 1024;
     let observer = Observer::start("observe-large", "3600");
-    let reply = "r".repeat(2048);
+    // Larger than the old 16 MiB publication cap, though each item is published once.
+    let reply = "r".repeat(3072);
     let items: Vec<Value> = (0..2500)
         .map(|index| {
             json!({"id":format!("item-{index:04}"),"kind":"agent","host":"local",

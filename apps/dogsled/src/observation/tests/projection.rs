@@ -330,7 +330,7 @@ fn status_display_derives_lifecycle_without_trusting_a_published_label() {
         report.probe.as_mut().unwrap().agent_panes[0].lifecycle = Some("done".into());
         let status = super::super::collect::status(&fixture.ledger, vec![report], NOW).unwrap();
         let display = super::super::display::Display::capture(&status);
-        let text = display.render(NOW, false);
+        let text = display.render(NOW, &status.holds, None);
         assert!(
             text.contains(&format!("local-worker {expected} ")),
             "{text}"
@@ -365,7 +365,7 @@ fn a_ticket_inside_an_admission_pass_stays_queued() {
     };
     let display = super::super::display::Display::capture(&status);
     assert!(display.brief(NOW).contains(" · 2 queued · "));
-    let text = display.render(NOW, false);
+    let text = display.render(NOW, &status.holds, None);
     assert!(text.contains("queued tried owner owner"), "{text}");
     assert!(text.contains("queued next owner owner"), "{text}");
 }

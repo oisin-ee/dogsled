@@ -889,7 +889,7 @@ fn unsupported_peer_export_does_not_downgrade_or_break_status() {
         frame.sources.peers[&fixture.host.id].availability,
         Availability::Unsupported
     );
-    assert_eq!(frame.views["status"]["data"]["hosts"][0]["sampled_ms"], 200);
+    assert_eq!(frame.views["hosts"]["data"][0]["sampled_ms"], 200);
     assert!(
         frame
             .gaps
@@ -2220,9 +2220,12 @@ fn held_export_pushes_question_without_restarting_the_peer() {
         }],
     );
     let mut projector = project::Projector::default();
+    // Projection consumes the collected status, so each collection supplies it again.
+    let status = frame.local["status"].clone();
     let collect = |projector: &mut project::Projector, frame: &mut Publication, at| {
         frame.published_ms = at;
         frame.sources.local.insert("status".into(), at);
+        frame.local.insert("status".into(), status.clone());
         frame.local.remove("owner_inbox");
         let local = projector.inputs(&fleet, frame);
         project::derive(&local, Vec::new(), &fleet.thresholds(), frame).unwrap();
