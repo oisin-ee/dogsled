@@ -88,9 +88,9 @@ struct Row {
     eligible: bool,
 }
 
+/// A row has at most one pending write, so its key and identity name the write.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Write {
-    id: u64,
     identity: u64,
     key: Key,
 }
@@ -222,7 +222,7 @@ pub(in crate::app) fn view(model: &Model) -> Option<Leftovers> {
         .map(|detail| format!("Leftover branches unavailable: {detail}"));
     let rows: Vec<Leftover> = records(model)
         .iter()
-        .flat_map(|d| d.branches.iter().map(|b| key(&d.repository, b)))
+        .flat_map(|d| d.branches.iter().map(move |b| key(&d.repository, b)))
         .filter_map(|key| {
             let row = model.team.leftovers.rows.get(&key)?;
             Some(row_view(model, &key, row))
@@ -268,7 +268,6 @@ pub(super) fn drop(model: &mut Model, instance: u64) -> Cmd {
         item,
     };
     let stamp = Write {
-        id: model.team.next(),
         identity: model.session.identity(),
         key: key.clone(),
     };

@@ -261,7 +261,7 @@ fn only_the_accepted_service_id_can_bind_the_opening_once() {
     f.lead_starts = Some(
         serde_json::from_value(json!([
             receipt("different", 5, "ready", "lead"),
-            receipt(&"ab".repeat(16), 6, "ready", "lead"),
+            receipt("ab".repeat(16).as_str(), 6, "ready", "lead"),
             receipt("service", 1, "ready", "wrong")
         ]))
         .unwrap(),
