@@ -16,4 +16,6 @@ pnpm:
   versionFromPrototools: true
   installArgs: [--frozen-lockfile]
 proto:
-  version: "0.63.2"
+  # The Java plugin's version list holds four-part versions (temurin-27.0.1.1+4),
+  # which proto reads from 0.64.
+  version: "0.64.2"
