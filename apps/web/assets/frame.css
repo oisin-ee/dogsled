@@ -583,6 +583,7 @@
     .console-shell
     .review-decision-controls
     [data-slot="item-actions"] {
+    flex-wrap: wrap;
     justify-content: flex-end;
   }
   .console-provider .console-shell .review-decision textarea {

@@ -19,6 +19,7 @@ use crate::components::sidebar::{
     SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuButton,
     SidebarMenuButtonSize, SidebarMenuItem,
 };
+use crate::inbox::{DismissButton, form::failure_text};
 use crate::routes::Route;
 
 /// The route that an item's one action opens: a question's form, a plan at the item's
@@ -212,9 +213,19 @@ fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route
                 }
                 if let Some(message) = key_error { Alert { "{message}" } }
             }
+            if let Some(control) = item.dismiss {
+                div { class: "inbox-primary-action", DismissButton { control: control.clone(), compact: true } }
+                if let Some(message) = failure_text(&control.state) { Alert { "{message}" } }
+            }
             for extra in card.items.iter().skip(1) {
-                Link { key: "{extra.host}:{extra.pane}:{extra.id}", class: "inbox-later", to: target(extra), title: "{extra.title}",
-                    "{extra.title}"
+                div { key: "{extra.host}:{extra.pane}:{extra.kind:?}:{extra.id}", class: "inbox-extra",
+                    div { class: "inbox-extra-row",
+                        Link { class: "inbox-later", to: target(extra), title: "{extra.title}", "{extra.title}" }
+                        if let Some(control) = extra.dismiss.clone() { DismissButton { control, compact: true } }
+                    }
+                    if let Some(message) = extra.dismiss.as_ref().and_then(|control| failure_text(&control.state)) {
+                        Alert { "{message}" }
+                    }
                 }
             }
         }

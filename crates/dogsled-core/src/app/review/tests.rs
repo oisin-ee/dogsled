@@ -5,7 +5,7 @@ use crate::{
     app::{
         Effect, Event as AppEvent,
         inbox::{
-            Demand, PendingRef,
+            Demand, Event as InboxEvent, PendingRef,
             tests::{
                 agent_event, agents, inbox, item, key, observe, one, portal, requests, select,
                 summary,
@@ -118,6 +118,32 @@ fn open_route(n: u32, route: Demand, list_first: bool) -> (Shell, u64, Value) {
     assert_eq!(shown(&shell).status, Status::Editable);
     (shell, selection, value)
 }
+#[test]
+fn dismiss_review_reports_failure_and_closes_without_a_decision_on_success() {
+    let (mut shell, _, mut value) = open(1);
+    let control = shown(&shell).dismiss.expect("review Dismiss");
+    assert!(control.allowed);
+    let intent = AppEvent::Inbox(InboxEvent::Dismiss { item: control.key });
+    let mut request = one(shell.event(intent.clone()));
+    assert_eq!(
+        summary(&request),
+        ("POST".into(), format!("{PATH}/dismiss"), Value::Null)
+    );
+    none(act(&mut shell, approve()));
+    none(shell.answer(&mut request, reply(500, b"")));
+    assert!(matches!(
+        shown(&shell).dismiss.unwrap().state,
+        Submission::Failed(_)
+    ));
+    let request = one(shell.event(intent));
+    value["dismissed_ms"] = json!(5);
+    let (mut refreshed, document) = split(answer(&mut shell, request, &value), PATH);
+    assert_eq!(shown(&shell).status, Status::Closed);
+    assert!(shown(&shell).outcome.is_none());
+    shell.answer(&mut refreshed, reply(200, br#"{"reviews":[],"gaps":[]}"#));
+    answer(&mut shell, document, &value);
+}
+
 fn begin(shell: &mut Shell) -> u64 {
     none(act(
         shell,

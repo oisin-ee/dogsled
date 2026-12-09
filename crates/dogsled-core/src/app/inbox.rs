@@ -58,6 +58,7 @@ use crate::{
     request_failure::RequestFailure,
 };
 
+pub(super) mod dismiss;
 mod form;
 mod media;
 mod project;
@@ -120,6 +121,8 @@ pub enum InboxEvent {
     },
     /// One option key of a Home card's first item, a terminal prompt.
     InlineKey { item: ItemKey, key: String },
+    /// Close one published Needs you item without sending a reply.
+    Dismiss { item: DismissKey },
     /// The reply draft of the shown prompt.
     EditReply {
         target: AgentKey,
@@ -130,6 +133,16 @@ pub enum InboxEvent {
     SendReply { target: AgentKey, generation: u64 },
     /// Read one host attachment that an image of the shown form names, for display.
     ShowAttachment { attachment: AttachmentKey },
+    #[serde(skip)]
+    #[facet(skip)]
+    Dismissed {
+        #[facet(opaque)]
+        fence: Fence,
+        #[facet(opaque)]
+        item: DismissKey,
+        #[facet(opaque)]
+        result: Box<dismiss::Outcome>,
+    },
     #[serde(skip)]
     #[facet(skip)]
     AttachmentRead {
@@ -226,12 +239,37 @@ pub struct AttachmentKey {
 }
 
 /// An inbox item as a Home card shows it: its host, pane, ID and revision.
-#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Facet, Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ItemKey {
     pub host: String,
     pub pane: String,
     pub id: String,
     pub revision: u64,
+}
+
+/// A dismissible item, fenced by its published kind, revision and occurrence.
+#[derive(Facet, Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct DismissKey {
+    pub item: ItemKey,
+    pub kind: DismissKind,
+    pub occurrence: Option<String>,
+}
+
+#[derive(Facet, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[repr(C)]
+pub enum DismissKind {
+    Question,
+    Review,
+    Blocked,
+    Idle,
+}
+
+/// The core's action and write feedback for one Needs you item.
+#[derive(Facet, Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DismissControl {
+    pub key: DismissKey,
+    pub allowed: bool,
+    pub state: Submission,
 }
 
 /// What the detail shows.
@@ -359,6 +397,7 @@ pub struct FormView {
     pub write: Submission,
     /// The pending write is the rejection.
     pub rejecting: bool,
+    pub dismiss: Option<DismissControl>,
     /// The form is current and confirmed. While it is not, `stale` says why.
     pub writable: bool,
     pub stale: Option<String>,
@@ -526,6 +565,7 @@ pub(crate) struct Inbox {
     /// Questions that a write settled. They stay hidden until the inbox drops them.
     resolved: BTreeSet<QuestionKey>,
     write: Option<writes::FormWrite>,
+    dismissals: BTreeMap<DismissKey, dismiss::Write>,
     failure: Option<(QuestionKey, RequestError)>,
     /// Home's inline keys, by target.
     keys: BTreeMap<AgentKey, writes::KeyWrite>,
@@ -542,6 +582,10 @@ impl Inbox {
     fn next_request(&mut self) -> u64 {
         self.requests = self.requests.wrapping_add(1);
         self.requests
+    }
+
+    pub(crate) fn inbox_received(&mut self, view: &dogsled_contract::inbox::InboxView) {
+        dismiss::prune(self, view);
     }
 
     /// The selected agent's newest event, before the selection applies it.
@@ -648,6 +692,7 @@ pub(crate) fn update(event: Event, model: &mut Model) -> Command<Effect, AppEven
             generation,
         } => writes::send_key(model, target, key, generation),
         Event::InlineKey { item, key } => writes::inline_key(model, &item, key),
+        Event::Dismiss { item } => dismiss::start(model, item),
         Event::EditReply {
             target,
             text,
@@ -655,6 +700,11 @@ pub(crate) fn update(event: Event, model: &mut Model) -> Command<Effect, AppEven
         } => writes::edit_reply(model, &target, text, generation),
         Event::SendReply { target, generation } => writes::send_reply(model, target, generation),
         Event::ShowAttachment { attachment } => media::show(model, attachment),
+        Event::Dismissed {
+            fence,
+            item,
+            result,
+        } => dismiss::complete(model, fence, item, *result),
         Event::AttachmentRead {
             fence,
             key,

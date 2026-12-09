@@ -7,7 +7,10 @@ use dioxus::router::Navigator;
 
 use dogsled_core::app::{
     AgentKey, Event,
-    inbox::{Demand, Event as InboxEvent, InboxView, KeyFeedback, PendingRef, QuestionDetail},
+    inbox::{
+        Demand, DismissControl, Event as InboxEvent, InboxView, KeyFeedback, PendingRef,
+        QuestionDetail,
+    },
 };
 
 use crate::home::{RequestAlert, Screen, Status, error_view, use_screen};
@@ -16,6 +19,32 @@ use crate::routes::{LeadTab, Route};
 pub mod form;
 pub mod media;
 pub mod prompt;
+
+#[component]
+pub(crate) fn DismissButton(control: DismissControl, #[props(default)] compact: bool) -> Element {
+    use crate::components::button::{Button, ButtonSize, ButtonVariant};
+    use dogsled_core::region::Submission;
+
+    let screen = use_screen();
+    let label = if control.state == Submission::Pending {
+        "Dismissing…"
+    } else {
+        "Dismiss"
+    };
+    rsx! {
+        Button {
+            r#type: "button",
+            variant: if compact { ButtonVariant::Ghost } else { ButtonVariant::Outline },
+            size: if compact { ButtonSize::Sm } else { ButtonSize::Default },
+            disabled: !control.allowed,
+            title: "No reply is sent",
+            onclick: move |_| if control.allowed {
+                screen.send(Event::Inbox(InboxEvent::Dismiss { item: control.key.clone() }));
+            },
+            "{label}"
+        }
+    }
+}
 
 /// The inbox regions of the core's view, each in its own signal: the detail of the shown
 /// lead, Home's inline key feedback, and the core's selection.

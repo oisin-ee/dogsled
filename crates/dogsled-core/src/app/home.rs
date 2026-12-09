@@ -321,7 +321,7 @@ pub struct NeedCard {
     pub keys: Vec<PromptKey>,
 }
 
-#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Facet, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NeedItem {
     pub host: String,
     pub pane: String,
@@ -331,6 +331,7 @@ pub struct NeedItem {
     pub title: String,
     /// "now", "4 m", "2 h", "3 d".
     pub age: String,
+    pub dismiss: Option<super::inbox::DismissControl>,
 }
 
 /// What an item is and where its one action goes.
@@ -593,6 +594,12 @@ pub(crate) fn view(model: &Model) -> Option<HomeView> {
         let mut home = model.home.view();
         if let Some(list) = &mut home.list {
             navigation::add_starts(model, list);
+            for item in list.needs.iter_mut().flat_map(|card| &mut card.items) {
+                item.dismiss = item
+                    .dismiss
+                    .take()
+                    .and_then(|control| super::inbox::dismiss::refresh_control(model, control.key));
+            }
             if model.lead.home_visible()
                 && model.home.seen.is_some()
                 && model.live.publications.agents.is_some()
@@ -766,7 +773,7 @@ pub(crate) fn project(model: &mut Model) {
     let paused = status == LiveStatus::Paused;
     let bar = Bar {
         version: publications.version.clone(),
-        need_count: navigation::need_count(publications.inbox.as_ref(), &lanes.inbox, paused),
+        need_count: navigation::need_count(model, paused),
         working: publications.agents.as_deref().map(|agents| {
             count(
                 agents

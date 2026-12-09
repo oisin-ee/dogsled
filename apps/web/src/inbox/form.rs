@@ -51,7 +51,11 @@ pub fn QuestionForm(
     let screen = use_screen();
     let question = form.question.clone();
     let busy = form.write == Submission::Pending;
-    let blocked = busy || !form.writable;
+    let dismissing = form
+        .dismiss
+        .as_ref()
+        .is_some_and(|control| control.state == Submission::Pending);
+    let blocked = busy || dismissing || !form.writable;
     let submit_key = question.clone();
     let reject_key = question.clone();
     let reason_key = question.clone();
@@ -88,6 +92,7 @@ pub fn QuestionForm(
                                     }
                                 }
                                 ItemActions {
+                                    if let Some(control) = form.dismiss.clone() { super::DismissButton { control } }
                                     Button { variant: ButtonVariant::Outline, r#type: "button", disabled: blocked,
                                         onclick: move |_| {
                                             if blocked { return; }
@@ -103,6 +108,9 @@ pub fn QuestionForm(
             }
             footer { class: "question-decision", "data-frame-footer": "true",
                 if let Some(message) = error { Alert { "{message}" } }
+                if let Some(message) = form.dismiss.as_ref().and_then(|control| failure_text(&control.state)) {
+                    Alert { "{message}" }
+                }
                 match status {
                     QuestionStatus::Failed(error) => rsx! { super::ReadFailure { error, generation } },
                     QuestionStatus::Delayed(note) => rsx! { Status { "{note}" } },

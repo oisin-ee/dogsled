@@ -19,7 +19,10 @@ use super::{
     PromptKey, ReceiptKey, Reply, RepoSection, Unread, age_label,
 };
 use crate::{
-    app::{AgentKey, inbox::allowed_key},
+    app::{
+        AgentKey,
+        inbox::{allowed_key, dismiss},
+    },
     live::Freshness,
 };
 
@@ -30,12 +33,25 @@ const fn failed(lane: &Freshness) -> bool {
 }
 
 /// The bar's count: a complete, current, positive inbox count, unless the portal paused.
-pub(super) fn need_count(inbox: Option<&InboxView>, lane: &Freshness, paused: bool) -> Option<u32> {
-    inbox
+pub(super) fn need_count(model: &Model, paused: bool) -> Option<u32> {
+    let publications = &model.live.publications;
+    publications
+        .inbox
+        .as_ref()
         .filter(|inbox| {
-            !paused && *lane == Freshness::Current && inbox.gaps.is_empty() && inbox.count > 0
+            !paused && publications.lanes.inbox == Freshness::Current && inbox.gaps.is_empty()
         })
-        .map(|inbox| u32::try_from(inbox.count).unwrap_or(u32::MAX))
+        .map(|inbox| visible_count(model, inbox))
+        .filter(|count| *count > 0)
+}
+
+fn visible_count(model: &Model, inbox: &InboxView) -> u32 {
+    let dismissed = inbox
+        .items
+        .iter()
+        .filter(|item| dismiss::hidden(model, item))
+        .count();
+    u32::try_from(inbox.count.saturating_sub(dismissed)).unwrap_or(u32::MAX)
 }
 
 /// Search the accepted publication, not just the items with a displayed owner.
@@ -49,7 +65,10 @@ pub(super) fn legacy_link(model: &Model, link: &LegacyLink) -> LegacyResolution 
         LegacyLink::Question(id) => (InboxKind::Question, id),
         LegacyLink::Review(id) => (InboxKind::Review, id),
     };
-    let mut matches = inbox.items.iter().filter(|i| i.kind == kind && &i.id == id);
+    let mut matches = inbox
+        .items
+        .iter()
+        .filter(|i| i.kind == kind && &i.id == id && !dismiss::hidden(model, i));
     match (matches.next(), matches.next()) {
         (Some(_), Some(_)) => LegacyResolution::Ambiguous,
         (Some(item), None) => LegacyResolution::Open(AgentKey {
@@ -188,10 +207,15 @@ pub(in crate::app) fn waiting(model: &Model, target: &AgentKey) -> bool {
         .any(|i| i.pane == target.pane && item_host(i, board) == target.host)
 }
 
-fn items<'a>(inbox: Option<&'a InboxView>, board: &'a BoardView) -> Vec<Item<'a>> {
+fn items<'a>(
+    model: &'a Model,
+    inbox: Option<&'a InboxView>,
+    board: &'a BoardView,
+) -> Vec<Item<'a>> {
     let mut items: Vec<Item<'a>> = inbox
         .iter()
         .flat_map(|inbox| &inbox.items)
+        .filter(|item| !dismiss::hidden(model, item))
         .map(|item| {
             let host = item_host(item, board);
             Item { item, host }
@@ -218,7 +242,8 @@ pub(super) fn list(model: &Model, paused: bool) -> (HomeList, Vec<Vec<u64>>) {
                 .unwrap_or_default();
             let context = Context {
                 join: Join::new(board, agents, teams),
-                items: items(inbox, board),
+                model,
+                items: items(model, inbox, board),
                 seen: model.home.seen.as_ref(),
                 delayed: board
                     .hosts
@@ -257,12 +282,10 @@ pub(super) fn list(model: &Model, paused: bool) -> (HomeList, Vec<Vec<u64>>) {
         (true, _, _) => NeedsBadge::Hidden,
         (false, true, _) => NeedsBadge::Partial(
             inbox
-                .filter(|inbox| inbox.count > 0)
-                .map(|inbox| u32::try_from(inbox.count).unwrap_or(u32::MAX)),
+                .map(|inbox| visible_count(model, inbox))
+                .filter(|count| *count > 0),
         ),
-        (false, false, Some(inbox)) => {
-            NeedsBadge::Exact(u32::try_from(inbox.count).unwrap_or(u32::MAX))
-        }
+        (false, false, Some(inbox)) => NeedsBadge::Exact(visible_count(model, inbox)),
         (false, false, None) => NeedsBadge::Unknown,
     };
     let (needs, ages) = cards.into_iter().unzip();
@@ -396,6 +419,7 @@ fn notices(model: &Model, paused: bool) -> Vec<Notice> {
 }
 
 struct Context<'a> {
+    model: &'a Model,
     join: Join<'a>,
     items: Vec<Item<'a>>,
     seen: Option<&'a BTreeSet<ReceiptKey>>,
@@ -582,6 +606,7 @@ impl<'a> Context<'a> {
             revision: source.revision,
             title: source.title.clone(),
             age: age_label(source.age_ms.saturating_add(self.elapsed)),
+            dismiss: dismiss::control(self.model, source),
         }
     }
 }

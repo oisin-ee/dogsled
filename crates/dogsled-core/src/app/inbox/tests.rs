@@ -10,8 +10,8 @@ use dogsled_contract::{
 use serde_json::{Value, json};
 
 use super::{
-    Demand, Event, FieldInput, FormView, InboxView, ItemKey, PendingRef, QuestionKey,
-    QuestionStatus,
+    Demand, DismissKey, DismissKind, Event, FieldInput, FormView, InboxView, ItemKey, PendingRef,
+    QuestionKey, QuestionStatus,
 };
 use crate::{
     app::{AgentKey, Effect, Entrance, Event as AppEvent, home},
@@ -298,6 +298,87 @@ fn reject(shell: &mut Shell, host: &str, id: &str) -> Vec<Effect> {
 
 fn peer_question() -> Shell {
     portal(&json!([item("peer", "w1", "question", "q1", 0)]), &agents())
+}
+
+#[test]
+fn dismiss_question_closes_an_already_resolved_form_without_sending_answers() {
+    let mut shell = peer_question();
+    open(&mut shell, &key("peer", "w1"), "q1", &text_field());
+    let dismiss = form(&shell).dismiss.expect("question Dismiss");
+    assert!(dismiss.allowed);
+    let intent = Event::Dismiss { item: dismiss.key };
+    let mut request = one(inbox_event(&mut shell, intent.clone()));
+    assert_eq!(
+        summary(&request),
+        (
+            "POST".into(),
+            "/api/hosts/peer/questions/q1/dismiss".into(),
+            Value::Null
+        )
+    );
+    assert_eq!(form(&shell).dismiss.unwrap().state, Submission::Pending);
+    assert_eq!(http_requests(&inbox_event(&mut shell, intent.clone())), 0);
+    assert_eq!(http_requests(&submit(&mut shell, "peer", "q1")), 0);
+    shell.answer(&mut request, reply(409, br#"{"error":"already resolved"}"#));
+    assert!(view(&shell).question.is_none());
+    assert_eq!(http_requests(&inbox_event(&mut shell, intent)), 0);
+}
+
+#[test]
+fn dismiss_derived_items_guards_the_occurrence_and_never_targets_prompts() {
+    let blocked = |occurrence: &str| {
+        let mut value = item("peer", "w1", "blocked", "turn", 0);
+        value["occurrence"] = occurrence.into();
+        value
+    };
+    let mut idle = item("peer", "w1", "unseen_worker", "worker", 0);
+    idle["occurrence"] = "message".into();
+    let prompt = item("peer", "w1", "prompt", "terminal", 0);
+    let first = json!([blocked("first"), idle, prompt]);
+    let mut shell = portal(&first, &agents());
+    let dismiss = |kind, id: &str, occurrence: &str| Event::Dismiss {
+        item: DismissKey {
+            item: ItemKey {
+                host: "peer".into(),
+                pane: "w1".into(),
+                id: id.into(),
+                revision: 0,
+            },
+            kind,
+            occurrence: Some(occurrence.into()),
+        },
+    };
+    assert_eq!(
+        http_requests(&inbox_event(
+            &mut shell,
+            dismiss(DismissKind::Blocked, "terminal", "first")
+        )),
+        0
+    );
+    let intent = dismiss(DismissKind::Blocked, "turn", "first");
+    let mut request = one(inbox_event(&mut shell, intent.clone()));
+    assert_eq!(
+        summary(&request),
+        (
+            "POST".into(),
+            "/api/inbox/dismissals".into(),
+            json!({"host":"peer","kind":"blocked","id":"turn","occurrence":"first"})
+        )
+    );
+    shell.answer(&mut request, reply(204, b""));
+    assert_eq!(shell.core.view().home.unwrap().bar.need_count, Some(2));
+    assert_eq!(http_requests(&inbox_event(&mut shell, intent.clone())), 0);
+    shell.text(1, inbox(&json!([blocked("second"), first[1], first[2]])));
+    assert_eq!(shell.core.view().home.unwrap().bar.need_count, Some(3));
+    assert_eq!(http_requests(&inbox_event(&mut shell, intent)), 0);
+    let request = one(inbox_event(
+        &mut shell,
+        dismiss(DismissKind::Idle, "worker", "message"),
+    ));
+    assert_eq!(
+        summary(&request).2,
+        json!({"host":"peer","kind":"unseen_worker","id":"worker","occurrence":"message"})
+    );
 }
 
 #[test]

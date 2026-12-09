@@ -111,6 +111,13 @@ fn form_view(model: &Model, pending: &Pending) -> FormView {
     let (answered, total) = form::answered(questions, values);
     let writable = resolve::form_writable(model, pending);
     let write = inbox.write.as_ref().filter(|write| write.question == key);
+    let dismiss = super::dismiss::detail(
+        model,
+        dogsled_contract::inbox::InboxKind::Question,
+        &key.host,
+        &pending.pane,
+        &key.id,
+    );
     let state = if write.is_some() {
         Submission::Pending
     } else {
@@ -133,6 +140,7 @@ fn form_view(model: &Model, pending: &Pending) -> FormView {
         reason: draft.map(|draft| draft.reason.clone()).unwrap_or_default(),
         write: state,
         rejecting: write.is_some_and(|write| write.reject),
+        dismiss,
         writable,
         stale: (!writable).then(|| STALE.to_owned()),
         question: key,

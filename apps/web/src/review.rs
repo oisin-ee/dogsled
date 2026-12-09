@@ -213,9 +213,13 @@ fn ReviewDocument(view: ReviewView, on_close: EventHandler<()>) -> Element {
                         FeedbackNotice { feedback: view.feedback, retry: allowed(Actions::Retry) && view.read_error.is_none(), send }
                         if view.write == Submission::Pending { Status { "Saving…" } }
                     }
+                    if let Some(message) = view.dismiss.as_ref().and_then(|control| crate::inbox::form::failure_text(&control.state)) {
+                        Alert { "{message}" }
+                    }
                     div { class: "review-decision-controls",
                         Textarea { id: "review-general", aria_label: "Note for the whole plan", name: "general", rows: "1", value: view.general.clone(), disabled: !allowed(Actions::EditGeneral), oninput: move |e: FormEvent| send.call(Intent::EditGeneral { text: e.value() }), onblur: move |_| send.call(Intent::BlurGeneral) }
                         ItemActions {
+                            if let Some(control) = view.dismiss.clone() { crate::inbox::DismissButton { control } }
                             Button { variant: ButtonVariant::Outline, disabled: !allowed(Actions::RequestChanges), onclick: move |_| send.call(Intent::RequestChanges), "Request changes" }
                             Button { class: "send-button", disabled: !allowed(Actions::Approve), onclick: move |_| send.call(Intent::Approve { notes: None }), "Approve plan" }
                         }
