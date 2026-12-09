@@ -1,6 +1,8 @@
 # Leftover branches: why they pile up, and the fix
 
-**Plan, revision 1 · 9 December 2026.** The lead wrote this from the netcup board, `state.db` on netcup, GitHub, the branch refs on local-mac, and Pi transcripts. It needs the owner's approval.
+**Plan, revision 2 · 9 December 2026.** The owner approved the plan and answered its questions. Revision 2 records the answers.
+
+**Revision 1.** The lead wrote this from the netcup board, `state.db` on netcup, GitHub, the branch refs on local-mac, and Pi transcripts.
 
 ## Goal
 
@@ -81,7 +83,7 @@ Example: the lead closed PRs #2185 and #2184 (`feat/calendar-timetable-web` and 
 - Remove the Decision cards from Home and `/new`:
   - core: `HomeList.decisions`, `navigation::decisions` and `team::repository`, with their tests
   - web: `Decisions` and `HomeDecisions`
-- Toolbar: add one error-icon button. It shows only when a leftover with no owner exists. Its dropdown lists repository · branch · commits · last owner. The rule lives in `dogsled-core`, and the web shell only renders it.
+- Toolbar: add one error-icon button. It shows only when a leftover with no owner exists. Its dropdown lists repository · branch · commits · last owner. Each row has a Drop button when Dogsled can drop that branch, which reuses the existing drop action in `team::repository`. The rule lives in `dogsled-core`, and the web shell only renders it.
 - Update `PRODUCT.md` (line 24 and the "one decision per repository" sentence), `plans/lead-work.md` frame B and `.impeccable/surfaces/web.md:28`.
 
 ### Unit 4: refusals with no next step (bug fixes)
@@ -96,7 +98,7 @@ This unit first collects the facts on local-mac, so it lands as a separate PR.
 Do this after Units 1 to 3 are released. Unit 1 removes the 19 false rows by itself. For the real leftovers:
 
 - Drop the two calendar-timetable branches, because their PRs were closed as superseded.
-- `fix/canvas-kept-board-identity`: the owner decides (see the questions).
+- `fix/canvas-kept-board-identity`: a rondo lead opens a PR and lands it.
 - Leave `feat/records-*` with their live lead.
 - Review #581, then land it or close it and drop the branch.
 
@@ -104,8 +106,8 @@ Do this after Units 1 to 3 are released. Unit 1 removes the 19 false rows by its
 
 The lead does Units 1 to 3 in worktree `.worktrees/home-branch-decisions` on branch `fix/home-branch-decisions`. Each unit is one commit with its tests. All three land in one PR through the repository's landing command. Unit 4 lands in a second PR.
 
-## Questions for the owner
+## Owner answers (9 December 2026)
 
-1. Toolbar: is the error dropdown a list only, or should it also have a Drop button for a leftover whose owner is proven gone? Recommendation: list only.
-2. Is the Unit 2 refusal of `done` approved?
-3. `fix/canvas-kept-board-identity` has 38 commits and no PR. Should a lead open a PR for it, or should it be dropped?
+1. Toolbar: a list plus a Drop button when the owner is proven gone.
+2. The Unit 2 refusal of `done` is approved.
+3. `fix/canvas-kept-board-identity`: a lead opens a PR and lands it.
