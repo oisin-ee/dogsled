@@ -104,11 +104,19 @@ struct AskPage: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(data.title).font(Font.brandDisplay(.title2).weight(.semibold))
                     .foregroundStyle(.primary).accessibilityAddTraits(.isHeader)
-                if data.path != nil { Text("Revision \(data.revision)") }
-                if data.total == 1 { Text(data.path == nil ? "1 question" : "1 open question") }
-                if data.total > 1 { Text(data.path == nil ? "\(data.total) questions" : "\(data.total) open questions") }
-                if let lead = ask.lead { Text(lead) }
-                if let path = data.path { Text(path).textSelection(.enabled) }
+                if let path = data.path {
+                    let open = data.total - min(data.total, data.answered)
+                    Text("Revision \(data.revision)")
+                    if open == 1 { Text("1 open question") }
+                    if open > 1 { Text("\(open) open questions") }
+                    if let lead = ask.lead { Text(lead) }
+                    Text(path).textSelection(.enabled)
+                } else {
+                    if data.total == 1 { Text("1 question") }
+                    else { Text("\(data.total) questions") }
+                    if let lead = ask.lead { Text(lead) }
+                    if let repository = ask.repository { Text(repository) }
+                }
             }
             .foregroundStyle(.secondary)
             if let description = data.description { Text(description) }
@@ -141,7 +149,7 @@ struct AskPage: View {
     private var rejectionForm: some View {
         NavigationStack {
             Form {
-                Text("Rejecting is not approval.")
+                Text("Rejecting does not approve the ask or send your answers.")
                 TextField("Reason (optional)", text: Binding(get: { data.reason }, set: { send(.editReason(reason: $0)) }),
                           axis: .vertical)
                     .disabled(rejection != ask.control || !ask.writable)

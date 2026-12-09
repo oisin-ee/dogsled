@@ -21,7 +21,7 @@ extension AskPage {
     private var canAnnotate: Bool { ask.writable && data.path != nil && ask.editor == nil }
 
     private func askQuestion(_ field: FieldView, images: [String]?) -> some View {
-        QuestionField(field: field, editable: ask.writable) { edit in
+        QuestionField(field: field, editable: ask.writable, askTotal: data.total) { edit in
             switch edit {
             case let .text(value): send(.editText(field: field.id, text: value))
             case let .choose(label): send(.choose(field: field.id, label: label))

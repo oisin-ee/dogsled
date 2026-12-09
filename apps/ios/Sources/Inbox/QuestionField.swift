@@ -11,6 +11,7 @@ enum QuestionFieldEdit {
 struct QuestionField<HostImage: View, Answer: View>: View {
     let field: FieldView
     var editable = true
+    var askTotal: UInt32?
     let edit: (QuestionFieldEdit) -> Void
     @ViewBuilder let hostImage: (String, String, String) -> HostImage
     @ViewBuilder let answer: () -> Answer
@@ -29,8 +30,19 @@ struct QuestionField<HostImage: View, Answer: View>: View {
             answer()
             if field.mediaPlacement != .above, let media = field.media { QuestionMedia(media: media, hostImage: hostImage) }
         } header: {
-            Text("\(field.number). \(field.question)")
-                .accessibilityAddTraits(.isHeader)
+            if let askTotal {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Open question \(field.number) of \(askTotal)")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text(field.question)
+                        .font(.headline).foregroundStyle(.primary)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                .textCase(nil)
+            } else {
+                Text("\(field.number). \(field.question)")
+                    .accessibilityAddTraits(.isHeader)
+            }
         }
         .accessibilityIdentifier("question-\(field.id)")
     }
