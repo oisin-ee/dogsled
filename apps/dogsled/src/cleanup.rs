@@ -394,8 +394,12 @@ pub fn remember(ledger: &Ledger, mut tree: Tree) -> Result<()> {
         repos.insert(tree.repo.clone());
         crate::host_store::replace_repositories(tx, &repos)?;
         let mut trees = crate::host_store::trees_rows(tx)?;
+        // A remembered checkout keeps its place, so remembering it again changes nothing.
+        let at = trees
+            .iter()
+            .position(|t| crate::worktree::same(&t.path, &tree.path));
         trees.retain(|t| !crate::worktree::same(&t.path, &tree.path));
-        trees.push(tree);
+        trees.insert(at.unwrap_or(trees.len()), tree);
         crate::host_store::replace_trees(tx, &trees)
     })
 }
@@ -3464,6 +3468,23 @@ mod tests {
         assert_eq!(configured.len(), 1);
         assert!(!configured[0].removable);
         assert_eq!(rig.cleanup.repositories, [missing]);
+    }
+
+    #[test]
+    fn remembering_a_registered_checkout_again_changes_nothing() {
+        let rig = Rig::new(json!([]));
+        let tree = |name: &str| Tree {
+            repo: "/repo".into(),
+            path: format!("/repo/.worktrees/{name}"),
+            branch: name.into(),
+            head: String::new(),
+            identity: None,
+        };
+        remember(&rig.ledger, tree("first")).unwrap();
+        remember(&rig.ledger, tree("second")).unwrap();
+        let before = crate::host_store::trees(&rig.ledger).unwrap();
+        remember(&rig.ledger, tree("first")).unwrap();
+        assert_eq!(crate::host_store::trees(&rig.ledger).unwrap(), before);
     }
 
     #[test]

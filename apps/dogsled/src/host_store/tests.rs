@@ -332,7 +332,7 @@ fn populate(ledger: &Ledger) {
         serde_json::to_value(snapshot(ledger).unwrap().unwrap()).unwrap(),
         serde_json::to_value(&snapshot_value).unwrap()
     );
-    let watchdog_value: crate::watchdog::State = serde_json::from_str(r#"{"last_scan_ms":7,"sent":{"key":7},"events":{"key":{"signature":"value","last_ms":7,"urgent":true}},"marks":{"key":"value"},"notified":{"key":7},"stopped":{"key":{"pane":"value","agent_session":"value","turn":{"state_change_seq":7,"state_since_ms":7},"message_id":"value","attempts":7,"delivered":true,"prompted_after":7}},"prompted_after":{"key":{"prompted_after":7,"turn":{"state_change_seq":7,"state_since_ms":7},"working_turn":{"state_change_seq":7,"state_since_ms":7},"last_observed_working":true,"last_observed_ms":7}}}"#).unwrap();
+    let watchdog_value: crate::watchdog::State = serde_json::from_str(r#"{"last_scan_ms":7,"sent":{"key":7},"events":{"key":{"signature":"value","last_ms":7,"urgent":true}},"marks":{"key":"value"},"notified":{"key":7},"stopped":{"key":{"pane":"value","agent_session":"value","turn":{"state_change_seq":7,"state_since_ms":7},"message_id":"value","attempts":7,"delivered":true,"prompted_after":7}},"prompted_after":{"key":{"prompted_after":7,"turn":{"state_change_seq":7,"state_since_ms":7},"working_turn":{"state_change_seq":7,"state_since_ms":7},"last_observed_working":true}}}"#).unwrap();
     put_watchdog(ledger, &watchdog_value).unwrap();
     assert_eq!(
         serde_json::to_value(watchdog(ledger).unwrap().unwrap()).unwrap(),

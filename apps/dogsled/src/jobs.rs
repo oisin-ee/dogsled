@@ -535,7 +535,8 @@ pub(crate) fn completion_at(
 /// expired request.
 pub fn advance_clock(ledger: &Ledger, now: u64) -> Result<u64> {
     let floor = clock_floor(ledger)?;
-    crate::store::write(ledger, |tx| advance_clock_in(tx, now, floor))
+    // Time passing is not an input change: observation reads the clock on its next pass.
+    crate::store::observing(|| crate::store::write(ledger, |tx| advance_clock_in(tx, now, floor)))
 }
 
 /// [`advance_clock`] inside the caller's write transaction. `floor` is [`clock_floor`].

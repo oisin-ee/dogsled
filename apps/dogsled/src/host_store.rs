@@ -1449,9 +1449,8 @@ fn put_watchdog_prompted_after(
         }
     }
     columns.flag("last_observed_working", value.last_observed_working);
-    if let Some(value) = &value.last_observed_ms {
-        columns.number("last_observed_ms", Some(*value))?;
-    }
+    // `last_observed_ms` stays NULL. Older releases wrote the time of every scan there,
+    // which made each scan a state change.
     columns.upsert(tx, "host_watchdog_prompted_after", "row_key")?;
     Ok(())
 }
@@ -1490,7 +1489,6 @@ fn load_watchdog_prompted_after(
                     None
                 },
                 last_observed_working: row.get("last_observed_working")?,
-                last_observed_ms: optional_number::<u64>(row, "last_observed_ms")?,
             },
         ));
     }
