@@ -76,6 +76,7 @@ extension InboxDetailScreen {
             }
             Button("Request changes") { act(.requestChanges, in: review, requiring: .requestChanges) }
                 .disabled(!review.actions.contains(.requestChanges))
+            dismissButton(review.dismiss) { core.dispatch(.inbox($0)) }
             Button("Approve plan") { act(.approve(notes: nil), in: review, requiring: .approve) }
                 .disabled(!review.actions.contains(.approve))
         }
