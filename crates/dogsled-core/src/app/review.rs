@@ -26,7 +26,7 @@ use dogsled_contract::{
 use facet::Facet;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-mod editor;
+pub(super) mod editor;
 mod project;
 mod reads;
 #[cfg(test)]
@@ -332,7 +332,7 @@ fn selected(model: &Model) -> Option<Target> {
                 recorded: false,
             });
         }
-        Resolved::Question(_) | Resolved::Prompt(_) => return None,
+        Resolved::Question(_) | Resolved::Prompt(_) | Resolved::Ask { .. } => return None,
         Resolved::None => {}
     }
     let (host, id, pane, recorded) = match &model.inbox.demand {

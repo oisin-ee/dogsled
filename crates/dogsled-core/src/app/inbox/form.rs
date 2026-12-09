@@ -18,7 +18,7 @@ const OTHER: &str = "Other";
 
 /// One selected choice and the owner's note on it, as typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Choice {
+pub(in crate::app) struct Choice {
     label: String,
     note: String,
 }
@@ -43,14 +43,43 @@ impl Choice {
 
 /// The value of one answer field. Info, image and unknown fields hold none.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum FieldValue {
+pub(in crate::app) enum FieldValue {
     Single(Option<Choice>),
     Multi(Vec<Choice>),
     Text(String),
 }
 
 /// The values of one form, by field ID.
-pub(super) type Values = BTreeMap<String, FieldValue>;
+pub(in crate::app) type Values = BTreeMap<String, FieldValue>;
+
+/// The saved answer, including an explicit empty value, replaces any recommendation.
+pub(in crate::app) fn restore(values: &mut Values, question: &Question, value: &Value) {
+    fn choice(value: &Value) -> Option<Choice> {
+        let label = value.as_str().or_else(|| value.get("option")?.as_str())?;
+        let note = value
+            .get("note")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        Some(Choice {
+            label: label.to_owned(),
+            note: note.to_owned(),
+        })
+    }
+    let field = match question.kind {
+        QuestionKind::Single => FieldValue::Single(choice(value)),
+        QuestionKind::Multi => FieldValue::Multi(
+            value
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(choice)
+                .collect(),
+        ),
+        QuestionKind::Text => FieldValue::Text(value.as_str().unwrap_or_default().to_owned()),
+        QuestionKind::Image | QuestionKind::Info | QuestionKind::Other(_) => return,
+    };
+    values.insert(question.id.clone(), field);
+}
 
 /// A draft's form: its question and its producer's session. A form of another producer
 /// session starts again.
@@ -177,7 +206,7 @@ fn selected<'a>(values: &'a Values, id: &str) -> &'a [Choice] {
 
 /// Choose an option: a single field replaces its choice, unless it is chosen already; a multi
 /// field toggles it and keeps the other choices' notes. Returns whether a value changed.
-pub(super) fn choose(values: &mut Values, question: &Question, label: &str) -> bool {
+pub(in crate::app) fn choose(values: &mut Values, question: &Question, label: &str) -> bool {
     if !offers(question, label) {
         return false;
     }
@@ -211,7 +240,7 @@ pub(super) fn choose(values: &mut Values, question: &Question, label: &str) -> b
 }
 
 /// Type into a text field.
-pub(super) fn edit_text(values: &mut Values, question: &Question, text: String) -> bool {
+pub(in crate::app) fn edit_text(values: &mut Values, question: &Question, text: String) -> bool {
     if question.kind != QuestionKind::Text {
         return false;
     }
@@ -220,7 +249,7 @@ pub(super) fn edit_text(values: &mut Values, question: &Question, text: String) 
 }
 
 /// Type the note of a selected choice. A choice that is not selected takes no note.
-pub(super) fn edit_note(
+pub(in crate::app) fn edit_note(
     values: &mut Values,
     question: &Question,
     label: &str,
@@ -239,7 +268,7 @@ pub(super) fn edit_note(
 }
 
 /// A selected `Other` needs its answer before Submit. Reject never checks this.
-pub(super) fn missing_other(questions: &[Question], values: &Values) -> bool {
+pub(in crate::app) fn missing_other(questions: &[Question], values: &Values) -> bool {
     questions.iter().any(|question| {
         selected(values, &question.id)
             .iter()
@@ -250,7 +279,7 @@ pub(super) fn missing_other(questions: &[Question], values: &Values) -> bool {
 /// One `{id, value}` per single, multi and text field, in form order. An empty single or
 /// text field sends `""`, an empty multi field `[]`. Info, image and unknown fields send
 /// nothing, and no answer carries an attachment.
-pub(super) fn responses(questions: &[Question], values: &Values) -> Vec<ResponseItem> {
+pub(in crate::app) fn responses(questions: &[Question], values: &Values) -> Vec<ResponseItem> {
     questions
         .iter()
         .filter_map(|question| {
@@ -328,7 +357,7 @@ pub(super) fn fields(pending: &Pending, values: &Values, attempted: bool) -> Vec
         .collect()
 }
 
-fn field(
+pub(in crate::app) fn field(
     host: &str,
     number: u32,
     question: &Question,

@@ -603,8 +603,7 @@ pub(crate) fn answered_summary(questions: &[Question], responses: &[ResponseItem
         let lines: Vec<String> = answered
             .iter()
             .map(|(question, response)| {
-                let mut line =
-                    format!("- {}: {}", question.question, answer_value(&response.value));
+                let mut line = format!("- {}: {}", question.question, answer_text(&response.value));
                 if let Some(files) = response.attachments.as_ref().filter(|f| !f.is_empty()) {
                     line = format!("{line} [attachments: {}]", files.join(", "));
                 }
@@ -630,14 +629,11 @@ fn choice(value: &Value) -> Option<(&str, Option<&str>)> {
     Some((option, note))
 }
 
-/// The value of one answer, as the agent reads it.
-fn answer_value(value: &Value) -> String {
+/// The value of one answer as text, as the agent reads it and the owner sees it settled.
+#[must_use]
+pub fn answer_text(value: &Value) -> String {
     match value {
-        Value::Array(items) => items
-            .iter()
-            .map(answer_value)
-            .collect::<Vec<_>>()
-            .join(", "),
+        Value::Array(items) => items.iter().map(answer_text).collect::<Vec<_>>().join(", "),
         Value::String(text) => text.clone(),
         other => match choice(other) {
             Some((option, Some(note))) => format!("{option} ({note})"),

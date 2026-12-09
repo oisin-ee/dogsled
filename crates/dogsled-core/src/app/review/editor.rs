@@ -7,9 +7,9 @@ use super::{
 use crate::{messages, region::RequestError, request_failure::RequestFailure};
 use dogsled_contract::reviews::Annotation;
 
-pub(super) struct Draft {
-    pub(super) instance: u64,
-    pub(super) note: Annotation,
+pub(in crate::app) struct Draft {
+    pub(in crate::app) instance: u64,
+    pub(in crate::app) note: Annotation,
 }
 pub(super) struct Resource {
     stamp: Option<Stamp>,
@@ -91,20 +91,23 @@ fn quote(model: &mut Model) -> Cmd {
     let Some(e) = &model.review.editor else {
         return Cmd::done();
     };
-    let a = &e.note;
-    let text = a
-        .quote
-        .lines()
-        .map(|line| format!("> {line}"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let text = format!("{text}\n(plan lines {}–{})", a.start_line, a.end_line);
+    let text = quoted(&e.note);
     if !draft::append(model, target, &text) {
         return Cmd::done();
     }
     model.review.editor = None;
     render()
 }
+pub(in crate::app) fn quoted(note: &Annotation) -> String {
+    let text = note
+        .quote
+        .lines()
+        .map(|line| format!("> {line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!("{text}\n(plan lines {}–{})", note.start_line, note.end_line)
+}
+
 pub(super) fn act(model: &mut Model, intent: Intent) -> Cmd {
     let s = &model.review;
     match intent {
@@ -313,7 +316,7 @@ pub(super) fn fetched(model: &mut Model, stamp: &Stamp, name: &str, fetched: Fet
     };
     render()
 }
-pub(super) fn valid_image(bytes: &[u8]) -> bool {
+pub(in crate::app) fn valid_image(bytes: &[u8]) -> bool {
     bytes.len() <= 10 * 1024 * 1024
         && (bytes.starts_with(b"\x89PNG\r\n\x1a\n")
             || bytes.starts_with(&[0xff, 0xd8, 0xff])

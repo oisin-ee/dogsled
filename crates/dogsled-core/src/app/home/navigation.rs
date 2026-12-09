@@ -605,10 +605,25 @@ impl<'a> Context<'a> {
             },
             id: source.id.clone(),
             revision: source.revision,
-            title: source.title.clone(),
+            title: if source.kind == InboxKind::Ask {
+                ask_title(source)
+            } else {
+                source.title.clone()
+            },
             age: age_label(source.age_ms.saturating_add(self.elapsed)),
             dismiss: dismiss::control(self.model, source),
         }
+    }
+}
+
+fn ask_title(item: &InboxItem) -> String {
+    match (item.plan, item.questions) {
+        (true, 0) => "Plan".to_owned(),
+        (true, 1) => "Plan · 1 open question".to_owned(),
+        (true, count) => format!("Plan · {count} open questions"),
+        (false, 0) => "Questions".to_owned(),
+        (false, 1) => "1 question".to_owned(),
+        (false, count) => format!("{count} questions"),
     }
 }
 

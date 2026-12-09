@@ -9,7 +9,7 @@ use super::{
     resolve, summary,
 };
 use crate::region::{RequestError, Submission};
-use dogsled_contract::reviews::{Annotation, ChangeKind, Decision, Review, plan_title};
+use dogsled_contract::reviews::{Annotation, ChangeKind, Decision, DiffView, Review, plan_title};
 use facet::Facet;
 use serde::{Deserialize, Serialize};
 
@@ -217,10 +217,9 @@ fn status(model: &Model, t: &Target, doc: Option<&Review>) -> Status {
         Status::Loading
     }
 }
-fn diff(model: &Model) -> Diff {
-    let diff = &model.review.diff;
-    if let Some(value) = diff.value.as_ref().filter(|_| diff.current()) {
-        return Diff::Ready {
+impl From<&DiffView> for Diff {
+    fn from(value: &DiffView) -> Self {
+        Self::Ready {
             from: value.from,
             to: value.to,
             lines: value
@@ -237,7 +236,14 @@ fn diff(model: &Model) -> Diff {
                     text: l.text.clone(),
                 })
                 .collect(),
-        };
+        }
+    }
+}
+
+fn diff(model: &Model) -> Diff {
+    let diff = &model.review.diff;
+    if let Some(value) = diff.value.as_ref().filter(|_| diff.current()) {
+        return Diff::from(value);
     }
     match diff.phase {
         Phase::Waiting => Diff::Waiting,

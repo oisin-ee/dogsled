@@ -19,6 +19,7 @@ use crate::{
     request_failure::RequestFailure,
 };
 
+pub mod ask;
 mod draft;
 pub mod home;
 pub mod inbox;
@@ -70,6 +71,7 @@ pub enum Event {
     Thread(thread::Event),
     Team(team::Event),
     Lead(lead::Event),
+    Ask(ask::Event),
 
     #[serde(skip)]
     #[facet(skip)]
@@ -185,6 +187,7 @@ pub struct ViewModel {
     /// The inbox detail, at the portal only. Its form or prompt is present only while the
     /// shell's demand resolves to one.
     pub inbox: Option<inbox::InboxView>,
+    pub ask: Option<ask::AskView>,
     pub review: Option<review::ReviewView>,
     pub review_list_error: Option<review::ListError>,
     pub message_draft: Option<MessageDraft>,
@@ -201,6 +204,7 @@ pub struct Model {
     pub(crate) live: live::State,
     pub(crate) home: home::Home,
     pub(crate) inbox: inbox::Inbox,
+    pub(crate) ask: ask::State,
     pub(crate) review: review::State,
     drafts: draft::Drafts,
     team: team::State,
@@ -237,6 +241,7 @@ impl App for Dogsled {
             Event::Lead(event) => lead::update(model, event),
             Event::Team(event) => team::update(model, event),
             Event::LeadAccepted { stamp, result } => lead_start::accepted(model, stamp, *result),
+            Event::Ask(event) => ask::update(event, model),
             Event::Review(event) => review::update(event, model),
             Event::EditMessageDraft {
                 target,
@@ -253,6 +258,7 @@ impl App for Dogsled {
         clock
             .and(command)
             .and(inbox::sync_reads(model))
+            .and(ask::sync(model))
             .and(review::sync(model))
             .and(inbox::sync(model))
             .and(thread::sync(model))
@@ -271,6 +277,7 @@ impl App for Dogsled {
             conversation: model.live.conversation_view(),
             home: home::view(model),
             inbox: inbox::view(model),
+            ask: ask::view(model),
             review: review::view(model),
             review_list_error: review::list_error(model),
             message_draft: draft::view(model),
