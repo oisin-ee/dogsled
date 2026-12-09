@@ -2,7 +2,7 @@
 
 Status: approved on 2026-12-09, in progress on the integration branch `feat/ask-page`. The owner settled the open questions in form `r-1796810135114-13987-0` (see [Decisions](#decisions)).
 
-Wireframes: [ask-page.squig.json](ask-page.squig.json), feature "Ask page". The frames are desktop 1440×900 A, B and C, and phone 390×844 D.
+Wireframes: [ask-page.squig.json](ask-page.squig.json), feature "Ask page". The frames are desktop 1440×900 A, B and C, and phone 390×844 D. Renders of each frame are in [ask-page/](ask-page/): `a.png`, `b.png`, `c.png` and `d.png`.
 
 ## Problem
 
