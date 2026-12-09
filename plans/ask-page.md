@@ -55,7 +55,7 @@ end_turn({ kind: "ask", message: "...", questions: { title, description, questio
 
 The plan file stays one committed Markdown file. GitHub shows each open question as a code block, so the repository copy stays readable.
 
-**Revisions.** A new ask from the same session with the same `document` path continues the same ask as revision n + 1, unless the owner approved or rejected it. This is the rule that plan reviews use now (`reviews::submit_locked`). Notes move with their text, as `reanchor` does now. A draft answer stays with its question id. When the agent turns an answered question into plan text, the Changes tab shows the block that went and the text that came (frame C).
+**Revisions.** A new ask from the same session with the same `document` path continues the same ask as revision n + 1, unless the ask has an outcome or the owner dismissed it. This is the rule that plan reviews use now (`reviews::submit_locked`). Notes move with their text, as `reanchor` does now. A draft answer stays with its question id. When the agent turns an answered question into plan text, the Changes tab shows the block that went and the text that came (frame C).
 
 ### The page
 
@@ -77,6 +77,8 @@ An ask with no plan text is the same page without notes. It has the buttons that
 | Request changes | The ask has plan text | The answers so far, the notes and the general note. The agent changes the file and asks again. |
 | Send answers | The ask has no plan text | Every answer and the general note |
 | Reject | Always | The reason. The text says that this is not approval. |
+
+The owner can also dismiss an ask from Needs you, as main allows for reviews and questions since #693. A dismissed ask is closed, and the agent gets nothing.
 
 Dogsled writes the outcome text in Rust. It joins `questions::outcome_text` and `reviews::change_request`, so the text has one owner. The inbox record also carries the ask id, the revision, the path and the outcome kind. The Pi reader uses them to give an approved plan to pi-todo, as `PlanMode.decision` does now.
 

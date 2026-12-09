@@ -71,7 +71,7 @@ impl DismissKey {
                 };
                 (kind, Some(occurrence.clone()))
             }
-            InboxKind::Prompt => return None,
+            InboxKind::Ask | InboxKind::Prompt => return None,
         };
         Some(Self {
             item: ItemKey {

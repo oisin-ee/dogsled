@@ -203,7 +203,7 @@ pub struct AskPath {
 /// None of the cases says that this client saved anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AskRefused {
-    /// 409: the ask already has an outcome, or a new turn withdrew it.
+    /// 409: the ask already has an outcome, a new turn withdrew it, or the owner dismissed it.
     Closed,
     /// 410: the ask is not there.
     Gone,
@@ -317,6 +317,20 @@ crate::endpoint!(
     AskPath,
     (),
     reviews::GeneralBody,
+    asks::Ask,
+    AskRefused
+);
+
+crate::endpoint!(
+    /// Close an ask without an outcome. The agent gets nothing. The reply is the ask with
+    /// `dismissed_ms` set. An ask that is already closed is returned unchanged, so a
+    /// repeated dismiss is not an error. 410 is an ask that is not there.
+    DismissAsk,
+    Post,
+    "/api/hosts/{host}/asks/{id}/dismiss",
+    AskPath,
+    (),
+    (),
     asks::Ask,
     AskRefused
 );
