@@ -1,6 +1,8 @@
 # Trailhead: one design system for the web, iOS and Android shells
 
-**Plan, revision 2 · 9 December 2026.** The owner answered the seven open decisions of revision 1. Revision 2 records the answers, adds unit B0 for the brand artwork, adds the `error` role, and gives Android the display face. It is not approved for implementation.
+**Plan, revision 3 · 9 December 2026.** The owner approved revision 2 on 9 December 2026. Revision 3 records that approval and two corrections that the lead made before the first brief: T0 keeps the role names of the template, and the `portal` roles leave in W1a, not in T0. W1 is now two units.
+
+**Revision 2.** The owner answered the seven open decisions of revision 1. Revision 2 recorded the answers, added unit B0 for the brand artwork, added the `error` role, and gave Android the display face.
 
 **Revision 1.** The owner compared three directions as mocks and chose direction A, "Trailhead", with the theme following the system setting. Revision 1 turned that choice into a design system, screens and units.
 
@@ -48,6 +50,8 @@ All on 9 December 2026, in two forms.
 ### Colour roles
 
 The palette is the Cool Alpine palette of `momokaya-brand`. A role has one light value and one dark value. The names in brackets are palette names.
+
+Three roles of this table keep the names that the template gives them in `brand/tokens/theme.tokens.json`: `ground` is `background`, `accent` is `primary`, and `on-accent` is `on-primary`. The template's `focus` role takes the `accent` values. The contrast test, the iOS colour bridge and the Android Material roles read those names, so a rename is not one unit.
 
 | Role | Light | Dark | Use |
 | --- | --- | --- | --- |
@@ -197,8 +201,9 @@ Each unit lands on its own. A unit that changes the use of a framework writes th
 | Unit | Outcome | Owns | Acceptance |
 | --- | --- | --- | --- |
 | **B0 · Brand artwork** (in `momokaya-brand`) | The five pieces of artwork are `approved` in the catalog, with Dogsled as their consumer and stable published filenames. A brand release contains them. | `momokaya-brand`: `authoring/catalog.json`, the generated package payload, `docs/asset-catalog-contract.md` | `pnpm run check` in `momokaya-brand`, with its pack-budget proof. The release is published on GitHub. |
-| **T0 · Tokens** | The roles above exist in light and dark for the web, iOS and Android. The `portal` roles and the slate palette are gone. `brand/` depends on `@oisin-ee/momokaya-brand` 0.11.0 for the palette and the fonts. | `brand/` | `moon run brand:tokens brand:test brand:check`. The contrast test covers each pair of the table above. |
-| **W1 · Web foundation** | The web shell reads the new roles and the three brand faces. The six components are added with `dx components add`. One theme layer styles every official component. The old faces and the slate rules are removed. | `apps/web/assets/`, `apps/web/src/components/`, `apps/web/src/styles.rs`, `apps/web/src/component_styles.rs`, `apps/web/tailwind.css` | `moon run web:test web:clippy`. Captures of every component in light and dark, from the running shell. |
+| **T0 · Tokens** | The roles above exist in light and dark for the web, iOS and Android, under the template's role names. `brand/` depends on `@oisin-ee/momokaya-brand` 0.11.0 for the palette and the fonts. The `portal` roles stay until W1a. | `brand/` | `moon run brand:tokens brand:test brand:check`. The contrast test covers each pair of the table above. |
+| **W1a · Web theme** | The web shell reads the new roles and the three brand faces, with no layout change. One theme layer styles every official component. The `portal` roles, the slate palette and the old faces are removed. | `apps/web/assets/`, `apps/web/src/styles.rs`, `apps/web/src/component_styles.rs`, `apps/web/tailwind.css`, `brand/tokens/` | `moon run web:test web:clippy brand:test`. Captures of the running shell in light and dark. |
+| **W1b · Web components** | The six components are added with `dx components add`, each with a real caller. | `apps/web/src/components/`, `apps/web/src/component_styles.rs` | `moon run web:test web:clippy`. Captures of each new component in light and dark. |
 | **W2 · Web frame** | The rail, the list column with Inbox and Leads, the folds at 1280, 1100 and 800px, and the phone tab bar. | `apps/web/src/frame.rs`, `routes.rs`, `home.rs`, `home/leads.rs`, `home/needs.rs`, `menus.rs`, `status.rs` | Old bookmarks still open the same item. Captures at 1440, 1100, 820 and 390px, in light and dark. |
 | **W3 · Web ask page** | The plan review, the question form and the terminal prompt in the Trailhead layout, with one decision bar. | `apps/web/src/inbox.rs`, `inbox/`, `review.rs`, `review/` | Answer, approve, request changes and dismiss each reach the host on the real stack (`moon run dev`). |
 | **W4 · Web lead** | The thread, the ask card, the Now card, and the Todos, Team, PRs, Files and Decisions panels. | `apps/web/src/thread.rs`, `thread/`, `team.rs`, `team/`, `lead/switches.rs` | A message sends and shows. The panels match the same lead in the old layout. |
@@ -209,7 +214,7 @@ Each unit lands on its own. A unit that changes the use of a framework writes th
 | **N3 · Android brand and Inbox** | The Material roles from the new palette, Nunito as the display face, the artwork, the three destinations in `NavigationSuiteScaffold`, and the Inbox and ask screens. | `apps/android/` | `moon run android:check`. Emulator captures in light and dark, at normal and 200% text. |
 | **N4 · Android Leads, New lead and Fleet** | As N2, for Android. | `apps/android/` | As N3, and a message and a lead start reach the host. |
 
-Order: B0 and T0 first; they do not depend on each other. W1, N1 and N3 use the artwork, so each takes the brand version of B0 after its release is published. Then W1, then W2. W3, W4 and W5 own different files and can run at the same time after W2. N1 and N3 can start after T0, beside the web units. N2 follows N1, and N4 follows N3. D1 lands with T0 for the tokens and is updated by the unit that changes a rule.
+Order: B0, T0 and D1 first; they do not depend on each other. W1a, N1 and N3 use the artwork, so each takes the brand version of B0 after its release is published. Then W1a, W1b and W2, in that order. W3, W4 and W5 own different files and can run at the same time after W2. N1 and N3 can start after T0, beside the web units. N2 follows N1, and N4 follows N3. D1 lands with T0 for the tokens and is updated by the unit that changes a rule.
 
 A unit that finds a missing core view (for example, an Unread filter that the core does not project) stops and reports it. The core owns state and policy; a shell does not rebuild them.
 
@@ -221,7 +226,7 @@ No decision of the owner is open. These facts are not known yet, and the named u
 
 - N3: the icon set for Android, and how Compose loads the bundled Nunito.
 - N1 to N4: each SwiftUI and Compose component of the table above that ADR 0002 and ADR 0003 do not already cite.
-- W1, N1 and N3: how each shell receives the artwork of the brand package at build time.
+- W1a, N1 and N3: how each shell receives the artwork of the brand package at build time.
 - W2: whether the core already projects the Unread filter of the list column. If it does not, the unit stops and reports it.
 
 ## Out of scope
