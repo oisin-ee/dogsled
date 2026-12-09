@@ -391,8 +391,11 @@ pub(crate) fn remember_owner_in(
     }) {
         return Err(crate::error::Error::Invalid("request owner changed".into()));
     }
+    // Match only a row this changes: SQLite counts every matched row as a change, and
+    // each change wakes observation.
     tx.execute(
-        "UPDATE job_validity SET owner = ?2, owner_host = COALESCE(owner_host, ?3) WHERE id = ?1",
+        "UPDATE job_validity SET owner = ?2, owner_host = COALESCE(owner_host, ?3) \
+         WHERE id = ?1 AND (owner IS NOT ?2 OR (owner_host IS NULL AND ?3 IS NOT NULL))",
         rusqlite::params![id, owner, origin_host],
     )?;
     Ok(())
