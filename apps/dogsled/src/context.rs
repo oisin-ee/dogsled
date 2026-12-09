@@ -75,9 +75,9 @@ pub fn format(
 
 pub(crate) const AUTONOMOUS_RULE: &str = concat!(
     "Your owner is away. ",
-    "Do not ask your owner a question and do not wait for an approval. ",
-    "For each open question, choose the most reasonable option from the plan, the request, and the code. ",
-    "Record each choice with the decide tool before you act on it. ",
+    "Do not wait for your owner. Dogsled resolves an ask using its recommended answers. ",
+    "If a question has no recommendation, choose an answer from the plan, the request, and the code. ",
+    "Record that choice with decide before you act on it. ",
     "Stop only when you need something that only your owner has: credentials, access, or payment. ",
     "Then end the turn and say what you need.",
 );

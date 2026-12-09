@@ -209,7 +209,6 @@ pub(crate) struct Server {
     dirty: Option<crate::service::wake::Dirty>,
     /// Pi's producer endpoint, answered beside the observation socket.
     producer: Option<PathBuf>,
-    questions: crate::web::store::Store,
     channels: peer_channel::Registry,
 }
 
@@ -240,7 +239,6 @@ impl Server {
             dirty: None,
             producer: None,
             channels: peer_channel::Registry::default(),
-            questions: crate::web::store::Store::new(crate::ledger::Ledger::new(state.to_owned())),
         })
     }
 
@@ -267,10 +265,6 @@ impl Server {
 
     pub fn peers(&mut self, channels: peer_channel::Registry) {
         self.channels = channels;
-    }
-
-    pub fn questions(&self) -> &crate::web::store::Store {
-        &self.questions
     }
 
     pub(crate) fn supervise(&mut self, budget: FdBudget, events: mpsc::Sender<Event>) {
@@ -315,11 +309,7 @@ impl Server {
             }
         };
         let stop = self.stop.clone();
-        let interactive = crate::web::producer::interactive_state(
-            &self.state,
-            stop.clone(),
-            self.questions.clone(),
-        );
+        let interactive = crate::web::producer::interactive_state(&self.state, stop.clone());
         let producer = crate::web::producer::Producer::serve(&self.state, stop.clone());
         let observation_meter = accept::Meter::new(
             "observation",

@@ -1,16 +1,17 @@
-import struct App.AttachmentKey
 import enum App.AttachmentState
-import struct App.AttachmentView
 import enum App.ImageSource
 import enum App.MediaView
-import struct App.QuestionKey
+import enum App.Recovery
 import SwiftUI
 
-extension InboxDetailScreen {
-    @ViewBuilder func questionMedia(_ media: MediaView, key: QuestionKey, attachments: [AttachmentView]) -> some View {
+struct QuestionMedia<HostImage: View>: View {
+    let media: MediaView
+    @ViewBuilder let hostImage: (String, String, String) -> HostImage
+
+    var body: some View {
         switch media {
         case let .image(source, alt, caption):
-            questionImage(source, label: alt ?? caption ?? "Question image", key: key, attachments: attachments)
+            questionImage(source, label: alt ?? caption ?? "Question image")
             if let caption { Text(caption).font(.caption) }
         case let .table(headers, rows, highlights, caption):
             ForEach(rows.indices, id: \.self) { row in
@@ -31,16 +32,10 @@ extension InboxDetailScreen {
         }
     }
 
-    @ViewBuilder private func questionImage(_ source: ImageSource, label: String, key: QuestionKey,
-                                            attachments: [AttachmentView]) -> some View {
+    @ViewBuilder private func questionImage(_ source: ImageSource, label: String) -> some View {
         switch source {
         case let .hostAttachment(host, name):
-            let attachment = AttachmentKey(question: QuestionKey(host: host, id: key.id), name: name)
-            let state = attachments.first { $0.key == attachment }?.state
-            attachmentImage(state, label: label)
-                .task(id: attachment) {
-                    if state == nil { core.dispatch(.inbox(.showAttachment(attachment: attachment))) }
-                }
+            hostImage(host, name, label)
         case let .remote(address):
             if let url = URL(string: address), ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
                 Link(label, destination: url)
@@ -52,11 +47,17 @@ extension InboxDetailScreen {
             } else { Text(label) }
         }
     }
+}
 
-    @ViewBuilder func attachmentImage(_ state: AttachmentState?, label: String) -> some View {
+struct AttachmentImage: View {
+    let state: AttachmentState?
+    let label: String
+    let recover: (Recovery) -> Void
+
+    var body: some View {
         switch state {
         case let .ready(_, bytes): InlineImage(data: Data(bytes.value), label: label)
-        case let .failed(error): InlineFailureView(error: error.viewError, recover: core.recover)
+        case let .failed(error): InlineFailureView(error: error.viewError, recover: recover)
         case .loading, nil: SledLabel("Loading image")
         }
     }

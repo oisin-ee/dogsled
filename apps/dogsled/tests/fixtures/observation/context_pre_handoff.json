@@ -209,6 +209,7 @@
   "sources": {
     "local": {
       "agents": 10000,
+      "asks": 10000,
       "board": 10000,
       "findings": 10000,
       "headroom": 10000,
@@ -217,10 +218,8 @@
       "lead_teams": 10000,
       "models": 10000,
       "pull_requests": 10000,
-      "questions": 10000,
       "repos": 10000,
       "repository_decisions": 10000,
-      "reviews": 10000,
       "sidebar_preferences": 10000,
       "status": 10000,
       "stopped_activity": 10000,

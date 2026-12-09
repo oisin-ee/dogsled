@@ -148,30 +148,6 @@ pub enum Command {
         #[arg(long, value_name = "ID")]
         revoke: Option<String>,
     },
-    /// Print a temporary interview URL to stderr, then print the answers to stdout.
-    Interview {
-        #[arg(long)]
-        file: PathBuf,
-        #[arg(long, default_value = "")]
-        pane: String,
-        #[arg(long, default_value = "")]
-        session: String,
-        #[arg(long)]
-        cwd: Option<String>,
-        #[arg(long, default_value_t = 1200)]
-        timeout: u64,
-    },
-    /// Print a temporary plan review URL to stderr, then print the decision to stdout.
-    Review {
-        #[arg(long)]
-        file: PathBuf,
-        #[arg(long)]
-        pane: String,
-        #[arg(long)]
-        session: String,
-        #[arg(long)]
-        cwd: String,
-    },
     /// Retire one historical preparation claim without settling its task.
     RetirePreparation {
         request_id: String,
@@ -347,17 +323,17 @@ pub enum Command {
         ticket: String,
     },
     /// End this agent's turn with its final reply. Agents use the native `end_turn` tool;
-    /// the transcript records its message. `done`, `ask` and `blocked` record the same
-    /// signals as the commands of those names. `ask` also posts its `--questions` form to
-    /// the portal.
+    /// the transcript records its message. With `ask`, give a document or a form.
     EndTurn {
         #[arg(long)]
         kind: dogsled_contract::agents::EndTurnKind,
         /// The final reply the owner reads.
         #[arg(long, allow_hyphen_values = true)]
         message: String,
-        /// The form the owner answers, as JSON or the path of a JSON file. `ask` needs it,
-        /// and the other kinds refuse it.
+        /// Markdown file in the agent's working directory. Only `ask` takes it.
+        #[arg(long, conflicts_with = "questions")]
+        document: Option<PathBuf>,
+        /// A form as JSON or the path of a JSON file. Only `ask` takes it.
         #[arg(long)]
         questions: Option<String>,
     },
@@ -365,10 +341,17 @@ pub enum Command {
     /// done`. Dogsled closes the child after that turn ends and keeps its branch. Without
     /// it, an idle child waits for input and stays open. Refused while it owns open children.
     Done,
-    /// Ask your owner a question without completing the task, for scripts; agents use
-    /// `end-turn --kind ask`.
+    /// Print a temporary ask URL to stderr, then print the outcome to stdout.
     Ask {
-        question: String,
+        /// Legacy signal text. Agents use `end-turn --kind ask` instead.
+        #[arg(required_unless_present_any = ["document", "questions"], conflicts_with_all = ["document", "questions"])]
+        question: Option<String>,
+        /// Markdown file in the agent's working directory, with optional question blocks.
+        #[arg(long, conflicts_with = "questions")]
+        document: Option<PathBuf>,
+        /// A form as JSON or the path of a JSON file.
+        #[arg(long)]
+        questions: Option<String>,
     },
     /// Report why you cannot continue without completing the task, for scripts; agents use
     /// `end-turn --kind blocked`.
@@ -478,13 +461,25 @@ impl Command {
     pub fn ends_turn(&self) -> bool {
         matches!(
             self,
-            Self::Done | Self::EndTurn { .. } | Self::Ask { .. } | Self::Blocked { .. }
+            Self::Done
+                | Self::EndTurn { .. }
+                | Self::Ask {
+                    question: Some(_),
+                    ..
+                }
+                | Self::Blocked { .. }
         )
     }
 }
 
 #[derive(Debug, Subcommand)]
 pub enum StateCommand {
+    /// Read one stored ask, or write it from an ask entry on stdin.
+    Ask {
+        id: String,
+        #[arg(long)]
+        put: bool,
+    },
     /// Project initialized stored fixture rows without observation or mutation.
     #[cfg(debug_assertions)]
     #[command(hide = true)]
@@ -531,20 +526,6 @@ pub enum StateCommand {
     },
     Dock {
         tab: String,
-        #[arg(long)]
-        put: bool,
-        #[arg(long)]
-        delete: bool,
-    },
-    Question {
-        id: String,
-        #[arg(long)]
-        put: bool,
-        #[arg(long)]
-        delete: bool,
-    },
-    Review {
-        id: String,
         #[arg(long)]
         put: bool,
         #[arg(long)]

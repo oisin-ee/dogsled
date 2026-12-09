@@ -14,7 +14,7 @@ use dogsled_core::{
         },
     },
     live::{LiveConnection, LiveView},
-    region::{RequestError, ViewError},
+    region::{RequestError, Submission, ViewError},
 };
 
 use crate::LeadRegions;
@@ -93,7 +93,6 @@ pub struct Screen {
     pub regions: HomeRegions,
     /// The inbox detail, Home's inline key feedback and the core's selection.
     pub inbox: crate::inbox::InboxRegions,
-    pub review: crate::ReviewRegions,
     pub thread: crate::ThreadRegions,
     pub team: crate::TeamRegions,
     pub lead: LeadRegions,
@@ -110,7 +109,6 @@ impl Screen {
     pub fn new(
         regions: HomeRegions,
         inbox: crate::inbox::InboxRegions,
-        review: crate::ReviewRegions,
         thread: crate::ThreadRegions,
         team: crate::TeamRegions,
         lead: LeadRegions,
@@ -119,7 +117,6 @@ impl Screen {
         Self {
             regions,
             inbox,
-            review,
             thread,
             team,
             lead,
@@ -152,6 +149,18 @@ pub fn error_view(error: &RequestError) -> &ViewError {
         | RequestError::Offline { view }
         | RequestError::InvalidReply { view } => view,
     }
+}
+
+/// The visible text of a failed write: the core's title and description.
+pub(crate) fn failure_text(state: &Submission) -> Option<String> {
+    let Submission::Failed(error) = state else {
+        return None;
+    };
+    let view = error_view(error);
+    Some(view.description.as_ref().map_or_else(
+        || view.title.clone(),
+        |description| format!("{} {description}", view.title),
+    ))
 }
 
 /// A problem the owner must see, announced as an alert.

@@ -1,11 +1,10 @@
-//! Temporary portal servers for one interview or one plan review.
+//! A temporary portal server for one ask.
 
+use std::future::Future;
 use std::io::Write as _;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use dogsled_contract::questions::AskBody;
-use dogsled_contract::reviews::{DecisionEvent, SubmitBody};
 use tokio::sync::watch;
 
 use crate::cli::Command;
@@ -13,22 +12,33 @@ use crate::error::{Error, Result};
 use crate::ledger::Ledger;
 use crate::shell::Shell;
 
-use super::{AppState, reviews, store::Poll};
+use super::AppState;
 
 /// Run a one-shot server with the same router and stores as the portal.
 pub fn command(shell: &dyn Shell, ledger: &Ledger, command: Command) -> Result<ExitCode> {
+    let Command::Ask {
+        document,
+        questions,
+        ..
+    } = command
+    else {
+        return Err(Error::Invalid("expected ask".to_owned()));
+    };
+    let questions = questions.as_deref().map(crate::questions_arg).transpose()?;
+    let input = crate::asks::Input::exactly_one(document.as_deref(), questions)?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(run(shell, ledger, command, |url| eprintln!("{url}")))
+    runtime.block_on(run(ledger, |state| async move {
+        ask(&state, shell, input, |url| eprintln!("{url}")).await
+    }))
 }
 
-async fn run(
-    shell: &dyn Shell,
-    ledger: &Ledger,
-    command: Command,
-    report_url: impl FnOnce(String),
-) -> Result<ExitCode> {
+/// Serve the portal until `work` returns.
+async fn run<Work>(ledger: &Ledger, work: impl FnOnce(AppState) -> Work) -> Result<ExitCode>
+where
+    Work: Future<Output = Result<ExitCode>>,
+{
     let (sender, receiver) = watch::channel(super::PortalState::default());
     let (listener, mut state) = super::listen(ledger, 0, receiver).await?;
     state.standalone_interactive = true;
@@ -37,68 +47,8 @@ async fn run(
     let mut server = tokio::spawn(async move {
         super::serve_until(listener, server_state, std::future::pending()).await
     });
-    let work = async {
-        match command {
-            Command::Interview {
-                file,
-                pane,
-                session,
-                cwd,
-                timeout,
-            } => {
-                let body = AskBody {
-                    questions: serde_json::from_slice(&std::fs::read(file)?)?,
-                    pane,
-                    session,
-                    cwd: match cwd {
-                        Some(cwd) => cwd,
-                        None => std::env::current_dir()?.to_string_lossy().into_owned(),
-                    },
-                };
-                if let Some(answers) = interview(
-                    &state,
-                    report_url,
-                    body,
-                    (timeout != 0).then(|| Duration::from_secs(timeout)),
-                )
-                .await?
-                {
-                    print_json(&answers)?;
-                    Ok(ExitCode::SUCCESS)
-                } else {
-                    eprintln!("the interview timed out or was withdrawn");
-                    Ok(ExitCode::from(2))
-                }
-            }
-            Command::Review {
-                file,
-                pane,
-                session,
-                cwd,
-            } => {
-                let file = if file.is_absolute() {
-                    file
-                } else {
-                    std::path::Path::new(&cwd).join(file)
-                };
-                let body = SubmitBody {
-                    path: file.to_string_lossy().into_owned(),
-                    content: std::fs::read_to_string(file)?,
-                    pane,
-                    session,
-                    cwd,
-                };
-                let event = review(&state, shell, body, report_url).await?;
-                // Flush before acknowledging: a failed stdout write must leave the decision pending.
-                print_json(&event)?;
-                reviews::acknowledge(&state.web, event.review_id).await?;
-                Ok(ExitCode::SUCCESS)
-            }
-            _ => Err(Error::Invalid("expected interview or review".to_owned())),
-        }
-    };
     let result = tokio::select! {
-        result = work => result,
+        result = work(state.clone()) => result,
         result = &mut server => {
             match result {
                 Ok(result) => result?,
@@ -112,70 +62,61 @@ async fn run(
     result
 }
 
-/// Create and wait through the question store used by the HTTP routes.
-async fn interview(
-    state: &AppState,
-    report_url: impl FnOnce(String),
-    body: AskBody,
-    timeout: Option<Duration>,
-) -> Result<Option<serde_json::Value>> {
-    let pane = query_value(&body.pane);
-    let Some(id) = state.questions.create_interactive(body).await? else {
-        return Ok(Some(serde_json::json!({ "released": true })));
-    };
-    let url = format!(
-        "http://127.0.0.1:{}/?question={id}&pane={pane}&host=local",
-        state.port
-    );
-    report_url(url);
-    let wait = async {
-        loop {
-            // A zero CLI timeout leaves the interview open until it has an answer.
-            let limit = timeout.unwrap_or(Duration::from_secs(60));
-            let answer = state.questions.wait(&id, limit).await?;
-            if timeout.is_some() || answer != Poll::Timeout {
-                return Ok::<_, Error>(answer);
-            }
-        }
-    };
-    let answer = tokio::select! {
-        answer = wait => answer?,
-        () = super::shutdown() => Poll::Gone,
-    };
-    match answer {
-        Poll::Answered(answers) => Ok(Some(serde_json::to_value(answers)?)),
-        Poll::Released => Ok(Some(serde_json::json!({ "id": id, "released": true }))),
-        Poll::Dismissed => Ok(Some(serde_json::to_value(
-            dogsled_contract::questions::Dismissed {
-                id,
-                dismissed: true,
-            },
-        )?)),
-        Poll::Timeout | Poll::Gone => {
-            state.questions.withdraw(&id).await?;
-            Ok(None)
-        }
-    }
-}
-
-/// Submit and wait through the review store used by the HTTP routes.
-async fn review(
+/// The temporary page uses the same ask and outcome as an ordinary `end_turn` call.
+async fn ask(
     state: &AppState,
     shell: &dyn Shell,
-    body: SubmitBody,
+    input: crate::asks::Input<'_>,
     report_url: impl FnOnce(String),
-) -> Result<DecisionEvent> {
-    let session = body.session.clone();
-    let pane = query_value(&body.pane);
-    let submitted = reviews::submit_plan(&state.web, shell, &body)?;
-    let url = format!(
-        "http://127.0.0.1:{}/?review={}&pane={pane}&host=local",
-        state.port, submitted.id
-    );
-    report_url(url);
-    tokio::select! {
-        event = reviews::wait_for_decision(&state.web, session, &submitted.id) => event,
-        () = super::shutdown() => Err(Error::Invalid("the review was aborted".to_owned())),
+) -> Result<ExitCode> {
+    use dogsled_contract::agents::EndTurnKind;
+    let pane = crate::inbox::own_pane(None)?;
+    let receipt = crate::done::end_turn(
+        &state.web,
+        shell,
+        Ok(pane.clone()),
+        EndTurnKind::Ask,
+        "Asked for an outcome.",
+        Some(input),
+        crate::ledger::now_ms(),
+    )?;
+    let id = receipt
+        .ask
+        .ok_or_else(|| Error::Invalid("no ask was recorded".into()))?;
+    let mut report_url = Some(report_url);
+    let shutdown = super::shutdown();
+    tokio::pin!(shutdown);
+    loop {
+        let web = state.web.clone();
+        let looking_for = id.clone();
+        let ask = tokio::task::spawn_blocking(move || {
+            crate::store::read(&web, |tx| crate::web_store::asks::get(tx, &looking_for))
+        })
+        .await
+        .map_err(|error| Error::Invalid(error.to_string()))??
+        .ok_or_else(|| Error::Invalid("the ask is not there".into()))?
+        .ask;
+        if let Some(outcome) = ask.outcome {
+            print_json(&outcome)?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        if ask.is_closed() {
+            eprintln!("the ask was closed without an outcome");
+            return Ok(ExitCode::from(2));
+        }
+        if let Some(report) = report_url.take() {
+            let pane = query_value(&pane);
+            let url = format!(
+                "http://127.0.0.1:{}/?ask={id}&pane={pane}&host=local",
+                state.port
+            );
+            report(url);
+        }
+        tokio::select! {
+            () = tokio::time::sleep(Duration::from_millis(250)) => {}
+            () = state.stop.cancelled() => return Err(Error::Invalid("the temporary portal stopped".into())),
+            () = &mut shutdown => return Err(Error::Invalid("the ask was interrupted".into())),
+        }
     }
 }
 
@@ -204,14 +145,8 @@ fn query_value(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shell::System;
     use std::io::Read as _;
     use tokio::sync::mpsc;
-
-    fn links() -> (impl FnOnce(String), tokio::sync::oneshot::Receiver<String>) {
-        let (send, receive) = tokio::sync::oneshot::channel();
-        (|url| send.send(url).expect("report the CLI link"), receive)
-    }
 
     async fn fixture() -> Result<(Ledger, tokio::net::TcpListener, AppState)> {
         let ledger = Ledger::temporary();
@@ -233,13 +168,6 @@ mod tests {
             stream.read_to_string(&mut response)?;
             Ok(response)
         }).await.map_err(|error| Error::Invalid(error.to_string()))?
-    }
-
-    fn ask() -> Result<AskBody> {
-        Ok(serde_json::from_value(serde_json::json!({
-            "questions": {"questions": [{"id": "q1", "type": "text", "question": "Which?"}]},
-            "pane": "pane & name", "session": "session", "cwd": "/repo"
-        }))?)
     }
 
     /// The serving process stamps its own release on what it streams.
@@ -277,28 +205,16 @@ mod tests {
         )?;
         let mut ipc = crate::observation::ipc::Server::new(&ledger.dir)?;
         ipc.bind(publisher.subscribe())?;
-        let file = ledger.dir.join("interview.json");
-        std::fs::write(&file, serde_json::to_vec(&ask()?.questions)?)?;
-        let command = Command::Interview {
-            file,
-            pane: "pane".into(),
-            session: "session".into(),
-            cwd: Some("/repo".into()),
-            timeout: 30,
+        let (report_port, port) = tokio::sync::oneshot::channel();
+        let (finish, finished) = tokio::sync::oneshot::channel::<()>();
+        let work = |state: AppState| async move {
+            report_port.send(state.port).expect("report the port");
+            finished.await.expect("the test finishes the work");
+            Ok(ExitCode::SUCCESS)
         };
-        let (report_url, link) = links();
         let (events, mut snapshots) = mpsc::unbounded_channel();
         let verify = async {
-            let url = link.await.expect("temporary portal URL");
-            let port: u16 = url
-                .split("127.0.0.1:")
-                .nth(1)
-                .expect("URL host")
-                .split('/')
-                .next()
-                .expect("URL port")
-                .parse()
-                .expect("port number");
+            let port = port.await.expect("temporary portal port");
             let client = tokio::spawn(async move {
                 use super::super::live::tests as live;
                 use dogsled_contract::live::ServerFrame;
@@ -327,67 +243,14 @@ mod tests {
                 .expect("replacement publication")
                 .expect("stream open");
             assert_eq!(second.revision, 2);
-            assert_eq!(second.inbox.as_ref().expect("published inbox").count, 1);
             assert_eq!(Some(second), stamped(changed.snapshot));
-            let pending = super::super::store::pending(&ledger)?;
-            let response = post(
-                port,
-                format!("/api/questions/{}/answer", pending[0].id),
-                r#"{"responses":[]}"#,
-                port,
-            )
-            .await?;
-            assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+            finish.send(()).expect("the work waits");
             Ok::<_, Error>(client)
         };
-        let shell = System::default();
-        let (outcome, client) = tokio::join!(run(&shell, &ledger, command, report_url), verify);
+        let (outcome, client) = tokio::join!(run(&ledger, work), verify);
         assert_eq!(outcome?, ExitCode::SUCCESS);
         client?.await.expect("temporary portal closes its stream");
         drop(ipc);
-        std::fs::remove_dir_all(ledger.dir)?;
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn interview_returns_the_answer_posted_to_the_random_port() -> Result<()> {
-        let (ledger, listener, state) = fixture().await?;
-        let app = super::super::router(state.clone());
-        let server = tokio::spawn(async move { axum::serve(listener, app).await });
-        let (report_url, link) = links();
-        let work = interview(
-            &state,
-            report_url,
-            ask()?,
-            Some(crate::test_support::WAIT_DEADLINE),
-        );
-        let answer = async {
-            let url = link.await.expect("interview URL");
-            assert!(url.ends_with("&pane=pane%20%26%20name&host=local"));
-            let pending = state.questions.list().await?;
-            let question = pending
-                .first()
-                .ok_or_else(|| Error::Invalid("no question".to_owned()))?;
-            let path = format!("/api/questions/{}/answer", question.id);
-            // The actual listener port is the only origin allowed to answer.
-            let refused = post(state.port, path.clone(), r#"{"responses":[]}"#, 0).await?;
-            assert!(refused.starts_with("HTTP/1.1 403"), "{refused}");
-            let response = post(
-                state.port,
-                path,
-                r#"{"responses":[{"id":"q1","value":"B"}]}"#,
-                state.port,
-            )
-            .await?;
-            assert!(response.starts_with("HTTP/1.1 200"), "{response}");
-            Ok::<(), Error>(())
-        };
-        let (answers, posted) = tokio::join!(work, answer);
-        server.abort();
-        let _ = server.await;
-        posted?;
-        let answers = answers?.ok_or_else(|| Error::Invalid("no answer".to_owned()))?;
-        assert_eq!(answers["responses"][0]["value"], "B");
         std::fs::remove_dir_all(ledger.dir)?;
         Ok(())
     }
@@ -397,82 +260,17 @@ mod tests {
         let (ledger, listener, state) = fixture().await?;
         let app = super::super::router(state.clone());
         let server = tokio::spawn(async move { axum::serve(listener, app).await });
-        let id = state.questions.create(ask()?).await?;
         // Exceed one TCP segment and Hyper's initial read buffer, but stay below the body limit.
         let body = format!(
-            r#"{{"responses":[],"padding":"{}"}}"#,
+            r#"{{"revision":1,"kind":"approve","padding":"{}"}}"#,
             "x".repeat(128 * 1024)
         );
-        let response = post(state.port, format!("/api/questions/{id}/answer"), &body, 0).await;
+        let path = "/api/hosts/local/asks/missing/outcome".to_owned();
+        let response = post(state.port, path, &body, 0).await;
         server.abort();
         let _ = server.await;
         let response = response?;
         assert!(response.starts_with("HTTP/1.1 403"), "{response}");
-        assert_eq!(state.questions.list().await?.len(), 1);
-        std::fs::remove_dir_all(ledger.dir)?;
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn interview_timeout_withdraws_the_question() -> Result<()> {
-        let (ledger, _listener, state) = fixture().await?;
-        assert!(
-            interview(&state, |_| {}, ask()?, Some(Duration::ZERO))
-                .await?
-                .is_none()
-        );
-        assert_eq!(state.questions.list().await?, []);
-        std::fs::remove_dir_all(ledger.dir)?;
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn review_returns_and_acknowledges_the_decision_posted_to_the_router() -> Result<()> {
-        let (ledger, listener, state) = fixture().await?;
-        let app = super::super::router(state.clone());
-        let server = tokio::spawn(async move { axum::serve(listener, app).await });
-        let (report_url, link) = links();
-        let body = SubmitBody {
-            path: "/repo/plan.md".to_owned(),
-            content: "# Plan".to_owned(),
-            pane: "pane".to_owned(),
-            session: "session".to_owned(),
-            cwd: "/repo".to_owned(),
-        };
-        let shell = System::default();
-        let work = review(&state, &shell, body, report_url);
-        let decide = async {
-            let url = link.await.expect("review URL");
-            let (_, query) = url
-                .split_once("?review=")
-                .ok_or_else(|| Error::Invalid("no review link".to_owned()))?;
-            let id = query
-                .split('&')
-                .next()
-                .ok_or_else(|| Error::Invalid("no review id".into()))?;
-            assert!(url.ends_with("&pane=pane&host=local"));
-            let response = post(
-                state.port,
-                format!("/api/reviews/{id}/approve"),
-                r#"{"notes":"Proceed."}"#,
-                state.port,
-            )
-            .await?;
-            assert!(response.starts_with("HTTP/1.1 200"), "{response}");
-            Ok::<(), Error>(())
-        };
-        let (decision, posted) = tokio::join!(work, decide);
-        server.abort();
-        let _ = server.await;
-        posted?;
-        let decision = decision?;
-        assert_eq!(decision.message, "Proceed.");
-        assert_eq!(decision.plan_content, "# Plan");
-        assert_eq!(serde_json::to_value(&decision)?["decision"], "approved");
-        assert_eq!(
-            reviews::acknowledge(&state.web, decision.review_id).await?,
-            Some(true)
-        );
         std::fs::remove_dir_all(ledger.dir)?;
         Ok(())
     }

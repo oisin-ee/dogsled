@@ -251,7 +251,7 @@ fn file_capture_serves_header_and_body_and_decision_reads_have_distinct_windows(
     assert_eq!(view.rows[0].author, "worker w1");
     assert_eq!(
         view.rows[0].plan,
-        Some(crate::app::review::Key {
+        Some(crate::app::ask::AskKey {
             host: "local".into(),
             id: "r".into()
         })

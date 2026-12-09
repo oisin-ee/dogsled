@@ -9,10 +9,7 @@ use dogsled_contract::{
 };
 use serde_json::{Value, json};
 
-use super::{
-    Demand, DismissKey, DismissKind, Event, FieldInput, FormView, InboxView, ItemKey, PendingRef,
-    QuestionKey, QuestionStatus,
-};
+use super::{Demand, DismissKey, DismissKind, Event, InboxView, ItemKey, PendingRef};
 use crate::{
     app::{AgentKey, Effect, Entrance, Event as AppEvent, home},
     region::Submission,
@@ -23,13 +20,6 @@ pub(in crate::app) fn key(host: &str, pane: &str) -> AgentKey {
     AgentKey {
         host: host.into(),
         pane: pane.into(),
-    }
-}
-
-fn question(host: &str, id: &str) -> QuestionKey {
-    QuestionKey {
-        host: host.into(),
-        id: id.into(),
     }
 }
 
@@ -83,21 +73,6 @@ pub(in crate::app) fn inbox(items: &Value) -> String {
     })
 }
 
-fn pending(host: &str, id: &str, pane: &str, questions: &Value) -> Value {
-    json!({"host": host, "id": id, "pane": pane, "session": "producer", "cwd": "/work",
-           "created_ms": 1_000, "questions": {"title": format!("Form {id}"), "questions": questions}})
-}
-
-fn list(pending: &[Value]) -> HttpResult {
-    let body = json!({"pending": pending, "gaps": []}).to_string();
-    reply(200, body.as_bytes())
-}
-
-/// One text field.
-fn text_field() -> Value {
-    json!([{"id": "t", "type": "text", "question": "Why?"}])
-}
-
 /// An admitted portal on socket 1, with `items` in the inbox and `agents` published.
 pub(in crate::app) fn portal(items: &Value, agents: &Value) -> Shell {
     let mut shell = Shell::new();
@@ -110,13 +85,6 @@ pub(in crate::app) fn portal(items: &Value, agents: &Value) -> Shell {
 
 fn view(shell: &Shell) -> InboxView {
     shell.core.view().inbox.expect("the inbox at the portal")
-}
-
-fn form(shell: &Shell) -> FormView {
-    view(shell)
-        .question
-        .and_then(|detail| detail.form)
-        .expect("a form")
 }
 
 fn inbox_event(shell: &mut Shell, event: Event) -> Vec<Effect> {
@@ -142,24 +110,6 @@ pub(in crate::app) fn one(effects: Vec<Effect>) -> Request<PortalHttp> {
     let mut all = requests(effects);
     assert_eq!(all.len(), 1, "exactly one HTTP request");
     all.remove(0)
-}
-
-/// A lead reads its reviews alongside the question list or terminal screen. Check that
-/// additional GET and resolve it with the host's confirmed empty list.
-fn confirm_no_reviews(shell: &mut Shell, mut effects: Vec<Effect>) -> Vec<Effect> {
-    let at = effects
-        .iter()
-        .position(|e| matches!(e, Effect::Http(r) if r.operation.url.ends_with("/reviews")))
-        .expect("host review list");
-    let Effect::Http(mut list) = effects.remove(at) else {
-        unreachable!()
-    };
-    assert_eq!(
-        summary(&list),
-        ("GET".into(), "/api/hosts/peer/reviews".into(), Value::Null)
-    );
-    effects.extend(shell.answer(&mut list, reply(200, br#"{"reviews":[],"gaps":[]}"#)));
-    effects
 }
 
 /// Method, path and JSON body of a request.
@@ -221,109 +171,6 @@ pub(in crate::app) fn agent_event(
     detail_event(id, pane, Some(session), blocked, false)
 }
 
-/// Select `target` with an event of session `detail-1`, then show its question `id` and
-/// answer the list read of that session with `questions`, so that it may be answered.
-fn open(shell: &mut Shell, target: &AgentKey, id: &str, questions: &Value) -> u64 {
-    let selection = select(shell, target);
-    shell.text(1, agent_event(selection, &target.pane, "detail-1", None));
-    let effects = observe(
-        shell,
-        Demand::Question {
-            host: target.host.clone(),
-            id: id.into(),
-            pane: Some(target.pane.clone()),
-        },
-    );
-    let mut read = one(effects);
-    assert_eq!(
-        summary(&read),
-        (
-            "GET".into(),
-            format!("/api/hosts/{}/questions", target.host),
-            Value::Null
-        )
-    );
-    shell.answer(
-        &mut read,
-        list(&[pending(&target.host, id, &target.pane, questions)]),
-    );
-    assert!(form(shell).writable, "the confirmed form may answer");
-    selection
-}
-
-fn choose(shell: &mut Shell, field: &str, label: &str) {
-    inbox_event(
-        shell,
-        Event::Choose {
-            question: question("peer", "q1"),
-            field: field.into(),
-            label: label.into(),
-        },
-    );
-}
-
-fn note(shell: &mut Shell, field: &str, label: &str, note: &str) {
-    inbox_event(
-        shell,
-        Event::EditNote {
-            question: question("peer", "q1"),
-            field: field.into(),
-            label: label.into(),
-            note: note.into(),
-        },
-    );
-}
-
-fn submit(shell: &mut Shell, host: &str, id: &str) -> Vec<Effect> {
-    let generation = view(shell).generation;
-    inbox_event(
-        shell,
-        Event::Submit {
-            question: question(host, id),
-            generation,
-        },
-    )
-}
-
-fn reject(shell: &mut Shell, host: &str, id: &str) -> Vec<Effect> {
-    let generation = view(shell).generation;
-    inbox_event(
-        shell,
-        Event::Reject {
-            question: question(host, id),
-            generation,
-        },
-    )
-}
-
-fn peer_question() -> Shell {
-    portal(&json!([item("peer", "w1", "question", "q1", 0)]), &agents())
-}
-
-#[test]
-fn dismiss_question_closes_an_already_resolved_form_without_sending_answers() {
-    let mut shell = peer_question();
-    open(&mut shell, &key("peer", "w1"), "q1", &text_field());
-    let dismiss = form(&shell).dismiss.expect("question Dismiss");
-    assert!(dismiss.allowed);
-    let intent = Event::Dismiss { item: dismiss.key };
-    let mut request = one(inbox_event(&mut shell, intent.clone()));
-    assert_eq!(
-        summary(&request),
-        (
-            "POST".into(),
-            "/api/hosts/peer/questions/q1/dismiss".into(),
-            Value::Null
-        )
-    );
-    assert_eq!(form(&shell).dismiss.unwrap().state, Submission::Pending);
-    assert_eq!(http_requests(&inbox_event(&mut shell, intent.clone())), 0);
-    assert_eq!(http_requests(&submit(&mut shell, "peer", "q1")), 0);
-    shell.answer(&mut request, reply(409, br#"{"error":"already resolved"}"#));
-    assert!(view(&shell).question.is_none());
-    assert_eq!(http_requests(&inbox_event(&mut shell, intent)), 0);
-}
-
 #[test]
 fn dismiss_derived_items_guards_the_occurrence_and_never_targets_prompts() {
     let blocked = |occurrence: &str| {
@@ -378,314 +225,6 @@ fn dismiss_derived_items_guards_the_occurrence_and_never_targets_prompts() {
     assert_eq!(
         summary(&request).2,
         json!({"host":"peer","kind":"unseen_worker","id":"worker","occurrence":"message"})
-    );
-}
-
-#[test]
-fn a_form_serializes_every_answer_field_in_order_with_notes_and_other() {
-    let mut shell = peer_question();
-    let fields = json!([
-        {"id": "s", "type": "single", "question": "Pick", "options": ["A", "B"],
-         "recommended": "A"},
-        {"id": "m", "type": "multi", "question": "Many",
-         "options": ["X", {"label": "Y", "content": "y"}, "Z"], "recommended": ["X", "Y"]},
-        {"id": "i", "type": "info", "question": "Read this"},
-        {"id": "t", "type": "text", "question": "Why?"},
-        {"id": "img", "type": "image", "question": "Upload"},
-        {"id": "o", "type": "single", "question": "Else?", "options": ["P"],
-         "recommended": "P", "conviction": "slight"}
-    ]);
-    open(&mut shell, &key("peer", "w1"), "q1", &fields);
-    let shown = form(&shell);
-    assert_eq!(shown.title, "Form q1");
-    assert_eq!(
-        shown
-            .fields
-            .iter()
-            .map(|field| field.number)
-            .collect::<Vec<_>>(),
-        [1, 2, 3, 4, 5, 6],
-        "every field is numbered"
-    );
-    assert_eq!((shown.answered, shown.total), (2, 4), "s and m are seeded");
-    let FieldInput::Single(options) = &shown.fields[5].input else {
-        panic!("a single field");
-    };
-    assert!(
-        options[0].recommended && !options[0].selected,
-        "slight seeds nothing"
-    );
-    assert_eq!(
-        options
-            .iter()
-            .filter(|option| option.label == "Other")
-            .count(),
-        1
-    );
-
-    choose(&mut shell, "s", "B");
-    note(&mut shell, "s", "B", "because");
-    choose(&mut shell, "m", "X");
-    note(&mut shell, "m", "Y", "y-note");
-    choose(&mut shell, "m", "Z");
-    note(&mut shell, "m", "Z", "dropped");
-    note(&mut shell, "m", "Z", "");
-    inbox_event(
-        &mut shell,
-        Event::EditText {
-            question: question("peer", "q1"),
-            field: "t".into(),
-            text: "reason".into(),
-        },
-    );
-    choose(&mut shell, "o", "Other");
-    let effects = submit(&mut shell, "peer", "q1");
-    assert_eq!(http_requests(&effects), 0, "Other needs its answer first");
-    let FieldInput::Single(options) = &form(&shell).fields[5].input else {
-        panic!("a single field");
-    };
-    let other = options[1].note.as_ref().expect("Other's note");
-    assert!(other.required && other.missing, "{other:?}");
-
-    note(&mut shell, "o", "Other", "custom");
-    let request = one(submit(&mut shell, "peer", "q1"));
-    let (method, path, body) = summary(&request);
-    assert_eq!(
-        (method.as_str(), path.as_str()),
-        ("POST", "/api/hosts/peer/questions/q1/answer")
-    );
-    assert_eq!(
-        body,
-        json!({"responses": [
-            {"id": "s", "value": {"option": "B", "note": "because"}},
-            {"id": "m", "value": [{"option": "Y", "note": "y-note"}, "Z"]},
-            {"id": "t", "value": "reason"},
-            {"id": "o", "value": {"option": "Other", "note": "custom"}}
-        ]})
-    );
-    assert_eq!(
-        test_shell::header(&request, "Authorization").as_deref(),
-        Some("Bearer owner-session-token")
-    );
-}
-
-#[test]
-fn a_rejection_is_separate_sends_only_its_empty_reason_and_closes_the_form() {
-    let mut shell = peer_question();
-    let fields = json!([{"id": "o", "type": "single", "question": "Else?", "options": ["P"]}]);
-    open(&mut shell, &key("peer", "w1"), "q1", &fields);
-    choose(&mut shell, "o", "Other");
-    let mut request = one(reject(&mut shell, "peer", "q1"));
-    assert_eq!(
-        summary(&request),
-        (
-            "POST".into(),
-            "/api/hosts/peer/questions/q1/reject".into(),
-            json!({"reason": ""})
-        ),
-        "no answers, and no Other check"
-    );
-    assert!(form(&shell).rejecting);
-    shell.answer(&mut request, reply(200, br#"{"id":"q1","rejected":true}"#));
-    let shown = view(&shell);
-    assert!(
-        shown.question.is_none(),
-        "the settled question leaves: {shown:?}"
-    );
-}
-
-#[test]
-fn the_same_pane_on_two_hosts_reads_and_answers_only_its_own_host() {
-    let mut shell = portal(
-        &json!([
-            item("local", "w1", "question", "qlocal", 0),
-            item("peer", "w1", "question", "qpeer", 0)
-        ]),
-        &agents(),
-    );
-    let effects = observe(&mut shell, Demand::Lead(key("peer", "w1")));
-    let mut read = one(confirm_no_reviews(&mut shell, effects));
-    assert_eq!(summary(&read).1, "/api/hosts/peer/questions");
-    // The reply names another host: the host read wins.
-    shell.answer(
-        &mut read,
-        list(&[pending("local", "qpeer", "w1", &text_field())]),
-    );
-    let selection = select(&mut shell, &key("peer", "w1"));
-    // The detail session arrives: its own read confirms both lists.
-    let effects = shell.text(1, agent_event(selection, "w1", "detail-1", None));
-    let mut read = one(confirm_no_reviews(&mut shell, effects));
-    assert_eq!(summary(&read).1, "/api/hosts/peer/questions");
-    assert!(
-        !form(&shell).writable,
-        "a list read without the session confirms nothing for it"
-    );
-    shell.answer(
-        &mut read,
-        list(&[pending("local", "qpeer", "w1", &text_field())]),
-    );
-    let shown = form(&shell);
-    assert_eq!(shown.question, question("peer", "qpeer"));
-    let request = one(submit(&mut shell, "peer", "qpeer"));
-    assert_eq!(
-        summary(&request).1,
-        "/api/hosts/peer/questions/qpeer/answer"
-    );
-    // Showing the conversation instead of it leaves the detail empty.
-    let effects = observe(
-        &mut shell,
-        Demand::Conversation {
-            target: key("peer", "w1"),
-            instead_of: PendingRef::Question("qpeer".into()),
-        },
-    );
-    assert_eq!(http_requests(&effects), 0, "the same list stays");
-    assert!(view(&shell).question.is_none());
-}
-
-#[test]
-fn a_changed_request_session_or_read_window_drops_the_late_reply() {
-    let mut shell = peer_question();
-    let target = key("peer", "w1");
-    let demand = Demand::Question {
-        host: "peer".into(),
-        id: "q1".into(),
-        pane: Some("w1".into()),
-    };
-    let mut first = one(observe(&mut shell, demand));
-    // A new revision of the item: a new request replaces the first.
-    let mut second = one(shell.text(1, inbox(&json!([item("peer", "w1", "question", "q1", 1)]))));
-    shell.answer(
-        &mut first,
-        list(&[pending("peer", "q1", "w1", &text_field())]),
-    );
-    let status = view(&shell).question.map(|detail| detail.status);
-    assert_eq!(
-        status,
-        Some(QuestionStatus::Loading),
-        "the older request is dropped"
-    );
-    shell.answer(
-        &mut second,
-        list(&[pending("peer", "q1", "w1", &text_field())]),
-    );
-    assert_eq!(form(&shell).title, "Form q1");
-
-    let late = || {
-        let mut late = pending("peer", "q1", "w1", &text_field());
-        late["questions"]["title"] = json!("Late");
-        list(&[late])
-    };
-    // The detail session arrives, then changes: each reads again; older replies are dropped.
-    let selection = select(&mut shell, &target);
-    let mut learned = one(shell.text(1, agent_event(selection, "w1", "detail-1", None)));
-    let mut third = one(shell.text(1, inbox(&json!([item("peer", "w1", "question", "q1", 2)]))));
-    let mut fourth = one(shell.text(1, agent_event(selection, "w1", "detail-2", None)));
-    shell.answer(&mut learned, late());
-    shell.answer(&mut third, late());
-    assert_eq!(
-        form(&shell).title,
-        "Form q1",
-        "the old session's reply is dropped"
-    );
-    assert!(
-        !form(&shell).writable,
-        "unconfirmed while the new read is out"
-    );
-    shell.answer(
-        &mut fourth,
-        list(&[pending("peer", "q1", "w1", &text_field())]),
-    );
-    assert!(form(&shell).writable);
-
-    // A loss ends the read window: the form stays readable but cannot write, and the read
-    // that was out is retired. The next connection reads again in a new window.
-    let mut outstanding =
-        one(shell.text(1, inbox(&json!([item("peer", "w1", "question", "q1", 3)]))));
-    let effects = shell.lost(1, None);
-    shell.acknowledge(effects);
-    let effects = shell.answer(&mut outstanding, late());
-    assert_eq!(http_requests(&effects), 0);
-    let stale = form(&shell);
-    assert_eq!(stale.title, "Form q1", "the retired read is dropped");
-    assert!(!stale.writable);
-    assert_eq!(
-        stale.stale.as_deref(),
-        Some("Last known question. Answers are disabled until it is confirmed.")
-    );
-    shell.opened(2);
-    let effects = shell.text(2, snapshot(2, &agents()));
-    assert_eq!(
-        http_requests(&effects),
-        0,
-        "the inbox lane is not current yet"
-    );
-    // The first publication sends the selection again, under a fresh ID.
-    let written = writes(&effects);
-    let selection = written[0].1[0]["id"].as_u64().expect("a selection ID");
-    let mut fifth = one(shell.text(2, inbox(&json!([item("peer", "w1", "question", "q1", 3)]))));
-    shell.text(2, agent_event(selection, "w1", "detail-2", None));
-    shell.answer(
-        &mut fifth,
-        list(&[pending("peer", "q1", "w1", &text_field())]),
-    );
-    assert!(form(&shell).writable, "reconfirmed in the new window");
-}
-
-#[test]
-fn a_stale_submit_or_reject_sends_nothing_and_the_form_stays_readable() {
-    let mut shell = peer_question();
-    open(&mut shell, &key("peer", "w1"), "q1", &text_field());
-    let old = view(&shell).generation;
-    let effects = shell.lost(1, None);
-    shell.acknowledge(effects);
-    assert_ne!(
-        view(&shell).generation,
-        old,
-        "the loss moves the generation"
-    );
-    let shown = form(&shell);
-    assert_eq!(shown.write, Submission::Idle);
-    assert_eq!(shown.fields.len(), 1, "the last known form stays readable");
-    assert!(!shown.writable);
-
-    // Reconnect and reconfirm the same form in the same detail session.
-    shell.opened(2);
-    let effects = shell.text(2, snapshot(2, &agents()));
-    let selection = writes(&effects)[0].1[0]["id"]
-        .as_u64()
-        .expect("a selection ID");
-    let mut read = one(shell.text(2, inbox(&json!([item("peer", "w1", "question", "q1", 0)]))));
-    shell.text(2, agent_event(selection, "w1", "detail-1", None));
-    shell.answer(
-        &mut read,
-        list(&[pending("peer", "q1", "w1", &text_field())]),
-    );
-    assert!(form(&shell).writable, "reconfirmed");
-
-    // An intent of the view before the loss is stale, though the form may answer again.
-    let effects = inbox_event(
-        &mut shell,
-        Event::Submit {
-            question: question("peer", "q1"),
-            generation: old,
-        },
-    );
-    assert_eq!(http_requests(&effects), 0, "a stale submit sends nothing");
-    let effects = inbox_event(
-        &mut shell,
-        Event::Reject {
-            question: question("peer", "q1"),
-            generation: old,
-        },
-    );
-    assert_eq!(http_requests(&effects), 0, "a stale reject sends nothing");
-    assert_eq!(form(&shell).write, Submission::Idle);
-    let request = one(submit(&mut shell, "peer", "q1"));
-    assert_eq!(
-        summary(&request).1,
-        "/api/hosts/peer/questions/q1/answer",
-        "the current generation answers"
     );
 }
 
@@ -778,10 +317,7 @@ fn a_blocked_ending_opens_work_and_types_nothing() {
     let selection = select(&mut shell, &key("peer", "w1"));
     shell.text(1, agent_event(selection, "w1", "detail-1", None));
     let shown = view(&shell);
-    assert!(
-        shown.prompt.is_none() && shown.question.is_none(),
-        "{shown:?}"
-    );
+    assert!(shown.prompt.is_none(), "{shown:?}");
     let generation = shown.generation;
     let effects = inbox_event(
         &mut shell,
@@ -792,135 +328,6 @@ fn a_blocked_ending_opens_work_and_types_nothing() {
         },
     );
     assert_eq!(http_requests(&effects), 0);
-}
-
-#[test]
-fn a_closed_question_leaves_and_an_uncertain_delivery_keeps_the_draft() {
-    for status in [409, 410] {
-        let mut shell = peer_question();
-        open(&mut shell, &key("peer", "w1"), "q1", &text_field());
-        let mut request = one(submit(&mut shell, "peer", "q1"));
-        shell.answer(&mut request, reply(status, br#"{"error":"closed"}"#));
-        assert!(view(&shell).question.is_none(), "{status} closes the form");
-    }
-    for (status, body) in [
-        (503, &br#"{"error":"down"}"#[..]),
-        (200, &br#"{"id":"other","answered":true}"#[..]),
-    ] {
-        let mut shell = peer_question();
-        open(&mut shell, &key("peer", "w1"), "q1", &text_field());
-        inbox_event(
-            &mut shell,
-            Event::EditText {
-                question: question("peer", "q1"),
-                field: "t".into(),
-                text: "kept".into(),
-            },
-        );
-        let mut request = one(submit(&mut shell, "peer", "q1"));
-        let effects = shell.answer(&mut request, reply(status, body));
-        assert_eq!(http_requests(&effects), 0, "{status}: never replayed");
-        let shown = form(&shell);
-        let Submission::Failed(error) = &shown.write else {
-            panic!("{status}: a failed write: {shown:?}");
-        };
-        let text = serde_json::to_string(error).expect("an error");
-        assert!(text.contains("not confirmed"), "{text}");
-        assert!(!text.contains("down"), "no raw body text");
-        assert_eq!(shown.fields[0].input, FieldInput::Text("kept".into()));
-    }
-}
-
-#[test]
-fn repeated_taps_and_late_replies_write_once_keep_other_drafts_and_stay_settled() {
-    let mut shell = portal(
-        &json!([
-            item("local", "w1", "question", "q2", 0),
-            item("peer", "w1", "question", "q1", 0)
-        ]),
-        &agents(),
-    );
-    open(&mut shell, &key("local", "w1"), "q2", &text_field());
-    inbox_event(
-        &mut shell,
-        Event::EditText {
-            question: question("local", "q2"),
-            field: "t".into(),
-            text: "draft two".into(),
-        },
-    );
-    open(&mut shell, &key("peer", "w1"), "q1", &text_field());
-    let mut request = one(submit(&mut shell, "peer", "q1"));
-    assert_eq!(
-        http_requests(&submit(&mut shell, "peer", "q1")),
-        0,
-        "one write"
-    );
-    assert_eq!(
-        http_requests(&reject(&mut shell, "peer", "q1")),
-        0,
-        "one latch"
-    );
-    // An edit addressed to another form changes nothing here.
-    inbox_event(
-        &mut shell,
-        Event::EditText {
-            question: question("local", "q2"),
-            field: "t".into(),
-            text: "lost".into(),
-        },
-    );
-    // A list read goes out while the answer is in flight.
-    let items = json!([
-        item("local", "w1", "question", "q2", 0),
-        item("peer", "w1", "question", "q1", 1)
-    ]);
-    let mut late = one(shell.text(1, inbox(&items)));
-    shell.answer(&mut request, reply(200, br#"{"id":"q1","answered":true}"#));
-    assert!(view(&shell).question.is_none(), "the settled form leaves");
-    // Its late reply still lists the question: it does not reopen it.
-    shell.answer(
-        &mut late,
-        list(&[pending("peer", "q1", "w1", &text_field())]),
-    );
-    assert!(
-        view(&shell).question.is_none(),
-        "a settled form never reopens"
-    );
-    assert_eq!(http_requests(&submit(&mut shell, "peer", "q1")), 0);
-
-    let mut read = one(observe(
-        &mut shell,
-        Demand::Question {
-            host: "local".into(),
-            id: "q2".into(),
-            pane: Some("w1".into()),
-        },
-    ));
-    shell.answer(
-        &mut read,
-        list(&[pending("local", "q2", "w1", &text_field())]),
-    );
-    assert_eq!(
-        form(&shell).fields[0].input,
-        FieldInput::Text("draft two".into()),
-        "the other draft is kept"
-    );
-}
-
-#[test]
-fn a_current_writes_refusal_ends_the_identity() {
-    let mut shell = peer_question();
-    open(&mut shell, &key("peer", "w1"), "q1", &text_field());
-    let mut request = one(submit(&mut shell, "peer", "q1"));
-    shell.answer(&mut request, reply(401, b""));
-    let root = shell.core.view();
-    assert_eq!(
-        root.entrance,
-        Entrance::PairDevice,
-        "the current credential's 401 ends it"
-    );
-    assert!(root.inbox.is_none());
 }
 
 #[test]
@@ -935,7 +342,7 @@ fn a_blocked_prompt_reads_its_screen_and_sends_a_reply_once() {
     observe(&mut shell, Demand::Lead(key("peer", "w1")));
     let selection = select(&mut shell, &key("peer", "w1"));
     let effects = shell.text(1, agent_event(selection, "w1", "detail-1", Some(blocked)));
-    let mut read = one(confirm_no_reviews(&mut shell, effects));
+    let mut read = one(effects);
     assert_eq!(
         summary(&read),
         (
@@ -1019,41 +426,12 @@ fn blocked_prompt() -> (Shell, Value) {
 }
 
 #[test]
-fn an_unavailable_detail_session_sends_no_answer_and_no_key() {
-    // A question, confirmed by a list read of the unavailable session.
-    let mut shell = peer_question();
-    let selection = select(&mut shell, &key("peer", "w1"));
-    shell.text(1, detail_event(selection, "w1", None, None, false));
-    let mut read = one(observe(
-        &mut shell,
-        Demand::Question {
-            host: "peer".into(),
-            id: "q1".into(),
-            pane: Some("w1".into()),
-        },
-    ));
-    shell.answer(
-        &mut read,
-        list(&[pending("peer", "q1", "w1", &text_field())]),
-    );
-    assert_eq!(
-        view(&shell).question.map(|detail| detail.status),
-        Some(QuestionStatus::Ready),
-        "the confirmed list shows the form"
-    );
-    assert!(!form(&shell).writable);
-    assert_eq!(http_requests(&submit(&mut shell, "peer", "q1")), 0);
-    assert_eq!(http_requests(&reject(&mut shell, "peer", "q1")), 0);
-
+fn an_unavailable_detail_session_sends_no_key() {
     // A terminal prompt of an unavailable session: no key, no reply, no screen read.
     let (mut shell, blocked) = blocked_prompt();
     let selection = select(&mut shell, &key("peer", "w1"));
     let effects = shell.text(1, detail_event(selection, "w1", None, Some(blocked), false));
-    assert_eq!(
-        http_requests(&confirm_no_reviews(&mut shell, effects)),
-        0,
-        "no screen without a session"
-    );
+    assert_eq!(http_requests(&effects), 0, "no screen without a session");
     let prompt = view(&shell).prompt.expect("the prompt");
     assert!(!prompt.writable && prompt.keys.iter().all(|key| !key.allowed));
     let generation = view(&shell).generation;
@@ -1116,7 +494,7 @@ fn read_recovery_screen_failure_retries_only_the_screen_and_ignores_a_departed_p
     let selection = select(&mut shell, &key("peer", "w1"));
     let event = agent_event(selection, "w1", "native", Some(blocked));
     let effects = shell.text(1, event.clone());
-    let mut read = one(confirm_no_reviews(&mut shell, effects));
+    let mut read = one(effects);
     shell.answer(&mut read, reply_failure());
     let prompt = view(&shell).prompt.unwrap();
     assert!(matches!(
@@ -1166,90 +544,6 @@ fn read_recovery_screen_failure_retries_only_the_screen_and_ignores_a_departed_p
 }
 
 #[test]
-fn read_recovery_question_list_retries_only_the_current_failure_and_keeps_the_draft() {
-    let mut shell = peer_question();
-    let target = key("peer", "w1");
-    let selection = select(&mut shell, &target);
-    shell.text(1, agent_event(selection, "w1", "native", None));
-    let effects = observe(&mut shell, Demand::Lead(target.clone()));
-    let mut read = one(confirm_no_reviews(&mut shell, effects));
-    shell.answer(&mut read, reply_failure());
-    let first = view(&shell).question.unwrap();
-    assert_eq!((first.host, first.pane), (target.host, Some(target.pane)));
-    assert!(first.form.is_none() && matches!(first.status, QuestionStatus::Failed(_)));
-    let generation = view(&shell).generation;
-    let mut read = one(inbox_event(&mut shell, Event::Retry { generation }));
-    let confirmed = || list(&[pending("peer", "q1", "w1", &text_field())]);
-    assert_eq!(
-        summary(&read),
-        (
-            "GET".into(),
-            "/api/hosts/peer/questions".into(),
-            Value::Null
-        )
-    );
-    shell.answer(&mut read, confirmed());
-    inbox_event(
-        &mut shell,
-        Event::EditText {
-            question: question("peer", "q1"),
-            field: "t".into(),
-            text: "my draft".into(),
-        },
-    );
-    let mut refresh = one(shell.text(1, inbox(&json!([item("peer", "w1", "question", "q1", 2)]))));
-    shell.answer(&mut refresh, reply_failure());
-    let retained = view(&shell).question.unwrap();
-    assert!(matches!(retained.status, QuestionStatus::Failed(_)));
-    let form = retained.form.unwrap();
-    assert!(!form.writable && form.stale.is_some());
-    assert_eq!(form.fields[0].input, FieldInput::Text("my draft".into()));
-    assert_eq!(http_requests(&submit(&mut shell, "peer", "q1")), 0);
-    assert_eq!(
-        http_requests(&inbox_event(&mut shell, Event::Retry { generation })),
-        0
-    );
-    let generation = view(&shell).generation;
-    let mut read = one(inbox_event(&mut shell, Event::Retry { generation }));
-    assert_eq!(summary(&read), summary(&refresh));
-    shell.answer(&mut read, confirmed());
-    let recovered = view(&shell).question.unwrap();
-    assert_eq!(recovered.status, QuestionStatus::Ready);
-    let recovered = recovered.form.unwrap();
-    assert!(recovered.writable && recovered.stale.is_none());
-    assert_eq!(recovered.fields[0].input, form.fields[0].input);
-}
-
-#[test]
-fn read_recovery_direct_question_distinguishes_delay_and_confirmed_absence() {
-    let mut shell = peer_question();
-    let demand = Demand::Question {
-        host: "peer".into(),
-        pane: Some("w1".into()),
-        id: "q1".into(),
-    };
-    let mut first = one(observe(&mut shell, demand));
-    shell.answer(&mut first, reply_failure());
-    let generation = view(&shell).generation;
-    let effects = shell.lost(1, None);
-    shell.acknowledge(effects);
-    assert!(matches!(
-        view(&shell).question.unwrap().status,
-        QuestionStatus::Delayed(_)
-    ));
-    assert_eq!(
-        http_requests(&inbox_event(&mut shell, Event::Retry { generation })),
-        0
-    );
-    shell.opened(2);
-    shell.text(2, snapshot(2, &agents()));
-    let mut read = one(shell.text(2, inbox(&json!([]))));
-    shell.answer(&mut read, list(&[]));
-    let question = view(&shell).question.unwrap();
-    assert!(matches!(question.status, QuestionStatus::Absent(_)) && question.form.is_none());
-}
-
-#[test]
 fn a_screen_read_retired_by_a_loss_does_not_end_the_session() {
     let (mut shell, blocked) = blocked_prompt();
     let selection = select(&mut shell, &key("peer", "w1"));
@@ -1264,7 +558,7 @@ fn a_screen_read_retired_by_a_loss_does_not_end_the_session() {
         ),
     );
     assert_eq!(
-        http_requests(&confirm_no_reviews(&mut shell, effects)),
+        http_requests(&effects),
         0,
         "a pending screen is not read yet"
     );
@@ -1276,50 +570,6 @@ fn a_screen_read_retired_by_a_loss_does_not_end_the_session() {
     assert_eq!(http_requests(&effects), 0);
     let root = shell.core.view();
     assert_eq!(root.entrance, Entrance::Portal, "the session stays");
-}
-
-#[test]
-fn a_question_closed_elsewhere_gives_way_to_the_next_pending_question() {
-    let mut shell = portal(
-        &json!([
-            item("peer", "w1", "question", "q1", 0),
-            item("peer", "w1", "question", "q2", 0)
-        ]),
-        &agents(),
-    );
-    let selection = select(&mut shell, &key("peer", "w1"));
-    shell.text(1, agent_event(selection, "w1", "detail-1", None));
-    let mut read = one(observe(
-        &mut shell,
-        Demand::Question {
-            host: "peer".into(),
-            id: "q1".into(),
-            pane: Some("w1".into()),
-        },
-    ));
-    shell.answer(
-        &mut read,
-        list(&[
-            pending("peer", "q1", "w1", &text_field()),
-            pending("peer", "q2", "w1", &text_field()),
-        ]),
-    );
-    assert_eq!(form(&shell).question, question("peer", "q1"));
-
-    // q1 is answered elsewhere. While the new list loads, q1 stays; a failure is not absence.
-    let mut read = one(shell.text(1, inbox(&json!([item("peer", "w1", "question", "q2", 0)]))));
-    assert_eq!(form(&shell).question, question("peer", "q1"));
-    shell.answer(&mut read, reply(503, b""));
-    assert_eq!(form(&shell).question, question("peer", "q1"));
-    let generation = view(&shell).generation;
-    let mut read = one(inbox_event(&mut shell, Event::Retry { generation }));
-    shell.answer(
-        &mut read,
-        list(&[pending("peer", "q2", "w1", &text_field())]),
-    );
-    let shown = form(&shell);
-    assert_eq!(shown.question, question("peer", "q2"), "the next one shows");
-    assert!(shown.writable);
 }
 
 fn edit_reply(shell: &mut Shell, text: &str) {
@@ -1352,7 +602,7 @@ fn turn(id: usize) -> Turn {
 
 #[test]
 fn the_root_view_stays_small_and_an_inactive_inbox_does_not_grow() {
-    let mut shell = peer_question();
+    let (mut shell, blocked) = blocked_prompt();
     let size = |shell: &Shell| {
         let root = shell.core.view();
         let inbox = bincode::serialize(&root.inbox)
@@ -1360,27 +610,23 @@ fn the_root_view_stays_small_and_an_inactive_inbox_does_not_grow() {
             .len();
         (bincode::serialize(&root).expect("a view").len(), inbox)
     };
-    let (none, idle) = size(&shell);
-    let fields = json!([
-        {"id": "s", "type": "single", "question": "Pick", "options": ["A", "B"]},
-        {"id": "m", "type": "multi", "question": "Many", "options": ["X", "Y"]},
-        {"id": "t", "type": "text", "question": "Why?"}
-    ]);
-    let selection = open(&mut shell, &key("peer", "w1"), "q1", &fields);
+    let selection = select(&mut shell, &key("peer", "w1"));
+    let effects = shell.text(1, agent_event(selection, "w1", "detail-1", Some(blocked)));
+    let mut read = one(effects);
+    let screen =
+        json!({"pane": "w1", "session": "detail-1", "text": "Allow? [1] Yes", "revision": 4});
+    shell.answer(&mut read, reply(200, screen.to_string().as_bytes()));
     let (open, _) = size(&shell);
     let shown = serde_json::to_string(&shell.core.view()).expect("a view");
     assert!(!shown.contains(TOKEN), "no bearer in the root view");
-    assert!(
-        !shown.contains("producer"),
-        "no PendingList in the root view"
-    );
     observe(
         &mut shell,
         Demand::Conversation {
             target: key("peer", "w1"),
-            instead_of: PendingRef::Question("q1".into()),
+            instead_of: PendingRef::Prompt,
         },
     );
+    let (_, idle) = size(&shell);
     let turns: Vec<Turn> = (0..700).map(turn).collect();
     let history: usize = turns.iter().map(|turn| turn.text.len()).sum();
     assert!(history >= 1_400_000);
@@ -1402,72 +648,8 @@ fn the_root_view_stays_small_and_an_inactive_inbox_does_not_grow() {
         Some(700)
     );
     let (after, inactive) = size(&shell);
-    println!(
-        "root view: {none} bytes with no detail, {open} with a 3-field form, {after} after a {history}-byte conversation"
-    );
-    assert!(open < 4_096, "an open form: {open} bytes");
+    println!("root view: {open} bytes with a prompt, {after} after a {history}-byte conversation");
+    assert!(open < 4_096, "an open prompt: {open} bytes");
     assert!(after < 1_024, "after the conversation: {after} bytes");
     assert_eq!(inactive, idle, "the inactive inbox view does not grow");
-}
-
-#[test]
-fn an_attachment_read_sends_the_bearer_and_leaves_with_its_form() {
-    let mut shell = peer_question();
-    let fields = json!([{"id": "i", "type": "info", "question": "Look",
-        "media": {"type": "image", "src": "/api/attachments/shot.png", "alt": "Shot"}}]);
-    open(&mut shell, &key("peer", "w1"), "q1", &fields);
-    let attachment = super::AttachmentKey {
-        question: question("peer", "q1"),
-        name: "shot.png".into(),
-    };
-    let unnamed = super::AttachmentKey {
-        name: "other.png".into(),
-        ..attachment.clone()
-    };
-    assert!(
-        requests(inbox_event(
-            &mut shell,
-            Event::ShowAttachment {
-                attachment: unnamed
-            }
-        ))
-        .is_empty(),
-        "only an attachment that the shown form names is read"
-    );
-    let mut first = one(inbox_event(
-        &mut shell,
-        Event::ShowAttachment {
-            attachment: attachment.clone(),
-        },
-    ));
-    assert_eq!(
-        summary(&first),
-        (
-            "GET".into(),
-            "/api/hosts/peer/attachments/shot%2Epng".into(),
-            Value::Null
-        )
-    );
-    assert!(!first.operation.url.contains(TOKEN), "no bearer in a URL");
-    assert_eq!(
-        test_shell::header(&first, "Authorization").as_deref(),
-        Some(format!("Bearer {TOKEN}").as_str())
-    );
-
-    let image = crux_http::protocol::HttpResponse::status(200)
-        .header("content-type", "image/png")
-        .body(vec![0x89, b'P', b'N', b'G'])
-        .build();
-    shell.answer(&mut first, HttpResult::Ok(image));
-    let shown = view(&shell).attachments;
-    assert_eq!(shown.len(), 1);
-    assert!(matches!(
-        &shown[0].state,
-        super::AttachmentState::Ready { content_type, bytes }
-            if content_type == "image/png" && bytes.0.len() == 4
-    ));
-
-    // The form leaves: its attachment leaves the view with it.
-    observe(&mut shell, Demand::None);
-    assert!(view(&shell).attachments.is_empty());
 }

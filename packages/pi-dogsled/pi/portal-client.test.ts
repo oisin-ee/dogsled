@@ -13,6 +13,6 @@ test("portal URLs and requests share the default port for missing or invalid con
 	for (const value of [undefined, "", "invalid", "0", "65536", "-1", "7465.5"]) {
 		const env: NodeJS.ProcessEnv = value === undefined ? {} : { DOGSLED_WEB_PORT: value };
 		assert.equal(new PortalClient(env).port, 7465);
-		assert.equal(portalUrl("/?review=rev-1", env), "http://127.0.0.1:7465/?review=rev-1");
+		assert.equal(portalUrl("/?ask=a1", env), "http://127.0.0.1:7465/?ask=a1");
 	}
 });

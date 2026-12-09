@@ -48,8 +48,7 @@ internal fun PortalScreen(
         val agent = AgentKey(need.host, need.pane)
         demand =
             when (need.kind) {
-                NeedKind.QUESTION -> InboxDemand.Question(need.host, need.id, need.pane)
-                NeedKind.REVIEW -> InboxDemand.Review(need.host, need.id, need.pane)
+                NeedKind.ASK -> InboxDemand.Ask(need.host, need.id, need.pane)
                 NeedKind.PROMPT -> InboxDemand.Lead(agent)
                 NeedKind.BLOCKED, NeedKind.IDLE -> InboxDemand.None
             }
@@ -63,31 +62,44 @@ internal fun PortalScreen(
     }
     val title =
         when {
-            demand is InboxDemand.Review -> R.string.plan_review
-            demand is InboxDemand.Question -> R.string.question
+            demand is InboxDemand.Ask -> R.string.ask
             demand is InboxDemand.Lead -> R.string.prompt
             target != null -> R.string.message_agent
             hosts -> R.string.host_load
             else -> R.string.needs_you
         }
+    val askOpen = demand is InboxDemand.Ask
     BrandScaffold(
         title = stringResource(title),
         onBack = if (demand != InboxDemand.None || target != null || hosts) ({ navigate(false) }) else null,
-        actions = { TextButton(onClick = forget) { Text(stringResource(R.string.forget)) } },
-        destinations = {
-            item(
-                selected = !hosts,
-                onClick = { navigate(false) },
-                icon = { Icon(painterResource(android.R.drawable.ic_dialog_email), contentDescription = null) },
-                label = { Text(stringResource(R.string.needs_you)) },
-            )
-            item(
-                selected = hosts,
-                onClick = { navigate(true) },
-                icon = { Icon(painterResource(android.R.drawable.ic_menu_sort_by_size), contentDescription = null) },
-                label = { Text(stringResource(R.string.host_load)) },
-            )
+        actions = {
+            if (askOpen) {
+                TextButton(onClick = { navigate(false) }) { Text(stringResource(R.string.close)) }
+            } else {
+                TextButton(onClick = forget) { Text(stringResource(R.string.forget)) }
+            }
         },
+        destinations =
+            if (askOpen) {
+                null
+            } else {
+                (
+                    {
+                        item(
+                            selected = !hosts,
+                            onClick = { navigate(false) },
+                            icon = { Icon(painterResource(android.R.drawable.ic_dialog_email), contentDescription = null) },
+                            label = { Text(stringResource(R.string.needs_you)) },
+                        )
+                        item(
+                            selected = hosts,
+                            onClick = { navigate(true) },
+                            icon = { Icon(painterResource(android.R.drawable.ic_menu_sort_by_size), contentDescription = null) },
+                            label = { Text(stringResource(R.string.host_load)) },
+                        )
+                    }
+                )
+            },
     ) { modifier ->
         Column(modifier) {
             (view.board as? BoardRegion.Ready)?.let { RefreshNotice(it.refresh, dispatch) }

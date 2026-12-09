@@ -1,0 +1,7639 @@
+{
+  "fileName": "ask-page",
+  "look": {
+    "theme": "graphite",
+    "paper": "subtle",
+    "font": "sans",
+    "grid": false
+  },
+  "nodes": {
+    "header-title": {
+      "seed": 2,
+      "id": "header-title",
+      "w": 3000,
+      "h": 41,
+      "fontSize": 30,
+      "text": "Ask page: one page for a plan, its open questions, or both",
+      "x": 0,
+      "y": -300,
+      "groupIds": [
+        "ask-page",
+        "header"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "header-sub": {
+      "seed": 3,
+      "id": "header-sub",
+      "w": 3000,
+      "h": 41,
+      "fontSize": 15,
+      "text": "Plan: plans/ask-page.md. end_turn kind ask is the only way an agent asks its owner. It posts one document: plan sections and question cards in the agent's order.\nThe page replaces the plan review screen and the question form on the web, iOS and Android shells. Terminal prompts keep their own panel.",
+      "x": 0,
+      "y": -252,
+      "groupIds": [
+        "ask-page",
+        "header"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "header-row-desk": {
+      "seed": 4,
+      "id": "header-row-desk",
+      "w": 1440,
+      "h": 28,
+      "fontSize": 20,
+      "text": "Desktop · 1440 × 900",
+      "x": 0,
+      "y": -96,
+      "groupIds": [
+        "ask-page",
+        "header"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "header-row-phone": {
+      "seed": 5,
+      "id": "header-row-phone",
+      "w": 1440,
+      "h": 28,
+      "fontSize": 20,
+      "text": "Phone · 390 × 844",
+      "x": 0,
+      "y": 1004,
+      "groupIds": [
+        "ask-page",
+        "header"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-frame": {
+      "seed": 6,
+      "id": "a-frame",
+      "w": 1440,
+      "h": 900,
+      "x": 0,
+      "y": 0,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "frame",
+      "props": {
+        "label": "Ask page · Desktop 1440 × 900 · A · a plan with two open questions (revision 1)",
+        "preset": "free",
+        "statusBar": false
+      }
+    },
+    "a-top": {
+      "seed": 8,
+      "id": "a-top",
+      "w": 1440,
+      "h": 48,
+      "shape": "rect",
+      "fill": "light",
+      "x": 0,
+      "y": 0,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "shape"
+    },
+    "a-brand": {
+      "seed": 9,
+      "id": "a-brand",
+      "w": 70,
+      "h": 22,
+      "fontSize": 15,
+      "text": "Dogsled",
+      "x": 18,
+      "y": 14,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-new": {
+      "seed": 10,
+      "id": "a-new",
+      "w": 70,
+      "h": 32,
+      "x": 146,
+      "y": 8,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "+ New",
+        "variant": "outline",
+        "size": "sm",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "a-metrics": {
+      "seed": 11,
+      "id": "a-metrics",
+      "w": 72,
+      "h": 32,
+      "x": 222,
+      "y": 8,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Metrics",
+        "variant": "outline",
+        "size": "sm",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "a-tally": {
+      "seed": 12,
+      "id": "a-tally",
+      "w": 300,
+      "h": 19,
+      "fontSize": 13,
+      "text": "3 need you   4 working   2 idle",
+      "x": 320,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-host0": {
+      "seed": 13,
+      "id": "a-host0",
+      "w": 80,
+      "h": 19,
+      "fontSize": 13,
+      "text": "local",
+      "x": 870,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-hp0": {
+      "seed": 14,
+      "id": "a-hp0",
+      "w": 56,
+      "h": 12,
+      "x": 956,
+      "y": 18,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 72,
+        "showValue": false
+      }
+    },
+    "a-hv0": {
+      "seed": 15,
+      "id": "a-hv0",
+      "w": 40,
+      "h": 19,
+      "fontSize": 13,
+      "text": "9/12",
+      "x": 1016,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-host1": {
+      "seed": 16,
+      "id": "a-host1",
+      "w": 80,
+      "h": 19,
+      "fontSize": 13,
+      "text": "netcup",
+      "x": 1060,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-hp1": {
+      "seed": 17,
+      "id": "a-hp1",
+      "w": 56,
+      "h": 12,
+      "x": 1146,
+      "y": 18,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 60,
+        "showValue": false
+      }
+    },
+    "a-hv1": {
+      "seed": 18,
+      "id": "a-hv1",
+      "w": 40,
+      "h": 19,
+      "fontSize": 13,
+      "text": "10/16",
+      "x": 1206,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-host2": {
+      "seed": 19,
+      "id": "a-host2",
+      "w": 80,
+      "h": 19,
+      "fontSize": 13,
+      "text": "momokaya-2",
+      "x": 1250,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-hp2": {
+      "seed": 20,
+      "id": "a-hp2",
+      "w": 56,
+      "h": 12,
+      "x": 1336,
+      "y": 18,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 30,
+        "showValue": false
+      }
+    },
+    "a-hv2": {
+      "seed": 21,
+      "id": "a-hv2",
+      "w": 40,
+      "h": 19,
+      "fontSize": 13,
+      "text": "2/7",
+      "x": 1396,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-side": {
+      "seed": 22,
+      "id": "a-side",
+      "w": 292,
+      "h": 852,
+      "shape": "rect",
+      "fill": "light",
+      "x": 0,
+      "y": 48,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "shape"
+    },
+    "a-needs": {
+      "seed": 23,
+      "id": "a-needs",
+      "w": 120,
+      "h": 20,
+      "fontSize": 14,
+      "text": "Needs you",
+      "x": 16,
+      "y": 62,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-needs-n": {
+      "seed": 24,
+      "id": "a-needs-n",
+      "w": 30,
+      "h": 22,
+      "x": 248,
+      "y": 58,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "badge",
+      "props": {
+        "label": "3",
+        "variant": "filled",
+        "dot": false
+      }
+    },
+    "a-c1-box": {
+      "seed": 25,
+      "id": "a-c1-box",
+      "w": 276,
+      "h": 70,
+      "shape": "rect",
+      "fill": "light",
+      "x": 8,
+      "y": 88,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-c1-edge": {
+      "seed": 26,
+      "id": "a-c1-edge",
+      "w": 4,
+      "h": 70,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 8,
+      "y": 88,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "shape"
+    },
+    "a-c1-repo": {
+      "seed": 27,
+      "id": "a-c1-repo",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "dogsled · lead",
+      "x": 20,
+      "y": 96,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-c1-age": {
+      "seed": 28,
+      "id": "a-c1-age",
+      "w": 40,
+      "h": 18,
+      "fontSize": 12,
+      "text": "8 m",
+      "x": 236,
+      "y": 96,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-c1-gl": {
+      "seed": 29,
+      "id": "a-c1-gl",
+      "w": 14,
+      "h": 14,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 20,
+      "y": 117,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "shape"
+    },
+    "a-c1-gt": {
+      "seed": 30,
+      "id": "a-c1-gt",
+      "w": 12,
+      "h": 16,
+      "fontSize": 11,
+      "text": "?",
+      "x": 21,
+      "y": 115,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-c1-kind": {
+      "seed": 31,
+      "id": "a-c1-kind",
+      "w": 230,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Plan · 2 open questions",
+      "x": 40,
+      "y": 115,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-c1-title": {
+      "seed": 32,
+      "id": "a-c1-title",
+      "w": 252,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Typed SQLite state store",
+      "x": 20,
+      "y": 135,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-c2-box": {
+      "seed": 33,
+      "id": "a-c2-box",
+      "w": 276,
+      "h": 70,
+      "shape": "rect",
+      "fill": "none",
+      "x": 8,
+      "y": 166,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-c2-repo": {
+      "seed": 34,
+      "id": "a-c2-repo",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "rondo · lead",
+      "x": 20,
+      "y": 174,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-c2-age": {
+      "seed": 35,
+      "id": "a-c2-age",
+      "w": 40,
+      "h": 18,
+      "fontSize": 12,
+      "text": "12 m",
+      "x": 236,
+      "y": 174,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-c2-gl": {
+      "seed": 36,
+      "id": "a-c2-gl",
+      "w": 14,
+      "h": 14,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 20,
+      "y": 195,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "shape"
+    },
+    "a-c2-gt": {
+      "seed": 37,
+      "id": "a-c2-gt",
+      "w": 12,
+      "h": 16,
+      "fontSize": 11,
+      "text": "?",
+      "x": 21,
+      "y": 193,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-c2-kind": {
+      "seed": 38,
+      "id": "a-c2-kind",
+      "w": 230,
+      "h": 19,
+      "fontSize": 13,
+      "text": "3 questions",
+      "x": 40,
+      "y": 193,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-c2-title": {
+      "seed": 39,
+      "id": "a-c2-title",
+      "w": 252,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Before the iOS gate",
+      "x": 20,
+      "y": 213,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-c3-box": {
+      "seed": 40,
+      "id": "a-c3-box",
+      "w": 276,
+      "h": 70,
+      "shape": "rect",
+      "fill": "none",
+      "x": 8,
+      "y": 244,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-c3-repo": {
+      "seed": 41,
+      "id": "a-c3-repo",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "netcup · writer",
+      "x": 20,
+      "y": 252,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-c3-age": {
+      "seed": 42,
+      "id": "a-c3-age",
+      "w": 40,
+      "h": 18,
+      "fontSize": 12,
+      "text": "1 m",
+      "x": 236,
+      "y": 252,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-c3-gl": {
+      "seed": 43,
+      "id": "a-c3-gl",
+      "w": 14,
+      "h": 14,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 20,
+      "y": 273,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "shape"
+    },
+    "a-c3-gt": {
+      "seed": 44,
+      "id": "a-c3-gt",
+      "w": 12,
+      "h": 16,
+      "fontSize": 11,
+      "text": "↵",
+      "x": 21,
+      "y": 271,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-c3-kind": {
+      "seed": 45,
+      "id": "a-c3-kind",
+      "w": 230,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Prompt",
+      "x": 40,
+      "y": 271,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-c3-title": {
+      "seed": 46,
+      "id": "a-c3-title",
+      "w": 252,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Allow git push to origin?",
+      "x": 20,
+      "y": 291,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-leads": {
+      "seed": 47,
+      "id": "a-leads",
+      "w": 120,
+      "h": 20,
+      "fontSize": 14,
+      "text": "Leads",
+      "x": 16,
+      "y": 336,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-leads-n": {
+      "seed": 48,
+      "id": "a-leads-n",
+      "w": 30,
+      "h": 19,
+      "fontSize": 13,
+      "text": "4",
+      "x": 248,
+      "y": 336,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-repo0": {
+      "seed": 49,
+      "id": "a-repo0",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "dogsled",
+      "x": 16,
+      "y": 366,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-r00g": {
+      "seed": 50,
+      "id": "a-r00g",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": "?",
+      "x": 18,
+      "y": 390,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-r00n": {
+      "seed": 51,
+      "id": "a-r00n",
+      "w": 236,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Typed SQLite state store",
+      "x": 38,
+      "y": 390,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-r00l": {
+      "seed": 52,
+      "id": "a-r00l",
+      "w": 236,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Asking: plan and 2 questions",
+      "x": 38,
+      "y": 408,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-repo1": {
+      "seed": 53,
+      "id": "a-repo1",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "rondo",
+      "x": 16,
+      "y": 442,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-r10g": {
+      "seed": 54,
+      "id": "a-r10g",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": "?",
+      "x": 18,
+      "y": 466,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-r10n": {
+      "seed": 55,
+      "id": "a-r10n",
+      "w": 236,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Before the iOS gate",
+      "x": 38,
+      "y": 466,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-r10l": {
+      "seed": 56,
+      "id": "a-r10l",
+      "w": 236,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Asking: 3 questions",
+      "x": 38,
+      "y": 484,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-r11g": {
+      "seed": 57,
+      "id": "a-r11g",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": "●",
+      "x": 18,
+      "y": 512,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-r11n": {
+      "seed": 58,
+      "id": "a-r11n",
+      "w": 236,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Tactic editor",
+      "x": 38,
+      "y": 512,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-r11l": {
+      "seed": 59,
+      "id": "a-r11l",
+      "w": 236,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Working",
+      "x": 38,
+      "y": 530,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-repo2": {
+      "seed": 60,
+      "id": "a-repo2",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "momokaya-template",
+      "x": 16,
+      "y": 564,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-r20g": {
+      "seed": 61,
+      "id": "a-r20g",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": "○",
+      "x": 18,
+      "y": 588,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-r20n": {
+      "seed": 62,
+      "id": "a-r20n",
+      "w": 236,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Squad sections",
+      "x": 38,
+      "y": 588,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-r20l": {
+      "seed": 63,
+      "id": "a-r20l",
+      "w": 236,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Pull request 2368 is merged.",
+      "x": 38,
+      "y": 606,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-legend": {
+      "seed": 64,
+      "id": "a-legend",
+      "w": 260,
+      "h": 18,
+      "fontSize": 12,
+      "text": "? asking   ● working   ○ idle   ↵ prompt",
+      "x": 16,
+      "y": 868,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-head": {
+      "seed": 65,
+      "id": "a-head",
+      "w": 1148,
+      "h": 56,
+      "shape": "rect",
+      "fill": "none",
+      "x": 292,
+      "y": 48,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-back": {
+      "seed": 66,
+      "id": "a-back",
+      "w": 36,
+      "h": 36,
+      "x": 302,
+      "y": 58,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "icon-button",
+      "props": {
+        "icon": "chevron-left",
+        "variant": "ghost",
+        "shape": "square"
+      }
+    },
+    "a-title": {
+      "seed": 67,
+      "id": "a-title",
+      "w": 600,
+      "h": 23,
+      "fontSize": 16,
+      "text": "Typed SQLite state store",
+      "x": 346,
+      "y": 56,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-meta": {
+      "seed": 68,
+      "id": "a-meta",
+      "w": 700,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Revision 1 · Plan with 2 open questions · dogsled lead · docs/plans/sqlite-state/PLAN.md",
+      "x": 346,
+      "y": 78,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-close": {
+      "seed": 69,
+      "id": "a-close",
+      "w": 36,
+      "h": 36,
+      "x": 1392,
+      "y": 58,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "icon-button",
+      "props": {
+        "icon": "x",
+        "variant": "outline",
+        "shape": "square"
+      }
+    },
+    "a-doc": {
+      "seed": 70,
+      "id": "a-doc",
+      "w": 848,
+      "h": 716,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 292,
+      "y": 104,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "shape"
+    },
+    "a-h1": {
+      "seed": 71,
+      "id": "a-h1",
+      "w": 680,
+      "h": 31,
+      "fontSize": 22,
+      "text": "Typed SQLite state store",
+      "x": 376,
+      "y": 122,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-p1": {
+      "seed": 72,
+      "id": "a-p1",
+      "w": 680,
+      "h": 38,
+      "fontSize": 14,
+      "text": "Replace the JSON files under ~/.local/state/dogsled/ with one SQLite database.\nEach table maps to a typed Rust struct, so a bad row fails at load and not at use.",
+      "x": 376,
+      "y": 158,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-h2a": {
+      "seed": 73,
+      "id": "a-h2a",
+      "w": 680,
+      "h": 23,
+      "fontSize": 16,
+      "text": "Steps",
+      "x": 376,
+      "y": 210,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-s1": {
+      "seed": 74,
+      "id": "a-s1",
+      "w": 680,
+      "h": 20,
+      "fontSize": 14,
+      "text": "1. Add state.sqlite with a schema version table and WAL mode.",
+      "x": 376,
+      "y": 236,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-hl": {
+      "seed": 75,
+      "id": "a-hl",
+      "w": 300,
+      "h": 20,
+      "shape": "rect",
+      "fill": "light",
+      "x": 394,
+      "y": 257,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "shape"
+    },
+    "a-s2": {
+      "seed": 76,
+      "id": "a-s2",
+      "w": 680,
+      "h": 20,
+      "fontSize": 14,
+      "text": "2. Move holds, tickets and items into typed tables, one table per type.",
+      "x": 376,
+      "y": 258,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-s3": {
+      "seed": 77,
+      "id": "a-s3",
+      "w": 680,
+      "h": 20,
+      "fontSize": 14,
+      "text": "3. Import the existing JSON files once, then stop writing them.",
+      "x": 376,
+      "y": 280,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-q1-box": {
+      "seed": 78,
+      "id": "a-q1-box",
+      "w": 680,
+      "h": 196,
+      "shape": "rect",
+      "fill": "none",
+      "x": 376,
+      "y": 312,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "a-q1-edge": {
+      "seed": 79,
+      "id": "a-q1-edge",
+      "w": 5,
+      "h": 196,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 376,
+      "y": 312,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "shape"
+    },
+    "a-q1-gl": {
+      "seed": 80,
+      "id": "a-q1-gl",
+      "w": 16,
+      "h": 16,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 396,
+      "y": 328,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "shape"
+    },
+    "a-q1-gt": {
+      "seed": 81,
+      "id": "a-q1-gt",
+      "w": 14,
+      "h": 16,
+      "fontSize": 11,
+      "text": "?",
+      "x": 397,
+      "y": 327,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-q1-n": {
+      "seed": 82,
+      "id": "a-q1-n",
+      "w": 300,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Open question 1 of 2",
+      "x": 420,
+      "y": 327,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-q1-q": {
+      "seed": 83,
+      "id": "a-q1-q",
+      "w": 640,
+      "h": 41,
+      "fontSize": 15,
+      "text": "A ticket is in flight during the import. How do we keep it\nfrom being written twice?",
+      "x": 396,
+      "y": 352,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-q1-ctx": {
+      "seed": 84,
+      "id": "a-q1-ctx",
+      "w": 640,
+      "h": 19,
+      "fontSize": 13,
+      "text": "The import takes about 40 s on netcup. Admission is the only writer of tickets.",
+      "x": 396,
+      "y": 396,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-q1-o0": {
+      "seed": 85,
+      "id": "a-q1-o0",
+      "w": 520,
+      "h": 24,
+      "x": 396,
+      "y": 422,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "radio",
+      "props": {
+        "label": "Stop admission during the import, then resume it",
+        "checked": true
+      }
+    },
+    "a-q1-rec0": {
+      "seed": 86,
+      "id": "a-q1-rec0",
+      "w": 112,
+      "h": 22,
+      "x": 924,
+      "y": 422,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "badge",
+      "props": {
+        "label": "Recommended",
+        "variant": "outline",
+        "dot": false
+      }
+    },
+    "a-q1-o1": {
+      "seed": 87,
+      "id": "a-q1-o1",
+      "w": 520,
+      "h": 24,
+      "x": 396,
+      "y": 454,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "radio",
+      "props": {
+        "label": "Write JSON and SQLite both until the import ends",
+        "checked": false
+      }
+    },
+    "a-q1-other": {
+      "seed": 88,
+      "id": "a-q1-other",
+      "w": 400,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Other… (type your own answer)",
+      "x": 396,
+      "y": 486,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-h2b": {
+      "seed": 89,
+      "id": "a-h2b",
+      "w": 680,
+      "h": 23,
+      "fontSize": 16,
+      "text": "Risks",
+      "x": 376,
+      "y": 526,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-r1": {
+      "seed": 90,
+      "id": "a-r1",
+      "w": 680,
+      "h": 38,
+      "fontSize": 14,
+      "text": "• Two daemons on one host open the same file. WAL mode and one writer task\n   prevent lost writes.",
+      "x": 376,
+      "y": 552,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-q2-box": {
+      "seed": 91,
+      "id": "a-q2-box",
+      "w": 680,
+      "h": 204,
+      "shape": "rect",
+      "fill": "none",
+      "x": 376,
+      "y": 604,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "a-q2-edge": {
+      "seed": 92,
+      "id": "a-q2-edge",
+      "w": 5,
+      "h": 204,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 376,
+      "y": 604,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "shape"
+    },
+    "a-q2-gl": {
+      "seed": 93,
+      "id": "a-q2-gl",
+      "w": 16,
+      "h": 16,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 396,
+      "y": 620,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "shape"
+    },
+    "a-q2-gt": {
+      "seed": 94,
+      "id": "a-q2-gt",
+      "w": 14,
+      "h": 16,
+      "fontSize": 11,
+      "text": "?",
+      "x": 397,
+      "y": 619,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-q2-n": {
+      "seed": 95,
+      "id": "a-q2-n",
+      "w": 300,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Open question 2 of 2",
+      "x": 420,
+      "y": 619,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-q2-q": {
+      "seed": 96,
+      "id": "a-q2-q",
+      "w": 640,
+      "h": 22,
+      "fontSize": 15,
+      "text": "Which checks must pass before we delete the JSON readers?",
+      "x": 396,
+      "y": 644,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-q2-ctx": {
+      "seed": 97,
+      "id": "a-q2-ctx",
+      "w": 640,
+      "h": 19,
+      "fontSize": 13,
+      "text": "No recommendation: the release cost of each check is unknown.",
+      "x": 396,
+      "y": 666,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-q2-o0": {
+      "seed": 98,
+      "id": "a-q2-o0",
+      "w": 520,
+      "h": 24,
+      "x": 396,
+      "y": 692,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "checkbox",
+      "props": {
+        "label": "Schema round-trip test",
+        "checked": false
+      }
+    },
+    "a-q2-o1": {
+      "seed": 99,
+      "id": "a-q2-o1",
+      "w": 520,
+      "h": 24,
+      "x": 396,
+      "y": 724,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "checkbox",
+      "props": {
+        "label": "Import of a captured state directory",
+        "checked": false
+      }
+    },
+    "a-q2-o2": {
+      "seed": 100,
+      "id": "a-q2-o2",
+      "w": 520,
+      "h": 24,
+      "x": 396,
+      "y": 756,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "checkbox",
+      "props": {
+        "label": "One release that ships both readers",
+        "checked": false
+      }
+    },
+    "a-q2-other": {
+      "seed": 101,
+      "id": "a-q2-other",
+      "w": 400,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Other… (type your own answer)",
+      "x": 396,
+      "y": 788,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-margin": {
+      "seed": 103,
+      "id": "a-margin",
+      "w": 300,
+      "h": 716,
+      "shape": "rect",
+      "fill": "light",
+      "x": 1140,
+      "y": 104,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "shape"
+    },
+    "a-oq": {
+      "seed": 104,
+      "id": "a-oq",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Open questions",
+      "x": 1156,
+      "y": 118,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-oq-n": {
+      "seed": 105,
+      "id": "a-oq-n",
+      "w": 68,
+      "h": 18,
+      "fontSize": 12,
+      "text": "1 of 2",
+      "x": 1356,
+      "y": 118,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-oq1": {
+      "seed": 106,
+      "id": "a-oq1",
+      "w": 268,
+      "h": 19,
+      "fontSize": 13,
+      "text": "✓  1 · A ticket in flight during the import",
+      "x": 1156,
+      "y": 144,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-oq1a": {
+      "seed": 107,
+      "id": "a-oq1a",
+      "w": 248,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Stop admission (recommended)",
+      "x": 1176,
+      "y": 162,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-oq2": {
+      "seed": 108,
+      "id": "a-oq2",
+      "w": 268,
+      "h": 19,
+      "fontSize": 13,
+      "text": "○  2 · Checks before deleting the readers",
+      "x": 1156,
+      "y": 186,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-oq2a": {
+      "seed": 109,
+      "id": "a-oq2a",
+      "w": 248,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Not answered",
+      "x": 1176,
+      "y": 204,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-mdiv": {
+      "seed": 110,
+      "id": "a-mdiv",
+      "w": 268,
+      "h": 1,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 1156,
+      "y": 234,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "shape"
+    },
+    "a-notes": {
+      "seed": 111,
+      "id": "a-notes",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Your notes",
+      "x": 1156,
+      "y": 248,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "a-notes-n": {
+      "seed": 112,
+      "id": "a-notes-n",
+      "w": 68,
+      "h": 18,
+      "fontSize": 12,
+      "text": "1",
+      "x": 1356,
+      "y": 248,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-n1": {
+      "seed": 113,
+      "id": "a-n1",
+      "w": 268,
+      "h": 116,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 1156,
+      "y": 274,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "a-n1-bar": {
+      "seed": 114,
+      "id": "a-n1-bar",
+      "w": 3,
+      "h": 36,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 1168,
+      "y": 286,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "shape"
+    },
+    "a-n1-q": {
+      "seed": 115,
+      "id": "a-n1-q",
+      "w": 236,
+      "h": 33,
+      "fontSize": 12,
+      "text": "Move holds, tickets and items into\ntyped tables",
+      "x": 1178,
+      "y": 284,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-n1-c": {
+      "seed": 116,
+      "id": "a-n1-c",
+      "w": 246,
+      "h": 36,
+      "fontSize": 13,
+      "text": "Keep release certificates out of this\nstep. They have their own audit file.",
+      "x": 1168,
+      "y": 330,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-mhint": {
+      "seed": 117,
+      "id": "a-mhint",
+      "w": 268,
+      "h": 33,
+      "fontSize": 12,
+      "text": "Select plan text to add a note.\nQuestions take answers, not notes.",
+      "x": 1156,
+      "y": 404,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-foot": {
+      "seed": 118,
+      "id": "a-foot",
+      "w": 1148,
+      "h": 80,
+      "shape": "rect",
+      "fill": "light",
+      "x": 292,
+      "y": 820,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "shape"
+    },
+    "a-general": {
+      "seed": 119,
+      "id": "a-general",
+      "w": 480,
+      "h": 56,
+      "x": 308,
+      "y": 832,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "textarea",
+      "props": {
+        "label": "Note for the whole plan",
+        "showLabel": false,
+        "placeholder": "Note for the whole plan…"
+      }
+    },
+    "a-status": {
+      "seed": 120,
+      "id": "a-status",
+      "w": 240,
+      "h": 34.449999999999996,
+      "fontSize": 13,
+      "text": "Answered 1 of 2.\nApprove needs every answer.",
+      "x": 800,
+      "y": 836,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "a-btn0": {
+      "seed": 121,
+      "id": "a-btn0",
+      "w": 110,
+      "h": 40,
+      "x": 1314,
+      "y": 838,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Approve",
+        "variant": "outline",
+        "size": "md",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "a-btn1": {
+      "seed": 122,
+      "id": "a-btn1",
+      "w": 156,
+      "h": 40,
+      "x": 1150,
+      "y": 838,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Request changes",
+        "variant": "outline",
+        "size": "md",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "a-btn2": {
+      "seed": 123,
+      "id": "a-btn2",
+      "w": 84,
+      "h": 40,
+      "x": 1058,
+      "y": 838,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "a"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Reject",
+        "variant": "ghost",
+        "size": "md",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "b-frame": {
+      "seed": 124,
+      "id": "b-frame",
+      "w": 1440,
+      "h": 900,
+      "x": 1600,
+      "y": 0,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "frame",
+      "props": {
+        "label": "Ask page · Desktop 1440 × 900 · B · questions only: the same page without plan text",
+        "preset": "free",
+        "statusBar": false
+      }
+    },
+    "b-top": {
+      "seed": 126,
+      "id": "b-top",
+      "w": 1440,
+      "h": 48,
+      "shape": "rect",
+      "fill": "light",
+      "x": 1600,
+      "y": 0,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "shape"
+    },
+    "b-brand": {
+      "seed": 127,
+      "id": "b-brand",
+      "w": 70,
+      "h": 22,
+      "fontSize": 15,
+      "text": "Dogsled",
+      "x": 1618,
+      "y": 14,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-new": {
+      "seed": 128,
+      "id": "b-new",
+      "w": 70,
+      "h": 32,
+      "x": 1746,
+      "y": 8,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "+ New",
+        "variant": "outline",
+        "size": "sm",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "b-metrics": {
+      "seed": 129,
+      "id": "b-metrics",
+      "w": 72,
+      "h": 32,
+      "x": 1822,
+      "y": 8,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Metrics",
+        "variant": "outline",
+        "size": "sm",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "b-tally": {
+      "seed": 130,
+      "id": "b-tally",
+      "w": 300,
+      "h": 19,
+      "fontSize": 13,
+      "text": "3 need you   4 working   2 idle",
+      "x": 1920,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-host0": {
+      "seed": 131,
+      "id": "b-host0",
+      "w": 80,
+      "h": 19,
+      "fontSize": 13,
+      "text": "local",
+      "x": 2470,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-hp0": {
+      "seed": 132,
+      "id": "b-hp0",
+      "w": 56,
+      "h": 12,
+      "x": 2556,
+      "y": 18,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 72,
+        "showValue": false
+      }
+    },
+    "b-hv0": {
+      "seed": 133,
+      "id": "b-hv0",
+      "w": 40,
+      "h": 19,
+      "fontSize": 13,
+      "text": "9/12",
+      "x": 2616,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-host1": {
+      "seed": 134,
+      "id": "b-host1",
+      "w": 80,
+      "h": 19,
+      "fontSize": 13,
+      "text": "netcup",
+      "x": 2660,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-hp1": {
+      "seed": 135,
+      "id": "b-hp1",
+      "w": 56,
+      "h": 12,
+      "x": 2746,
+      "y": 18,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 60,
+        "showValue": false
+      }
+    },
+    "b-hv1": {
+      "seed": 136,
+      "id": "b-hv1",
+      "w": 40,
+      "h": 19,
+      "fontSize": 13,
+      "text": "10/16",
+      "x": 2806,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-host2": {
+      "seed": 137,
+      "id": "b-host2",
+      "w": 80,
+      "h": 19,
+      "fontSize": 13,
+      "text": "momokaya-2",
+      "x": 2850,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-hp2": {
+      "seed": 138,
+      "id": "b-hp2",
+      "w": 56,
+      "h": 12,
+      "x": 2936,
+      "y": 18,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 30,
+        "showValue": false
+      }
+    },
+    "b-hv2": {
+      "seed": 139,
+      "id": "b-hv2",
+      "w": 40,
+      "h": 19,
+      "fontSize": 13,
+      "text": "2/7",
+      "x": 2996,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-side": {
+      "seed": 140,
+      "id": "b-side",
+      "w": 292,
+      "h": 852,
+      "shape": "rect",
+      "fill": "light",
+      "x": 1600,
+      "y": 48,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "shape"
+    },
+    "b-needs": {
+      "seed": 141,
+      "id": "b-needs",
+      "w": 120,
+      "h": 20,
+      "fontSize": 14,
+      "text": "Needs you",
+      "x": 1616,
+      "y": 62,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-needs-n": {
+      "seed": 142,
+      "id": "b-needs-n",
+      "w": 30,
+      "h": 22,
+      "x": 1848,
+      "y": 58,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "badge",
+      "props": {
+        "label": "3",
+        "variant": "filled",
+        "dot": false
+      }
+    },
+    "b-c1-box": {
+      "seed": 143,
+      "id": "b-c1-box",
+      "w": 276,
+      "h": 70,
+      "shape": "rect",
+      "fill": "none",
+      "x": 1608,
+      "y": 88,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-c1-repo": {
+      "seed": 144,
+      "id": "b-c1-repo",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "dogsled · lead",
+      "x": 1620,
+      "y": 96,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-c1-age": {
+      "seed": 145,
+      "id": "b-c1-age",
+      "w": 40,
+      "h": 18,
+      "fontSize": 12,
+      "text": "8 m",
+      "x": 1836,
+      "y": 96,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-c1-gl": {
+      "seed": 146,
+      "id": "b-c1-gl",
+      "w": 14,
+      "h": 14,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 1620,
+      "y": 117,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "shape"
+    },
+    "b-c1-gt": {
+      "seed": 147,
+      "id": "b-c1-gt",
+      "w": 12,
+      "h": 16,
+      "fontSize": 11,
+      "text": "?",
+      "x": 1621,
+      "y": 115,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-c1-kind": {
+      "seed": 148,
+      "id": "b-c1-kind",
+      "w": 230,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Plan · 2 open questions",
+      "x": 1640,
+      "y": 115,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-c1-title": {
+      "seed": 149,
+      "id": "b-c1-title",
+      "w": 252,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Typed SQLite state store",
+      "x": 1620,
+      "y": 135,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-c2-box": {
+      "seed": 150,
+      "id": "b-c2-box",
+      "w": 276,
+      "h": 70,
+      "shape": "rect",
+      "fill": "light",
+      "x": 1608,
+      "y": 166,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-c2-edge": {
+      "seed": 151,
+      "id": "b-c2-edge",
+      "w": 4,
+      "h": 70,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 1608,
+      "y": 166,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "shape"
+    },
+    "b-c2-repo": {
+      "seed": 152,
+      "id": "b-c2-repo",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "rondo · lead",
+      "x": 1620,
+      "y": 174,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-c2-age": {
+      "seed": 153,
+      "id": "b-c2-age",
+      "w": 40,
+      "h": 18,
+      "fontSize": 12,
+      "text": "12 m",
+      "x": 1836,
+      "y": 174,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-c2-gl": {
+      "seed": 154,
+      "id": "b-c2-gl",
+      "w": 14,
+      "h": 14,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 1620,
+      "y": 195,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "shape"
+    },
+    "b-c2-gt": {
+      "seed": 155,
+      "id": "b-c2-gt",
+      "w": 12,
+      "h": 16,
+      "fontSize": 11,
+      "text": "?",
+      "x": 1621,
+      "y": 193,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-c2-kind": {
+      "seed": 156,
+      "id": "b-c2-kind",
+      "w": 230,
+      "h": 19,
+      "fontSize": 13,
+      "text": "3 questions",
+      "x": 1640,
+      "y": 193,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-c2-title": {
+      "seed": 157,
+      "id": "b-c2-title",
+      "w": 252,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Before the iOS gate",
+      "x": 1620,
+      "y": 213,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-c3-box": {
+      "seed": 158,
+      "id": "b-c3-box",
+      "w": 276,
+      "h": 70,
+      "shape": "rect",
+      "fill": "none",
+      "x": 1608,
+      "y": 244,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-c3-repo": {
+      "seed": 159,
+      "id": "b-c3-repo",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "netcup · writer",
+      "x": 1620,
+      "y": 252,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-c3-age": {
+      "seed": 160,
+      "id": "b-c3-age",
+      "w": 40,
+      "h": 18,
+      "fontSize": 12,
+      "text": "1 m",
+      "x": 1836,
+      "y": 252,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-c3-gl": {
+      "seed": 161,
+      "id": "b-c3-gl",
+      "w": 14,
+      "h": 14,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 1620,
+      "y": 273,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "shape"
+    },
+    "b-c3-gt": {
+      "seed": 162,
+      "id": "b-c3-gt",
+      "w": 12,
+      "h": 16,
+      "fontSize": 11,
+      "text": "↵",
+      "x": 1621,
+      "y": 271,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-c3-kind": {
+      "seed": 163,
+      "id": "b-c3-kind",
+      "w": 230,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Prompt",
+      "x": 1640,
+      "y": 271,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-c3-title": {
+      "seed": 164,
+      "id": "b-c3-title",
+      "w": 252,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Allow git push to origin?",
+      "x": 1620,
+      "y": 291,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-leads": {
+      "seed": 165,
+      "id": "b-leads",
+      "w": 120,
+      "h": 20,
+      "fontSize": 14,
+      "text": "Leads",
+      "x": 1616,
+      "y": 336,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-leads-n": {
+      "seed": 166,
+      "id": "b-leads-n",
+      "w": 30,
+      "h": 19,
+      "fontSize": 13,
+      "text": "4",
+      "x": 1848,
+      "y": 336,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-repo0": {
+      "seed": 167,
+      "id": "b-repo0",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "dogsled",
+      "x": 1616,
+      "y": 366,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-r00g": {
+      "seed": 168,
+      "id": "b-r00g",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": "?",
+      "x": 1618,
+      "y": 390,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-r00n": {
+      "seed": 169,
+      "id": "b-r00n",
+      "w": 236,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Typed SQLite state store",
+      "x": 1638,
+      "y": 390,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-r00l": {
+      "seed": 170,
+      "id": "b-r00l",
+      "w": 236,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Asking: plan and 2 questions",
+      "x": 1638,
+      "y": 408,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-repo1": {
+      "seed": 171,
+      "id": "b-repo1",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "rondo",
+      "x": 1616,
+      "y": 442,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-r10g": {
+      "seed": 172,
+      "id": "b-r10g",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": "?",
+      "x": 1618,
+      "y": 466,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-r10n": {
+      "seed": 173,
+      "id": "b-r10n",
+      "w": 236,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Before the iOS gate",
+      "x": 1638,
+      "y": 466,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-r10l": {
+      "seed": 174,
+      "id": "b-r10l",
+      "w": 236,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Asking: 3 questions",
+      "x": 1638,
+      "y": 484,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-r11g": {
+      "seed": 175,
+      "id": "b-r11g",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": "●",
+      "x": 1618,
+      "y": 512,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-r11n": {
+      "seed": 176,
+      "id": "b-r11n",
+      "w": 236,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Tactic editor",
+      "x": 1638,
+      "y": 512,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-r11l": {
+      "seed": 177,
+      "id": "b-r11l",
+      "w": 236,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Working",
+      "x": 1638,
+      "y": 530,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-repo2": {
+      "seed": 178,
+      "id": "b-repo2",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "momokaya-template",
+      "x": 1616,
+      "y": 564,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-r20g": {
+      "seed": 179,
+      "id": "b-r20g",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": "○",
+      "x": 1618,
+      "y": 588,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-r20n": {
+      "seed": 180,
+      "id": "b-r20n",
+      "w": 236,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Squad sections",
+      "x": 1638,
+      "y": 588,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-r20l": {
+      "seed": 181,
+      "id": "b-r20l",
+      "w": 236,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Pull request 2368 is merged.",
+      "x": 1638,
+      "y": 606,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-legend": {
+      "seed": 182,
+      "id": "b-legend",
+      "w": 260,
+      "h": 18,
+      "fontSize": 12,
+      "text": "? asking   ● working   ○ idle   ↵ prompt",
+      "x": 1616,
+      "y": 868,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-head": {
+      "seed": 183,
+      "id": "b-head",
+      "w": 1148,
+      "h": 56,
+      "shape": "rect",
+      "fill": "none",
+      "x": 1892,
+      "y": 48,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "b-back": {
+      "seed": 184,
+      "id": "b-back",
+      "w": 36,
+      "h": 36,
+      "x": 1902,
+      "y": 58,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "icon-button",
+      "props": {
+        "icon": "chevron-left",
+        "variant": "ghost",
+        "shape": "square"
+      }
+    },
+    "b-title": {
+      "seed": 185,
+      "id": "b-title",
+      "w": 600,
+      "h": 23,
+      "fontSize": 16,
+      "text": "Before the iOS gate",
+      "x": 1946,
+      "y": 56,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-meta": {
+      "seed": 186,
+      "id": "b-meta",
+      "w": 700,
+      "h": 18,
+      "fontSize": 12,
+      "text": "3 questions · rondo lead · rondo",
+      "x": 1946,
+      "y": 78,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-close": {
+      "seed": 187,
+      "id": "b-close",
+      "w": 36,
+      "h": 36,
+      "x": 2992,
+      "y": 58,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "icon-button",
+      "props": {
+        "icon": "x",
+        "variant": "outline",
+        "shape": "square"
+      }
+    },
+    "b-doc": {
+      "seed": 188,
+      "id": "b-doc",
+      "w": 848,
+      "h": 716,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 1892,
+      "y": 104,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "shape"
+    },
+    "b-h1": {
+      "seed": 189,
+      "id": "b-h1",
+      "w": 680,
+      "h": 31,
+      "fontSize": 22,
+      "text": "Before the iOS gate",
+      "x": 1976,
+      "y": 122,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-p1": {
+      "seed": 190,
+      "id": "b-p1",
+      "w": 680,
+      "h": 20,
+      "fontSize": 14,
+      "text": "The lead stopped and waits for these answers. It continues when you send them.",
+      "x": 1976,
+      "y": 158,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-q1-box": {
+      "seed": 191,
+      "id": "b-q1-box",
+      "w": 680,
+      "h": 172,
+      "shape": "rect",
+      "fill": "none",
+      "x": 1976,
+      "y": 192,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "b-q1-edge": {
+      "seed": 192,
+      "id": "b-q1-edge",
+      "w": 5,
+      "h": 172,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 1976,
+      "y": 192,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "shape"
+    },
+    "b-q1-gl": {
+      "seed": 193,
+      "id": "b-q1-gl",
+      "w": 16,
+      "h": 16,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 1996,
+      "y": 208,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "shape"
+    },
+    "b-q1-gt": {
+      "seed": 194,
+      "id": "b-q1-gt",
+      "w": 14,
+      "h": 16,
+      "fontSize": 11,
+      "text": "?",
+      "x": 1997,
+      "y": 207,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-q1-n": {
+      "seed": 195,
+      "id": "b-q1-n",
+      "w": 300,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Open question 1 of 3",
+      "x": 2020,
+      "y": 207,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-q1-q": {
+      "seed": 196,
+      "id": "b-q1-q",
+      "w": 640,
+      "h": 22,
+      "fontSize": 15,
+      "text": "Which host should run the iOS gate?",
+      "x": 1996,
+      "y": 232,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-q1-ctx": {
+      "seed": 197,
+      "id": "b-q1-ctx",
+      "w": 640,
+      "h": 19,
+      "fontSize": 13,
+      "text": "The gate needs Xcode and holds the simulator for about 20 minutes.",
+      "x": 1996,
+      "y": 254,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-q1-o0": {
+      "seed": 198,
+      "id": "b-q1-o0",
+      "w": 520,
+      "h": 24,
+      "x": 1996,
+      "y": 280,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "radio",
+      "props": {
+        "label": "momokaya-2 · 1 of 7 cores busy",
+        "checked": true
+      }
+    },
+    "b-q1-rec0": {
+      "seed": 199,
+      "id": "b-q1-rec0",
+      "w": 112,
+      "h": 22,
+      "x": 2524,
+      "y": 280,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "badge",
+      "props": {
+        "label": "Recommended",
+        "variant": "outline",
+        "dot": false
+      }
+    },
+    "b-q1-o1": {
+      "seed": 200,
+      "id": "b-q1-o1",
+      "w": 520,
+      "h": 24,
+      "x": 1996,
+      "y": 312,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "radio",
+      "props": {
+        "label": "local · 8 of 12 cores busy",
+        "checked": false
+      }
+    },
+    "b-q1-other": {
+      "seed": 201,
+      "id": "b-q1-other",
+      "w": 400,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Other… (type your own answer)",
+      "x": 1996,
+      "y": 344,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-q2-box": {
+      "seed": 202,
+      "id": "b-q2-box",
+      "w": 680,
+      "h": 178,
+      "shape": "rect",
+      "fill": "none",
+      "x": 1976,
+      "y": 380,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "b-q2-edge": {
+      "seed": 203,
+      "id": "b-q2-edge",
+      "w": 5,
+      "h": 178,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 1976,
+      "y": 380,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "shape"
+    },
+    "b-q2-gl": {
+      "seed": 204,
+      "id": "b-q2-gl",
+      "w": 16,
+      "h": 16,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 1996,
+      "y": 396,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "shape"
+    },
+    "b-q2-gt": {
+      "seed": 205,
+      "id": "b-q2-gt",
+      "w": 14,
+      "h": 16,
+      "fontSize": 11,
+      "text": "?",
+      "x": 1997,
+      "y": 395,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-q2-n": {
+      "seed": 206,
+      "id": "b-q2-n",
+      "w": 300,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Open question 2 of 3",
+      "x": 2020,
+      "y": 395,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-q2-q": {
+      "seed": 207,
+      "id": "b-q2-q",
+      "w": 640,
+      "h": 22,
+      "fontSize": 15,
+      "text": "Which containment checks should block the commit?",
+      "x": 1996,
+      "y": 420,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-q2-o0": {
+      "seed": 208,
+      "id": "b-q2-o0",
+      "w": 520,
+      "h": 24,
+      "x": 1996,
+      "y": 442,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "checkbox",
+      "props": {
+        "label": "Device and inode match",
+        "checked": true
+      }
+    },
+    "b-q2-rec0": {
+      "seed": 209,
+      "id": "b-q2-rec0",
+      "w": 112,
+      "h": 22,
+      "x": 2524,
+      "y": 442,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "badge",
+      "props": {
+        "label": "Recommended",
+        "variant": "outline",
+        "dot": false
+      }
+    },
+    "b-q2-o1": {
+      "seed": 210,
+      "id": "b-q2-o1",
+      "w": 520,
+      "h": 24,
+      "x": 1996,
+      "y": 474,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "checkbox",
+      "props": {
+        "label": "Symlink escape test",
+        "checked": true
+      }
+    },
+    "b-q2-o2": {
+      "seed": 211,
+      "id": "b-q2-o2",
+      "w": 520,
+      "h": 24,
+      "x": 1996,
+      "y": 506,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "checkbox",
+      "props": {
+        "label": "Bind-mount fixture (Linux only)",
+        "checked": false
+      }
+    },
+    "b-q2-other": {
+      "seed": 212,
+      "id": "b-q2-other",
+      "w": 400,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Other… (type your own answer)",
+      "x": 1996,
+      "y": 538,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-q3-box": {
+      "seed": 213,
+      "id": "b-q3-box",
+      "w": 680,
+      "h": 140,
+      "shape": "rect",
+      "fill": "none",
+      "x": 1976,
+      "y": 574,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "b-q3-edge": {
+      "seed": 214,
+      "id": "b-q3-edge",
+      "w": 5,
+      "h": 140,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 1976,
+      "y": 574,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "shape"
+    },
+    "b-q3-gl": {
+      "seed": 215,
+      "id": "b-q3-gl",
+      "w": 16,
+      "h": 16,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 1996,
+      "y": 590,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "shape"
+    },
+    "b-q3-gt": {
+      "seed": 216,
+      "id": "b-q3-gt",
+      "w": 14,
+      "h": 16,
+      "fontSize": 11,
+      "text": "?",
+      "x": 1997,
+      "y": 589,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-q3-n": {
+      "seed": 217,
+      "id": "b-q3-n",
+      "w": 300,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Open question 3 of 3",
+      "x": 2020,
+      "y": 589,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-q3-q": {
+      "seed": 218,
+      "id": "b-q3-q",
+      "w": 640,
+      "h": 22,
+      "fontSize": 15,
+      "text": "Anything the lead must not touch?",
+      "x": 1996,
+      "y": 614,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-q3-text": {
+      "seed": 219,
+      "id": "b-q3-text",
+      "w": 640,
+      "h": 64,
+      "x": 1996,
+      "y": 636,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "textarea",
+      "props": {
+        "label": "Answer",
+        "showLabel": false,
+        "placeholder": "For example: the release workflow…"
+      }
+    },
+    "b-margin": {
+      "seed": 220,
+      "id": "b-margin",
+      "w": 300,
+      "h": 716,
+      "shape": "rect",
+      "fill": "light",
+      "x": 2740,
+      "y": 104,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "shape"
+    },
+    "b-oq": {
+      "seed": 221,
+      "id": "b-oq",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Open questions",
+      "x": 2756,
+      "y": 118,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-oq-n": {
+      "seed": 222,
+      "id": "b-oq-n",
+      "w": 68,
+      "h": 18,
+      "fontSize": 12,
+      "text": "2 of 3",
+      "x": 2956,
+      "y": 118,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-oq1": {
+      "seed": 223,
+      "id": "b-oq1",
+      "w": 268,
+      "h": 19,
+      "fontSize": 13,
+      "text": "✓  1 · Host for the iOS gate",
+      "x": 2756,
+      "y": 144,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-oq2": {
+      "seed": 224,
+      "id": "b-oq2",
+      "w": 268,
+      "h": 19,
+      "fontSize": 13,
+      "text": "✓  2 · Checks that block the commit",
+      "x": 2756,
+      "y": 170,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-oq3": {
+      "seed": 225,
+      "id": "b-oq3",
+      "w": 268,
+      "h": 19,
+      "fontSize": 13,
+      "text": "○  3 · Anything not to touch",
+      "x": 2756,
+      "y": 196,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "b-mhint": {
+      "seed": 226,
+      "id": "b-mhint",
+      "w": 268,
+      "h": 33,
+      "fontSize": 12,
+      "text": "No plan text, so no notes. A text\nquestion can stay empty.",
+      "x": 2756,
+      "y": 234,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-foot": {
+      "seed": 227,
+      "id": "b-foot",
+      "w": 1148,
+      "h": 80,
+      "shape": "rect",
+      "fill": "light",
+      "x": 1892,
+      "y": 820,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "shape"
+    },
+    "b-general": {
+      "seed": 228,
+      "id": "b-general",
+      "w": 480,
+      "h": 56,
+      "x": 1908,
+      "y": 832,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "textarea",
+      "props": {
+        "label": "Note for the agent",
+        "showLabel": false,
+        "placeholder": "Note for the agent…"
+      }
+    },
+    "b-status": {
+      "seed": 229,
+      "id": "b-status",
+      "w": 240,
+      "h": 16.900000000000002,
+      "fontSize": 13,
+      "text": "Answered 2 of 3.",
+      "x": 2400,
+      "y": 836,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "b-btn0": {
+      "seed": 230,
+      "id": "b-btn0",
+      "w": 140,
+      "h": 40,
+      "x": 2884,
+      "y": 838,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Send answers",
+        "variant": "filled",
+        "size": "md",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "b-btn1": {
+      "seed": 231,
+      "id": "b-btn1",
+      "w": 84,
+      "h": 40,
+      "x": 2792,
+      "y": 838,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "b"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Reject",
+        "variant": "ghost",
+        "size": "md",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "d-frame": {
+      "seed": 232,
+      "id": "d-frame",
+      "w": 1440,
+      "h": 900,
+      "x": 3200,
+      "y": 0,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "component",
+      "kind": "frame",
+      "props": {
+        "label": "Ask page · Desktop 1440 × 900 · C · revision 2, Changes tab: an answer became plan text",
+        "preset": "free",
+        "statusBar": false
+      }
+    },
+    "d-top": {
+      "seed": 234,
+      "id": "d-top",
+      "w": 1440,
+      "h": 48,
+      "shape": "rect",
+      "fill": "light",
+      "x": 3200,
+      "y": 0,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "shape"
+    },
+    "d-brand": {
+      "seed": 235,
+      "id": "d-brand",
+      "w": 70,
+      "h": 22,
+      "fontSize": 15,
+      "text": "Dogsled",
+      "x": 3218,
+      "y": 14,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-new": {
+      "seed": 236,
+      "id": "d-new",
+      "w": 70,
+      "h": 32,
+      "x": 3346,
+      "y": 8,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "+ New",
+        "variant": "outline",
+        "size": "sm",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "d-metrics": {
+      "seed": 237,
+      "id": "d-metrics",
+      "w": 72,
+      "h": 32,
+      "x": 3422,
+      "y": 8,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Metrics",
+        "variant": "outline",
+        "size": "sm",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "d-tally": {
+      "seed": 238,
+      "id": "d-tally",
+      "w": 300,
+      "h": 19,
+      "fontSize": 13,
+      "text": "3 need you   4 working   2 idle",
+      "x": 3520,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-host0": {
+      "seed": 239,
+      "id": "d-host0",
+      "w": 80,
+      "h": 19,
+      "fontSize": 13,
+      "text": "local",
+      "x": 4070,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-hp0": {
+      "seed": 240,
+      "id": "d-hp0",
+      "w": 56,
+      "h": 12,
+      "x": 4156,
+      "y": 18,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 72,
+        "showValue": false
+      }
+    },
+    "d-hv0": {
+      "seed": 241,
+      "id": "d-hv0",
+      "w": 40,
+      "h": 19,
+      "fontSize": 13,
+      "text": "9/12",
+      "x": 4216,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-host1": {
+      "seed": 242,
+      "id": "d-host1",
+      "w": 80,
+      "h": 19,
+      "fontSize": 13,
+      "text": "netcup",
+      "x": 4260,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-hp1": {
+      "seed": 243,
+      "id": "d-hp1",
+      "w": 56,
+      "h": 12,
+      "x": 4346,
+      "y": 18,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 60,
+        "showValue": false
+      }
+    },
+    "d-hv1": {
+      "seed": 244,
+      "id": "d-hv1",
+      "w": 40,
+      "h": 19,
+      "fontSize": 13,
+      "text": "10/16",
+      "x": 4406,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-host2": {
+      "seed": 245,
+      "id": "d-host2",
+      "w": 80,
+      "h": 19,
+      "fontSize": 13,
+      "text": "momokaya-2",
+      "x": 4450,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-hp2": {
+      "seed": 246,
+      "id": "d-hp2",
+      "w": 56,
+      "h": 12,
+      "x": 4536,
+      "y": 18,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "component",
+      "kind": "progress",
+      "props": {
+        "value": 30,
+        "showValue": false
+      }
+    },
+    "d-hv2": {
+      "seed": 247,
+      "id": "d-hv2",
+      "w": 40,
+      "h": 19,
+      "fontSize": 13,
+      "text": "2/7",
+      "x": 4596,
+      "y": 16,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-side": {
+      "seed": 248,
+      "id": "d-side",
+      "w": 292,
+      "h": 852,
+      "shape": "rect",
+      "fill": "light",
+      "x": 3200,
+      "y": 48,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "shape"
+    },
+    "d-needs": {
+      "seed": 249,
+      "id": "d-needs",
+      "w": 120,
+      "h": 20,
+      "fontSize": 14,
+      "text": "Needs you",
+      "x": 3216,
+      "y": 62,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-needs-n": {
+      "seed": 250,
+      "id": "d-needs-n",
+      "w": 30,
+      "h": 22,
+      "x": 3448,
+      "y": 58,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "component",
+      "kind": "badge",
+      "props": {
+        "label": "3",
+        "variant": "filled",
+        "dot": false
+      }
+    },
+    "d-c1-box": {
+      "seed": 251,
+      "id": "d-c1-box",
+      "w": 276,
+      "h": 70,
+      "shape": "rect",
+      "fill": "light",
+      "x": 3208,
+      "y": 88,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "d-c1-edge": {
+      "seed": 252,
+      "id": "d-c1-edge",
+      "w": 4,
+      "h": 70,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 3208,
+      "y": 88,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "shape"
+    },
+    "d-c1-repo": {
+      "seed": 253,
+      "id": "d-c1-repo",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "dogsled · lead",
+      "x": 3220,
+      "y": 96,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-c1-age": {
+      "seed": 254,
+      "id": "d-c1-age",
+      "w": 40,
+      "h": 18,
+      "fontSize": 12,
+      "text": "8 m",
+      "x": 3436,
+      "y": 96,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-c1-gl": {
+      "seed": 255,
+      "id": "d-c1-gl",
+      "w": 14,
+      "h": 14,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 3220,
+      "y": 117,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "shape"
+    },
+    "d-c1-gt": {
+      "seed": 256,
+      "id": "d-c1-gt",
+      "w": 12,
+      "h": 16,
+      "fontSize": 11,
+      "text": "?",
+      "x": 3221,
+      "y": 115,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-c1-kind": {
+      "seed": 257,
+      "id": "d-c1-kind",
+      "w": 230,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Plan · revision 2 · 1 open question",
+      "x": 3240,
+      "y": 115,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-c1-title": {
+      "seed": 258,
+      "id": "d-c1-title",
+      "w": 252,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Typed SQLite state store",
+      "x": 3220,
+      "y": 135,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-c2-box": {
+      "seed": 259,
+      "id": "d-c2-box",
+      "w": 276,
+      "h": 70,
+      "shape": "rect",
+      "fill": "none",
+      "x": 3208,
+      "y": 166,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "d-c2-repo": {
+      "seed": 260,
+      "id": "d-c2-repo",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "rondo · lead",
+      "x": 3220,
+      "y": 174,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-c2-age": {
+      "seed": 261,
+      "id": "d-c2-age",
+      "w": 40,
+      "h": 18,
+      "fontSize": 12,
+      "text": "12 m",
+      "x": 3436,
+      "y": 174,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-c2-gl": {
+      "seed": 262,
+      "id": "d-c2-gl",
+      "w": 14,
+      "h": 14,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 3220,
+      "y": 195,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "shape"
+    },
+    "d-c2-gt": {
+      "seed": 263,
+      "id": "d-c2-gt",
+      "w": 12,
+      "h": 16,
+      "fontSize": 11,
+      "text": "?",
+      "x": 3221,
+      "y": 193,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-c2-kind": {
+      "seed": 264,
+      "id": "d-c2-kind",
+      "w": 230,
+      "h": 19,
+      "fontSize": 13,
+      "text": "3 questions",
+      "x": 3240,
+      "y": 193,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-c2-title": {
+      "seed": 265,
+      "id": "d-c2-title",
+      "w": 252,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Before the iOS gate",
+      "x": 3220,
+      "y": 213,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-c3-box": {
+      "seed": 266,
+      "id": "d-c3-box",
+      "w": 276,
+      "h": 70,
+      "shape": "rect",
+      "fill": "none",
+      "x": 3208,
+      "y": 244,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "d-c3-repo": {
+      "seed": 267,
+      "id": "d-c3-repo",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "netcup · writer",
+      "x": 3220,
+      "y": 252,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-c3-age": {
+      "seed": 268,
+      "id": "d-c3-age",
+      "w": 40,
+      "h": 18,
+      "fontSize": 12,
+      "text": "1 m",
+      "x": 3436,
+      "y": 252,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-c3-gl": {
+      "seed": 269,
+      "id": "d-c3-gl",
+      "w": 14,
+      "h": 14,
+      "shape": "ellipse",
+      "fill": "strong",
+      "x": 3220,
+      "y": 273,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "shape"
+    },
+    "d-c3-gt": {
+      "seed": 270,
+      "id": "d-c3-gt",
+      "w": 12,
+      "h": 16,
+      "fontSize": 11,
+      "text": "↵",
+      "x": 3221,
+      "y": 271,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "align": "center",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-c3-kind": {
+      "seed": 271,
+      "id": "d-c3-kind",
+      "w": 230,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Prompt",
+      "x": 3240,
+      "y": 271,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-c3-title": {
+      "seed": 272,
+      "id": "d-c3-title",
+      "w": 252,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Allow git push to origin?",
+      "x": 3220,
+      "y": 291,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-leads": {
+      "seed": 273,
+      "id": "d-leads",
+      "w": 120,
+      "h": 20,
+      "fontSize": 14,
+      "text": "Leads",
+      "x": 3216,
+      "y": 336,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-leads-n": {
+      "seed": 274,
+      "id": "d-leads-n",
+      "w": 30,
+      "h": 19,
+      "fontSize": 13,
+      "text": "4",
+      "x": 3448,
+      "y": 336,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-repo0": {
+      "seed": 275,
+      "id": "d-repo0",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "dogsled",
+      "x": 3216,
+      "y": 366,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-r00g": {
+      "seed": 276,
+      "id": "d-r00g",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": "?",
+      "x": 3218,
+      "y": 390,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-r00n": {
+      "seed": 277,
+      "id": "d-r00n",
+      "w": 236,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Typed SQLite state store",
+      "x": 3238,
+      "y": 390,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-r00l": {
+      "seed": 278,
+      "id": "d-r00l",
+      "w": 236,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Asking: plan and 2 questions",
+      "x": 3238,
+      "y": 408,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-repo1": {
+      "seed": 279,
+      "id": "d-repo1",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "rondo",
+      "x": 3216,
+      "y": 442,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-r10g": {
+      "seed": 280,
+      "id": "d-r10g",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": "?",
+      "x": 3218,
+      "y": 466,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-r10n": {
+      "seed": 281,
+      "id": "d-r10n",
+      "w": 236,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Before the iOS gate",
+      "x": 3238,
+      "y": 466,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-r10l": {
+      "seed": 282,
+      "id": "d-r10l",
+      "w": 236,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Asking: 3 questions",
+      "x": 3238,
+      "y": 484,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-r11g": {
+      "seed": 283,
+      "id": "d-r11g",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": "●",
+      "x": 3218,
+      "y": 512,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-r11n": {
+      "seed": 284,
+      "id": "d-r11n",
+      "w": 236,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Tactic editor",
+      "x": 3238,
+      "y": 512,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-r11l": {
+      "seed": 285,
+      "id": "d-r11l",
+      "w": 236,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Working",
+      "x": 3238,
+      "y": 530,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-repo2": {
+      "seed": 286,
+      "id": "d-repo2",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "momokaya-template",
+      "x": 3216,
+      "y": 564,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-r20g": {
+      "seed": 287,
+      "id": "d-r20g",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": "○",
+      "x": 3218,
+      "y": 588,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-r20n": {
+      "seed": 288,
+      "id": "d-r20n",
+      "w": 236,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Squad sections",
+      "x": 3238,
+      "y": 588,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-r20l": {
+      "seed": 289,
+      "id": "d-r20l",
+      "w": 236,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Pull request 2368 is merged.",
+      "x": 3238,
+      "y": 606,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-legend": {
+      "seed": 290,
+      "id": "d-legend",
+      "w": 260,
+      "h": 18,
+      "fontSize": 12,
+      "text": "? asking   ● working   ○ idle   ↵ prompt",
+      "x": 3216,
+      "y": 868,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-head": {
+      "seed": 291,
+      "id": "d-head",
+      "w": 1148,
+      "h": 56,
+      "shape": "rect",
+      "fill": "none",
+      "x": 3492,
+      "y": 48,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "d-back": {
+      "seed": 292,
+      "id": "d-back",
+      "w": 36,
+      "h": 36,
+      "x": 3502,
+      "y": 58,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "component",
+      "kind": "icon-button",
+      "props": {
+        "icon": "chevron-left",
+        "variant": "ghost",
+        "shape": "square"
+      }
+    },
+    "d-title": {
+      "seed": 293,
+      "id": "d-title",
+      "w": 600,
+      "h": 23,
+      "fontSize": 16,
+      "text": "Typed SQLite state store",
+      "x": 3546,
+      "y": 56,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-meta": {
+      "seed": 294,
+      "id": "d-meta",
+      "w": 700,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Revision 2 · 1 open question · dogsled lead · you requested changes on revision 1",
+      "x": 3546,
+      "y": 78,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-tabs": {
+      "seed": 295,
+      "id": "d-tabs",
+      "w": 210,
+      "h": 36,
+      "x": 4370,
+      "y": 58,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "component",
+      "kind": "tabs",
+      "props": {
+        "labels": "Document, Changes",
+        "active": 2
+      }
+    },
+    "d-close": {
+      "seed": 296,
+      "id": "d-close",
+      "w": 36,
+      "h": 36,
+      "x": 4592,
+      "y": 58,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "component",
+      "kind": "icon-button",
+      "props": {
+        "icon": "x",
+        "variant": "outline",
+        "shape": "square"
+      }
+    },
+    "d-doc": {
+      "seed": 297,
+      "id": "d-doc",
+      "w": 848,
+      "h": 716,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 3492,
+      "y": 104,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "shape"
+    },
+    "d-cap": {
+      "seed": 298,
+      "id": "d-cap",
+      "w": 680,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Changes from revision 1 to revision 2",
+      "x": 3576,
+      "y": 120,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-d0-m": {
+      "seed": 299,
+      "id": "d-d0-m",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": " ",
+      "x": 3572,
+      "y": 150,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d0": {
+      "seed": 300,
+      "id": "d-d0",
+      "w": 664,
+      "h": 19,
+      "fontSize": 13,
+      "text": "2. Move holds, tickets and items into typed tables, one table per type.",
+      "x": 3592,
+      "y": 150,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d1-m": {
+      "seed": 301,
+      "id": "d-d1-m",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": " ",
+      "x": 3572,
+      "y": 174,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d1": {
+      "seed": 302,
+      "id": "d-d1",
+      "w": 664,
+      "h": 19,
+      "fontSize": 13,
+      "text": "3. Import the existing JSON files once, then stop writing them.",
+      "x": 3592,
+      "y": 174,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d2-bg": {
+      "seed": 303,
+      "id": "d-d2-bg",
+      "w": 696,
+      "h": 22,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 3568,
+      "y": 196,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "shape"
+    },
+    "d-d2-m": {
+      "seed": 304,
+      "id": "d-d2-m",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": "−",
+      "x": 3572,
+      "y": 198,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-d2": {
+      "seed": 305,
+      "id": "d-d2",
+      "w": 664,
+      "h": 19,
+      "fontSize": 13,
+      "text": "```question",
+      "x": 3592,
+      "y": 198,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d3-bg": {
+      "seed": 306,
+      "id": "d-d3-bg",
+      "w": 696,
+      "h": 22,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 3568,
+      "y": 220,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "shape"
+    },
+    "d-d3-m": {
+      "seed": 307,
+      "id": "d-d3-m",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": "−",
+      "x": 3572,
+      "y": 222,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-d3": {
+      "seed": 308,
+      "id": "d-d3",
+      "w": 664,
+      "h": 19,
+      "fontSize": 13,
+      "text": "{\"id\": \"in-flight\", \"type\": \"single\", \"question\": \"A ticket is in flight during",
+      "x": 3592,
+      "y": 222,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d4-bg": {
+      "seed": 309,
+      "id": "d-d4-bg",
+      "w": 696,
+      "h": 22,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 3568,
+      "y": 244,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "shape"
+    },
+    "d-d4-m": {
+      "seed": 310,
+      "id": "d-d4-m",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": "−",
+      "x": 3572,
+      "y": 246,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-d4": {
+      "seed": 311,
+      "id": "d-d4",
+      "w": 664,
+      "h": 19,
+      "fontSize": 13,
+      "text": " the import. How do we keep it from being written twice?\", \"options\": [...]}",
+      "x": 3592,
+      "y": 246,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d5-bg": {
+      "seed": 312,
+      "id": "d-d5-bg",
+      "w": 696,
+      "h": 22,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 3568,
+      "y": 268,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "shape"
+    },
+    "d-d5-m": {
+      "seed": 313,
+      "id": "d-d5-m",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": "−",
+      "x": 3572,
+      "y": 270,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-d5": {
+      "seed": 314,
+      "id": "d-d5",
+      "w": 664,
+      "h": 19,
+      "fontSize": 13,
+      "text": "```",
+      "x": 3592,
+      "y": 270,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d6-bg": {
+      "seed": 315,
+      "id": "d-d6-bg",
+      "w": 696,
+      "h": 22,
+      "shape": "rect",
+      "fill": "light",
+      "x": 3568,
+      "y": 292,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "shape"
+    },
+    "d-d6-m": {
+      "seed": 316,
+      "id": "d-d6-m",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": "+",
+      "x": 3572,
+      "y": 294,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-d6": {
+      "seed": 317,
+      "id": "d-d6",
+      "w": 664,
+      "h": 19,
+      "fontSize": 13,
+      "text": "4. Stop admission while the import runs, then resume it. The import takes",
+      "x": 3592,
+      "y": 294,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d7-bg": {
+      "seed": 318,
+      "id": "d-d7-bg",
+      "w": 696,
+      "h": 22,
+      "shape": "rect",
+      "fill": "light",
+      "x": 3568,
+      "y": 316,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "shape"
+    },
+    "d-d7-m": {
+      "seed": 319,
+      "id": "d-d7-m",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": "+",
+      "x": 3572,
+      "y": 318,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-d7": {
+      "seed": 320,
+      "id": "d-d7",
+      "w": 664,
+      "h": 19,
+      "fontSize": 13,
+      "text": "   about 40 s on netcup, and admission is the only writer of tickets.",
+      "x": 3592,
+      "y": 318,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d8-m": {
+      "seed": 321,
+      "id": "d-d8-m",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": " ",
+      "x": 3572,
+      "y": 342,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d8": {
+      "seed": 322,
+      "id": "d-d8",
+      "w": 664,
+      "h": 19,
+      "fontSize": 13,
+      "text": "",
+      "x": 3592,
+      "y": 342,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d9-m": {
+      "seed": 323,
+      "id": "d-d9-m",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": " ",
+      "x": 3572,
+      "y": 366,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d9": {
+      "seed": 324,
+      "id": "d-d9",
+      "w": 664,
+      "h": 19,
+      "fontSize": 13,
+      "text": "## Risks",
+      "x": 3592,
+      "y": 366,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d10-m": {
+      "seed": 325,
+      "id": "d-d10-m",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": " ",
+      "x": 3572,
+      "y": 390,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d10": {
+      "seed": 326,
+      "id": "d-d10",
+      "w": 664,
+      "h": 19,
+      "fontSize": 13,
+      "text": "• Two daemons on one host open the same file. WAL mode and one writer task",
+      "x": 3592,
+      "y": 390,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d11-m": {
+      "seed": 327,
+      "id": "d-d11-m",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": " ",
+      "x": 3572,
+      "y": 414,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d11": {
+      "seed": 328,
+      "id": "d-d11",
+      "w": 664,
+      "h": 19,
+      "fontSize": 13,
+      "text": "   prevent lost writes.",
+      "x": 3592,
+      "y": 414,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d12-m": {
+      "seed": 329,
+      "id": "d-d12-m",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": " ",
+      "x": 3572,
+      "y": 438,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d12": {
+      "seed": 330,
+      "id": "d-d12",
+      "w": 664,
+      "h": 19,
+      "fontSize": 13,
+      "text": "```question",
+      "x": 3592,
+      "y": 438,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d13-m": {
+      "seed": 331,
+      "id": "d-d13-m",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": " ",
+      "x": 3572,
+      "y": 462,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d13": {
+      "seed": 332,
+      "id": "d-d13",
+      "w": 664,
+      "h": 19,
+      "fontSize": 13,
+      "text": "{\"id\": \"checks\", \"type\": \"multi\", \"question\": \"Which checks must pass before",
+      "x": 3592,
+      "y": 462,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d14-m": {
+      "seed": 333,
+      "id": "d-d14-m",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": " ",
+      "x": 3572,
+      "y": 486,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d14": {
+      "seed": 334,
+      "id": "d-d14",
+      "w": 664,
+      "h": 19,
+      "fontSize": 13,
+      "text": " we delete the JSON readers?\", \"options\": [...]}",
+      "x": 3592,
+      "y": 486,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d15-m": {
+      "seed": 335,
+      "id": "d-d15-m",
+      "w": 14,
+      "h": 19,
+      "fontSize": 13,
+      "text": " ",
+      "x": 3572,
+      "y": 510,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-d15": {
+      "seed": 336,
+      "id": "d-d15",
+      "w": 664,
+      "h": 19,
+      "fontSize": 13,
+      "text": "```",
+      "x": 3592,
+      "y": 510,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-difflegend": {
+      "seed": 337,
+      "id": "d-difflegend",
+      "w": 680,
+      "h": 33,
+      "fontSize": 12,
+      "text": "Removed: the answered question, shown dim on a strong band.\nAdded: the decision it became, on a light band.",
+      "x": 3576,
+      "y": 550,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-margin": {
+      "seed": 338,
+      "id": "d-margin",
+      "w": 300,
+      "h": 716,
+      "shape": "rect",
+      "fill": "light",
+      "x": 4340,
+      "y": 104,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "shape"
+    },
+    "d-oq": {
+      "seed": 339,
+      "id": "d-oq",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Open questions",
+      "x": 4356,
+      "y": 118,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-oq-n": {
+      "seed": 340,
+      "id": "d-oq-n",
+      "w": 68,
+      "h": 18,
+      "fontSize": 12,
+      "text": "1 of 1",
+      "x": 4556,
+      "y": 118,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-oq2": {
+      "seed": 341,
+      "id": "d-oq2",
+      "w": 268,
+      "h": 19,
+      "fontSize": 13,
+      "text": "✓  Checks before deleting the readers",
+      "x": 4356,
+      "y": 144,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-oq2a": {
+      "seed": 342,
+      "id": "d-oq2a",
+      "w": 248,
+      "h": 33,
+      "fontSize": 12,
+      "text": "Your revision 1 answer is kept:\nschema test, captured import",
+      "x": 4376,
+      "y": 162,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-mdiv": {
+      "seed": 343,
+      "id": "d-mdiv",
+      "w": 268,
+      "h": 1,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 4356,
+      "y": 210,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "shape"
+    },
+    "d-res": {
+      "seed": 344,
+      "id": "d-res",
+      "w": 268,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Settled in revision 1",
+      "x": 4356,
+      "y": 224,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-res1": {
+      "seed": 345,
+      "id": "d-res1",
+      "w": 268,
+      "h": 33,
+      "fontSize": 12,
+      "text": "A ticket in flight → stop admission.\nThe agent wrote it into step 4.",
+      "x": 4356,
+      "y": 250,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-mdiv2": {
+      "seed": 346,
+      "id": "d-mdiv2",
+      "w": 268,
+      "h": 1,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 4356,
+      "y": 298,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "shape"
+    },
+    "d-notes": {
+      "seed": 347,
+      "id": "d-notes",
+      "w": 200,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Your notes",
+      "x": 4356,
+      "y": 312,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "d-notes-n": {
+      "seed": 348,
+      "id": "d-notes-n",
+      "w": 68,
+      "h": 18,
+      "fontSize": 12,
+      "text": "1",
+      "x": 4556,
+      "y": 312,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "align": "right",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-n1": {
+      "seed": 349,
+      "id": "d-n1",
+      "w": 268,
+      "h": 92,
+      "shape": "rect",
+      "fill": "paper",
+      "x": 4356,
+      "y": 338,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "stroke": "light",
+      "type": "shape"
+    },
+    "d-n1-c": {
+      "seed": 350,
+      "id": "d-n1-c",
+      "w": 246,
+      "h": 36,
+      "fontSize": 13,
+      "text": "Keep release certificates out of this\nstep. They have their own audit file.",
+      "x": 4368,
+      "y": 348,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-n1-m": {
+      "seed": 351,
+      "id": "d-n1-m",
+      "w": 246,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Moved with its text to revision 2",
+      "x": 4368,
+      "y": 392,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-foot": {
+      "seed": 352,
+      "id": "d-foot",
+      "w": 1148,
+      "h": 80,
+      "shape": "rect",
+      "fill": "light",
+      "x": 3492,
+      "y": 820,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "shape"
+    },
+    "d-general": {
+      "seed": 353,
+      "id": "d-general",
+      "w": 480,
+      "h": 56,
+      "x": 3508,
+      "y": 832,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "component",
+      "kind": "textarea",
+      "props": {
+        "label": "Note for the whole plan",
+        "showLabel": false,
+        "placeholder": "Note for the whole plan…"
+      }
+    },
+    "d-status": {
+      "seed": 354,
+      "id": "d-status",
+      "w": 240,
+      "h": 16.900000000000002,
+      "fontSize": 13,
+      "text": "Answered 1 of 1.",
+      "x": 4000,
+      "y": 836,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "d-btn0": {
+      "seed": 355,
+      "id": "d-btn0",
+      "w": 110,
+      "h": 40,
+      "x": 4514,
+      "y": 838,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Approve",
+        "variant": "filled",
+        "size": "md",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "d-btn1": {
+      "seed": 356,
+      "id": "d-btn1",
+      "w": 156,
+      "h": 40,
+      "x": 4350,
+      "y": 838,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Request changes",
+        "variant": "outline",
+        "size": "md",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "d-btn2": {
+      "seed": 357,
+      "id": "d-btn2",
+      "w": 84,
+      "h": 40,
+      "x": 4258,
+      "y": 838,
+      "groupIds": [
+        "ask-page",
+        "desktop",
+        "d"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Reject",
+        "variant": "ghost",
+        "size": "md",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "p-frame": {
+      "seed": 358,
+      "id": "p-frame",
+      "w": 390,
+      "h": 844,
+      "x": 0,
+      "y": 1100,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "type": "component",
+      "kind": "frame",
+      "props": {
+        "label": "Ask page · Phone 390 × 844 · D · plan with open questions",
+        "preset": "free",
+        "statusBar": false
+      }
+    },
+    "p-bar": {
+      "seed": 360,
+      "id": "p-bar",
+      "w": 390,
+      "h": 56,
+      "shape": "rect",
+      "fill": "light",
+      "x": 0,
+      "y": 1100,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "type": "shape"
+    },
+    "p-back": {
+      "seed": 361,
+      "id": "p-back",
+      "w": 36,
+      "h": 36,
+      "x": 6,
+      "y": 1110,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "type": "component",
+      "kind": "icon-button",
+      "props": {
+        "icon": "chevron-left",
+        "variant": "ghost",
+        "shape": "square"
+      }
+    },
+    "p-title": {
+      "seed": 362,
+      "id": "p-title",
+      "w": 300,
+      "h": 22,
+      "fontSize": 15,
+      "text": "Typed SQLite state store",
+      "x": 48,
+      "y": 1110,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "p-meta": {
+      "seed": 363,
+      "id": "p-meta",
+      "w": 300,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Revision 1 · 2 open questions",
+      "x": 48,
+      "y": 1131,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p-tabs": {
+      "seed": 364,
+      "id": "p-tabs",
+      "w": 358,
+      "h": 36,
+      "x": 16,
+      "y": 1164,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "type": "component",
+      "kind": "tabs",
+      "props": {
+        "labels": "Document, Notes 1",
+        "active": 1
+      }
+    },
+    "p-s2": {
+      "seed": 365,
+      "id": "p-s2",
+      "w": 358,
+      "h": 38,
+      "fontSize": 14,
+      "text": "2. Move holds, tickets and items into\n    typed tables, one table per type.",
+      "x": 16,
+      "y": 1216,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "p-s3": {
+      "seed": 366,
+      "id": "p-s3",
+      "w": 358,
+      "h": 38,
+      "fontSize": 14,
+      "text": "3. Import the existing JSON files once,\n    then stop writing them.",
+      "x": 16,
+      "y": 1260,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "p-q-box": {
+      "seed": 367,
+      "id": "p-q-box",
+      "w": 358,
+      "h": 236,
+      "shape": "rect",
+      "fill": "none",
+      "x": 16,
+      "y": 1310,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "p-q-edge": {
+      "seed": 368,
+      "id": "p-q-edge",
+      "w": 5,
+      "h": 236,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 16,
+      "y": 1310,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "type": "shape"
+    },
+    "p-q-n": {
+      "seed": 369,
+      "id": "p-q-n",
+      "w": 320,
+      "h": 18,
+      "fontSize": 12,
+      "text": "? Open question 1 of 2",
+      "x": 34,
+      "y": 1322,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "p-q-q": {
+      "seed": 370,
+      "id": "p-q-q",
+      "w": 326,
+      "h": 60,
+      "fontSize": 15,
+      "text": "A ticket is in flight during the\nimport. How do we keep it from\nbeing written twice?",
+      "x": 34,
+      "y": 1344,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "p-q-o0": {
+      "seed": 371,
+      "id": "p-q-o0",
+      "w": 320,
+      "h": 24,
+      "x": 34,
+      "y": 1418,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "type": "component",
+      "kind": "radio",
+      "props": {
+        "label": "Stop admission, then resume",
+        "checked": true
+      }
+    },
+    "p-q-rec": {
+      "seed": 372,
+      "id": "p-q-rec",
+      "w": 112,
+      "h": 22,
+      "x": 60,
+      "y": 1446,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "type": "component",
+      "kind": "badge",
+      "props": {
+        "label": "Recommended",
+        "variant": "outline",
+        "dot": false
+      }
+    },
+    "p-q-o1": {
+      "seed": 373,
+      "id": "p-q-o1",
+      "w": 320,
+      "h": 24,
+      "x": 34,
+      "y": 1478,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "type": "component",
+      "kind": "radio",
+      "props": {
+        "label": "Write JSON and SQLite both",
+        "checked": false
+      }
+    },
+    "p-q-other": {
+      "seed": 374,
+      "id": "p-q-other",
+      "w": 300,
+      "h": 19,
+      "fontSize": 13,
+      "text": "Other…",
+      "x": 34,
+      "y": 1512,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p-h2": {
+      "seed": 375,
+      "id": "p-h2",
+      "w": 358,
+      "h": 23,
+      "fontSize": 16,
+      "text": "Risks",
+      "x": 16,
+      "y": 1562,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "p-r1": {
+      "seed": 376,
+      "id": "p-r1",
+      "w": 358,
+      "h": 57,
+      "fontSize": 14,
+      "text": "• Two daemons on one host open the\n   same file. WAL mode and one writer\n   task prevent lost writes.",
+      "x": 16,
+      "y": 1588,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "fixedW": true,
+      "type": "text"
+    },
+    "p-q2-box": {
+      "seed": 377,
+      "id": "p-q2-box",
+      "w": 358,
+      "h": 90,
+      "shape": "rect",
+      "fill": "none",
+      "x": 16,
+      "y": 1666,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "stroke": "heavy",
+      "type": "shape"
+    },
+    "p-q2-edge": {
+      "seed": 378,
+      "id": "p-q2-edge",
+      "w": 5,
+      "h": 90,
+      "shape": "rect",
+      "fill": "strong",
+      "x": 16,
+      "y": 1666,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "type": "shape"
+    },
+    "p-q2-n": {
+      "seed": 379,
+      "id": "p-q2-n",
+      "w": 320,
+      "h": 18,
+      "fontSize": 12,
+      "text": "? Open question 2 of 2",
+      "x": 34,
+      "y": 1678,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "p-q2-q": {
+      "seed": 380,
+      "id": "p-q2-q",
+      "w": 326,
+      "h": 41,
+      "fontSize": 15,
+      "text": "Which checks must pass before we\ndelete the JSON readers?",
+      "x": 34,
+      "y": 1700,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "fixedW": true,
+      "bold": true,
+      "type": "text"
+    },
+    "p-dock": {
+      "seed": 381,
+      "id": "p-dock",
+      "w": 390,
+      "h": 152,
+      "shape": "rect",
+      "fill": "light",
+      "x": 0,
+      "y": 1792,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "type": "shape"
+    },
+    "p-general": {
+      "seed": 382,
+      "id": "p-general",
+      "w": 358,
+      "h": 44,
+      "x": 16,
+      "y": 1800,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "type": "component",
+      "kind": "input",
+      "props": {
+        "label": "Note for the whole plan",
+        "showLabel": false,
+        "placeholder": "Note for the whole plan…",
+        "icon": "none"
+      }
+    },
+    "p-status": {
+      "seed": 383,
+      "id": "p-status",
+      "w": 358,
+      "h": 18,
+      "fontSize": 12,
+      "text": "Answered 1 of 2. Approve needs every answer.",
+      "x": 16,
+      "y": 1852,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "p-rc": {
+      "seed": 384,
+      "id": "p-rc",
+      "w": 175,
+      "h": 44,
+      "x": 16,
+      "y": 1878,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Request changes",
+        "variant": "outline",
+        "size": "md",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "p-ap": {
+      "seed": 385,
+      "id": "p-ap",
+      "w": 175,
+      "h": 44,
+      "x": 199,
+      "y": 1878,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "type": "component",
+      "kind": "button",
+      "props": {
+        "label": "Approve",
+        "variant": "outline",
+        "size": "md",
+        "icon": "none",
+        "glyph": "plus"
+      }
+    },
+    "p-more": {
+      "seed": 386,
+      "id": "p-more",
+      "w": 358,
+      "h": 16,
+      "fontSize": 11,
+      "text": "Reject is in the ··· menu of the bar.",
+      "x": 16,
+      "y": 1926,
+      "groupIds": [
+        "ask-page",
+        "p"
+      ],
+      "ink": "muted",
+      "fixedW": true,
+      "type": "text"
+    },
+    "RqsMaN_4": {
+      "seed": 1531919172,
+      "id": "RqsMaN_4",
+      "w": 620,
+      "h": 501.3,
+      "fontSize": 18,
+      "text": "How the agent asks\n\nend_turn({ kind: \"ask\", message: \"Plan for the state store. Two questions are open.\",\n           document: \"docs/plans/sqlite-state/PLAN.md\" })\n\nThe plan is one Markdown file. Each open question is a fenced block\nin the place where its answer belongs:\n\n```question\n{\"id\": \"in-flight\", \"type\": \"single\",\n \"question\": \"A ticket is in flight during the import…\",\n \"options\": [\"Stop admission…\", \"Write both…\"], \"recommended\": \"Stop admission…\"}\n```\n\nQuestions only: end_turn({ kind: \"ask\", message, questions: { title, questions: [...] } }).\nBoth forms make the same ask. dogsled refuses a bad block and records nothing.",
+      "type": "text",
+      "x": 480,
+      "y": 1100,
+      "fixedW": true,
+      "boxed": true,
+      "boxFill": "light"
+    },
+    "u2lHqOG2": {
+      "seed": 421770656,
+      "id": "u2lHqOG2",
+      "w": 620,
+      "h": 379.8,
+      "fontSize": 18,
+      "text": "What the owner can send\n\nApprove: every question has an answer. Recommended answers count.\nRequest changes: answers, notes and the general note go back. The agent\nasks again with the same file, which makes revision n + 1 of the same ask.\nSend answers: the button of an ask without plan text.\nReject: ends the ask with an optional reason. It is never approval.\n\nWhat carries to the next revision\n\nNotes move with their text, as plan notes do today.\nAn answer stays with its question id. A question that the agent turned\ninto plan text shows in Changes and under Settled in revision 1.",
+      "type": "text",
+      "x": 1160,
+      "y": 1100,
+      "fixedW": true,
+      "boxed": true,
+      "boxFill": "light"
+    }
+  },
+  "order": [
+    "header-title",
+    "header-sub",
+    "header-row-desk",
+    "header-row-phone",
+    "a-frame",
+    "a-top",
+    "a-brand",
+    "a-new",
+    "a-metrics",
+    "a-tally",
+    "a-host0",
+    "a-hp0",
+    "a-hv0",
+    "a-host1",
+    "a-hp1",
+    "a-hv1",
+    "a-host2",
+    "a-hp2",
+    "a-hv2",
+    "a-side",
+    "a-needs",
+    "a-needs-n",
+    "a-c1-box",
+    "a-c1-edge",
+    "a-c1-repo",
+    "a-c1-age",
+    "a-c1-gl",
+    "a-c1-gt",
+    "a-c1-kind",
+    "a-c1-title",
+    "a-c2-box",
+    "a-c2-repo",
+    "a-c2-age",
+    "a-c2-gl",
+    "a-c2-gt",
+    "a-c2-kind",
+    "a-c2-title",
+    "a-c3-box",
+    "a-c3-repo",
+    "a-c3-age",
+    "a-c3-gl",
+    "a-c3-gt",
+    "a-c3-kind",
+    "a-c3-title",
+    "a-leads",
+    "a-leads-n",
+    "a-repo0",
+    "a-r00g",
+    "a-r00n",
+    "a-r00l",
+    "a-repo1",
+    "a-r10g",
+    "a-r10n",
+    "a-r10l",
+    "a-r11g",
+    "a-r11n",
+    "a-r11l",
+    "a-repo2",
+    "a-r20g",
+    "a-r20n",
+    "a-r20l",
+    "a-legend",
+    "a-head",
+    "a-back",
+    "a-title",
+    "a-meta",
+    "a-close",
+    "a-doc",
+    "a-h1",
+    "a-p1",
+    "a-h2a",
+    "a-s1",
+    "a-hl",
+    "a-s2",
+    "a-s3",
+    "a-q1-box",
+    "a-q1-edge",
+    "a-q1-gl",
+    "a-q1-gt",
+    "a-q1-n",
+    "a-q1-q",
+    "a-q1-ctx",
+    "a-q1-o0",
+    "a-q1-rec0",
+    "a-q1-o1",
+    "a-q1-other",
+    "a-h2b",
+    "a-r1",
+    "a-q2-box",
+    "a-q2-edge",
+    "a-q2-gl",
+    "a-q2-gt",
+    "a-q2-n",
+    "a-q2-q",
+    "a-q2-ctx",
+    "a-q2-o0",
+    "a-q2-o1",
+    "a-q2-o2",
+    "a-q2-other",
+    "a-margin",
+    "a-oq",
+    "a-oq-n",
+    "a-oq1",
+    "a-oq1a",
+    "a-oq2",
+    "a-oq2a",
+    "a-mdiv",
+    "a-notes",
+    "a-notes-n",
+    "a-n1",
+    "a-n1-bar",
+    "a-n1-q",
+    "a-n1-c",
+    "a-mhint",
+    "a-foot",
+    "a-general",
+    "a-status",
+    "a-btn0",
+    "a-btn1",
+    "a-btn2",
+    "b-frame",
+    "b-top",
+    "b-brand",
+    "b-new",
+    "b-metrics",
+    "b-tally",
+    "b-host0",
+    "b-hp0",
+    "b-hv0",
+    "b-host1",
+    "b-hp1",
+    "b-hv1",
+    "b-host2",
+    "b-hp2",
+    "b-hv2",
+    "b-side",
+    "b-needs",
+    "b-needs-n",
+    "b-c1-box",
+    "b-c1-repo",
+    "b-c1-age",
+    "b-c1-gl",
+    "b-c1-gt",
+    "b-c1-kind",
+    "b-c1-title",
+    "b-c2-box",
+    "b-c2-edge",
+    "b-c2-repo",
+    "b-c2-age",
+    "b-c2-gl",
+    "b-c2-gt",
+    "b-c2-kind",
+    "b-c2-title",
+    "b-c3-box",
+    "b-c3-repo",
+    "b-c3-age",
+    "b-c3-gl",
+    "b-c3-gt",
+    "b-c3-kind",
+    "b-c3-title",
+    "b-leads",
+    "b-leads-n",
+    "b-repo0",
+    "b-r00g",
+    "b-r00n",
+    "b-r00l",
+    "b-repo1",
+    "b-r10g",
+    "b-r10n",
+    "b-r10l",
+    "b-r11g",
+    "b-r11n",
+    "b-r11l",
+    "b-repo2",
+    "b-r20g",
+    "b-r20n",
+    "b-r20l",
+    "b-legend",
+    "b-head",
+    "b-back",
+    "b-title",
+    "b-meta",
+    "b-close",
+    "b-doc",
+    "b-h1",
+    "b-p1",
+    "b-q1-box",
+    "b-q1-edge",
+    "b-q1-gl",
+    "b-q1-gt",
+    "b-q1-n",
+    "b-q1-q",
+    "b-q1-ctx",
+    "b-q1-o0",
+    "b-q1-rec0",
+    "b-q1-o1",
+    "b-q1-other",
+    "b-q2-box",
+    "b-q2-edge",
+    "b-q2-gl",
+    "b-q2-gt",
+    "b-q2-n",
+    "b-q2-q",
+    "b-q2-o0",
+    "b-q2-rec0",
+    "b-q2-o1",
+    "b-q2-o2",
+    "b-q2-other",
+    "b-q3-box",
+    "b-q3-edge",
+    "b-q3-gl",
+    "b-q3-gt",
+    "b-q3-n",
+    "b-q3-q",
+    "b-q3-text",
+    "b-margin",
+    "b-oq",
+    "b-oq-n",
+    "b-oq1",
+    "b-oq2",
+    "b-oq3",
+    "b-mhint",
+    "b-foot",
+    "b-general",
+    "b-status",
+    "b-btn0",
+    "b-btn1",
+    "d-frame",
+    "d-top",
+    "d-brand",
+    "d-new",
+    "d-metrics",
+    "d-tally",
+    "d-host0",
+    "d-hp0",
+    "d-hv0",
+    "d-host1",
+    "d-hp1",
+    "d-hv1",
+    "d-host2",
+    "d-hp2",
+    "d-hv2",
+    "d-side",
+    "d-needs",
+    "d-needs-n",
+    "d-c1-box",
+    "d-c1-edge",
+    "d-c1-repo",
+    "d-c1-age",
+    "d-c1-gl",
+    "d-c1-gt",
+    "d-c1-kind",
+    "d-c1-title",
+    "d-c2-box",
+    "d-c2-repo",
+    "d-c2-age",
+    "d-c2-gl",
+    "d-c2-gt",
+    "d-c2-kind",
+    "d-c2-title",
+    "d-c3-box",
+    "d-c3-repo",
+    "d-c3-age",
+    "d-c3-gl",
+    "d-c3-gt",
+    "d-c3-kind",
+    "d-c3-title",
+    "d-leads",
+    "d-leads-n",
+    "d-repo0",
+    "d-r00g",
+    "d-r00n",
+    "d-r00l",
+    "d-repo1",
+    "d-r10g",
+    "d-r10n",
+    "d-r10l",
+    "d-r11g",
+    "d-r11n",
+    "d-r11l",
+    "d-repo2",
+    "d-r20g",
+    "d-r20n",
+    "d-r20l",
+    "d-legend",
+    "d-head",
+    "d-back",
+    "d-title",
+    "d-meta",
+    "d-tabs",
+    "d-close",
+    "d-doc",
+    "d-cap",
+    "d-d0-m",
+    "d-d0",
+    "d-d1-m",
+    "d-d1",
+    "d-d2-bg",
+    "d-d2-m",
+    "d-d2",
+    "d-d3-bg",
+    "d-d3-m",
+    "d-d3",
+    "d-d4-bg",
+    "d-d4-m",
+    "d-d4",
+    "d-d5-bg",
+    "d-d5-m",
+    "d-d5",
+    "d-d6-bg",
+    "d-d6-m",
+    "d-d6",
+    "d-d7-bg",
+    "d-d7-m",
+    "d-d7",
+    "d-d8-m",
+    "d-d8",
+    "d-d9-m",
+    "d-d9",
+    "d-d10-m",
+    "d-d10",
+    "d-d11-m",
+    "d-d11",
+    "d-d12-m",
+    "d-d12",
+    "d-d13-m",
+    "d-d13",
+    "d-d14-m",
+    "d-d14",
+    "d-d15-m",
+    "d-d15",
+    "d-difflegend",
+    "d-margin",
+    "d-oq",
+    "d-oq-n",
+    "d-oq2",
+    "d-oq2a",
+    "d-mdiv",
+    "d-res",
+    "d-res1",
+    "d-mdiv2",
+    "d-notes",
+    "d-notes-n",
+    "d-n1",
+    "d-n1-c",
+    "d-n1-m",
+    "d-foot",
+    "d-general",
+    "d-status",
+    "d-btn0",
+    "d-btn1",
+    "d-btn2",
+    "p-frame",
+    "p-bar",
+    "p-back",
+    "p-title",
+    "p-meta",
+    "p-tabs",
+    "p-s2",
+    "p-s3",
+    "p-q-box",
+    "p-q-edge",
+    "p-q-n",
+    "p-q-q",
+    "p-q-o0",
+    "p-q-rec",
+    "p-q-o1",
+    "p-q-other",
+    "p-h2",
+    "p-r1",
+    "p-q2-box",
+    "p-q2-edge",
+    "p-q2-n",
+    "p-q2-q",
+    "p-dock",
+    "p-general",
+    "p-status",
+    "p-rc",
+    "p-ap",
+    "p-more",
+    "RqsMaN_4",
+    "u2lHqOG2"
+  ],
+  "variations": [
+    {
+      "id": "ask-a",
+      "title": "Desktop A · plan with open questions",
+      "description": "Revision 1 of a plan with two inline questions.",
+      "nodeIds": [
+        "a-frame",
+        "a-top",
+        "a-brand",
+        "a-new",
+        "a-metrics",
+        "a-tally",
+        "a-host0",
+        "a-hp0",
+        "a-hv0",
+        "a-host1",
+        "a-hp1",
+        "a-hv1",
+        "a-host2",
+        "a-hp2",
+        "a-hv2",
+        "a-side",
+        "a-needs",
+        "a-needs-n",
+        "a-c1-box",
+        "a-c1-edge",
+        "a-c1-repo",
+        "a-c1-age",
+        "a-c1-gl",
+        "a-c1-gt",
+        "a-c1-kind",
+        "a-c1-title",
+        "a-c2-box",
+        "a-c2-repo",
+        "a-c2-age",
+        "a-c2-gl",
+        "a-c2-gt",
+        "a-c2-kind",
+        "a-c2-title",
+        "a-c3-box",
+        "a-c3-repo",
+        "a-c3-age",
+        "a-c3-gl",
+        "a-c3-gt",
+        "a-c3-kind",
+        "a-c3-title",
+        "a-leads",
+        "a-leads-n",
+        "a-repo0",
+        "a-r00g",
+        "a-r00n",
+        "a-r00l",
+        "a-repo1",
+        "a-r10g",
+        "a-r10n",
+        "a-r10l",
+        "a-r11g",
+        "a-r11n",
+        "a-r11l",
+        "a-repo2",
+        "a-r20g",
+        "a-r20n",
+        "a-r20l",
+        "a-legend",
+        "a-head",
+        "a-back",
+        "a-title",
+        "a-meta",
+        "a-close",
+        "a-doc",
+        "a-h1",
+        "a-p1",
+        "a-h2a",
+        "a-s1",
+        "a-hl",
+        "a-s2",
+        "a-s3",
+        "a-q1-box",
+        "a-q1-edge",
+        "a-q1-gl",
+        "a-q1-gt",
+        "a-q1-n",
+        "a-q1-q",
+        "a-q1-ctx",
+        "a-q1-o0",
+        "a-q1-rec0",
+        "a-q1-o1",
+        "a-q1-other",
+        "a-h2b",
+        "a-r1",
+        "a-q2-box",
+        "a-q2-edge",
+        "a-q2-gl",
+        "a-q2-gt",
+        "a-q2-n",
+        "a-q2-q",
+        "a-q2-ctx",
+        "a-q2-o0",
+        "a-q2-o1",
+        "a-q2-o2",
+        "a-q2-other",
+        "a-margin",
+        "a-oq",
+        "a-oq-n",
+        "a-oq1",
+        "a-oq1a",
+        "a-oq2",
+        "a-oq2a",
+        "a-mdiv",
+        "a-notes",
+        "a-notes-n",
+        "a-n1",
+        "a-n1-bar",
+        "a-n1-q",
+        "a-n1-c",
+        "a-mhint",
+        "a-foot",
+        "a-general",
+        "a-status",
+        "a-btn0",
+        "a-btn1",
+        "a-btn2"
+      ]
+    },
+    {
+      "id": "ask-b",
+      "title": "Desktop B · questions only",
+      "description": "The same page with no plan text.",
+      "nodeIds": [
+        "b-frame",
+        "b-top",
+        "b-brand",
+        "b-new",
+        "b-metrics",
+        "b-tally",
+        "b-host0",
+        "b-hp0",
+        "b-hv0",
+        "b-host1",
+        "b-hp1",
+        "b-hv1",
+        "b-host2",
+        "b-hp2",
+        "b-hv2",
+        "b-side",
+        "b-needs",
+        "b-needs-n",
+        "b-c1-box",
+        "b-c1-repo",
+        "b-c1-age",
+        "b-c1-gl",
+        "b-c1-gt",
+        "b-c1-kind",
+        "b-c1-title",
+        "b-c2-box",
+        "b-c2-edge",
+        "b-c2-repo",
+        "b-c2-age",
+        "b-c2-gl",
+        "b-c2-gt",
+        "b-c2-kind",
+        "b-c2-title",
+        "b-c3-box",
+        "b-c3-repo",
+        "b-c3-age",
+        "b-c3-gl",
+        "b-c3-gt",
+        "b-c3-kind",
+        "b-c3-title",
+        "b-leads",
+        "b-leads-n",
+        "b-repo0",
+        "b-r00g",
+        "b-r00n",
+        "b-r00l",
+        "b-repo1",
+        "b-r10g",
+        "b-r10n",
+        "b-r10l",
+        "b-r11g",
+        "b-r11n",
+        "b-r11l",
+        "b-repo2",
+        "b-r20g",
+        "b-r20n",
+        "b-r20l",
+        "b-legend",
+        "b-head",
+        "b-back",
+        "b-title",
+        "b-meta",
+        "b-close",
+        "b-doc",
+        "b-h1",
+        "b-p1",
+        "b-q1-box",
+        "b-q1-edge",
+        "b-q1-gl",
+        "b-q1-gt",
+        "b-q1-n",
+        "b-q1-q",
+        "b-q1-ctx",
+        "b-q1-o0",
+        "b-q1-rec0",
+        "b-q1-o1",
+        "b-q1-other",
+        "b-q2-box",
+        "b-q2-edge",
+        "b-q2-gl",
+        "b-q2-gt",
+        "b-q2-n",
+        "b-q2-q",
+        "b-q2-o0",
+        "b-q2-rec0",
+        "b-q2-o1",
+        "b-q2-o2",
+        "b-q2-other",
+        "b-q3-box",
+        "b-q3-edge",
+        "b-q3-gl",
+        "b-q3-gt",
+        "b-q3-n",
+        "b-q3-q",
+        "b-q3-text",
+        "b-margin",
+        "b-oq",
+        "b-oq-n",
+        "b-oq1",
+        "b-oq2",
+        "b-oq3",
+        "b-mhint",
+        "b-foot",
+        "b-general",
+        "b-status",
+        "b-btn0",
+        "b-btn1"
+      ]
+    },
+    {
+      "id": "ask-d",
+      "title": "Desktop C · revision 2 Changes",
+      "description": "An answered question became plan text.",
+      "nodeIds": [
+        "d-frame",
+        "d-top",
+        "d-brand",
+        "d-new",
+        "d-metrics",
+        "d-tally",
+        "d-host0",
+        "d-hp0",
+        "d-hv0",
+        "d-host1",
+        "d-hp1",
+        "d-hv1",
+        "d-host2",
+        "d-hp2",
+        "d-hv2",
+        "d-side",
+        "d-needs",
+        "d-needs-n",
+        "d-c1-box",
+        "d-c1-edge",
+        "d-c1-repo",
+        "d-c1-age",
+        "d-c1-gl",
+        "d-c1-gt",
+        "d-c1-kind",
+        "d-c1-title",
+        "d-c2-box",
+        "d-c2-repo",
+        "d-c2-age",
+        "d-c2-gl",
+        "d-c2-gt",
+        "d-c2-kind",
+        "d-c2-title",
+        "d-c3-box",
+        "d-c3-repo",
+        "d-c3-age",
+        "d-c3-gl",
+        "d-c3-gt",
+        "d-c3-kind",
+        "d-c3-title",
+        "d-leads",
+        "d-leads-n",
+        "d-repo0",
+        "d-r00g",
+        "d-r00n",
+        "d-r00l",
+        "d-repo1",
+        "d-r10g",
+        "d-r10n",
+        "d-r10l",
+        "d-r11g",
+        "d-r11n",
+        "d-r11l",
+        "d-repo2",
+        "d-r20g",
+        "d-r20n",
+        "d-r20l",
+        "d-legend",
+        "d-head",
+        "d-back",
+        "d-title",
+        "d-meta",
+        "d-tabs",
+        "d-close",
+        "d-doc",
+        "d-cap",
+        "d-d0-m",
+        "d-d0",
+        "d-d1-m",
+        "d-d1",
+        "d-d2-bg",
+        "d-d2-m",
+        "d-d2",
+        "d-d3-bg",
+        "d-d3-m",
+        "d-d3",
+        "d-d4-bg",
+        "d-d4-m",
+        "d-d4",
+        "d-d5-bg",
+        "d-d5-m",
+        "d-d5",
+        "d-d6-bg",
+        "d-d6-m",
+        "d-d6",
+        "d-d7-bg",
+        "d-d7-m",
+        "d-d7",
+        "d-d8-m",
+        "d-d8",
+        "d-d9-m",
+        "d-d9",
+        "d-d10-m",
+        "d-d10",
+        "d-d11-m",
+        "d-d11",
+        "d-d12-m",
+        "d-d12",
+        "d-d13-m",
+        "d-d13",
+        "d-d14-m",
+        "d-d14",
+        "d-d15-m",
+        "d-d15",
+        "d-difflegend",
+        "d-margin",
+        "d-oq",
+        "d-oq-n",
+        "d-oq2",
+        "d-oq2a",
+        "d-mdiv",
+        "d-res",
+        "d-res1",
+        "d-mdiv2",
+        "d-notes",
+        "d-notes-n",
+        "d-n1",
+        "d-n1-c",
+        "d-n1-m",
+        "d-foot",
+        "d-general",
+        "d-status",
+        "d-btn0",
+        "d-btn1",
+        "d-btn2"
+      ]
+    },
+    {
+      "id": "ask-p",
+      "title": "Phone D · plan with open questions",
+      "description": "One column with a docked decision bar.",
+      "nodeIds": [
+        "p-frame",
+        "p-bar",
+        "p-back",
+        "p-title",
+        "p-meta",
+        "p-tabs",
+        "p-s2",
+        "p-s3",
+        "p-q-box",
+        "p-q-edge",
+        "p-q-n",
+        "p-q-q",
+        "p-q-o0",
+        "p-q-rec",
+        "p-q-o1",
+        "p-q-other",
+        "p-h2",
+        "p-r1",
+        "p-q2-box",
+        "p-q2-edge",
+        "p-q2-n",
+        "p-q2-q",
+        "p-dock",
+        "p-general",
+        "p-status",
+        "p-rc",
+        "p-ap",
+        "p-more"
+      ]
+    }
+  ],
+  "comments": [],
+  "app": "squig",
+  "version": 1
+}

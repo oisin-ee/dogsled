@@ -82,7 +82,7 @@ fn clear(model: &mut Model) -> Command<Effect, Event> {
     let command = live::reset(model);
     home::clear(&mut model.home);
     inbox::clear(&mut model.inbox);
-    super::review::clear(&mut model.review);
+    super::ask::clear(&mut model.ask);
     model.drafts.clear();
     model.thread.clear();
     super::team::clear(model);

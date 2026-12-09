@@ -256,10 +256,7 @@ pub(super) fn now(model: &Model, target: &AgentKey) -> Now {
             .any(|i| {
                 i.host == target.host
                     && i.pane == target.pane
-                    && matches!(
-                        i.kind,
-                        InboxKind::Question | InboxKind::Review | InboxKind::Prompt
-                    )
+                    && matches!(i.kind, InboxKind::Ask | InboxKind::Prompt)
             });
     let (phase, detail) = if !super::connected(model, target) {
         (Some("Disconnected".into()), "Agent state unavailable")

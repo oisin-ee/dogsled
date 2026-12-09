@@ -2,7 +2,7 @@
 use super::{AgentKey, AppEvent, Cmd, Event, Model, Panel, Reply, detail, render, thread};
 use crate::{
     api_request,
-    app::{inventory, review, session},
+    app::{ask::AskKey, inventory, session},
     region::RequestError,
     request_failure::RequestFailure,
 };
@@ -366,9 +366,15 @@ pub struct Decisions {
     #[serde(with = "shared")]
     pub rows: Arc<Vec<DecisionRow>>,
 }
+/// A recorded decision by its host and ID.
+#[derive(Facet, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct DecisionKey {
+    pub host: String,
+    pub id: String,
+}
 #[derive(Facet, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DecisionRow {
-    pub key: review::Key,
+    pub key: DecisionKey,
     pub title: String,
     pub created_ms: u64,
     pub author: String,
@@ -377,7 +383,8 @@ pub struct DecisionRow {
     pub decision: Option<String>,
     pub why: Option<String>,
     pub alternatives: Option<String>,
-    pub plan: Option<review::Key>,
+    /// The ask that holds the plan of an autonomous approval.
+    pub plan: Option<AskKey>,
 }
 #[derive(Clone, PartialEq, Eq)]
 pub struct Read {
@@ -482,7 +489,7 @@ pub(super) fn read(model: &mut Model, stamp: &Read, result: Reply<DecisionList>)
                 list.decisions
                     .into_iter()
                     .map(|r| {
-                        let key = review::Key {
+                        let key = DecisionKey {
                             host: r.host.clone(),
                             id: r.id,
                         };
@@ -517,7 +524,7 @@ pub(super) fn read(model: &mut Model, stamp: &Read, result: Reply<DecisionList>)
                             plan: r
                                 .review
                                 .filter(|id| r.source == DecisionSource::Plan && nonblank(id))
-                                .map(|id| review::Key { host: r.host, id }),
+                                .map(|id| AskKey { host: r.host, id }),
                         }
                     })
                     .collect(),

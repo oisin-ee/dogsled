@@ -326,7 +326,7 @@ fn transcript(agent: &Agent, old: Option<&Agent>) -> Session {
 
 fn reply_line(reply: &str) -> Option<String> {
     const LIMIT: usize = 160;
-    let mut line = dogsled_contract::reviews::markdown_line(reply);
+    let mut line = dogsled_contract::documents::markdown_line(reply);
     let mut chars = line.char_indices();
     if let Some((last, _)) = chars.nth(LIMIT - 1)
         && chars.next().is_some()

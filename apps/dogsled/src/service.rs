@@ -669,7 +669,6 @@ impl Observation {
             match crate::autonomy::apply_changes(
                 node.ledger,
                 node.shell,
-                self.server.questions(),
                 self.autonomy.as_ref(),
                 &view.panes,
                 now_ms(),

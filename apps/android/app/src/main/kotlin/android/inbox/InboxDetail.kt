@@ -1,6 +1,5 @@
 package ee.dogsled.android.inbox
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -17,16 +16,15 @@ import app.Freshness
 import app.InboxDemand
 import app.InboxEvent
 import app.RequestError
-import app.ReviewEvent
 import app.ViewModel
 import ee.dogsled.android.LiveFailure
 import ee.dogsled.android.R
+import ee.dogsled.android.ask.AskScreen
 import ee.dogsled.android.designsystem.components.EmptyContent
 import ee.dogsled.android.designsystem.components.LoadingContent
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.screenGutter
 import ee.dogsled.android.failures
-import ee.dogsled.android.review.PlanReviewScreen
 
 @Composable
 internal fun InboxDetail(
@@ -37,8 +35,7 @@ internal fun InboxDetail(
     val agent =
         when (demand) {
             is InboxDemand.Lead -> demand.value
-            is InboxDemand.Question -> AgentKey(demand.host, requireNotNull(demand.pane))
-            is InboxDemand.Review -> AgentKey(demand.host, requireNotNull(demand.pane))
+            is InboxDemand.Ask -> AgentKey(demand.host, requireNotNull(demand.pane))
             else -> return // Only Needs you item routes reach this screen.
         }
     val selected by rememberUpdatedState(view.selection)
@@ -48,29 +45,26 @@ internal fun InboxDetail(
         onStopOrDispose { dispatch(Event.Inbox(InboxEvent.Observe(InboxDemand.None))) }
     }
     val inbox = view.inbox
-    val question = inbox?.question?.takeIf { it.host == agent.host && it.pane == agent.pane }
     val prompt = inbox?.prompt?.takeIf { it.target == agent }
-    val review = view.review?.takeIf { !it.recorded && it.control.key.host == agent.host && it.pane == agent.pane }
-    val listError = view.reviewListError?.takeIf { it.host == agent.host && demand !is InboxDemand.Question }
+    val ask = view.ask?.takeIf { it.control.key.host == agent.host && it.pane == agent.pane }
     key(demand) {
-        if (listError != null) {
-            Column(Modifier.padding(BrandTheme.screenGutter)) {
-                LiveFailure(listError.error, prompt != null || review?.revision != null, dispatch)
-                TextButton(onClick = { dispatch(Event.Review(ReviewEvent.RetryList(listError.host, listError.request))) }) {
-                    Text(stringResource(R.string.retry))
-                }
-            }
-        }
         when {
-            inbox == null || view.selection != agent -> LoadingContent(stringResource(R.string.loading))
-            demand is InboxDemand.Question && question != null && (question.id == demand.id || question.form?.question?.id == demand.id) ->
-                QuestionScreen(question, inbox.generation, inbox.attachments, dispatch)
-            // A lead demand opens the pane's pending work in the core's order: its review, its question, then its prompt.
-            demand is InboxDemand.Lead && review != null -> PlanReviewScreen(review, dispatch)
-            demand is InboxDemand.Lead && question != null -> QuestionScreen(question, inbox.generation, inbox.attachments, dispatch)
-            demand is InboxDemand.Lead && prompt != null -> PromptScreen(prompt, inbox.generation, dispatch)
-            demand is InboxDemand.Review && review != null && review.control.key.id == demand.id -> PlanReviewScreen(review, dispatch)
-            listError != null -> Unit
+            inbox == null || view.selection != agent -> {
+                LoadingContent(stringResource(R.string.loading))
+            }
+
+            demand is InboxDemand.Ask && ask != null && ask.control.key.id == demand.id -> {
+                AskScreen(ask, dispatch)
+            }
+
+            demand is InboxDemand.Lead && ask != null -> {
+                AskScreen(ask, dispatch)
+            }
+
+            demand is InboxDemand.Lead && prompt != null -> {
+                PromptScreen(prompt, inbox.generation, dispatch)
+            }
+
             else -> {
                 val live = view.live
                 val failures = live.failures(live.portal, live.board, live.agents, live.inbox)

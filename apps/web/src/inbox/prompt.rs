@@ -12,11 +12,11 @@ use dogsled_core::{
     region::{Refresh, Submission},
 };
 
-use super::form::failure_text;
 use crate::components::{
     button::{Button, ButtonVariant},
     input::Input,
 };
+use crate::home::failure_text;
 use crate::home::{Alert, Status, use_screen};
 use crate::sled::Sledding;
 

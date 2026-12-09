@@ -329,7 +329,7 @@ fn metrics_wait_ends_at_first_input_even_when_a_pass_contains_two() -> Result<()
     let path = file(&ledger, "wait.jsonl", PI)?;
     index::file(&mut connection, &path, "pi", NOW, &shell)?;
     connection.execute("UPDATE transcripts SET item='item',pane='pane'", [])?;
-    harvest::Source::read(&ledger)?.write(&mut connection, &shell)?;
+    harvest::Source::read(&ledger)?.write(&mut connection)?;
     let open = report::local(&mut connection, &Options::default(), NOW)?;
     assert_eq!(
         open.owner_waits
@@ -349,7 +349,7 @@ fn metrics_wait_ends_at_first_input_even_when_a_pass_contains_two() -> Result<()
     let mut cleared = item;
     cleared.signal = None;
     crate::store::write(&ledger, |tx| crate::tables::sync_items(tx, &[cleared]))?;
-    harvest::Source::read(&ledger)?.write(&mut connection, &shell)?;
+    harvest::Source::read(&ledger)?.write(&mut connection)?;
     let ended: i64 = connection.query_row(
         "SELECT ended_ms FROM owner_waits WHERE id='item:signal'",
         [],
@@ -397,7 +397,7 @@ fn metrics_run_group_is_independent_of_tool_group() -> Result<()> {
     ];
     crate::store::write(&ledger, |tx| crate::tables::sync_items(tx, &items))?;
     let mut connection = store::open(&ledger)?;
-    harvest::Source::read(&ledger)?.write(&mut connection, &crate::shell::System::default())?;
+    harvest::Source::read(&ledger)?.write(&mut connection)?;
     for (run_group, expected) in [
         (RunGroup::Profile, vec!["writer"]),
         (RunGroup::Model, vec!["first-model", "second-model"]),

@@ -709,6 +709,7 @@ fn put_stopped_prompt(
         from: crate::inbox::Sender::dogsled(),
         kind: "message".into(),
         text: STOPPED_PROMPT.into(),
+        ask: None,
         created_ms: now,
         state: crate::inbox::State::Pending,
         lease: crate::backoff::Backoff::default(),

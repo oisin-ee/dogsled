@@ -251,7 +251,7 @@ Momo and Kaya appear in the artwork and the Sled Run loaders. The screens use `m
 
 | Destination | Content |
 | --- | --- |
-| Inbox | The list of asks, with Needs you, Unread, and All filters. A plan review, question, or terminal prompt opens as a full page. Its single decision bar holds the actions for that ask. Dismiss sends no reply. |
+| Inbox | The list of asks, with Needs you, Unread, and All filters. An ask (a plan, its open questions, or both) or a terminal prompt opens as a full page. Its single decision bar holds the actions for that ask. Dismiss sends no reply. |
 | Leads | The lead list and thread. The thread contains the conversation, composer, ask card, and Now card. Todos, Team, PRs, Files, and Decisions have their own panels or tabs. |
 | New lead | A desktop dialog or a phone sheet that starts a lead in the background. On phones, New lead is an action beside the Inbox, Leads, and Fleet tabs. |
 | Fleet | Capacity, the fleet Autonomous switch, and [leftover branches](plans/leftover-branches.md). A paired device also has This device and Forget. There is no list of all paired devices. |

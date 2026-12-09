@@ -3,9 +3,8 @@
 use super::super::{Availability, PeerSource};
 use crate::hosts::{HostReport, LOCAL};
 use dogsled_contract::agents::AgentView;
+use dogsled_contract::asks::AskSummary;
 use dogsled_contract::inbox::{HostGap, InboxItem, InboxKind, InboxView};
-use dogsled_contract::questions::Pending;
-use dogsled_contract::reviews::{Review, plan_title};
 use dogsled_contract::{BoardView, RowView};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
@@ -26,6 +25,10 @@ pub(crate) struct Summary {
     kind: InboxKind,
     id: String,
     revision: u64,
+    #[serde(default)]
+    questions: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    plan: bool,
     pane: String,
     title: String,
     agent_title: Option<String>,
@@ -41,6 +44,8 @@ fn extend(view: &mut InboxView, items: &[Summary], host: &str, now: u64) {
         kind: item.kind,
         id: item.id.clone(),
         revision: item.revision,
+        questions: item.questions,
+        plan: item.plan,
         pane: item.pane.clone(),
         title: item.title.clone(),
         agent_title: item.agent_title.clone(),
@@ -140,6 +145,8 @@ pub(super) fn add_blocked(
             kind: InboxKind::Blocked,
             id: agent.pane.clone(),
             revision: 0,
+            questions: 0,
+            plan: false,
             pane: agent.pane.clone(),
             title: agent.said.clone().unwrap_or_else(|| "Blocked".into()),
             agent_title: agent.name.clone().or_else(|| agent.title.clone()),
@@ -164,15 +171,13 @@ pub(super) fn hide_dismissed(
 #[cfg(test)]
 pub(crate) fn view(
     board: &BoardView,
-    reviews: &[Review],
-    questions: &[Pending],
+    asks: &[AskSummary],
     agents: &[AgentView],
     now: u64,
 ) -> InboxView {
     let inbox = summaries(
         board,
-        reviews,
-        questions,
+        asks,
         agents,
         |row| Some(now.saturating_sub(row.age_ms)),
         |_| None,
@@ -182,8 +187,7 @@ pub(crate) fn view(
 
 pub(super) fn summaries(
     board: &BoardView,
-    reviews: &[Review],
-    questions: &[Pending],
+    asks: &[AskSummary],
     agents: &[AgentView],
     timestamp: impl Fn(&RowView) -> Option<u64>,
     unseen_message: impl Fn(&RowView) -> Option<String>,
@@ -217,39 +221,10 @@ pub(super) fn summaries(
             .any(|agent| agent.host == LOCAL && agent.pane == pane)
     };
     let mut items = Vec::new();
-    for review in reviews.iter().filter(|review| {
-        review.decision.is_none() && review.dismissed_ms.is_none() && present(&review.pane)
-    }) {
-        let (agent_title, repository) = metadata(&review.pane);
-        items.push(Summary {
-            kind: InboxKind::Review,
-            id: review.id.clone(),
-            revision: review.revisions.len() as u64,
-            pane: review.pane.clone(),
-            title: review_title(review),
-            agent_title,
-            repository,
-            created_ms: review
-                .revisions
-                .last()
-                .map(|revision| revision.submitted_ms),
-            occurrence: None,
-        });
-    }
-    for question in questions.iter().filter(|question| present(&question.pane)) {
-        let (agent_title, repository) = metadata(&question.pane);
-        items.push(Summary {
-            kind: InboxKind::Question,
-            id: question.id.clone(),
-            revision: 0,
-            pane: question.pane.clone(),
-            title: question_title(question),
-            agent_title,
-            repository,
-            created_ms: Some(question.created_ms),
-            occurrence: None,
-        });
-    }
+    items.extend(asks.iter().filter(|ask| present(&ask.pane)).map(|ask| {
+        let (agent_title, repository) = metadata(&ask.pane);
+        ask_summary(ask, agent_title, repository)
+    }));
     for agent in agents.iter().filter(|agent| agent.host == LOCAL) {
         let Some(prompt) = &agent.blocked else {
             continue;
@@ -259,6 +234,8 @@ pub(super) fn summaries(
             kind: InboxKind::Prompt,
             id: agent.pane.clone(),
             revision: 0,
+            questions: 0,
+            plan: false,
             pane: agent.pane.clone(),
             title: prompt.question.clone(),
             agent_title,
@@ -272,6 +249,8 @@ pub(super) fn summaries(
             kind: InboxKind::UnseenWorker,
             id: row.id.clone(),
             revision: 0,
+            questions: 0,
+            plan: false,
             pane: row.pane.clone().unwrap_or_default(),
             title: row.title.clone().unwrap_or_else(|| row.name.clone()),
             agent_title: Some(row.name.clone()),
@@ -283,35 +262,24 @@ pub(super) fn summaries(
     OwnerInbox::Ready(items)
 }
 
-fn question_title(pending: &Pending) -> String {
-    pending
-        .questions
-        .title
-        .clone()
-        .or_else(|| {
-            pending
-                .questions
-                .questions
-                .first()
-                .map(|question| question.question.clone())
-        })
-        .unwrap_or_else(|| "Question".into())
-}
-
-fn review_title(review: &Review) -> String {
-    let latest = review.revisions.last();
-    let title = latest
-        .and_then(|revision| plan_title(&revision.content))
-        .unwrap_or_else(|| {
-            review
-                .path
-                .rsplit('/')
-                .next()
-                .unwrap_or(&review.path)
-                .to_owned()
-        });
-    let revision = latest.map_or(0, |revision| revision.n);
-    format!("{title}, revision {revision}")
+fn ask_summary(
+    ask: &AskSummary,
+    agent_title: Option<String>,
+    repository: Option<String>,
+) -> Summary {
+    Summary {
+        kind: InboxKind::Ask,
+        id: ask.id.clone(),
+        revision: u64::from(ask.revision),
+        questions: ask.open as u64,
+        plan: ask.path.is_some(),
+        pane: ask.pane.clone(),
+        title: ask.title.clone(),
+        agent_title,
+        repository,
+        created_ms: Some(ask.updated_ms),
+        occurrence: None,
+    }
 }
 
 #[cfg(test)]
@@ -375,7 +343,7 @@ mod tests {
             }]}]
         }))?;
         let project = |blocked: &str, message: &str| {
-            let inbox = summaries(&board, &[], &[], &[], |_| Some(1), |_| Some(message.into()));
+            let inbox = summaries(&board, &[], &[], |_| Some(1), |_| Some(message.into()));
             let mut view = merge(&inbox, &[], &BTreeMap::new(), &BTreeMap::new(), 20).unwrap();
             add_blocked(
                 &mut view,

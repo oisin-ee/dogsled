@@ -3,15 +3,14 @@
 use crux_core::Command;
 use dogsled_contract::{
     NoError,
-    agents::{BlockedPrompt, DetailSession, Screen},
-    endpoints::{AgentPath, GetAgentScreen, HostPath, ListHostQuestions},
+    agents::{BlockedPrompt, Screen},
+    endpoints::{AgentPath, GetAgentScreen},
     inbox::InboxKind,
-    questions::{Pending, PendingList},
 };
 
 use super::{
-    AgentKey, Effect, Entrance, Event, Fence, Model, QuestionKey, prompt, render,
-    resolve::{self, Resolved, Wanted},
+    AgentKey, Effect, Entrance, Event, Fence, Model, prompt, render,
+    resolve::{self, Resolved},
     writes::refusal,
 };
 use crate::{
@@ -22,55 +21,24 @@ use crate::{
     request_failure::RequestFailure,
 };
 
-/// The key of a list read: a new key reads again.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct ListKey {
-    pub(super) host: String,
-    pub(super) pane: Option<String>,
-    question: Option<String>,
-    pub(super) window: u64,
-    /// The detail session of the pane, as the selection holds it. Unknown is `None`; it is
-    /// part of the key, so a confirmation of one session is not another's.
-    pub(super) session: Option<DetailSession>,
-    /// The sorted `(item ID, revision)` set of the wanted questions.
-    pub(super) items: Vec<(String, u64)>,
-    pub(super) retry: u64,
-    pub(super) settled: u64,
-}
-
-/// The last question list of one host.
-pub(super) struct List {
-    pub(super) key: ListKey,
-    /// The read in flight: its request and its credential.
-    pub(super) request: Option<(u64, u64)>,
-    /// The last list that a read returned, current or retained.
-    pub(super) pending: Option<Vec<Pending>>,
-    /// The list is the reply of the current key.
-    pub(super) confirmed: bool,
-    pub(super) error: Option<RequestError>,
-}
-
 /// What a write intent's generation stands for: the detail, its current detail session, the
 /// shown prompt, and whether it may write.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Marker {
     detail: Resolved,
     session: Option<String>,
-    question: Option<QuestionKey>,
-    form: bool,
     prompt: bool,
     blocked: Option<BlockedPrompt>,
     /// A retry belongs to exactly one failed attempt. Issuing its replacement retires it.
     failed_read: bool,
 }
 
-/// Prepare the shared read window and the question list before pending selection.
+/// Prepare the shared read window before pending selection.
 pub(crate) fn sync_reads(model: &mut Model) -> Command<Effect, AppEvent> {
-    if model.session.entrance != Entrance::Portal {
-        return Command::done();
+    if model.session.entrance == Entrance::Portal {
+        sync_window(model);
     }
-    sync_window(model);
-    sync_list(model)
+    Command::done()
 }
 
 /// After each event: issue the reads whose key changed, and move the generation when the
@@ -87,28 +55,11 @@ pub(crate) fn sync(model: &mut Model) -> Command<Effect, AppEvent> {
     let resolved = resolve::resolve(model);
     let screen = sync_screen(model, &resolved);
     prune(model);
-    let screen = screen.and(super::media::sync(model));
-    let pending = match &resolved {
-        Resolved::Question(wanted) => resolve::find(model, wanted),
-        _ => None,
-    };
-    let shown = match &resolved {
-        Resolved::Prompt(target) => Some(target.clone()),
-        _ => pending.map(|pending| AgentKey {
-            host: pending.host.clone(),
-            pane: pending.pane.clone(),
-        }),
-    };
     let marker = Marker {
-        session: shown
-            .as_ref()
-            .and_then(|target| resolve::detail_session(model, target))
-            .map(str::to_owned),
-        question: pending.map(|pending| QuestionKey {
-            host: pending.host.clone(),
-            id: pending.id.clone(),
-        }),
-        form: pending.is_some_and(|pending| resolve::form_writable(model, pending)),
+        session: match &resolved {
+            Resolved::Prompt(target) => resolve::detail_session(model, target).map(str::to_owned),
+            _ => None,
+        },
         prompt: matches!(&resolved, Resolved::Prompt(target)
             if model.inbox.screen_writable() && resolve::prompt_writable(model, target)),
         failed_read: failed_read(model, &resolved),
@@ -127,208 +78,19 @@ pub(crate) fn sync(model: &mut Model) -> Command<Effect, AppEvent> {
     screen.and(render())
 }
 
-fn list_key(model: &Model, wanted: &Wanted) -> ListKey {
-    let mut items: Vec<(String, u64)> = resolve::items(model)
-        .iter()
-        .filter(|item| {
-            item.kind == InboxKind::Question
-                && item.host == wanted.host
-                && match (&wanted.pane, &wanted.id) {
-                    (Some(pane), _) => item.pane == *pane,
-                    (None, Some(id)) => item.id == *id,
-                    (None, None) => false,
-                }
-        })
-        .map(|item| (item.id.clone(), item.revision))
-        .collect();
-    items.sort();
-    let session = wanted.pane.as_ref().and_then(|pane| {
-        let target = AgentKey {
-            host: wanted.host.clone(),
-            pane: pane.clone(),
-        };
-        resolve::selected_detail(model, &target).cloned()
-    });
-    let inbox = &model.inbox;
-    ListKey {
-        host: wanted.host.clone(),
-        pane: wanted.pane.clone(),
-        question: wanted.id.clone(),
-        window: inbox.window,
-        session,
-        items,
-        retry: inbox.retries,
-        settled: inbox.settled,
-    }
-}
-
 /// The demanded host's read window: it opens again, in a new window, when the host becomes
 /// readable after it was not. Every read of the old window is retired.
 fn sync_window(model: &mut Model) {
-    let readable = model.inbox.demand.target().is_some_and(|(host, _)| {
-        if matches!(model.inbox.demand, super::Demand::RecordedReview { .. }) {
-            super::super::review::recorded_readable(model, host)
-        } else {
-            resolve::readable(model, host)
-        }
-    });
+    let readable = model
+        .inbox
+        .demand
+        .target()
+        .is_some_and(|(host, _)| resolve::readable(model, host));
     let inbox = &mut model.inbox;
     if readable && !inbox.readable {
         inbox.window = inbox.window.wrapping_add(1);
     }
     inbox.readable = readable;
-}
-
-/// Read the demanded host's list when its key changes. A delayed host reads nothing: its list is unconfirmed,
-/// and it is read again in a new window once the host is readable. A detail session that
-/// arrives, changes or leaves is another key: it reads again.
-fn sync_list(model: &mut Model) -> Command<Effect, AppEvent> {
-    let Some(wanted) = resolve::reading(model) else {
-        model.inbox.list = None;
-        return Command::done();
-    };
-    let readable = resolve::readable(model, &wanted.host);
-    let key = list_key(model, &wanted);
-    let credential = model.session.identity();
-    let inbox = &mut model.inbox;
-    if inbox
-        .list
-        .as_ref()
-        .is_some_and(|list| list.key.host != key.host)
-    {
-        inbox.list = None;
-    }
-    if !readable {
-        if let Some(list) = &mut inbox.list {
-            list.request = None;
-            list.confirmed = false;
-            list.error = None;
-        }
-        return Command::done();
-    }
-    let current = inbox.list.as_ref().is_some_and(|list| {
-        list.key == key
-            && list
-                .request
-                .is_none_or(|(_, sent_with)| sent_with == credential)
-    });
-    if current {
-        return Command::done();
-    }
-    let request = inbox.next_request();
-    let fence = Fence {
-        request,
-        identity: inbox.identity,
-        credential,
-    };
-    let window = key.window;
-    let path = HostPath {
-        host: key.host.clone(),
-    };
-    let pending = inbox.list.take().and_then(|list| list.pending);
-    inbox.list = Some(List {
-        key,
-        request: Some((request, credential)),
-        pending,
-        confirmed: false,
-        error: None,
-    });
-    api_request::portal_write::<ListHostQuestions, _, _>(
-        model.session.api_url(),
-        model.session.token(),
-        &path,
-        &(),
-        move |result| {
-            AppEvent::Inbox(Event::ListRead {
-                fence,
-                window,
-                result: Box::new(result),
-            })
-        },
-    )
-}
-
-/// The reply of the list read in flight, for its identity and window. A gap of the host read
-/// is a failure, not an empty list. Each question's host is the host read.
-pub(super) fn list_read(
-    model: &mut Model,
-    fence: Fence,
-    window: u64,
-    result: Result<PendingList, RequestFailure<NoError>>,
-) -> Command<Effect, AppEvent> {
-    let current = model.session.identity();
-    let inbox = &mut model.inbox;
-    let identity = inbox.identity;
-    let Some(list) = inbox.list.as_mut().filter(|list| {
-        fence.identity == identity
-            && fence.credential == current
-            && list.request == Some((fence.request, current))
-            && list.key.window == window
-    }) else {
-        return Command::done();
-    };
-    list.request = None;
-    let host = list.key.host.clone();
-    match result {
-        Ok(reply) if reply.gaps.iter().any(|gap| gap.host == host) => {
-            list.confirmed = false;
-            list.error = Some(read_failed(&host));
-        }
-        Ok(reply) => {
-            let mut pending = reply.pending;
-            for question in &mut pending {
-                question.host.clone_from(&host);
-            }
-            list.pending = Some(pending);
-            list.confirmed = true;
-            list.error = None;
-            forget_closed(model, &host);
-        }
-        Err(failure) => {
-            if let Some(refused) = refusal(&failure) {
-                return session::refused(model, refused);
-            }
-            list.confirmed = false;
-            list.error = Some(read_error(failure, "Could not load the question list"));
-        }
-    }
-    render()
-}
-
-/// After a confirmed list of `host`: forget the drafts of forms that it no longer holds, and
-/// the settled questions that neither it nor the inbox still names.
-fn forget_closed(model: &mut Model, host: &str) {
-    let items = resolve::published(&model.live);
-    let inbox = &mut model.inbox;
-    let listed = inbox
-        .list
-        .as_ref()
-        .and_then(|list| list.pending.as_ref())
-        .map_or(&[][..], Vec::as_slice);
-    inbox.drafts.retain(|form, _| {
-        form.host != host
-            || listed
-                .iter()
-                .any(|pending| pending.id == form.id && pending.session == form.session)
-    });
-    inbox.resolved.retain(|key| {
-        key.host != host
-            || listed.iter().any(|pending| pending.id == key.id)
-            || items
-                .iter()
-                .any(|item| item.host == key.host && item.id == key.id)
-    });
-}
-
-fn read_failed(host: &str) -> RequestError {
-    RequestError::Unavailable {
-        view: messages::error(
-            "Could not load the question",
-            &format!("The questions on {host} could not be read. Try again."),
-            None,
-        ),
-        message: String::new(),
-    }
 }
 
 fn read_error(failure: RequestFailure<NoError>, title: &str) -> RequestError {
@@ -349,13 +111,8 @@ fn read_error(failure: RequestFailure<NoError>, title: &str) -> RequestError {
 fn failed_read(model: &Model, resolved: &Resolved) -> bool {
     let inbox = &model.inbox;
     inbox.readable
-        && match resolved {
-            Resolved::Question(_) => inbox.list.as_ref().is_some_and(|list| {
-                list.key.window == inbox.window && list.error.is_some() && list.request.is_none()
-            }),
-            Resolved::Prompt(_) => matches!(inbox.screen_refresh, Refresh::Failed(_)),
-            _ => false,
-        }
+        && matches!(resolved, Resolved::Prompt(_))
+        && matches!(inbox.screen_refresh, Refresh::Failed(_))
 }
 
 /// The detail generation includes entry to and exit from each failed read. An old
@@ -366,11 +123,7 @@ pub(super) fn retry(model: &mut Model, generation: u64) -> Command<Effect, AppEv
         return Command::done();
     }
     let inbox = &mut model.inbox;
-    match resolved {
-        Resolved::Question(_) => inbox.retries = inbox.retries.wrapping_add(1),
-        Resolved::Prompt(_) => inbox.prompt.trigger = inbox.prompt.trigger.wrapping_add(1),
-        _ => return Command::done(),
-    }
+    inbox.prompt.trigger = inbox.prompt.trigger.wrapping_add(1);
     render()
 }
 

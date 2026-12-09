@@ -19,7 +19,7 @@ const BASE_REVISION: i64 = 10;
 
 /// Additive revisions leave `user_version` alone. Before version 19, a store with
 /// no recorded revision starts at `BASE_REVISION`. Never lower a newer revision.
-const REVISION: i64 = 20;
+const REVISION: i64 = 22;
 const CLOSE_STAGE_TIMES: &str = "CREATE TABLE IF NOT EXISTS close_stage_times (
     operation TEXT NOT NULL REFERENCES host_operations_entries(row_key) ON DELETE CASCADE,
     stage TEXT NOT NULL,
@@ -48,6 +48,7 @@ pub(crate) fn schema() -> String {
         crate::leads::requests::SCHEMA,
         crate::autonomy::SCHEMA,
         crate::web_store::SCHEMA,
+        crate::web_store::asks::SCHEMA,
         crate::pairing::SCHEMA,
         crate::job_store::SCHEMA,
         crate::preparation_store::SCHEMA,
@@ -152,6 +153,12 @@ fn revise(tx: &Transaction<'_>, from: i64) -> Result<()> {
     }
     if from < 20 {
         tx.execute_batch(crate::lead_prune::SCHEMA)?;
+    }
+    if from < 21 {
+        tx.execute_batch(crate::web_store::asks::SCHEMA)?;
+    }
+    if from < 22 {
+        crate::web_store::legacy::migrate(tx, crate::ledger::now_ms())?;
     }
     tx.execute_batch(REVISION_SCHEMA)?;
     tx.execute(
@@ -526,6 +533,13 @@ pub(crate) fn items(ledger: &Ledger) -> Result<serde_json::Value> {
         Ok(serde_json::to_value(crate::tables::items(tx)?)?)
     })
 }
+
+/// The ask tables that store revision 21 adds, removed again, so that a test can emulate the
+/// store of release 0.53.0.
+#[cfg(test)]
+pub(crate) const REVISION_21_LAYOUT_REMOVAL: &str = "DROP TABLE inbox_ask_refs;
+     DROP TABLE web_ask_revisions;
+     DROP TABLE web_asks;";
 
 /// The table and column that store revision 15 adds, removed again for older-store tests.
 #[cfg(test)]

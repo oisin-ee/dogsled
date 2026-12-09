@@ -2,13 +2,13 @@
 use super::{Failure, act, activity::Activity};
 use crate::sled::{SledWords, Sledding};
 use crate::{
+    attachment::AttachmentImage,
     components::{
         button::{Button, ButtonVariant},
         input::Input,
         textarea::Textarea,
     },
     home::{Alert, Screen, use_screen},
-    inbox::media::AttachmentImage,
 };
 use dioxus::{
     core::{Runtime, Task},
@@ -297,7 +297,7 @@ fn InputForm(target: AgentKey, generation: Option<u64>) -> Element {
     let t = screen.thread;
     let c = generation.and_then(|_| (t.composer)());
     let d = screen
-        .review
+        .thread
         .draft
         .read()
         .as_ref()
@@ -374,7 +374,7 @@ fn InputForm(target: AgentKey, generation: Option<u64>) -> Element {
                 MenuKey::Choose { .. } => choose(names[active].clone()),
                 MenuKey::Close => {
                     e.stop_propagation();
-                    dismissed.set(screen.review.draft.peek().as_ref().map(|d| d.revision));
+                    dismissed.set(screen.thread.draft.peek().as_ref().map(|d| d.revision));
                 }
             }
             return;
@@ -385,7 +385,7 @@ fn InputForm(target: AgentKey, generation: Option<u64>) -> Element {
                 submit();
             }
             Some(Shortcut::Recall(earlier)) if writable => {
-                let rev = || screen.review.draft.peek().as_ref().map(|d| d.revision);
+                let rev = || screen.thread.draft.peek().as_ref().map(|d| d.revision);
                 let before = rev();
                 send(Intent::Recall { earlier });
                 if rev() != before {

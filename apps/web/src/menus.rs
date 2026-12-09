@@ -12,7 +12,7 @@ use crate::components::popover::{PopoverContent, PopoverRoot, PopoverTrigger};
 use crate::components::separator::Separator;
 use crate::components::sheet::{Sheet, SheetContentClose, SheetHeader, SheetTitle};
 use crate::home::{hosts::SheetHosts, use_screen};
-use crate::inbox::{Aside, show_conversation};
+use crate::inbox::show_conversation;
 use crate::lead::switches::Autonomy;
 use crate::routes::Route;
 
@@ -300,7 +300,7 @@ pub fn ThreadMenu(
     host: String,
     header: Option<Header>,
     generation: Option<u64>,
-    conversation: Option<Aside>,
+    conversation: Option<dogsled_core::app::AgentKey>,
 ) -> Element {
     let overlays = use_overlays();
     let navigator = use_navigator();
@@ -338,7 +338,7 @@ pub fn ThreadMenu(
                         // Replace the menu's history entry, so Back returns to the pending item.
                         onclick: move |_| {
                             overlays.dismiss();
-                            show_conversation(screen, navigator, &aside.target, aside.linked.as_deref(), true);
+                            show_conversation(screen, navigator, &aside, true);
                         },
                         "Show conversation"
                     }

@@ -1504,7 +1504,7 @@ mod tests {
         let png = include_bytes!("../../../../plans/portal-connection-status/meters.png");
         let first = upload_png(&state, png).await;
         let second = upload_png(&state, png).await;
-        let source = super::super::reviews::attachments(&state.web);
+        let source = super::super::attachments::attachments(&state.web);
         let images = |names: [&str; 2]| {
             json!({"repo":"owner/repo","prompt":"","attachments":names}).to_string()
         };
@@ -2086,17 +2086,16 @@ mod tests {
         }
     }
 
-    fn peer_detail_routes() -> [&'static str; 10] {
+    fn peer_detail_routes() -> [&'static str; 9] {
         [
             "/api/agents/netcup/w1:p1/conversation",
             "/api/agents/netcup/w1:p1/screen",
             "/api/agents/netcup/w1:p1/files",
             "/api/agents/netcup/w1:p1/activity",
             "/api/agents/netcup/w1:p1/settings",
-            "/api/hosts/netcup/questions",
-            "/api/hosts/netcup/reviews",
-            "/api/hosts/netcup/reviews/missing",
-            "/api/hosts/netcup/reviews/missing/diff?from=1&to=2",
+            "/api/hosts/netcup/asks",
+            "/api/hosts/netcup/asks/missing",
+            "/api/hosts/netcup/asks/missing/diff?from=1&to=2",
             "/api/hosts/netcup/attachments/missing.png",
         ]
     }
@@ -2108,12 +2107,21 @@ mod tests {
             let fixture = PeerFixture::with_channel(older.then_some(&ledger), older);
             for path in peer_detail_routes() {
                 let response = call(fixture.state.clone(), request(Method::GET, path, None)).await;
-                assert_eq!(response.status(), StatusCode::BAD_GATEWAY, "{path}");
+                // The ask list keeps its shape and reports the host as a gap.
+                let list = path.ends_with("/asks");
+                let status = if list {
+                    StatusCode::OK
+                } else {
+                    StatusCode::BAD_GATEWAY
+                };
+                assert_eq!(response.status(), status, "{path}");
                 let body = body_json(response).await;
-                assert!(
-                    body["error"].as_str().unwrap().contains(message),
-                    "{path}: {body}"
-                );
+                let error = if list {
+                    &body["gaps"][0]["error"]
+                } else {
+                    &body["error"]
+                };
+                assert!(error.as_str().unwrap().contains(message), "{path}: {body}");
             }
             let response = call(
                 fixture.state.clone(),
@@ -2307,10 +2315,10 @@ mod tests {
             .next()
             .unwrap();
         let attachment = format!("/api/hosts/netcup/attachments/{name}");
-        for (path, status) in paths[5..9]
+        for (path, status) in paths[5..8]
             .iter()
             .copied()
-            .zip([200, 200, 404, 404])
+            .zip([200, 404, 404])
             .chain([(&*attachment, 200)])
         {
             let response = call(state.clone(), request(Method::GET, path, None)).await;

@@ -403,12 +403,16 @@ fn end_turn_routes_each_kind_and_a_refusal_records_nothing() {
         (EndTurnKind::Reply, " ", None),
         (EndTurnKind::Waiting, "waiting", None),
         (EndTurnKind::Ask, "which one?", None),
-        (EndTurnKind::Blocked, "stuck", Some(form())),
+        (
+            EndTurnKind::Blocked,
+            "stuck",
+            Some(crate::asks::Input::Questions(form())),
+        ),
     ] {
         assert!(end_turn(&ledger, &shell, pane(), kind, message, questions, 1).is_err());
     }
     assert_eq!(list(&ledger).unwrap(), []);
-    assert_eq!(open_questions(&ledger, &child.pane), 0);
+    assert_eq!(open_asks(&ledger, &child.pane), 0);
     let blocked = end_turn(
         &ledger,
         &shell,
@@ -447,7 +451,7 @@ fn end_turn_routes_each_kind_and_a_refusal_records_nothing() {
     .unwrap();
 }
 
-/// A form of the interview shape, with one question.
+/// A question form with one question.
 fn form() -> dogsled_contract::questions::QuestionSet {
     serde_json::from_value(json!({
         "title": "Format",
@@ -473,12 +477,12 @@ fn read_inbox(ledger: &Ledger, agent: &Agent) {
     .unwrap();
 }
 
-fn open_questions(ledger: &Ledger, pane: &str) -> usize {
-    crate::store::read(ledger, |tx| {
-        crate::web_store::questions::asked_open(tx, pane)
-    })
-    .unwrap()
-    .len()
+fn open_asks(ledger: &Ledger, pane: &str) -> usize {
+    crate::web_store::asks::pending(ledger)
+        .unwrap()
+        .iter()
+        .filter(|ask| ask.pane == pane)
+        .count()
 }
 
 #[test]
@@ -497,7 +501,7 @@ fn end_turn_ask_posts_its_form_and_signal_together() {
             pane(),
             EndTurnKind::Ask,
             "which one?",
-            Some(form()),
+            Some(crate::asks::Input::Questions(form())),
             1
         )
         .is_err()
@@ -510,22 +514,19 @@ fn end_turn_ask_posts_its_form_and_signal_together() {
         pane(),
         EndTurnKind::Ask,
         "which one?",
-        Some(form()),
+        Some(crate::asks::Input::Questions(form())),
         1,
     )
     .unwrap();
     let signal = asked.signal.unwrap();
     assert_eq!(signal.kind, crate::lifecycle::Signal::Ask);
     assert_eq!(signal.text, "which one?");
-    let open = crate::store::read(&ledger, |tx| {
-        crate::web_store::questions::asked_open(tx, &child.pane)
-    })
-    .unwrap();
-    assert_eq!(open.len(), 1);
-    assert_eq!(Some(open[0].pending.id.clone()), asked.question);
-    assert_eq!(open[0].pending.questions, form());
-    assert_eq!(open[0].pending.session, "session");
-    let saved = open[0].asked.clone().unwrap();
+    let id = asked.ask.as_deref().unwrap();
+    let saved = crate::store::read(&ledger, |tx| crate::web_store::asks::get(tx, id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.ask.session, "session");
+    assert_eq!(saved.ask.questions().next().unwrap().id, "q");
     assert_eq!(saved.terminal, "old");
     assert_eq!(saved.turn, signal.turn);
     // A retry in the same turn keeps the one form.
@@ -535,12 +536,12 @@ fn end_turn_ask_posts_its_form_and_signal_together() {
         pane(),
         EndTurnKind::Ask,
         "which one?",
-        Some(form()),
+        Some(crate::asks::Input::Questions(form())),
         2,
     )
     .unwrap();
-    assert_eq!(again.question, asked.question);
-    assert_eq!(open_questions(&ledger, &child.pane), 1);
+    assert_eq!(again.ask, asked.ask);
+    assert_eq!(open_asks(&ledger, &child.pane), 1);
 }
 
 fn working_lead(ledger: &Ledger, shell: &Fake) -> Agent {
@@ -589,14 +590,14 @@ fn a_lead_ask_posts_the_form_without_a_signal() {
         pane(),
         EndTurnKind::Ask,
         "which one?",
-        Some(form()),
+        Some(crate::asks::Input::Questions(form())),
         1,
     )
     .unwrap();
     assert!(asked.signal.is_none());
-    assert!(asked.question.is_some());
+    assert!(asked.ask.is_some());
     assert_eq!(list(&ledger).unwrap(), []);
-    assert_eq!(open_questions(&ledger, &lead.pane), 1);
+    assert_eq!(open_asks(&ledger, &lead.pane), 1);
     // Blocked stays refused for a lead.
     assert!(
         end_turn(
@@ -617,15 +618,23 @@ fn a_new_lead_turn_does_not_withdraw_an_unanswered_ask() {
     let ledger = ledger();
     let shell = Fake::new();
     let mut lead = working_lead(&ledger, &shell);
-    let (_, id) = ask(&ledger, &shell, &lead.pane, "which one?", form(), 110).unwrap();
+    let (_, submitted) = ask(
+        &ledger,
+        &shell,
+        &lead.pane,
+        "which one?",
+        crate::asks::Input::Questions(form()),
+        110,
+    )
+    .unwrap();
 
     lead.state_change_seq = Some(11);
     lead.state_since_ms = Some(200);
     observe(&ledger, std::slice::from_mut(&mut lead)).unwrap();
 
-    let pending = crate::store::read(&ledger, crate::web_store::questions::pending).unwrap();
+    let pending = crate::web_store::asks::pending(&ledger).unwrap();
     assert_eq!(pending.len(), 1);
-    assert_eq!(pending[0].id, id);
+    assert_eq!(pending[0].id, submitted.id);
 }
 
 #[test]
@@ -633,38 +642,44 @@ fn a_later_lead_ask_releases_the_old_form() {
     let ledger = ledger();
     let shell = Fake::new();
     let mut lead = working_lead(&ledger, &shell);
-    let (_, old_id) = ask(&ledger, &shell, &lead.pane, "which one?", form(), 110).unwrap();
+    let (_, old) = ask(
+        &ledger,
+        &shell,
+        &lead.pane,
+        "which one?",
+        crate::asks::Input::Questions(form()),
+        110,
+    )
+    .unwrap();
 
     lead.state_change_seq = Some(11);
     lead.state_since_ms = Some(200);
     live_signal_agent(&shell, &lead);
     let mut replacement = form();
     replacement.title = Some("Replacement".into());
-    let (_, new_id) = ask(
+    let (_, new) = ask(
         &ledger,
         &shell,
         &lead.pane,
         "new question",
-        replacement.clone(),
+        crate::asks::Input::Questions(replacement),
         210,
     )
     .unwrap();
 
-    crate::store::read(&ledger, |tx| {
-        let pending = crate::web_store::questions::pending(tx)?;
-        assert_eq!(pending.len(), 1);
-        assert_ne!(old_id, new_id);
-        assert_eq!(pending[0].id, new_id);
-        assert_eq!(pending[0].questions, replacement);
-        let old = crate::web_store::questions::get(tx, &old_id)?.unwrap();
-        assert!(old.released);
-        Ok(())
-    })
-    .unwrap();
+    let pending = crate::web_store::asks::pending(&ledger).unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_ne!(old.id, new.id);
+    assert_eq!(pending[0].id, new.id);
+    assert_eq!(pending[0].title, "Replacement");
+    let old = crate::store::read(&ledger, |tx| crate::web_store::asks::get(tx, &old.id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(old.ask.withdrawn_ms, Some(210));
 }
 
 #[test]
-fn autonomous_mode_refuses_end_turn_ask() {
+fn autonomous_mode_refuses_an_ask_without_a_recommendation() {
     use dogsled_contract::agents::EndTurnKind;
     let ledger = ledger();
     let shell = Fake::new();
@@ -678,16 +693,16 @@ fn autonomous_mode_refuses_end_turn_ask() {
         Ok(child.pane.clone()),
         EndTurnKind::Ask,
         "which one?",
-        Some(form()),
+        Some(crate::asks::Input::Questions(form())),
         1,
     )
     .unwrap_err();
     assert!(
-        error.to_string().contains("autonomous mode is on"),
+        error.to_string().contains("needs a recommended answer"),
         "{error}"
     );
     assert_eq!(list(&ledger).unwrap(), []);
-    assert_eq!(open_questions(&ledger, &child.pane), 0);
+    assert_eq!(open_asks(&ledger, &child.pane), 0);
 }
 
 #[test]

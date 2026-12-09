@@ -13,11 +13,16 @@ struct NeedRow: View {
         NavigationLink(value: HomeDestination(item)) {
             VStack(alignment: .leading) {
                 Text(lead).font(.headline)
-                Text("\(item.kind.label) · \(item.age)").font(.subheadline)
-                Text(item.title)
+                if item.kind == .ask {
+                    Label(item.title, systemImage: "questionmark.circle")
+                    Text(item.age).font(.subheadline).foregroundStyle(.secondary)
+                } else {
+                    Text("\(item.kind.label) · \(item.age)").font(.subheadline)
+                    Text(item.title)
+                }
                 Text(item.host).font(.footnote).foregroundStyle(.secondary)
                 if case .pending? = dismiss?.state {
-                    ProgressView("Dismissing…")
+                    SledLabel("Dismissing…")
                 }
             }
             .accessibilityElement(children: .combine)
@@ -41,8 +46,7 @@ extension NeedItem {
 extension NeedKind {
     var label: String {
         switch self {
-        case .question: "Questions"
-        case .review: "Plan review"
+        case .ask: "Ask"
         case .blocked: "Blocked"
         case .prompt: "Prompt"
         case .idle: "Idle"

@@ -36,7 +36,6 @@ fn mount(body: fn() -> Element) -> (VirtualDom, Tree) {
             Screen::new(
                 HomeRegions::new(),
                 InboxRegions::new(),
-                crate::ReviewRegions::new(),
                 crate::ThreadRegions::new(),
                 crate::TeamRegions::new(),
                 crate::LeadRegions::default(),
@@ -68,7 +67,7 @@ fn item(kind: NeedKind, id: &str, title: &str) -> NeedItem {
     }
 }
 
-fn question_card() -> NeedCard {
+fn ask_card() -> NeedCard {
     NeedCard {
         owner: AgentKey {
             host: "netcup".into(),
@@ -77,17 +76,17 @@ fn question_card() -> NeedCard {
         title: "Ship the release".into(),
         worker: false,
         auto: false,
-        items: vec![item(NeedKind::Question, "q1", "Which tag?")],
+        items: vec![item(NeedKind::Ask, "q1", "Which tag?")],
         reply: None,
         keys: Vec::new(),
     }
 }
 
 #[test]
-fn a_question_card_has_one_action_that_opens_the_question() {
+fn an_ask_card_has_one_action_that_opens_the_ask() {
     let tree = render(|| {
         rsx! {
-            needs::NeedsYou { badge: NeedsBadge::Exact(1), notices: Vec::new(), cards: vec![question_card()] }
+            needs::NeedsYou { badge: NeedsBadge::Exact(1), notices: Vec::new(), cards: vec![ask_card()] }
         }
     });
     let cards = tree.with_class(0, "waiting-agent");
@@ -96,11 +95,11 @@ fn a_question_card_has_one_action_that_opens_the_question() {
     assert_eq!(buttons.len(), 1, "one primary action");
     let text = tree.text(cards[0]);
     assert!(text.contains("Which tag?"), "{text}");
-    assert!(text.contains("Questions"), "{text}");
+    assert!(text.contains("Ask"), "{text}");
     assert!(!text.contains("Answer"), "{text}");
     assert_eq!(
-        needs::target(&question_card().items[0]),
-        Route::Question {
+        needs::target(&ask_card().items[0]),
+        Route::Ask {
             host: "netcup".into(),
             id: "q1".into(),
             pane: "w1:p2".into(),
@@ -128,7 +127,7 @@ fn inline_prompt_keys_show_the_published_labels_but_only_offer_allowed_actions()
         let card = NeedCard {
             items: vec![item(NeedKind::Prompt, "p1", "Proceed?")],
             keys: keys(),
-            ..question_card()
+            ..ask_card()
         };
         rsx! { needs::NeedsYou { badge: NeedsBadge::Exact(1), notices: Vec::new(), cards: vec![card] } }
     });

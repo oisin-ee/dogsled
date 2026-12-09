@@ -25,8 +25,8 @@ pub use leftovers::{DropFailure, Leftover, Leftovers};
 pub use members::{MemberGroup, MemberRow, Members, Owner};
 pub(super) use members::{status_only, team, todos};
 pub use panels::{
-    DecisionRow, Decisions, FileGroup, FileRow, FileStatus, Files, TodoLine, TodoRow, TodoSection,
-    TodoSections,
+    DecisionKey, DecisionRow, Decisions, FileGroup, FileRow, FileStatus, Files, TodoLine, TodoRow,
+    TodoSection, TodoSections,
 };
 pub(super) use panels::{FileCapture, todo_counts};
 pub(super) use pulls::count as pull_count;
@@ -134,10 +134,9 @@ fn detail(model: &Model) -> Option<(&AgentKey, Panel)> {
         return None;
     };
     if !super::selected(model, target)
-        || matches!(model.inbox.demand, inbox::Demand::RecordedReview { .. })
         || matches!(
             inbox::resolve::resolve(model),
-            inbox::resolve::Resolved::Review(..)
+            inbox::resolve::Resolved::Ask { .. }
         )
     {
         return None;

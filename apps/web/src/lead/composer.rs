@@ -5,6 +5,7 @@ use super::{
 };
 use crate::sled::{SledRun, SledWords, Sledding};
 use crate::{
+    attachment::AttachmentImage,
     components::{
         button::{Button, ButtonVariant},
         input::Input,
@@ -12,7 +13,6 @@ use crate::{
         textarea::Textarea,
     },
     home::{Alert, Screen, Status, use_screen},
-    inbox::media::AttachmentImage,
     routes::Route,
     thread::composer::{Thumbnail, file_drag},
 };

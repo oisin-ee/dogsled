@@ -15,7 +15,8 @@ struct HomeStack: View {
                 .navigationDestination(for: HomeDestination.self) { destination in
                     switch destination {
                     case let .message(target): AgentMessageScreen(core: core, target: target)
-                    case .question, .prompt, .review: InboxDetailScreen(core: core, destination: destination)
+                    case let .ask(item): AskScreen(core: core, item: item)
+                    case let .prompt(item): InboxDetailScreen(core: core, item: item)
                     }
                 }
                 .toolbar {
@@ -57,7 +58,6 @@ struct HomeStack: View {
         switch demand {
         case .needs: core.view?.home?.list?.needs.isEmpty == false
         case let .hosts(id): id != nil
-        case .detail(.question): core.view?.inbox?.question?.form != nil
         case .hidden, .detail: false
         }
     }

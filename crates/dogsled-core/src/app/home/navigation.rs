@@ -61,10 +61,8 @@ pub(super) fn legacy_link(model: &Model, link: &LegacyLink) -> LegacyResolution 
     let Some(inbox) = &publications.inbox else {
         return LegacyResolution::Wait;
     };
-    let (kind, id) = match link {
-        LegacyLink::Question(id) => (InboxKind::Question, id),
-        LegacyLink::Review(id) => (InboxKind::Review, id),
-    };
+    let (LegacyLink::Question(id) | LegacyLink::Review(id) | LegacyLink::Ask(id)) = link;
+    let kind = InboxKind::Ask;
     let mut matches = inbox
         .items
         .iter()
@@ -543,18 +541,32 @@ impl<'a> Context<'a> {
             host: item.host.to_owned(),
             pane: source.pane.clone(),
             kind: match source.kind {
-                InboxKind::Question => NeedKind::Question,
-                InboxKind::Review => NeedKind::Review,
+                InboxKind::Ask => NeedKind::Ask,
                 InboxKind::Blocked => NeedKind::Blocked,
                 InboxKind::Prompt => NeedKind::Prompt,
                 InboxKind::UnseenWorker => NeedKind::Idle,
             },
             id: source.id.clone(),
             revision: source.revision,
-            title: source.title.clone(),
+            title: if source.kind == InboxKind::Ask {
+                ask_title(source)
+            } else {
+                source.title.clone()
+            },
             age: age_label(source.age_ms.saturating_add(self.elapsed)),
             dismiss: dismiss::control(self.model, source),
         }
+    }
+}
+
+fn ask_title(item: &InboxItem) -> String {
+    match (item.plan, item.questions) {
+        (true, 0) => "Plan".to_owned(),
+        (true, 1) => "Plan · 1 open question".to_owned(),
+        (true, count) => format!("Plan · {count} open questions"),
+        (false, 0) => "Questions".to_owned(),
+        (false, 1) => "1 question".to_owned(),
+        (false, count) => format!("{count} questions"),
     }
 }
 

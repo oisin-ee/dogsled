@@ -3,7 +3,9 @@
 
 pub mod activity;
 pub mod agents;
+pub(crate) mod asks;
 pub mod assets;
+pub(crate) mod attachments;
 mod autonomy;
 pub mod board;
 mod branches;
@@ -16,10 +18,7 @@ mod metrics;
 pub mod oneshot;
 mod peer_stream;
 pub mod producer;
-pub mod questions;
-pub mod reviews;
 pub mod settings;
-pub mod store;
 #[cfg(test)]
 mod test_support;
 pub mod token;
@@ -86,7 +85,6 @@ pub struct AppState {
     agents: Arc<std::sync::OnceLock<Option<Arc<crate::herdr_socket::Client>>>>,
     token: guard::Token,
     web: Ledger,
-    questions: store::Store,
     /// Only the host's private producer socket and serve-owned IPC bypass portal guards.
     private_producer: bool,
     /// One-shot fallback servers own their own interactive lifetime.
@@ -107,7 +105,6 @@ impl AppState {
         token: guard::Token,
         web: Ledger,
     ) -> Self {
-        let questions = store::Store::new(web.clone());
         let socket = std::sync::OnceLock::from(agents);
         Self {
             portal,
@@ -116,7 +113,6 @@ impl AppState {
             agents: Arc::new(socket),
             token,
             web,
-            questions,
             private_producer: false,
             standalone_interactive: false,
             stop: CancellationToken::new(),
@@ -165,13 +161,6 @@ impl AppState {
             axum::Json(data),
         )
             .into_response()
-    }
-
-    fn until_shutdown<S: tokio_stream::Stream>(
-        &self,
-        stream: S,
-    ) -> impl tokio_stream::Stream<Item = S::Item> + use<S> {
-        futures_util::StreamExt::take_until(stream, self.stop.clone().cancelled_owned())
     }
 }
 
@@ -339,8 +328,7 @@ fn owner_router(direct: bool) -> Router<AppState> {
         .merge(producer::owner_routes(direct))
         .merge(hosts::router())
         .merge(inbox::routes())
-        .merge(questions::owner_routes())
-        .merge(reviews::owner_routes())
+        .merge(attachments::owner_routes())
 }
 
 fn router(state: AppState) -> Router {
@@ -356,8 +344,6 @@ fn router(state: AppState) -> Router {
                 state.stop.clone(),
                 state.token.clone(),
             )))
-            .merge(questions::producer_routes())
-            .merge(reviews::producer_routes())
             .fallback(assets::serve)
     };
     routes
@@ -864,31 +850,6 @@ mod tests {
             .expect("server task")
             .expect("serve result");
         std::fs::remove_dir_all(&ledger.dir).expect("remove portal state");
-    }
-
-    #[tokio::test]
-    async fn shutdown_ends_the_decisions_stream_without_a_decision() {
-        let state = state(&board_json());
-        let response = router(state.clone())
-            .oneshot(
-                Request::builder()
-                    .uri("/api/sessions/test-session/decisions")
-                    .header(header::HOST, format!("localhost:{PORT}"))
-                    .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
-                    .body(Body::empty())
-                    .expect("the request"),
-            )
-            .await
-            .expect("the decisions response");
-        assert_eq!(response.status(), StatusCode::OK);
-        state.stop.cancel();
-        tokio::time::timeout(
-            crate::test_support::WAIT_DEADLINE,
-            axum::body::to_bytes(response.into_body(), 1024),
-        )
-        .await
-        .expect("the decisions stream stops")
-        .expect("the body");
     }
 
     #[tokio::test]

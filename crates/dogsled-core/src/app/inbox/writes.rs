@@ -1,20 +1,14 @@
-//! The owner's writes: edits, answer, rejection, one key and a prompt reply. Each write is
+//! The owner's writes on a terminal prompt: one key and a reply. Each write is
 //! checked at event time and sent at most once.
 
 use crux_core::Command;
 use dogsled_contract::{
     NoError,
     agents::{KeysBody, PromptBody},
-    endpoints::{
-        AgentPath, AnswerQuestion, QuestionPath, RejectQuestion, SendAgentKeys, SendPromptReply,
-    },
-    questions::{AnswerBody, Answered, Pending, Question, Rejected, Rejection},
+    endpoints::{AgentPath, SendAgentKeys, SendPromptReply},
 };
 
-use super::{
-    AgentKey, Effect, Event, Fence, Model, QuestionKey, Resolution, form, prompt, render,
-    resolve::{self, Resolved},
-};
+use super::{AgentKey, Effect, Event, Fence, Model, prompt, render, resolve};
 use crate::{
     api_request,
     app::{Event as AppEvent, session},
@@ -22,15 +16,6 @@ use crate::{
     region::{RequestError, Submission},
     request_failure::RequestFailure,
 };
-
-/// The answer or rejection in flight. One latch for both.
-pub(super) struct FormWrite {
-    request: u64,
-    credential: u64,
-    pub(super) question: QuestionKey,
-    form: form::FormKey,
-    pub(super) reject: bool,
-}
 
 /// The newest Home inline key of one target.
 pub(super) struct KeyWrite {
@@ -76,241 +61,6 @@ fn write_failed<D>(failure: &RequestFailure<D>, title: &str) -> RequestError {
     }
 }
 
-/// The form that the detail shows now, if it is `question`.
-fn shown<'a>(model: &'a Model, question: &QuestionKey) -> Option<&'a Pending> {
-    let Resolved::Question(wanted) = resolve::resolve(model) else {
-        return None;
-    };
-    resolve::find(model, &wanted)
-        .filter(|pending| pending.host == question.host && pending.id == question.id)
-}
-
-/// Edit one field of the shown form's draft. Another form's draft never changes.
-pub(super) fn edit(
-    model: &mut Model,
-    question: &QuestionKey,
-    field: &str,
-    change: impl FnOnce(&mut form::Values, &Question) -> bool,
-) -> Command<Effect, AppEvent> {
-    let Some(pending) = shown(model, question) else {
-        return Command::done();
-    };
-    let Some(field) = pending
-        .questions
-        .questions
-        .iter()
-        .find(|candidate| candidate.id == field)
-        .cloned()
-    else {
-        return Command::done();
-    };
-    let key = form::FormKey::of(pending);
-    let fresh = form::Draft::new(pending);
-    let draft = model.inbox.drafts.entry(key).or_insert(fresh);
-    if change(&mut draft.values, &field) {
-        render()
-    } else {
-        Command::done()
-    }
-}
-
-pub(super) fn edit_reason(
-    model: &mut Model,
-    question: &QuestionKey,
-    reason: String,
-) -> Command<Effect, AppEvent> {
-    let Some(pending) = shown(model, question) else {
-        return Command::done();
-    };
-    let key = form::FormKey::of(pending);
-    let fresh = form::Draft::new(pending);
-    model.inbox.drafts.entry(key).or_insert(fresh).reason = reason;
-    render()
-}
-
-/// The shown form, if the intent's generation is current, no write is in flight and the form
-/// is confirmed: with its draft.
-fn writable(
-    model: &Model,
-    question: &QuestionKey,
-    generation: u64,
-) -> Option<(Pending, form::Draft)> {
-    let pending = shown(model, question)?;
-    let inbox = &model.inbox;
-    if generation != inbox.generation
-        || inbox.write.is_some()
-        || super::dismiss::pending(
-            model,
-            super::DismissKind::Question,
-            &question.host,
-            &question.id,
-        )
-        || !resolve::form_writable(model, pending)
-    {
-        return None;
-    }
-    let draft = inbox
-        .drafts
-        .get(&form::FormKey::of(pending))
-        .cloned()
-        .unwrap_or_else(|| form::Draft::new(pending));
-    Some((pending.clone(), draft))
-}
-
-fn begin(model: &mut Model, pending: &Pending, reject: bool) -> (Fence, QuestionPath) {
-    let credential = model.session.identity();
-    let inbox = &mut model.inbox;
-    let request = inbox.next_request();
-    let question = QuestionKey {
-        host: pending.host.clone(),
-        id: pending.id.clone(),
-    };
-    inbox.failure = None;
-    inbox.write = Some(FormWrite {
-        request,
-        credential,
-        question,
-        form: form::FormKey::of(pending),
-        reject,
-    });
-    let fence = Fence {
-        request,
-        identity: inbox.identity,
-        credential,
-    };
-    let path = QuestionPath {
-        host: pending.host.clone(),
-        id: pending.id.clone(),
-    };
-    (fence, path)
-}
-
-/// "Send answers": one answer per answer field, in form order. A selected Other needs its
-/// answer first.
-pub(super) fn submit(
-    model: &mut Model,
-    question: QuestionKey,
-    generation: u64,
-) -> Command<Effect, AppEvent> {
-    let Some((pending, mut draft)) = writable(model, &question, generation) else {
-        return Command::done();
-    };
-    let questions = &pending.questions.questions;
-    if form::missing_other(questions, &draft.values) {
-        draft.attempted = true;
-        model
-            .inbox
-            .drafts
-            .insert(form::FormKey::of(&pending), draft);
-        return render();
-    }
-    let body = AnswerBody {
-        responses: form::responses(questions, &draft.values),
-    };
-    let (fence, path) = begin(model, &pending, false);
-    api_request::portal_write::<AnswerQuestion, _, _>(
-        model.session.api_url(),
-        model.session.token(),
-        &path,
-        &body,
-        move |result| {
-            AppEvent::Inbox(Event::Resolved {
-                fence,
-                question,
-                outcome: Box::new(Resolution::Answer(result)),
-            })
-        },
-    )
-    .and(render())
-}
-
-/// "Reject questions": only the reason, which may be empty. It checks no field.
-pub(super) fn reject(
-    model: &mut Model,
-    question: QuestionKey,
-    generation: u64,
-) -> Command<Effect, AppEvent> {
-    let Some((pending, draft)) = writable(model, &question, generation) else {
-        return Command::done();
-    };
-    let body = Rejection {
-        reason: draft.reason,
-    };
-    let (fence, path) = begin(model, &pending, true);
-    api_request::portal_write::<RejectQuestion, _, _>(
-        model.session.api_url(),
-        model.session.token(),
-        &path,
-        &body,
-        move |result| {
-            AppEvent::Inbox(Event::Resolved {
-                fence,
-                question,
-                outcome: Box::new(Resolution::Reject(result)),
-            })
-        },
-    )
-    .and(render())
-}
-
-/// The reply of the write in flight. A saved or a closed question leaves the detail: the next
-/// request, or the conversation, takes its place. Any other failure keeps the draft.
-pub(super) fn resolved(
-    model: &mut Model,
-    fence: Fence,
-    question: &QuestionKey,
-    outcome: Resolution,
-) -> Command<Effect, AppEvent> {
-    let current = model.session.identity();
-    let inbox = &mut model.inbox;
-    let identity = inbox.identity;
-    let Some(write) = inbox.write.take_if(|write| {
-        fence.identity == identity && write.request == fence.request && write.question == *question
-    }) else {
-        return Command::done();
-    };
-    let title = if write.reject {
-        "Could not reject the questions"
-    } else {
-        "Could not send the answers"
-    };
-    let unconfirmed = || {
-        error(
-            title,
-            "Response not confirmed. Check the question before submitting again.",
-        )
-    };
-    let failure = match outcome {
-        Resolution::Answer(Ok(Answered { id, answered: true }))
-        | Resolution::Reject(Ok(Rejected { id, rejected: true }))
-            if id == question.id =>
-        {
-            None
-        }
-        Resolution::Answer(Ok(_)) | Resolution::Reject(Ok(_)) => Some(unconfirmed()),
-        // Closed elsewhere: it leaves, without saying that this client saved it.
-        Resolution::Answer(Err(RequestFailure::Declared(_)))
-        | Resolution::Reject(Err(RequestFailure::Declared(_))) => None,
-        Resolution::Answer(Err(failure)) | Resolution::Reject(Err(failure)) => {
-            if let Some(refused) = refusal(&failure)
-                && write.credential == current
-            {
-                return session::refused(model, refused);
-            }
-            Some(write_failed(&failure, title))
-        }
-    };
-    match failure {
-        None => {
-            inbox.drafts.remove(&write.form);
-            inbox.resolved.insert(question.clone());
-            inbox.settled = inbox.settled.wrapping_add(1);
-        }
-        Some(error) => inbox.failure = Some((question.clone(), error)),
-    }
-    render()
-}
-
 /// The current prompt instance of `target`: its detail session, while the selection holds an
 /// available one. It survives a loss, so the draft stays readable.
 pub(super) fn instance(model: &Model, target: &AgentKey) -> Option<prompt::Instance> {
@@ -323,7 +73,7 @@ pub(super) fn instance(model: &Model, target: &AgentKey) -> Option<prompt::Insta
 /// The shown prompt's instance, if `target` is the shown prompt and `generation` is current.
 fn shown_prompt(model: &Model, target: &AgentKey, generation: u64) -> Option<prompt::Instance> {
     (generation == model.inbox.generation
-        && resolve::resolve(model) == Resolved::Prompt(target.clone()))
+        && resolve::resolve(model) == resolve::Resolved::Prompt(target.clone()))
     .then(|| instance(model, target))
     .flatten()
 }

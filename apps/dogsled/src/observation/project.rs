@@ -10,8 +10,7 @@ use crate::error::{Error, Result};
 use crate::hosts::{Fleet, HostReport};
 use crate::web_store::dismissals::{self, Dismissals};
 use dogsled_contract::agents::AgentView;
-use dogsled_contract::questions::Pending;
-use dogsled_contract::reviews::Review;
+use dogsled_contract::asks::AskSummary;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -45,8 +44,7 @@ pub(crate) struct LocalInputs {
     watchdog: Option<crate::watchdog::State>,
     findings: Option<BTreeMap<String, crate::gate::Findings>>,
     agents: Option<Vec<AgentView>>,
-    questions: Option<Vec<Pending>>,
-    reviews: Option<Vec<Review>>,
+    asks: Option<Vec<AskSummary>>,
     inbox: inbox::OwnerInbox,
     dismissals: Option<Dismissals>,
     pull_requests: pull_requests::HostPullRequests,
@@ -139,6 +137,20 @@ fn capture_enrichment(
     ))
 }
 
+fn capture_agents(
+    terminals: Option<&crate::probe::Terminals>,
+    titles: &mut crate::web::agents::Titles,
+    gaps: &mut Vec<Gap>,
+) -> Option<Vec<AgentView>> {
+    capture(
+        "agents",
+        terminals
+            .ok_or_else(|| Error::Invalid("agent observation unavailable".into()))
+            .and_then(|terminals| crate::web::agents::capture(&terminals.agents, titles)),
+        gaps,
+    )
+}
+
 impl LocalInputs {
     fn capture(
         fleet: &Fleet<'_>,
@@ -175,22 +187,10 @@ impl LocalInputs {
             domain(&input.local, "terminals"),
             &mut gaps,
         );
-        let agents = capture(
-            "agents",
-            terminals
-                .as_ref()
-                .ok_or_else(|| Error::Invalid("agent observation unavailable".into()))
-                .and_then(|terminals| crate::web::agents::capture(&terminals.agents, titles)),
-            &mut gaps,
-        );
-        let questions = capture(
-            "questions",
-            crate::web::store::pending(fleet.ledger),
-            &mut gaps,
-        );
-        let reviews = capture(
-            "reviews",
-            crate::web::reviews::pending(fleet.ledger),
+        let agents = capture_agents(terminals.as_ref(), titles, &mut gaps);
+        let asks = capture(
+            "asks",
+            crate::web_store::asks::pending(fleet.ledger),
             &mut gaps,
         );
         let dismissals = capture("inbox", dismissals::load(fleet.ledger), &mut gaps);
@@ -221,8 +221,7 @@ impl LocalInputs {
             watchdog,
             findings,
             agents,
-            questions,
-            reviews,
+            asks,
             inbox: inbox::OwnerInbox::Unavailable,
             dismissals,
             pull_requests: domain(&input.local, super::pull_requests::DOMAIN).unwrap_or_default(),
@@ -256,8 +255,7 @@ impl LocalInputs {
             .collect();
         Some(inbox::summaries(
             &board,
-            self.reviews.as_deref()?,
-            self.questions.as_deref()?,
+            self.asks.as_deref()?,
             self.agents.as_deref()?,
             |row| timestamps.get(row.id.as_str()).copied(),
             |row| {
@@ -482,8 +480,7 @@ pub(super) fn compose(
     for (domain, available) in [
         ("board", local.enrichment.is_some()),
         ("agents", local.agents.is_some()),
-        ("questions", local.questions.is_some()),
-        ("reviews", local.reviews.is_some()),
+        ("asks", local.asks.is_some()),
         ("findings", local.findings.is_some()),
         ("stopped_activity", local.watchdog.is_some()),
     ] {

@@ -5,7 +5,7 @@ use dogsled_core::app::{
     thread::{Availability, Composer, Image, ThreadView},
 };
 
-use crate::{HomeRegions, InboxRegions, ReviewRegions, Screen, ThreadRegions, test_tree::Tree};
+use crate::{HomeRegions, InboxRegions, Screen, ThreadRegions, test_tree::Tree};
 
 #[test]
 fn record_time_preserves_the_meaning_of_unformattable_timestamps() {
@@ -142,7 +142,6 @@ fn pending_file_state_survives_an_input_remount_but_not_a_binding_change() {
             Screen::new(
                 HomeRegions::new(),
                 InboxRegions::new(),
-                ReviewRegions::new(),
                 thread,
                 crate::TeamRegions::new(),
                 crate::LeadRegions::default(),

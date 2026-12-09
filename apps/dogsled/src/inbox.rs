@@ -84,9 +84,12 @@ pub struct Record {
     pub pane: String,
     pub from: Sender,
     /// `message` or `task` from an agent; `reply`, `blocked`, `check-in`, or `failed` from
-    /// dogsled; `answer` from the owner, for a form the agent asked with `end_turn` ask.
+    /// dogsled; `answer` for the outcome of an ask or a legacy question.
     pub kind: String,
     pub text: String,
+    /// A structured outcome for the ask that sent this record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<dogsled_contract::asks::AskRef>,
     pub created_ms: u64,
     pub state: State,
     /// Claims so far, and when the current lease ends.
@@ -362,6 +365,12 @@ fn put(ledger: &Ledger, record: Record) -> Result<Record> {
 /// [`signal`] after its commit.
 pub(crate) fn put_in(tx: &rusqlite::Transaction<'_>, record: Record) -> Result<()> {
     validate_terminal(&record.terminal)?;
+    if record.text.len() > MAX_TEXT {
+        return Err(Error::Invalid(format!(
+            "the message has {} bytes; the limit is {MAX_TEXT}",
+            record.text.len()
+        )));
+    }
     let mut all = records_store::records(tx, &record.terminal)?;
     if all.iter().any(|existing| existing.id == record.id) {
         return Ok(());
@@ -381,6 +390,7 @@ pub(crate) fn put_continuation(ledger: &Ledger, record: Record) -> Result<Record
                 || existing.from != record.from
                 || existing.kind != record.kind
                 || existing.text != record.text
+                || existing.ask != record.ask
             {
                 return Err(crate::unit_transport::conflict(
                     "a different record has this continuation ID",
@@ -677,6 +687,7 @@ pub fn send(
         from: from.clone(),
         kind: kind.into(),
         text,
+        ask: None,
         created_ms: now,
         state: State::Pending,
         lease: Backoff::default(),
@@ -825,6 +836,7 @@ fn report(ledger: &Ledger, shell: &dyn crate::shell::Shell, s: &Sent, now: u64) 
         pane: pane.clone(),
         from: Sender::dogsled(),
         kind: "failed".into(),
+        ask: None,
         text: format!(
             "Your {} to {} ({} on {}) was not delivered: {}.",
             s.kind,
@@ -1646,6 +1658,7 @@ fn notify_custodian(
         from: Sender::dogsled(),
         kind: kind.into(),
         text,
+        ask: None,
         created_ms: now,
         state: State::Pending,
         lease: Backoff::default(),
@@ -1698,6 +1711,7 @@ mod tests {
                 },
                 kind: "message".into(),
                 text: "hello".into(),
+                ask: None,
                 created_ms: 1,
                 state: State::Pending,
                 lease: Backoff::default(),

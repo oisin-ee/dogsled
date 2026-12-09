@@ -19,21 +19,16 @@ use crate::components::sidebar::{
     SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuButton,
     SidebarMenuButtonSize, SidebarMenuItem,
 };
-use crate::inbox::{DismissButton, form::failure_text};
+use crate::home::failure_text;
+use crate::inbox::DismissButton;
 use crate::routes::Route;
 
-/// The route that an item's one action opens: a question's form, a plan at the item's
-/// revision, or the agent's work.
+/// The route that an item's one action opens: the ask, or the agent's work.
 pub fn target(item: &NeedItem) -> Route {
     let host = item.host.clone();
     let pane = item.pane.clone();
     match item.kind {
-        NeedKind::Question => Route::Question {
-            host,
-            id: item.id.clone(),
-            pane,
-        },
-        NeedKind::Review => Route::Review {
+        NeedKind::Ask => Route::Ask {
             host,
             id: item.id.clone(),
             pane,
@@ -57,20 +52,19 @@ pub fn badge_label(badge: NeedsBadge) -> Option<String> {
 /// The kind as the card says it.
 pub fn kind_label(kind: NeedKind) -> &'static str {
     match kind {
+        NeedKind::Ask => "Ask",
         NeedKind::Prompt => "Prompt",
-        NeedKind::Question => "Questions",
-        NeedKind::Review => "Plan review",
         NeedKind::Idle => "Idle",
         NeedKind::Blocked => "Blocked",
     }
 }
 
-/// The glyph of a card: a question is the agent's ask.
+/// The glyph of a card: the agent's ending.
 fn glyph(kind: NeedKind) -> Option<Ending> {
     match kind {
-        NeedKind::Question => Some(Ending::Ask),
+        NeedKind::Ask => Some(Ending::Ask),
         NeedKind::Blocked => Some(Ending::Blocked),
-        NeedKind::Prompt | NeedKind::Review | NeedKind::Idle => None,
+        NeedKind::Prompt | NeedKind::Idle => None,
     }
 }
 
@@ -79,8 +73,7 @@ pub fn route_agent(route: &Route) -> Option<(&str, &str)> {
     match route {
         Route::Lead { host, pane }
         | Route::LeadPanel { host, pane, .. }
-        | Route::Question { host, pane, .. }
-        | Route::Review { host, pane, .. } => Some((host.as_str(), pane.as_str())),
+        | Route::Ask { host, pane, .. } => Some((host.as_str(), pane.as_str())),
         _ => None,
     }
 }
@@ -161,9 +154,7 @@ fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route
         .find(|feedback| feedback.target == agent)
         .map(|feedback| feedback.state.clone());
     let busy = key_state == Some(Submission::Pending);
-    let key_error = key_state
-        .as_ref()
-        .and_then(crate::inbox::form::failure_text);
+    let key_error = key_state.as_ref().and_then(failure_text);
     let item_key = ItemKey {
         host: item.host.clone(),
         pane: item.pane.clone(),
