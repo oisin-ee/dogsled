@@ -217,8 +217,7 @@ span.sled-track > svg.sled-glyph {
   .sled-run-ridge,
   .sled-run-pines,
   .sled-run-snow,
-  .sled-turns,
-  .sled-lifts {
+  .sled-run-duo .sled-piece {
     animation: none;
   }
 
