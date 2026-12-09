@@ -2,6 +2,29 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.51.0](https://github.com/oisin-ee/dogsled/compare/v0.50.0...v0.51.0) (2026-12-09)
+
+
+### Features
+
+* dismiss Needs you items without replying ([#693](https://github.com/oisin-ee/dogsled/issues/693)) ([e9d4d70](https://github.com/oisin-ee/dogsled/commit/e9d4d70c036992897d26041dc320439978ecf70a))
+* **loaders:** animate Momo and Kaya on the Sled Run with a rig of moving parts ([#696](https://github.com/oisin-ee/dogsled/issues/696)) ([6107dd6](https://github.com/oisin-ee/dogsled/commit/6107dd64fe74548abe1e0140d45e6d6f555101bd))
+* **loaders:** replace text loaders with the Momo and Kaya Sled Run loader ([#691](https://github.com/oisin-ee/dogsled/issues/691)) ([395010d](https://github.com/oisin-ee/dogsled/commit/395010d4ada059518bc072965dbabbb0fdca49e0))
+* **native:** move the iOS and Android shells to the Dogsled app ([#681](https://github.com/oisin-ee/dogsled/issues/681)) ([95ada3c](https://github.com/oisin-ee/dogsled/commit/95ada3cb21abc536858bcd300d4fb5de54335d71))
+* **portal:** keep composing while leads start in the sidebar ([a2a801d](https://github.com/oisin-ee/dogsled/commit/a2a801d9757e3aaf5b3d76ec470f899e83acd64e))
+* **portal:** keep composing while leads start in the sidebar ([1b9f9dc](https://github.com/oisin-ee/dogsled/commit/1b9f9dc64aa90bd644553866127e8b20ae66a5d4))
+* **portal:** list Pi slash commands and skills in the composer ([ed9b68c](https://github.com/oisin-ee/dogsled/commit/ed9b68ca49e4109befc582ca2b95117c294e1fcb))
+* **portal:** list Pi slash commands and skills in the composer ([2a79d8a](https://github.com/oisin-ee/dogsled/commit/2a79d8acc16464e6af9afef8d92c1f5c18fd0241))
+
+
+### Bug Fixes
+
+* **close:** resolve reused panes by current terminal ([#665](https://github.com/oisin-ee/dogsled/issues/665)) ([4129ffb](https://github.com/oisin-ee/dogsled/commit/4129ffbf7cdcc03d1eac4838b238fb86197de807))
+* **ios:** expand the approved origin in the release check ([#692](https://github.com/oisin-ee/dogsled/issues/692)) ([5fb46ca](https://github.com/oisin-ee/dogsled/commit/5fb46cad65d3a0546aa80e4a55eff0452945f8ed))
+* **launch:** keep open launches on a changed terminal ([#685](https://github.com/oisin-ee/dogsled/issues/685)) ([28c6a7a](https://github.com/oisin-ee/dogsled/commit/28c6a7ae2f5232843fd9b8a16bd1035a94030960))
+* **repo:** keep Rust builds out of the commit hook ([#672](https://github.com/oisin-ee/dogsled/issues/672)) ([2a3b7f4](https://github.com/oisin-ee/dogsled/commit/2a3b7f46b8c1e756f7ddd6dcde3e092662f0993a))
+* **web:** keep a waiting lead's name beside a large team ([#668](https://github.com/oisin-ee/dogsled/issues/668)) ([64ce0a4](https://github.com/oisin-ee/dogsled/commit/64ce0a4f18b5df73fad182587371a587f35e6995))
+
 ## [0.50.0](https://github.com/oisin-ee/dogsled/compare/v0.49.0...v0.50.0) (2026-12-08)
 
 
