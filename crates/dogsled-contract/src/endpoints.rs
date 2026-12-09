@@ -207,6 +207,8 @@ pub enum AskRefused {
     Closed,
     /// 410: the ask is not there.
     Gone,
+    /// 412: the owner read an older revision; a newer one waits.
+    Stale,
     /// 422: Approve while a question has no answer that counts.
     Unanswered,
 }
@@ -218,6 +220,7 @@ impl AskRefused {
         match status {
             409 => Some(Self::Closed),
             410 => Some(Self::Gone),
+            412 => Some(Self::Stale),
             422 => Some(Self::Unanswered),
             _ => None,
         }
@@ -229,6 +232,7 @@ impl EndpointError for AskRefused {
         match self {
             Self::Closed => 409,
             Self::Gone => 410,
+            Self::Stale => 412,
             Self::Unanswered => 422,
         }
     }
@@ -236,6 +240,7 @@ impl EndpointError for AskRefused {
         match self {
             Self::Closed => "Closed",
             Self::Gone => "Gone",
+            Self::Stale => "Stale",
             Self::Unanswered => "Unanswered",
         }
     }
@@ -324,20 +329,22 @@ crate::endpoint!(
 crate::endpoint!(
     /// Close an ask without an outcome. The agent gets nothing. The reply is the ask with
     /// `dismissed_ms` set. An ask that is already closed is returned unchanged, so a
-    /// repeated dismiss is not an error. 410 is an ask that is not there.
+    /// repeated dismiss is not an error. 410 is an ask that is not there; 412 is an open ask
+    /// with a newer revision than the body's.
     DismissAsk,
     Post,
     "/api/hosts/{host}/asks/{id}/dismiss",
     AskPath,
     (),
-    (),
+    asks::DismissBody,
     asks::Ask,
     AskRefused
 );
 
 crate::endpoint!(
     /// Send the outcome with the saved drafts. The agent's inbox gets its text. 400 is an
-    /// outcome that does not fit the ask ([`asks::OutcomeRefusal::Unfit`]).
+    /// outcome that does not fit the ask ([`asks::OutcomeRefusal::Unfit`]); 412 is a newer
+    /// revision than the body's ([`asks::OutcomeRefusal::Stale`]).
     SendAskOutcome,
     Post,
     "/api/hosts/{host}/asks/{id}/outcome",

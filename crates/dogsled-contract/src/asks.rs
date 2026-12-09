@@ -365,10 +365,11 @@ impl Ask {
     ///
     /// A closed ask; an outcome that does not fit the ask; or Approve while a question has
     /// no answer that counts.
-    pub fn check_outcome(&self, kind: OutcomeKind) -> Result<(), OutcomeRefusal> {
+    pub fn check_outcome(&self, kind: OutcomeKind, revision: u32) -> Result<(), OutcomeRefusal> {
         if self.is_closed() {
             return Err(OutcomeRefusal::Closed);
         }
+        self.check_revision(revision)?;
         let fits = match kind {
             OutcomeKind::Approve | OutcomeKind::RequestChanges => self.is_plan(),
             OutcomeKind::SendAnswers => !self.is_plan(),
@@ -384,6 +385,21 @@ impl Ask {
             ));
         }
         Ok(())
+    }
+
+    /// Whether `revision` is the latest revision. The owner read `revision`, so a closing
+    /// write for it must not close a newer revision that the owner has not seen.
+    ///
+    /// # Errors
+    ///
+    /// [`OutcomeRefusal::Stale`] when the ask has a newer revision.
+    pub fn check_revision(&self, revision: u32) -> Result<(), OutcomeRefusal> {
+        let latest = self.latest().map_or(0, |latest| latest.n);
+        if revision == latest {
+            Ok(())
+        } else {
+            Err(OutcomeRefusal::Stale { latest })
+        }
     }
 
     /// What the agent reads when the owner sends `kind`, with the reason of a rejection.
@@ -515,6 +531,8 @@ pub enum OutcomeRefusal {
     Unfit,
     /// Approve while these questions have no answer that counts.
     Unanswered(Vec<String>),
+    /// The owner read an older revision than `latest`. Nothing was sent.
+    Stale { latest: u32 },
 }
 
 impl OutcomeRefusal {
@@ -525,6 +543,7 @@ impl OutcomeRefusal {
             Self::Closed => 409,
             Self::Unfit => 400,
             Self::Unanswered(_) => 422,
+            Self::Stale { .. } => 412,
         }
     }
 }
@@ -539,6 +558,7 @@ impl fmt::Display for OutcomeRefusal {
             Self::Unanswered(ids) => {
                 write!(f, "these questions have no answer: {}", ids.join(", "))
             }
+            Self::Stale { latest } => write!(f, "the ask has a newer revision, {latest}"),
         }
     }
 }
@@ -621,9 +641,18 @@ pub struct AnswersBody {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OutcomeBody {
     pub kind: OutcomeKind,
+    /// The revision the owner read. A newer revision refuses the outcome with 412.
+    pub revision: u32,
     /// The reason of a rejection.
     #[serde(default)]
     pub reason: String,
+}
+
+/// Body of `POST /api/hosts/{host}/asks/{id}/dismiss`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DismissBody {
+    /// The revision the owner read. A newer revision refuses the dismissal with 412.
+    pub revision: u32,
 }
 
 #[cfg(test)]
@@ -750,11 +779,11 @@ Last line.
     fn approve_needs_an_answer_for_every_question_and_a_recommendation_counts() {
         let mut ask = plan_ask();
         assert_eq!(
-            ask.check_outcome(OutcomeKind::Approve),
+            ask.check_outcome(OutcomeKind::Approve, 1),
             Err(OutcomeRefusal::Unanswered(vec!["checks".into()]))
         );
         assert_eq!(
-            ask.check_outcome(OutcomeKind::SendAnswers),
+            ask.check_outcome(OutcomeKind::SendAnswers, 1),
             Err(OutcomeRefusal::Unfit)
         );
         ask.answers = vec![
@@ -770,21 +799,26 @@ Last line.
             },
         ];
         assert_eq!(
-            ask.check_outcome(OutcomeKind::Approve),
+            ask.check_outcome(OutcomeKind::Approve, 1),
             Err(OutcomeRefusal::Unanswered(vec!["in-flight".into()])),
             "a cleared recommendation leaves its question open"
         );
         ask.answers.remove(0);
-        assert_eq!(ask.check_outcome(OutcomeKind::Approve), Ok(()));
+        assert_eq!(ask.check_outcome(OutcomeKind::Approve, 1), Ok(()));
         ask.withdrawn_ms = Some(9);
         assert_eq!(
-            ask.check_outcome(OutcomeKind::Reject),
+            ask.check_outcome(OutcomeKind::Reject, 1),
             Err(OutcomeRefusal::Closed)
         );
         ask.withdrawn_ms = None;
+        assert_eq!(
+            ask.check_outcome(OutcomeKind::Approve, 0),
+            Err(OutcomeRefusal::Stale { latest: 1 }),
+            "an outcome for an older revision does not close the latest"
+        );
         ask.dismissed_ms = Some(10);
         assert_eq!(
-            ask.check_outcome(OutcomeKind::Reject),
+            ask.check_outcome(OutcomeKind::Reject, 1),
             Err(OutcomeRefusal::Closed),
             "a dismissed ask takes no outcome"
         );

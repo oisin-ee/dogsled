@@ -78,6 +78,8 @@ An ask with no plan text is the same page without notes. It has the buttons that
 | Send answers | The ask has no plan text | Every answer and the general note |
 | Reject | Always | The reason. The text says that this is not approval. |
 
+An outcome and a dismissal name the revision the owner read. If the agent asked a newer revision in the meantime, the write is refused with 412 and the page shows the new revision; nothing reaches the agent. Draft notes and answers need no revision, because they carry over to the next revision.
+
 The owner can also dismiss an ask from Needs you, as main allows for reviews and questions since #693. A dismissed ask is closed, and the agent gets nothing.
 
 Dogsled writes the outcome text in Rust. It joins `questions::outcome_text` and `reviews::change_request`, so the text has one owner. The inbox record also carries the ask id, the revision, the path and the outcome kind. The Pi reader uses them to give an approved plan to pi-todo, as `PlanMode.decision` does now.
