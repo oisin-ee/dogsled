@@ -1,4 +1,5 @@
-// Live model settings use Pi's setters, independently of the activity protocol.
+// Live model settings use Pi's setters, independently of the activity protocol. The same
+// publication lists the commands Pi runs from its prompt, for the portal's command menu.
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { sleep, type PortalClient } from "./portal-client.ts";
@@ -12,19 +13,26 @@ interface Evidence {
   session_file: string;
   session_id: string;
 }
+interface Command {
+  name: string;
+  description?: string;
+  source: "extension" | "prompt" | "skill";
+}
 interface Settings {
   model: ModelRef | null;
   thinking: Thinking;
   models: { model: ModelRef; name: string; thinking: Thinking[]; scoped: boolean }[];
+  commands: Command[];
 }
 interface Change {
   model?: ModelRef;
   thinking?: Thinking;
 }
+/** A request without a change asks for the current settings. */
 interface Request {
   id: string;
   evidence: Evidence;
-  change: Change;
+  change?: Change;
 }
 type Client = Pick<PortalClient, "json" | "events">;
 const levels = new Set<string>(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
@@ -41,18 +49,13 @@ const thinking = (value: unknown): value is Thinking =>
   typeof value === "string" && levels.has(value);
 
 function request(value: unknown): value is Request {
-  if (
-    !record(value) ||
-    !text(value["id"], 128) ||
-    !record(value["evidence"]) ||
-    !record(value["change"])
-  )
-    return false;
+  if (!record(value) || !text(value["id"], 128) || !record(value["evidence"])) return false;
   const evidence = value["evidence"],
     change = value["change"];
+  if (!text(evidence["session_file"], 4096) || !text(evidence["session_id"], 1024)) return false;
+  if (change === undefined) return true;
   return (
-    text(evidence["session_file"], 4096) &&
-    text(evidence["session_id"], 1024) &&
+    record(change) &&
     (change["model"] === undefined || modelRef(change["model"])) &&
     (change["thinking"] === undefined || thinking(change["thinking"])) &&
     (change["model"] !== undefined || change["thinking"] !== undefined)
@@ -80,6 +83,46 @@ function modelChoices(ctx: ExtensionContext): Settings["models"] {
   return choices;
 }
 
+const sources = new Set<string>(["extension", "prompt", "skill"]);
+
+/**
+ * Pi's prompt runs these when a message starts with `/name`. Pi's built-in TUI commands are not
+ * among them. Descriptions become one bounded line, because serve refuses control characters.
+ * The list stays within 512 KiB, so it and the model list fit serve's 2 MiB settings body.
+ */
+function commands(pi: Pick<ExtensionAPI, "getCommands">): Command[] {
+  const list: Command[] = [];
+  const seen = new Set<string>();
+  let bytes = 0;
+  for (const command of pi.getCommands()) {
+    if (list.length >= 500) break;
+    if (
+      !text(command.name, 256) ||
+      /\s/u.test(command.name) ||
+      !sources.has(command.source) ||
+      seen.has(command.name)
+    )
+      continue;
+    seen.add(command.name);
+    const description = Array.from(
+      (command.description ?? "").replace(/[\s\p{Cc}]+/gu, " ").trim(),
+    )
+      .slice(0, 300)
+      .join("")
+      .trim();
+    bytes += Buffer.byteLength(command.name) + Buffer.byteLength(description) + 64;
+    if (bytes > 512 * 1024) break;
+    list.push({
+      name: command.name,
+      source: command.source,
+      ...(description ? { description } : {}),
+    });
+  }
+  return list;
+}
+
+type Api = Pick<ExtensionAPI, "setModel" | "setThinkingLevel" | "getThinkingLevel" | "getCommands">;
+
 /** One subscription and publication lifetime per native session. */
 export class SessionSettings {
   private readonly controller = new AbortController();
@@ -87,13 +130,13 @@ export class SessionSettings {
   private watching = false;
   private readonly path: string;
 
-  private readonly pi: Pick<ExtensionAPI, "setModel" | "setThinkingLevel" | "getThinkingLevel">;
+  private readonly pi: Api;
   private readonly client: Client;
   private readonly evidence: Evidence;
   private readonly ctx: ExtensionContext;
 
   constructor(
-    pi: Pick<ExtensionAPI, "setModel" | "setThinkingLevel" | "getThinkingLevel">,
+    pi: Api,
     client: Client,
     pane: string,
     evidence: Evidence,
@@ -116,6 +159,7 @@ export class SessionSettings {
       model: model ? { provider: model.provider, id: model.id } : null,
       thinking: this.pi.getThinkingLevel(),
       models: modelChoices(this.ctx),
+      commands: commands(this.pi),
     };
   }
 
@@ -173,14 +217,14 @@ export class SessionSettings {
       return;
     let error: string | undefined;
     try {
-      if (value.change.model) {
+      if (value.change?.model) {
         const { provider, id } = value.change.model;
         const model = this.ctx.modelRegistry.find(provider, id);
         if (!model) throw new Error("unknown model");
         if (!(await this.pi.setModel(model))) throw new Error(`no credentials for ${provider}`);
       }
       if (this.controller.signal.aborted) return;
-      if (value.change.thinking) this.pi.setThinkingLevel(value.change.thinking);
+      if (value.change?.thinking) this.pi.setThinkingLevel(value.change.thinking);
     } catch (failure) {
       error = failure instanceof Error ? failure.message : String(failure);
     }

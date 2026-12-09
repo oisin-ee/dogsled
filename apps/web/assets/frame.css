@@ -533,6 +533,11 @@
   .console-provider .console-shell .model-menu .model-options {
     min-height: 0;
   }
+  /* The command menu opens inside the dock, above the draft it completes. */
+  .console-provider .console-shell .conversation-footer .composer-commands {
+    position: static;
+    max-height: min(36dvh, 18rem);
+  }
   .console-provider .console-shell .new-lead-fact {
     padding-block: 4px;
     overflow-wrap: anywhere;

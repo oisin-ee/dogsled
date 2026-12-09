@@ -82,6 +82,7 @@ fn first_upload_waits_for_its_image_id() {
         error: None,
         preview: None,
         preview_id: None,
+        commands: None,
     };
     let previous = composer.images.last().map(|i| i.id);
     assert_eq!(
