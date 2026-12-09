@@ -266,6 +266,7 @@ fn question_forms_answers_and_attachments_round_trip_and_clear_updates() -> Resu
         rejection: None,
         answered_ms: Some(4),
         released: false,
+        dismissed: false,
         asked: Some(crate::web::store::Asked {
             terminal: "term".into(),
             turn: crate::done::Turn {

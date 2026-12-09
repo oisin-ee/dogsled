@@ -14,7 +14,9 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use dogsled_contract::questions::{AnswerBody, AskBody, PendingId, PendingList, Rejection};
+use dogsled_contract::questions::{
+    AnswerBody, AskBody, Dismissed, PendingId, PendingList, Rejection,
+};
 use serde_json::json;
 
 use crate::error::Error;
@@ -30,6 +32,7 @@ pub(super) fn owner_routes() -> Router<AppState> {
         .route("/api/questions", get(list))
         .route("/api/questions/{id}/answer", axum::routing::post(answer))
         .route("/api/questions/{id}/reject", axum::routing::post(reject))
+        .route("/api/questions/{id}/dismiss", axum::routing::post(dismiss))
 }
 
 pub(super) fn producer_routes() -> Router<AppState> {
@@ -119,6 +122,7 @@ async fn answer_wait(
         result = state.questions.wait(&id, limit) => match result {
             Ok(Poll::Answered(responses)) => Json(responses).into_response(),
             Ok(Poll::Released) => Json(json!({ "id": id, "released": true })).into_response(),
+            Ok(Poll::Dismissed) => Json(Dismissed { id, dismissed: true }).into_response(),
             Ok(Poll::Timeout) => StatusCode::NO_CONTENT.into_response(),
             Ok(Poll::Gone) => gone(),
             Err(error) => failed(&error),
@@ -156,6 +160,39 @@ pub(super) async fn reject(
     }
     match state.questions.reject(&id, body).await {
         Ok(Answered::Saved) => Json(json!({ "id": id, "rejected": true })).into_response(),
+        Ok(Answered::Already) => conflict("the interview is already resolved"),
+        Ok(Answered::Gone) => gone(),
+        Err(error) => failed(&error),
+    }
+}
+
+/// Close a question without sending its agent an answer.
+pub(super) async fn dismiss(
+    State(state): State<AppState>,
+    RoutePath(id): RoutePath<String>,
+    headers: HeaderMap,
+) -> Response {
+    if !owner_origin_allowed(&state, &headers) {
+        return refused("the request needs the portal origin");
+    }
+    if !state.private_producer && !state.standalone_interactive {
+        return super::producer::owner(
+            state,
+            crate::hosts::LOCAL.into(),
+            super::producer::Interactive::DismissQuestion { id },
+        )
+        .await;
+    }
+    dismiss_local(state, id).await
+}
+
+pub(super) async fn dismiss_local(state: AppState, id: String) -> Response {
+    match state.questions.dismiss(&id).await {
+        Ok(Answered::Saved) => Json(Dismissed {
+            id,
+            dismissed: true,
+        })
+        .into_response(),
         Ok(Answered::Already) => conflict("the interview is already resolved"),
         Ok(Answered::Gone) => gone(),
         Err(error) => failed(&error),

@@ -53,7 +53,7 @@ impl Source {
                     ))
                 })?
                 .collect::<rusqlite::Result<_>>()?;
-            let waits = tx.prepare("SELECT id,'question' AS kind,pane,cwd,created_ms,answered_ms FROM web_questions UNION ALL SELECT r.id,'plan_review',r.pane,r.cwd,MIN(v.submitted_ms),r.decided_ms FROM web_reviews r JOIN web_review_revisions v ON v.review=r.id GROUP BY r.id")?
+            let waits = tx.prepare("SELECT id,'question' AS kind,pane,cwd,created_ms,answered_ms FROM web_questions UNION ALL SELECT r.id,'plan_review',r.pane,r.cwd,MIN(v.submitted_ms),COALESCE(r.decided_ms,r.dismissed_ms) FROM web_reviews r JOIN web_review_revisions v ON v.review=r.id GROUP BY r.id")?
                 .query_map([], |row| Ok(Wait { id: row.get(0)?, kind: row.get(1)?,pane: row.get(2)?,cwd: row.get(3)?, started: super::store::unsigned(row.get(4)?)?,ended:row.get::<_,Option<i64>>(5)?.map(super::store::unsigned).transpose()? }))?
                 .collect::<rusqlite::Result<_>>()?;
             Ok(Self {

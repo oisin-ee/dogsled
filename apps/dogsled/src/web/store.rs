@@ -24,6 +24,8 @@ pub(crate) struct Entry {
     pub(crate) answered_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) released: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) dismissed: bool,
     /// Set when `end_turn` ask posted the question. The `interview` tool waits for its own
     /// answers, so its questions have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -39,7 +41,7 @@ pub(crate) struct Asked {
 
 impl Entry {
     fn resolved(&self) -> bool {
-        self.released || self.answers.is_some() || self.rejection.is_some()
+        self.released || self.dismissed || self.answers.is_some() || self.rejection.is_some()
     }
 
     /// The answers or the rejection, with the text the agent reads.
@@ -83,6 +85,7 @@ impl Entry {
 enum Resolution {
     Answers(Vec<ResponseItem>),
     Rejected(Rejection),
+    Dismissed,
 }
 
 /// What a long poll found.
@@ -92,6 +95,8 @@ pub enum Poll {
     Answered(Responses),
     /// Autonomous mode ended the wait without an owner response.
     Released,
+    /// The owner closed the question without an answer.
+    Dismissed,
     /// Nothing changed before the time ended.
     Timeout,
     /// The question was withdrawn, or it is not there.
@@ -105,7 +110,7 @@ pub enum Answered {
     Saved,
     /// The question is not there: it was withdrawn or never existed.
     Gone,
-    /// The question already holds an answer or rejection.
+    /// The question is already resolved.
     Already,
 }
 
@@ -166,6 +171,11 @@ impl Store {
         self.resolve(id, Resolution::Rejected(rejection)).await
     }
 
+    /// Close a question and wake its long poll without writing to the agent’s inbox.
+    pub async fn dismiss(&self, id: &str) -> Result<Answered> {
+        self.resolve(id, Resolution::Dismissed).await
+    }
+
     async fn resolve(&self, id: &str, resolution: Resolution) -> Result<Answered> {
         if !valid_id(id) {
             return Ok(Answered::Gone);
@@ -183,11 +193,16 @@ impl Store {
                 match resolution {
                     Resolution::Answers(responses) => entry.answers = Some(responses),
                     Resolution::Rejected(rejection) => entry.rejection = Some(rejection),
+                    Resolution::Dismissed => entry.dismissed = true,
                 }
                 let now = ledger::now_ms();
                 entry.answered_ms = Some(now);
                 records::put(tx, &entry)?;
-                let answer = entry.answer_record(now);
+                let answer = if entry.dismissed {
+                    None
+                } else {
+                    entry.answer_record(now)
+                };
                 let put = answer.is_some();
                 if let Some(record) = answer {
                     crate::inbox::put_in(tx, record)?;
@@ -302,6 +317,9 @@ impl Store {
                 };
                 if entry.released {
                     return Ok(Some(Poll::Released));
+                }
+                if entry.dismissed {
+                    return Ok(Some(Poll::Dismissed));
                 }
                 if !entry.resolved() {
                     return Ok(None);
@@ -436,6 +454,7 @@ pub(crate) fn insert(
         rejection: None,
         answered_ms: None,
         released: false,
+        dismissed: false,
         asked,
     };
     records::put(tx, &entry)?;

@@ -145,6 +145,12 @@ async fn interview(
     match answer {
         Poll::Answered(answers) => Ok(Some(serde_json::to_value(answers)?)),
         Poll::Released => Ok(Some(serde_json::json!({ "id": id, "released": true }))),
+        Poll::Dismissed => Ok(Some(serde_json::to_value(
+            dogsled_contract::questions::Dismissed {
+                id,
+                dismissed: true,
+            },
+        )?)),
         Poll::Timeout | Poll::Gone => {
             state.questions.withdraw(&id).await?;
             Ok(None)
