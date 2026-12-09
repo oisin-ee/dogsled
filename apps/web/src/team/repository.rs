@@ -4,7 +4,7 @@ use crate::{
     components::button::{Button, ButtonVariant},
     home::{Alert, RequestAlert, Status, error_view, use_screen},
     routes::Route,
-    sled::{SledWords, Sledding},
+    sled::Sledding,
 };
 use crate::{components::scroll_area::ScrollArea, frame::BackLink};
 use dioxus::prelude::*;
@@ -57,7 +57,7 @@ pub(crate) fn Actions(actions: CardActions) -> Element {
         }
         if let Some(text) = error() { Alert { "{text}" } }
         if let Some(text) = actions.status.filter(|s| actions.drop_progress.as_ref().is_none_or(|d| d.notice != *s)) {
-            if actions.busy { Sledding { "{text}" } } else { Status { "{text}" } }
+            Status { "{text}" }
         }
         if let Some(progress) = actions.drop_progress { DropReceipt { progress } }
     }

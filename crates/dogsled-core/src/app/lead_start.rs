@@ -177,15 +177,6 @@ impl State {
     }
 }
 impl StartPhase {
-    /// The start has not settled: Dogsled is saving it, the service is starting it, or
-    /// the shell is opening its transcript.
-    #[must_use]
-    pub const fn in_progress(&self) -> bool {
-        matches!(
-            self,
-            Self::Saving | Self::Accepted | Self::Dispatching | Self::Ready
-        )
-    }
     pub(super) const fn status(&self) -> &'static str {
         match self {
             Self::Saving => "Saving the lead request.",

@@ -20,8 +20,6 @@ pub struct CardActions {
     pub can_drop: bool,
     pub drop_label: Option<String>,
     pub status: Option<String>,
-    /// The status says that a drop or a start is in progress.
-    pub busy: bool,
     pub start: Option<u64>,
     pub drop_progress: Option<DropProgress>,
 }
@@ -217,18 +215,9 @@ fn actions_for(model: &Model, card: &Card) -> CardActions {
             })
     });
     let enabled = card.eligible && !blocked_start && !blocked_drop;
-    let dropping = drop.is_some_and(|d| d.pending.is_some());
-    let busy = card.error.is_none()
-        && card.eligible
-        && if blocked_drop {
-            dropping
-        } else {
-            // A ready start shows no status here: its transcript opens instead.
-            same_card && phase.is_some_and(|p| p.in_progress() && *p != StartPhase::Ready)
-        };
     let status = card.error.clone().or_else(|| {
-         if !card.eligible { Some("Repository actions are unavailable until the recording hosts are current.".into()) }
-        else if blocked_drop { Some(if dropping {"Dropping"} else {"Inspect the recorded branches before taking another action."}.into()) }
+        if !card.eligible { Some("Repository actions are unavailable until the recording hosts are current.".into()) }
+        else if blocked_drop { Some(if drop.is_some_and(|d|d.pending.is_some()) {"Dropping"} else {"Inspect the recorded branches before taking another action."}.into()) }
         else if slug(repo).is_none() { Some("The GitHub repository is unavailable. Dogsled cannot start a lead for these branches.".into()) }
         else { None }
     });
@@ -242,7 +231,6 @@ fn actions_for(model: &Model, card: &Card) -> CardActions {
             _ => format!("Drop all {n}"),
         }),
         status,
-        busy,
         start: start.filter(|_| same_card).map(|s| s.0),
         drop_progress: drop.map(progress),
     }
