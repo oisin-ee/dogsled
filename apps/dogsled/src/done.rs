@@ -104,6 +104,14 @@ pub struct Branch {
     pub gone: Option<u64>,
 }
 
+impl Branch {
+    /// Work that may still need landing: not merged, and not proven absent locally and on
+    /// origin. Record retirement keeps its own fences; this answers only what to report.
+    pub fn open(&self) -> bool {
+        !self.landed && self.gone.is_none()
+    }
+}
+
 /// A live working turn. Missing evidence remains missing across restore.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Turn {
@@ -288,6 +296,19 @@ fn owners(ledger: &Ledger) -> Result<BTreeMap<String, Vec<String>>> {
             .push(format!("queued {}", ticket.id));
     }
     Ok(owners)
+}
+
+/// The owner's closed children whose branches are not merged, not gone and not dropped.
+/// Closing a child keeps its branch, so only the owner can land or drop it.
+fn unlanded(ledger: &Ledger, pane: &str) -> Result<Vec<String>> {
+    Ok(crate::items::list(ledger)?
+        .into_iter()
+        .filter(|i| i.owner_pane == pane && i.closed_ms.is_some() && i.dropped_ms.is_none())
+        .filter_map(|i| {
+            let branch = i.branch.as_ref().filter(|b| b.open())?;
+            Some(format!("{} (+{}, id {})", branch.name, branch.ahead, i.id))
+        })
+        .collect())
 }
 
 /// The pane's unit evidence. An error stays an error: it never reads as a plain pane.
@@ -477,6 +498,13 @@ fn mark_with(
         return Err(Error::Invalid(format!(
             "{pane} still owns open work: {}. Finish or close each child and cancel queued work before calling done",
             open.join(", ")
+        )));
+    }
+    let unlanded = unlanded(ledger, pane)?;
+    if !unlanded.is_empty() {
+        return Err(Error::Invalid(format!(
+            "{pane} still owns branches that are not merged: {}. Merge each one, or run `dogsled drop <id>` when its work is not needed, before calling done",
+            unlanded.join(", ")
         )));
     }
     let session = agent.agent_session.clone().ok_or_else(|| {
@@ -1063,8 +1091,9 @@ fn branch_candidates(
     shell: &dyn crate::shell::Shell,
 ) -> Result<BTreeMap<(std::path::PathBuf, String), Vec<Mark>>> {
     let mut candidates: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    // A mark saved before items carried IDs still retains its branch, so it is probed too.
     for mark in list(ledger)?.into_iter().filter(|mark| {
-        mark.item.as_ref().is_some_and(|id| !id.is_empty())
+        mark.item.as_ref().is_none_or(|id| !id.is_empty())
             && mark
                 .session
                 .as_ref()

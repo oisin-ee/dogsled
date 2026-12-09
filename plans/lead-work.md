@@ -10,7 +10,7 @@ Wireframes: `plans/lead-work.squig.json` (open it with `pnpm squig serve <absolu
 | A. Working lead, desktop 1440 × 900 | The right panel's tabs are Todos, Team, PRs, Files and Decisions. Team replaces Workers and holds the lead's workers and jobs. PRs lists the pull requests of the lead and its workers, newest first, with the lead's own first. Each row shows the number, title, state (Draft, Open, Merged, Closed), checks and who opened it, and opens the pull request on GitHub. | `PortalSnapshot.pull_requests` (new, unit S6-P2) |
 | A, B, C header | The icon button "Open in Herdr" becomes the text control **Herdr · \<machine\> ↗**. Its action does not change: focus the selected pane in Herdr. | `HostView.hostname` of the selected pane's host. "this Mac" when it is the portal service's own machine and that machine is macOS. |
 | B. Finished lead | A **Landed in main** receipt in the thread, drawn by the portal from a service record, not agent prose: the merged pull request, whether the branch is removed, and how many workers and jobs closed. | Lead receipt record (new, unit S6-P1) |
-| B. Branches with no lead | One **Decision · \<repository\>** card per repository: the branches that have commits and no lead, each with its commit count and pull request state, and two actions, **Have a lead land them** and **Drop both**. | Repository decision (new, unit S6-P2). Drop revalidates custody and exact tips on the owning host. |
+| B. Branches with no lead | Superseded on 9 December 2026 (`plans/leftover-branches.md`): no card. An error icon in the toolbar opens a list of the branches that have commits and no lead: repository, branch, host, commit count and pull request state. Each row has **Drop** when Dogsled can drop the branch. | Repository decision (unit S6-P2). Drop revalidates custody and exact tips on the owning host. |
 | C. Narrow, under 1400 px | As today, the right panel's tabs join Chat in the header. PRs is one more tab. | Same as A |
 | D. Sidebar | Every row is a lead: its name and the last thing it said. No "Repository unknown" group, no "Branches to review" list, no job rows, no "Job · owner unavailable". A worker that asks shows as Needs you under its lead's row. A lead with no repository groups under "Other". | Lead-rooted team in the publication (unit S6-P2) |
 | E. PRs tab states | A first read shows "Reading pull requests from GitHub…" only when nothing is known yet. A failed refresh keeps the last known rows and says how old they are. Unavailable is never an empty list. A reused branch name is a new row, and history keeps its own. | `pull_requests` availability and revision per repository |
@@ -20,7 +20,7 @@ Wireframes: `plans/lead-work.squig.json` (open it with `pnpm squig serve <absolu
 
 1. **Holds as "needs you".** Unit S6-L1 puts a hold that matches no row in a `held` group: a diagnostic, never counted. Unit S6-L2 releases the holds of finished seeded work where the host already holds the proof.
 2. **"Repository unknown".** The service removes a record with no lead and no checkout (unit S6-L3). The portal has no unknown bucket.
-3. **"Branches to review".** It is replaced by the receipt, the PRs tab and the repository decision (units S6-P1 to S6-P3).
+3. **"Branches to review".** It is replaced by the receipt, the PRs tab and the toolbar's leftover list (units S6-P1 to S6-P3, and `plans/leftover-branches.md`).
 4. **Ownerless job rows.** The service resolves each worker and job to its root lead, and the portal draws them only in Team.
 
 ## Units, in order

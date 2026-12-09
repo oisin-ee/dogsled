@@ -936,7 +936,8 @@ fn waiting(ticket: &crate::work::Ticket, hosts: &[HostReport], now: u64) -> Row 
 
 pub(crate) fn visible_item(item: &Item) -> bool {
     item.closed_ms.is_none()
-        || (item.dropped_ms.is_none() && item.branch.as_ref().is_some_and(|branch| !branch.landed))
+        || (item.dropped_ms.is_none()
+            && item.branch.as_ref().is_some_and(crate::done::Branch::open))
 }
 
 /// The board for `owner`, or for every owner when `None`.

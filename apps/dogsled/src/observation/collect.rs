@@ -97,7 +97,7 @@ pub(crate) fn assemble(mut status: Status) -> Status {
             || !status.items.iter().any(|item| {
                 hold.request_id.as_deref() == Some(item.id.as_str())
                     && (item.dropped_ms.is_some()
-                        || item.branch.as_ref().is_some_and(|branch| branch.landed))
+                        || item.branch.as_ref().is_some_and(|branch| !branch.open()))
             })
     });
     status.holds.reverse();

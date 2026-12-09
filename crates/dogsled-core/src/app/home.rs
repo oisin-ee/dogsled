@@ -185,6 +185,8 @@ pub struct Bar {
     /// The fleet switch; `None` while it is unknown.
     pub fleet: Option<Fleet>,
     pub live: LiveStatus,
+    /// Branches with commits and no lead, as an error dropdown. `None` hides it.
+    pub leftovers: Option<super::team::Leftovers>,
 }
 
 #[derive(Facet, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -219,11 +221,6 @@ pub struct HomeList {
     pub repos: Vec<RepoSection>,
     /// Latest unread reply per lead, only for the visible Home composer and known receipts.
     pub since_you_left: Option<Vec<UnreadLead>>,
-    /// Repositories with branches that have commits and no lead. Empty until the
-    /// portal publishes the list, and for an observed empty list.
-    pub decisions: Vec<DecisionCard>,
-    /// "Repository decisions unavailable: …", when the portal published a gap and no list.
-    pub decisions_unavailable: Option<String>,
 }
 
 #[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -232,30 +229,6 @@ pub struct UnreadLead {
     pub title: String,
     pub said: String,
     pub receipt: ReceiptKey,
-}
-
-/// One repository decision and its exact observed controls. Neither action confirms landing.
-#[derive(Facet, Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct DecisionCard {
-    /// The full repository name, for a tooltip.
-    pub repository: String,
-    /// The short name: "Decision · {label}".
-    pub label: String,
-    pub branch_count: u32,
-    /// "1 branch has commits and no lead" or "n branches have commits and no lead".
-    pub caption: String,
-    pub branches: Vec<DecisionBranch>,
-    pub actions: Option<super::team::CardActions>,
-}
-
-#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DecisionBranch {
-    pub host: String,
-    pub name: String,
-    /// "1 commit" or "n commits".
-    pub commits: String,
-    /// "PR #12 Open", or "PR not observed".
-    pub pull_request: String,
 }
 
 #[derive(Facet, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -610,10 +583,8 @@ pub(crate) fn view(model: &Model) -> Option<HomeView> {
             {
                 list.since_you_left = Some(navigation::catch_up(model, &list.repos));
             }
-            for card in &mut list.decisions {
-                card.actions = super::team::actions(model, &card.repository);
-            }
         }
+        home.bar.leftovers = super::team::leftovers(model);
         home
     })
 }
@@ -793,6 +764,8 @@ pub(crate) fn project(model: &mut Model) {
             unsupported: autonomy.unsupported.clone(),
         }),
         live: status,
+        // The view adds the toolbar's rows and their drop state.
+        leftovers: None,
     };
     let hosts = publications
         .board()

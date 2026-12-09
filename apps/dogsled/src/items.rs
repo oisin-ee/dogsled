@@ -433,12 +433,18 @@ pub(crate) fn retire_gone_branches(
                             },
                         )
                 } else {
+                    // Only the item's own check proves absence here, not a proof that an
+                    // import copied from a mark that has since gone.
                     local.is_none()
                         && !branch.landed
                         && item
                             .closed_ms
                             .zip(branch.gone)
-                            .is_some_and(|(closed, gone)| gone >= closed && gone <= now)
+                            .is_some_and(|(closed, gone)| {
+                                gone >= closed
+                                    && gone <= now
+                                    && item.branch_checked_ms == Some(gone)
+                            })
                 };
                 if !proven
                     || !crate::work::references_released(ledger, &item.id)?
@@ -922,7 +928,7 @@ pub fn checked(
                 && item.dropped_ms.is_none()
                 && check.branch.gone.is_none_or(|gone| !check.branch.landed && gone == now)
                 && (host != crate::hosts::LOCAL || tx.query_row(
-                    "SELECT NOT EXISTS (SELECT 1 FROM host_marks_entries WHERE owner='local' AND (item=?1 OR (item IS NULL AND pane=?2)))",
+                    "SELECT NOT EXISTS (SELECT 1 FROM host_marks_entries WHERE owner='local' AND (item=?1 OR (item IS NULL AND pane=?2)) AND closed_ms IS NOT NULL AND dropped_ms IS NULL AND branch_present=1)",
                     rusqlite::params![item.id, item.pane], |row| row.get::<_, bool>(0),
                 )?)
                 && let Some(branch) = &mut item.branch
@@ -1016,14 +1022,15 @@ pub fn merge_handoffs(items: &mut [Item], hosts: &[HostReport]) {
         if let Some(dropped) = mark.dropped_ms {
             item.dropped_ms.get_or_insert(dropped);
         }
+        // Only a closed mark is probed again, so an open mark's branch is the snapshot from
+        // its done turn. It never replaces the item's own later check. The import keeps the
+        // gone proof for readers; retirement still reads the mark itself.
         if let Some(branch) = &mark.branch
             && item.dropped_ms.is_none()
             && item.branch_retired.as_ref() != Some(&branch.name)
+            && (mark.closed_ms.is_some() || item.branch_checked_ms.is_none())
         {
-            let mut retained = branch.clone();
-            // Only retention consumes the proof. Ordinary import keeps the branch facts.
-            retained.gone = None;
-            item.branch = Some(retained);
+            item.branch = Some(branch.clone());
         }
     }
 }
@@ -1169,6 +1176,44 @@ mod tests {
         merge_handoffs(std::slice::from_mut(&mut item), &[host]);
         assert_eq!(item.reply.unwrap().reported_ms, Some(3));
         assert!(item.branch.unwrap().landed);
+    }
+
+    #[test]
+    fn handoff_import_keeps_gone_proof_and_an_open_mark_never_replaces_a_check() {
+        let mut item = Item {
+            id: "launch".into(),
+            host: "remote".into(),
+            pane: "w2:p1".into(),
+            closed_ms: Some(1),
+            ..Item::default()
+        };
+        let host = |closed: serde_json::Value, gone: serde_json::Value| -> HostReport {
+            serde_json::from_value(serde_json::json!({
+                "id":"remote","label":"remote","target":"remote-dev",
+                "service":"up","reachable":true,"sampled_ms":1,"probe":null,
+                "headroom":null,"error":null,"jobs":[],"handoffs":[{
+                    "pane":"w2:p1","item":"launch","session":"session","marked_ms":1,
+                    "closed_ms":closed,
+                    "branch":{"repo":"/repo","name":"feature","ahead":3,"landed":false,"gone":gone}
+                }]
+            }))
+            .unwrap()
+        };
+        merge_handoffs(std::slice::from_mut(&mut item), &[host(2.into(), 5.into())]);
+        assert_eq!(item.branch.as_ref().unwrap().gone, Some(5));
+        assert!(
+            !crate::board::visible_item(&item),
+            "a gone branch is not to land"
+        );
+        let branch = item.branch.as_mut().unwrap();
+        branch.gone = None;
+        branch.ahead = 9;
+        item.branch_checked_ms = Some(9);
+        merge_handoffs(
+            std::slice::from_mut(&mut item),
+            &[host(serde_json::Value::Null, serde_json::Value::Null)],
+        );
+        assert_eq!(item.branch.unwrap().ahead, 9);
     }
 
     #[test]

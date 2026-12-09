@@ -1255,6 +1255,12 @@ fn retention_only_proves_a_gone_branch_with_two_absent_heads() -> Result<()> {
         mark.branch.as_mut().unwrap().name = name.into();
         marks.insert(key(&mark), mark);
     }
+    // A mark saved before items carried IDs is probed too.
+    let mut itemless = original.clone();
+    itemless.item = None;
+    itemless.pane = "w9:p9".into();
+    itemless.branch.as_mut().unwrap().name = "itemless".into();
+    marks.insert(key(&itemless), itemless);
     crate::host_store::put_marks(&ledger, &marks)?;
     crate::items::record(
         &ledger,
@@ -1276,7 +1282,12 @@ fn retention_only_proves_a_gone_branch_with_two_absent_heads() -> Result<()> {
     let observed = list(&ledger)?;
     for mark in &observed {
         let branch = mark.branch.as_ref().unwrap();
-        assert_eq!(branch.gone, (branch.name == "feature").then_some(now));
+        assert_eq!(
+            branch.gone,
+            ["feature", "itemless"]
+                .contains(&branch.name.as_str())
+                .then_some(now)
+        );
         assert!(!branch.landed);
         assert_eq!(branch.ahead, 7);
     }
@@ -1294,13 +1305,13 @@ fn retention_only_proves_a_gone_branch_with_two_absent_heads() -> Result<()> {
             .filter(|call| call.contains(" ls-remote "))
             .count()
     };
-    assert_eq!(probes_count(), 2);
+    assert_eq!(probes_count(), 3);
     BranchProbes::default().run(&ledger, &repo, now + BRANCH_PROBE_INTERVAL_MS - 1)?;
-    assert_eq!(probes_count(), 2);
+    assert_eq!(probes_count(), 3);
 
     repo.git(&["remote", "set-url", "origin", "./missing.git"]);
     probes.run(&ledger, &repo, now + BRANCH_PROBE_INTERVAL_MS)?;
-    assert_eq!(probes_count(), 4);
+    assert_eq!(probes_count(), 6);
     assert_eq!(list(&ledger)?, observed);
     Ok(())
 }
@@ -1833,4 +1844,49 @@ fn done_refuses_open_children_and_pending_or_admitting_tickets() {
         );
         assert_eq!(crate::host_store::marks(&ledger).unwrap(), BTreeMap::new());
     }
+}
+
+#[test]
+fn done_refuses_closed_children_with_branches_that_are_not_merged() {
+    let ledger = ledger();
+    let shell = Fake::new();
+    shell.on("herdr agent list", r#"{"result":{"agents":[{"pane_id":"w2:p1","agent":"pi","agent_status":"working","agent_session":{"kind":"path","value":"session"}}]}}"#);
+    let branch = |name: &str, landed: bool, gone: Option<u64>| Branch {
+        repo: "/repo".into(),
+        name: name.into(),
+        ahead: 2,
+        landed,
+        gone,
+    };
+    for (id, branch, dropped) in [
+        ("open", branch("feature", false, None), None),
+        ("merged", branch("merged", true, None), None),
+        ("gone", branch("gone", false, Some(5)), None),
+        ("dropped", branch("dropped", false, None), Some(5)),
+    ] {
+        crate::items::record(
+            &ledger,
+            crate::items::Item {
+                id: id.into(),
+                owner_pane: "w2:p1".into(),
+                closed_ms: Some(1),
+                dropped_ms: dropped,
+                branch: Some(branch),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+    let error = mark(&ledger, &shell, "w2:p1", 1).unwrap_err().to_string();
+    assert!(
+        error.contains(
+            "not merged: feature (+2, id open). Merge each one, or run `dogsled drop <id>`"
+        ),
+        "{error}"
+    );
+    assert!(
+        !error.contains("gone (") && !error.contains("dropped ("),
+        "{error}"
+    );
+    assert_eq!(crate::host_store::marks(&ledger).unwrap(), BTreeMap::new());
 }

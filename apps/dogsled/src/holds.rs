@@ -1441,7 +1441,7 @@ fn branches(
     for mark in crate::done::list(ledger)? {
         if mark.closed_ms.is_some()
             && mark.dropped_ms.is_none()
-            && let Some(branch) = mark.branch.filter(|branch| !branch.landed)
+            && let Some(branch) = mark.branch.filter(crate::done::Branch::open)
         {
             let mut hold = owned(
                 "retained_branch",
@@ -1539,7 +1539,7 @@ pub fn owner(status: &crate::commands::Status) -> Vec<Hold> {
         }
         if (item.closed_ms.is_some() || item.resource_closed_ms.is_some())
             && item.dropped_ms.is_none()
-            && let Some(branch) = item.branch.as_ref().filter(|branch| !branch.landed)
+            && let Some(branch) = item.branch.as_ref().filter(|branch| branch.open())
         {
             let mut hold = report(
                 "retained_branch",

@@ -1,12 +1,6 @@
 use super::*;
 
 #[test]
-fn a_browser_without_crypto_cannot_dispatch_a_start() {
-    let result = repository::submit_start(1, None, |_| panic!("start sent without a nonce"));
-    assert_eq!(result, Err("Could not generate a lead request key."));
-}
-
-#[test]
 fn demand_follows_the_visible_tab_not_the_sidebar_or_mounted_slots() {
     let target = AgentKey {
         host: "peer".into(),

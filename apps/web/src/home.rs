@@ -9,8 +9,8 @@ use dogsled_core::{
     app::{
         Event,
         home::{
-            Bar, DecisionCard, Ending, HomeList, HomeView, HostDetails, HostMeter, LegacyLookup,
-            LiveStatus, Pip, Reply, Unread,
+            Bar, Ending, HomeList, HomeView, HostDetails, HostMeter, LegacyLookup, LiveStatus, Pip,
+            Reply, Unread,
         },
     },
     live::{LiveConnection, LiveView},
@@ -24,6 +24,7 @@ use crate::components::item::{Item, ItemContent, ItemDescription, ItemTitle, Ite
 
 pub mod hosts;
 pub mod leads;
+pub mod leftovers;
 pub mod needs;
 
 /// The regions of the core's view that the frame draws, each in its own signal. The shell
@@ -285,52 +286,6 @@ pub fn Version() -> Element {
             Badge { class: "console-version", variant: BadgeVariant::Outline, title: "Dogsled {version}", "v{version}" }
         }
     }
-}
-
-/// Home's recorded branches and the commands authorized for each displayed card.
-#[component]
-pub fn Decisions(cards: Vec<DecisionCard>, unavailable: Option<String>) -> Element {
-    let home = matches!(
-        use_route::<crate::routes::Route>(),
-        crate::routes::Route::Home { .. }
-    );
-    rsx! {
-        for card in cards {
-            article { key: "{card.repository}", class: "repository-decision", title: "{card.repository}",
-                h3 { "Decision · {card.label}" }
-                p { "{card.caption}" }
-                ul {
-                    for branch in card.branches {
-                        li { key: "{branch.host}:{branch.name}",
-                            code { "{branch.name}" }
-                            " · {branch.commits} · {branch.pull_request}"
-                        }
-                    }
-                }
-                if home && let Some(actions) = card.actions {
-                    crate::team::repository::Actions { actions }
-                }
-            }
-        }
-        if home { crate::team::repository::HomeProgress {} }
-        if let Some(text) = unavailable {
-            Status { "{text}" }
-        }
-    }
-}
-
-/// The decisions of the shown list, where the frame puts them.
-#[component]
-pub fn HomeDecisions() -> Element {
-    let screen = use_screen();
-    let (cards, unavailable) = screen
-        .regions
-        .list
-        .read()
-        .as_ref()
-        .map(|list| (list.decisions.clone(), list.decisions_unavailable.clone()))
-        .unwrap_or_default();
-    rsx! { Decisions { cards, unavailable } }
 }
 
 /// How a turn ended: a yellow disc with `?` for ask,

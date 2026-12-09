@@ -7,7 +7,7 @@ use crate::{
 use dioxus::prelude::*;
 use dogsled_core::app::{
     AgentKey, Event,
-    team::{self, Body, DropProgress, Owner, Panel, Region, TeamView},
+    team::{self, Body, Owner, Panel, Region, TeamView},
 };
 
 mod decisions;
@@ -24,7 +24,6 @@ pub struct TeamRegions {
     pub(crate) owner: Signal<Option<Owner>>,
     pub(crate) status_only: Signal<Option<String>>,
     body: Signal<Option<Body>>,
-    drops: Signal<Vec<DropProgress>>,
 }
 impl Default for TeamRegions {
     fn default() -> Self {
@@ -37,23 +36,20 @@ impl TeamRegions {
             owner: Signal::new(None),
             status_only: Signal::new(None),
             body: Signal::new(None),
-            drops: Signal::new(Vec::new()),
         }
     }
     pub fn update(mut self, view: Option<TeamView>) {
-        let (owner, status, body, drops) = match view {
+        let (owner, status, body) = match view {
             Some(TeamView::Detail {
                 owner,
                 status_only,
                 body,
-            }) => (owner, status_only, Some(body), Vec::new()),
-            Some(TeamView::Home { drops, .. }) => (None, None, None, drops),
-            Some(TeamView::Start(_)) | None => Default::default(),
+            }) => (owner, status_only, Some(body)),
+            Some(TeamView::Home { .. } | TeamView::Start(_)) | None => Default::default(),
         };
         set(&mut self.owner, owner);
         set(&mut self.status_only, status);
         set(&mut self.body, body);
-        set(&mut self.drops, drops);
     }
 }
 

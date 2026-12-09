@@ -7,16 +7,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use dogsled_contract::{
-    BoardView, PortalSnapshot, RowView, TodoStatusView, TodoView,
+    BoardView, RowView, TodoStatusView, TodoView,
     agents::{AgentView, EndTurnKind},
     inbox::{InboxItem, InboxKind, InboxView},
     lead_work::{LeadTeam, PullRequestState, TeamMember, TeamMemberKind, TeamMemberState},
 };
 
 use super::{
-    DecisionBranch, DecisionCard, Ending, HomeList, LeadRow, LegacyLink, LegacyResolution,
-    ListState, Model, NeedCard, NeedItem, NeedKind, NeedsBadge, Notice, NoticeKind, Pip, Progress,
-    PromptKey, ReceiptKey, Reply, RepoSection, Unread, age_label,
+    Ending, HomeList, LeadRow, LegacyLink, LegacyResolution, ListState, Model, NeedCard, NeedItem,
+    NeedKind, NeedsBadge, Notice, NoticeKind, Pip, Progress, PromptKey, ReceiptKey, Reply,
+    RepoSection, Unread, age_label,
 };
 use crate::{
     app::{
@@ -293,7 +293,6 @@ pub(super) fn list(model: &Model, paused: bool) -> (HomeList, Vec<Vec<u64>>) {
         .as_ref()
         .map(|repos| super::count(repos.iter().flat_map(|repo| &repo.rows)));
     let repos = repos.unwrap_or_default();
-    let (decisions, decisions_unavailable) = decisions(publications.snapshot.as_deref());
     (
         HomeList {
             state,
@@ -303,61 +302,9 @@ pub(super) fn list(model: &Model, paused: bool) -> (HomeList, Vec<Vec<u64>>) {
             lead_count,
             since_you_left: None,
             repos,
-            decisions,
-            decisions_unavailable,
         },
         ages,
     )
-}
-
-/// The repository decisions of the last snapshot, as shown in `apps/web/src/home.rs`: the
-/// cards of an observed list, or the gap of a list that the portal could not read.
-fn decisions(snapshot: Option<&PortalSnapshot>) -> (Vec<DecisionCard>, Option<String>) {
-    let Some(snapshot) = snapshot else {
-        return (Vec::new(), None);
-    };
-    let Some(decisions) = &snapshot.repository_decisions else {
-        let details: Vec<&str> = snapshot
-            .gaps
-            .iter()
-            .filter(|gap| gap.domain == "repository_decisions")
-            .map(|gap| gap.detail.as_str())
-            .collect();
-        let unavailable = (!details.is_empty())
-            .then(|| format!("Repository decisions unavailable: {}", details.join("; ")));
-        return (Vec::new(), unavailable);
-    };
-    let cards = decisions
-        .iter()
-        .map(|decision| {
-            let branch_count = decision.branches.len();
-            DecisionCard {
-                actions: None,
-                repository: decision.repository.clone(),
-                label: repository_name(&decision.repository).to_owned(),
-                branch_count: u32::try_from(branch_count).unwrap_or(u32::MAX),
-                caption: if branch_count == 1 {
-                    "1 branch has commits and no lead".to_owned()
-                } else {
-                    format!("{branch_count} branches have commits and no lead")
-                },
-                branches: decision
-                    .branches
-                    .iter()
-                    .map(|branch| DecisionBranch {
-                        host: branch.host.clone(),
-                        name: branch.name.clone(),
-                        commits: commits(branch.ahead),
-                        pull_request: branch.pull_request.map_or_else(
-                            || "PR not observed".to_owned(),
-                            |(number, state)| format!("PR #{number} {}", pull_state(state)),
-                        ),
-                    })
-                    .collect(),
-            }
-        })
-        .collect();
-    (cards, None)
 }
 
 pub(in crate::app) fn commits(ahead: u64) -> String {
@@ -750,7 +697,7 @@ pub(super) fn add_starts(m: &Model, list: &mut HomeList) {
             })))
     }
 }
-fn repository_name(repository: &str) -> &str {
+pub(in crate::app) fn repository_name(repository: &str) -> &str {
     repository.rsplit('/').next().unwrap_or(repository)
 }
 

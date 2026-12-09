@@ -775,9 +775,9 @@ fn the_home_view_stays_small_and_ignores_conversation_growth() {
     decided.repository_decisions =
         Some(serde_json::from_value(json!(decisions)).expect("decisions"));
     shell.text(1, test_shell::portal_snapshot(decided));
-    assert_eq!(list(&shell).decisions.len(), 3);
-    let (with_decisions, decisions_home) = size(&shell);
-    println!("with 3 cards and 3 decisions: root view {with_decisions} B, Home {decisions_home} B");
+    assert_eq!(home(&shell).bar.leftovers.expect("leftovers").rows.len(), 6);
+    let (with_leftovers, leftovers_home) = size(&shell);
+    println!("with 3 cards and 6 leftovers: root view {with_leftovers} B, Home {leftovers_home} B");
     let turns: Vec<Turn> = (0..700)
         .map(|index| Turn {
             id: format!("t{index}"),
@@ -816,8 +816,8 @@ fn the_home_view_stays_small_and_ignores_conversation_growth() {
     assert_eq!(home(&shell), before, "a conversation does not change Home");
     assert_eq!(grown_home, size_of_home(&before));
     assert!(
-        with_decisions < 8_192,
-        "Home stays a small projection: {with_decisions} B"
+        with_leftovers < 8_192,
+        "Home stays a small projection: {with_leftovers} B"
     );
 }
 
@@ -890,7 +890,7 @@ fn a_fleet_of_workers_alone_is_not_empty() {
 }
 
 #[test]
-fn repository_decisions_show_only_an_observed_list_or_its_gap() {
+fn leftover_branches_show_only_an_observed_list_or_its_gap() {
     let mut shell = shown();
     let hosts = json!([host("local", true, None)]);
     let decided = |shell: &mut Shell, revision, decisions: Option<Value>, gaps: Value| {
@@ -903,48 +903,50 @@ fn repository_decisions_show_only_an_observed_list_or_its_gap() {
             decisions.map(|decisions| serde_json::from_value(decisions).expect("decisions"));
         snapshot.gaps = serde_json::from_value(gaps).expect("gaps");
         shell.text(1, test_shell::portal_snapshot(snapshot));
-        list(shell)
+        home(shell).bar.leftovers
     };
     let gap = json!([{"domain": "repository_decisions", "availability": "failed",
                       "detail": "GitHub is unreachable"}]);
-    let unavailable = decided(&mut shell, 1, None, gap);
-    assert!(unavailable.decisions.is_empty());
+    let unavailable = decided(&mut shell, 1, None, gap).expect("the gap");
+    assert!(unavailable.rows.is_empty());
+    assert_eq!(unavailable.label, "Leftover branches unavailable");
     assert_eq!(
-        unavailable.decisions_unavailable.as_deref(),
-        Some("Repository decisions unavailable: GitHub is unreachable")
+        unavailable.unavailable.as_deref(),
+        Some("Leftover branches unavailable: GitHub is unreachable")
     );
-    let empty = decided(&mut shell, 2, Some(json!([])), json!([]));
-    assert!(empty.decisions.is_empty() && empty.decisions_unavailable.is_none());
+    assert_eq!(decided(&mut shell, 2, Some(json!([])), json!([])), None);
     let decisions = json!([{"repository": "github.com/oisin-ee/dogsled", "branches": [
         {"host": "local", "name": "feat/a", "ahead": 1, "pull_request": [12, "draft"]},
         {"host": "local", "name": "fix/b", "ahead": 3, "pull_request": null}]}]);
-    let shown = decided(&mut shell, 3, Some(decisions), json!([]));
-    let card = &shown.decisions[0];
-    assert_eq!(
-        (
-            card.label.as_str(),
-            card.repository.as_str(),
-            card.branch_count
-        ),
-        ("dogsled", "github.com/oisin-ee/dogsled", 2)
-    );
-    assert_eq!(card.caption, "2 branches have commits and no lead");
-    let branches: Vec<(&str, &str, &str)> = card
-        .branches
+    let shown = decided(&mut shell, 3, Some(decisions), json!([])).expect("the list");
+    assert_eq!(shown.label, "2 leftover branches");
+    let rows: Vec<(&str, &str, &str, bool)> = shown
+        .rows
         .iter()
-        .map(|branch| {
+        .map(|row| {
             (
-                branch.name.as_str(),
-                branch.commits.as_str(),
-                branch.pull_request.as_str(),
+                row.label.as_str(),
+                row.branch.as_str(),
+                row.detail.as_str(),
+                row.can_drop,
             )
         })
         .collect();
     assert_eq!(
-        branches,
+        rows,
         [
-            ("feat/a", "1 commit", "PR #12 Draft"),
-            ("fix/b", "3 commits", "PR not observed")
+            (
+                "dogsled",
+                "feat/a",
+                "local · 1 commit · PR #12 Draft",
+                false
+            ),
+            (
+                "dogsled",
+                "fix/b",
+                "local · 3 commits · PR not observed",
+                false
+            )
         ]
     );
 }

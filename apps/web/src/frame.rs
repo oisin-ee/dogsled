@@ -21,7 +21,7 @@ use crate::components::scroll_area::ScrollArea;
 use crate::components::sidebar::{Sidebar, SidebarCollapsible, SidebarProvider};
 use crate::components::tabs::{TabContent, TabList, TabTrigger, Tabs};
 use crate::home::{
-    Decisions, FleetTally, HomeDecisions, LiveNotice, Version, hosts::HostMeters, leads::Leads,
+    FleetTally, LiveNotice, Version, hosts::HostMeters, leads::Leads, leftovers::Leftovers,
     needs::NeedsYou, use_screen,
 };
 use crate::inbox::{self, Aside, show_conversation};
@@ -168,11 +168,12 @@ pub fn Frame() -> Element {
                 FleetTally {}
                 LiveNotice {}
                 HostMeters {}
+                Leftovers {}
                 BarControls {}
             }
             Sidebar { class: "console-agents", collapsible: SidebarCollapsible::None, aria_label: "Repositories and agents",
                 ScrollArea { class: "console-scroll", direction: ScrollDirection::Vertical,
-                    HomeListView { phone }
+                    HomeListView {}
                     ForgetDevice {}
                 }
             }
@@ -184,11 +185,11 @@ pub fn Frame() -> Element {
     }
 }
 
-/// The list: Needs you above the leads, and on a phone the repository decisions below
-/// them. It stays mounted while the route changes, so Back finds it as it was. While a
-/// phone hides it the core sends no list, and it keeps the last one.
+/// The list: Needs you above the leads. It stays mounted while the route changes, so Back
+/// finds it as it was. While a phone hides it the core sends no list, and it keeps the
+/// last one.
 #[component]
-fn HomeListView(phone: bool) -> Element {
+fn HomeListView() -> Element {
     let screen = use_screen();
     let route = use_route::<Route>();
     let navigator = use_navigator();
@@ -202,7 +203,6 @@ fn HomeListView(phone: bool) -> Element {
         None => kept.borrow().clone(),
     };
     let link_error = (screen.link_error)();
-    let show_cards = phone && matches!(route, Route::Home { .. } | Route::New {});
     let on_open = move |route: Route| {
         navigator.push(route);
     };
@@ -221,11 +221,6 @@ fn HomeListView(phone: bool) -> Element {
             current: Some(route.clone()), on_open }
         Leads { count: list.lead_count, state: list.state, notices: lanes, repos: list.repos,
             current: Some(route), on_open }
-        if show_cards {
-            div { class: "frame-decisions",
-                Decisions { cards: list.decisions, unavailable: list.decisions_unavailable }
-            }
-        }
     }
 }
 
@@ -261,8 +256,7 @@ pub(crate) fn BackLink(to: Route, label: &'static str) -> Element {
     }
 }
 
-/// Home: the composer of a new conversation, then the repository decisions. On a phone
-/// the list above it is Home, and the decisions are at the end of the list. `/new`
+/// Home: the composer of a new conversation. On a phone the list above it is Home. `/new`
 /// focuses the composer.
 #[component]
 pub fn HomeView(#[props(default)] focus: bool) -> Element {
@@ -278,7 +272,6 @@ pub fn HomeView(#[props(default)] focus: bool) -> Element {
                 }
                 if !phone {
                     crate::lead::composer::CatchUp {}
-                    HomeDecisions {}
                 }
             }
         }
