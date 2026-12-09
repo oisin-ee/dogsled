@@ -7,12 +7,20 @@ struct PairScreen: View {
     let accept: (String) -> Bool
     @State private var scanning = false
     @State private var requesting = false
+    @State private var link = ""
     @State private var message: String?
 
     var body: some View {
         Section("Pair this device") {
-            Text(instruction ?? "Run dogsled pair for this device, then scan its QR code.")
+            Text(instruction ?? "Run dogsled pair for this device, then enter its link or scan its QR code.")
             if let message { Text(message) }
+            TextField("Pairing link", text: $link, axis: .vertical)
+                .keyboardType(.URL)
+                .textContentType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Pair", action: pair)
+                .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("Scan") {
                 requesting = true
                 Task { await scan() }
@@ -32,6 +40,13 @@ struct PairScreen: View {
                 .navigationTitle("Scan the pairing code")
                 .toolbar { Button("Cancel") { scanning = false } }
             }
+        }
+    }
+
+    private func pair() {
+        message = nil
+        if !accept(link.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            message = "This link does not pair with this Dogsled server."
         }
     }
 
