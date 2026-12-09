@@ -90,7 +90,7 @@ private extension AskFailure {
     var viewError: ViewError {
         switch self {
         case let .common(error): error.viewError
-        case let .stale(view), let .unanswered(view), let .gone(view), let .closed(view): view
+        case let .declared(_, view): view
         }
     }
 }
