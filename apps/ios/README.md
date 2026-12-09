@@ -36,6 +36,12 @@ The protected macOS release job supplies `DEPLOY_API_URL` and derives `DEPLOY_AP
 
 `ios:build-release` retains the app's normal signing policy and separate products. To inspect an authorized signed product, invoke `.config/momokaya/ios/check-release.swift` with the same artifact options, `--signing-mode signed`, an explicit `--team-id`, and the exact resolved entitlement plist. Signing credentials stay outside this validator. Unsigned artifacts cannot prove nonempty signed entitlements.
 
+## TestFlight
+
+`ios:archive` signs the Release app with the Apple Distribution identity and the App Store profile. It uploads the app for internal TestFlight testing only. Run it only through `scripts/testflight.sh` in the `ios-testflight` workflow (see the root README). That script makes a temporary keychain and installs the profile through the App Store Connect API (`scripts/app-store-connect.mjs`). After the upload, it waits until the internal group can test the build.
+
+The app icon in `Sources/Assets.xcassets/AppIcon.appiconset` shows Momo and Kaya from `assets/loader/sled-rig.png`. It is 1024 by 1024 pixels and has no alpha channel, as App Store Connect requires.
+
 ## Theme
 
 `BrandColors.swift` maps the generated `BrandLight` and `BrandDark` colors to SwiftUI colors. The trait collection selects the dark color while the device uses dark mode. Ordinary content uses system colors. `DesignSystem/Theme/BrandTypography.swift` provides `Font.brandDisplay` for selected headings and numbers. Its token defaults to the system font; no font is bundled. See [ADR 0002](../../docs/adr/0002-native-ios-design-system.md) for custom fonts and component boundaries. `project.yml` lists `brand/generated/ios` as a source directory, so `ios:project` depends on `brand:tokens`. Change the colors in `brand/tokens/`, not in Swift.

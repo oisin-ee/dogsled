@@ -163,6 +163,24 @@ gh workflow run release.yml --ref vX.Y.Z -f tag=vX.Y.Z
 Never move an existing tag.
 A partial publication can leave conflicting assets and requires review before a retry.
 
+### Internal TestFlight
+
+`ios-testflight.yml` uploads one signed iOS build to the internal TestFlight group `Momokaya`.
+The build holds the private origin, so only internal testers can install it.
+The `testflight` environment allows deployments only from `main` and `v*` tags.
+Administrators cannot bypass that rule.
+Its secrets hold the App Store Connect team key (`ASC_PRIVATE_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID`), the Apple Distribution certificate (`ASC_DISTRIBUTION_P12_B64`, `ASC_DISTRIBUTION_P12_PASSWORD`, `ASC_DISTRIBUTION_CERT_ID`), and `DOGSLED_APPROVED_ORIGIN`.
+
+After dist publishes a release, dispatch the upload on its tag:
+
+```sh
+gh workflow run ios-testflight.yml --ref vX.Y.Z
+```
+
+The build gets the version in `.release-please-manifest.json` and the run number as its build number.
+A rerun of a run verifies the build that the run uploaded.
+The job uploads no artifacts.
+
 ## Web portal
 
 Run the portal with `dogsled web`, then open `http://127.0.0.1:7465`.
