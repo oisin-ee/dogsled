@@ -15,5 +15,8 @@ node:
 pnpm:
   versionFromPrototools: true
   installArgs: [--frozen-lockfile]
+# Keep this equal to the proto of the agent hosts. Proto 0.63 cannot read the
+# JDK version cache that proto 0.64 writes in ~/.proto. With the two versions,
+# every Android task failed its fingerprint check.
 proto:
-  version: "0.63.2"
+  version: "0.64.0"
