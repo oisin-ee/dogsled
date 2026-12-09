@@ -2,7 +2,7 @@
 
 use crate::error::{Error, Result};
 use crate::ledger::{Ledger, now_ms};
-use crate::shell::{Shell, kill_group};
+use crate::shell::{CommandChild, Shell};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs::{self, OpenOptions};
@@ -1074,22 +1074,19 @@ fn capture(
         mut log,
         mut child,
     } = capture;
+    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+    let mut child = CommandChild::new(child);
     let result = (|| {
         let (send, recv) = mpsc::channel();
         reader(
-            child
-                .stdout
-                .take()
-                .ok_or_else(|| Error::Invalid("missing stdout".into()))?,
+            stdout.ok_or_else(|| Error::Invalid("missing stdout".into()))?,
             send.clone(),
         );
         reader(
-            child
-                .stderr
-                .take()
-                .ok_or_else(|| Error::Invalid("missing stderr".into()))?,
+            stderr.ok_or_else(|| Error::Invalid("missing stderr".into()))?,
             send,
         );
+        let mut exit = crate::shell::Exit::watch(child.pid())?;
         let start = Instant::now();
         let mut last = start;
         let mut reason = None;
@@ -1097,11 +1094,11 @@ fn capture(
         let mut disconnected = false;
         let mut pane_output = true;
         loop {
-            if status.is_none() {
+            if status.is_none() && exit.exited()? {
+                // The exited leader is not reaped yet, so it still reserves the group ID,
+                // and the signal reaches only processes the job left behind.
+                stop_group(&mut child)?;
                 status = child.try_wait()?;
-                if status.is_some() {
-                    kill_group(child.id())?;
-                }
             }
             if status.is_some() && disconnected {
                 break;
@@ -1125,7 +1122,7 @@ fn capture(
                     None
                 };
                 if reason.is_some() {
-                    kill_group(child.id())?;
+                    stop_group(&mut child)?;
                 }
             }
             match recv.recv_timeout(Duration::from_millis(10)) {
@@ -1153,10 +1150,19 @@ fn capture(
         ))
     })();
     if result.is_err() {
-        kill_group(child.id())?;
+        stop_group(&mut child)?;
         child.wait()?;
     }
     result
+}
+
+/// How long a stopped job's processes may take to finish exiting before the group is
+/// reported as one that cannot be stopped.
+const GROUP_EXIT: Duration = Duration::from_secs(5);
+
+/// Kill the job's process group while its unreaped leader reserves the group ID.
+fn stop_group(child: &mut CommandChild) -> Result<()> {
+    crate::shell::kill_child_group(child, Instant::now() + GROUP_EXIT)
 }
 
 /// A job record that has not started: the intent published before its pane is known. It is

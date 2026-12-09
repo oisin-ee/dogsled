@@ -1163,6 +1163,9 @@ impl Drop for Session {
 
 struct Process {
     child: Child,
+    /// The child's status once it is reaped. Its group ID is then free for reuse, so the
+    /// group is never signalled again.
+    status: Option<std::process::ExitStatus>,
     stderr: Option<JoinHandle<Vec<u8>>>,
 }
 
@@ -1176,21 +1179,32 @@ impl Process {
                 first
             })
         });
-        Self { child, stderr }
+        Self {
+            child,
+            status: None,
+            stderr,
+        }
     }
 
     fn older(&mut self) -> bool {
         // EOF can arrive just before waitpid sees exit; wait briefly, never wait
         // indefinitely for a process that only closed its stdout.
         let deadline = Instant::now() + Duration::from_millis(250);
-        let status = loop {
-            match self.child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+        let Ok(mut exit) = crate::shell::Exit::watch(self.child.id()) else {
+            return false;
+        };
+        loop {
+            match exit.exited() {
+                Ok(true) => break,
+                Ok(false) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
                 _ => return false,
             }
+        }
+        // The exited child is not reaped yet, so its group ID still names its own group.
+        self.reap();
+        let Some(status) = self.status else {
+            return false;
         };
-        let _ = crate::shell::kill_group(self.child.id());
         status.code() == Some(2)
             && self
                 .stderr
@@ -1203,9 +1217,16 @@ impl Process {
                 })
     }
 
+    /// Kill the child's group while the unreaped child reserves its ID, then reap it.
+    fn reap(&mut self) {
+        if self.status.is_none() {
+            let _ = crate::shell::kill_group(self.child.id());
+            self.status = self.child.wait().ok();
+        }
+    }
+
     fn stop(&mut self) {
-        let _ = crate::shell::kill_group(self.child.id());
-        let _ = self.child.wait();
+        self.reap();
         if let Some(thread) = self.stderr.take() {
             let _ = thread.join();
         }
