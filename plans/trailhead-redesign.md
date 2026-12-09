@@ -1,6 +1,8 @@
 # Trailhead: one design system for the web, iOS and Android shells
 
-**Plan, revision 1 · 9 December 2026.** The owner compared three directions as mocks and chose direction A, "Trailhead", with the theme following the system setting. This revision turns that choice into a design system, screens and units. It is not approved for implementation.
+**Plan, revision 2 · 9 December 2026.** The owner answered the seven open decisions of revision 1. Revision 2 records the answers, adds unit B0 for the brand artwork, adds the `error` role, and gives Android the display face. It is not approved for implementation.
+
+**Revision 1.** The owner compared three directions as mocks and chose direction A, "Trailhead", with the theme following the system setting. Revision 1 turned that choice into a design system, screens and units.
 
 - Wireframes: `plans/trailhead-redesign.squig.json` (twelve frames, grouped by feature and then by size).
 - Pictures of the chosen mock: `plans/trailhead-redesign/` (three captures of direction A).
@@ -29,8 +31,17 @@
 
 ## Decisions the owner made
 
-- Direction A, "Trailhead": inbox first, and each ask is a full page with one decision bar (form, 9 December 2026).
-- The theme follows the system setting (same form).
+All on 9 December 2026, in two forms.
+
+1. Direction A, "Trailhead": inbox first, and each ask is a full page with one decision bar.
+2. The theme follows the system setting.
+3. The native apps get full parity: Inbox, Leads and thread, New lead, and Fleet on iOS and Android.
+4. Android uses Nunito for headings. ADR 0003 is amended, with the limits that ADR 0002 sets for iOS.
+5. The palette and the fonts come from `@oisin-ee/momokaya-brand`, as a dependency.
+6. The missing artwork is released from `momokaya-brand`. The owner authorized that work in that repository.
+7. The values that the palette does not have are Dogsled roles, each with a contrast test.
+8. Shadows replace the Flat Console Rule. "The Inbox count is always visible" replaces the Needs You Never Folds Rule.
+9. Dogsled keeps a red `error` role. The owner did not take the recommendation to follow the brand, which has no red.
 
 ## Design system
 
@@ -55,6 +66,7 @@ The palette is the Cool Alpine palette of `momokaya-brand`. A role has one light
 | `waiting` | `#F2C64D` (butter) | `#F2C64D` (butter) | Only what waits on the owner |
 | `waiting-text` | `#7A5600` | `#F2C64D` | Waiting text on a soft waiting fill |
 | `running` | `#1F6B55` (pine) | `#7FD8B0` (mint) | Only running work |
+| `error` | `#B3261E` | `#F2B8B5` | Error text and destructive actions |
 
 Each state colour also has a soft fill: the colour at 14% in the dark theme, and a fixed tint in the light theme (`#E1EDF6`, `#FCF1CC`, `#DCEFE8`).
 
@@ -72,16 +84,20 @@ Measured WCAG contrast of the pairs that a reader sees together (computed 9 Dece
 | `text` on `waiting` | 11.5 | 11.5 | 4.5 |
 | `running` on `surface` | 6.4 | 10.1 | 4.5 |
 | `border` on `ground` / `raised` (the worst surface) | 3.9 | 3.7 | 3.0 |
+| `error` on `sunken` / `raised` (the worst surface) | 5.9 | 8.7 | 4.5 |
+| `on-accent` on an `error` fill | 6.5 | 10.9 | 4.5 |
 
 Two palette colours fail as text and are not text roles: slate on white is 4.05, and ochre on white is 4.17. The mock used mist-grey field borders (1.9:1). The `border` role above replaces them.
 
-Five values are not in the palette: `text-muted`, `text-dim`, `waiting-text`, the dark `surface` and the dark `selected`. See open decision 5.
+Seven values are not in the palette: `text-muted`, `text-dim`, `waiting-text`, the dark `surface`, the dark `selected`, and the two `error` values. The `error` values are the `red.700` and `red.200` of today's `palette.tokens.json`. All seven stay in `brand/tokens/` as Dogsled roles, each with a description and a contrast test (owner, 9 December 2026).
+
+Red means only an error or a destructive action. It joins the One Meaning Rule.
 
 ### Type
 
 | Role | Web | iOS | Android |
 | --- | --- | --- | --- |
-| Display: headings and large numbers | Nunito 800 | Nunito through `font.display` (ADR 0002) | Open decision 2 |
+| Display: headings and large numbers | Nunito 800 | Nunito through `font.display` (ADR 0002) | Nunito, bundled with the app (amended ADR 0003) |
 | Interface and prose | Inter | System font (ADR 0002) | System font (ADR 0003) |
 | Machine text: code, branches, times | Geist Mono | System monospaced design | System monospace |
 
@@ -97,13 +113,13 @@ The web shell ships the three faces as files, as it ships IBM Plex Sans and JetB
 
 | Rule | Result |
 | --- | --- |
-| One Meaning Rule | Stays. Butter means waiting on the owner, pine or mint means running, alpine blue or sky means selected or primary. |
+| One Meaning Rule | Stays, with one more colour. Butter means waiting on the owner, pine or mint means running, alpine blue or sky means selected or primary, and red means an error or a destructive action. |
 | Mono Means Machine Rule | Stays, with Geist Mono. |
 | Fixed Viewport Rule | Stays for the web shell. |
 | Sled Run loaders, and the end-state vocabulary | Stay. The glyphs become icons inside state pills. |
 | No Pinned Theme Rule | Stays: the palette is the brand's, not Herdr's. |
-| Flat Console Rule | Replaced by the two brand shadows. Open decision 6. |
-| Needs You Never Folds Rule | Replaced: the Inbox count is visible on every screen, and the list column is the last column to fold. Open decision 6. |
+| Flat Console Rule | Replaced by the two brand shadows (owner, 9 December 2026). |
+| Needs You Never Folds Rule | Replaced: the Inbox count is visible on every screen, and the list column is the last column to fold (owner, 9 December 2026). |
 
 ### Component sets
 
@@ -146,9 +162,9 @@ The six components to add (`avatar`, `toggle_group`, `dropdown_menu`, `combobox`
 
 `@oisin-ee/momokaya-brand` 0.11.0 is released on GitHub Packages. It exports `tokens.json` (the palette, the fonts, the type scale, the shadows), the font files and `palette`. The Momokaya site uses it at 0.11.0. Dogsled already installs `@oisin-ee` packages from the same registry (`.npmrc`).
 
-Proposed: `brand/` depends on that package. Style Dictionary reads its `tokens.json` as an `include` file for references. `brand/tokens/theme*.tokens.json` map the roles above to it. `palette.tokens.json` keeps only the values that the brand does not have. See open decision 3.
+Decided: `brand/` depends on that package. Style Dictionary reads its `tokens.json` as an `include` file for references. `brand/tokens/theme*.tokens.json` map the roles above to it. `palette.tokens.json` keeps only the seven values that the brand does not have.
 
-The published packages do not contain four pieces of artwork that the screens need: the two head marks, the builder and reviewer avatars, and the rounded-square duo mark. Their approved masters are in `momokaya-brand/assets/06-individual-generated/png/`. See open decision 4.
+The published packages do not contain five pieces of artwork that the screens need: `momo-head`, `kaya-head`, `momo-avatar-builder`, `kaya-avatar-reviewer` and `duo-rounded-square`. `momokaya-brand/authoring/catalog.json` has each one as `approved-unpublished` in the `core` package, with no consumer. Decided: unit B0 publishes them from `momokaya-brand`. No shell adopts the new brand version before its GitHub release is published.
 
 ## Screens
 
@@ -180,33 +196,33 @@ Each unit lands on its own. A unit that changes the use of a framework writes th
 
 | Unit | Outcome | Owns | Acceptance |
 | --- | --- | --- | --- |
-| **T0 · Tokens** | The roles above exist in light and dark for the web, iOS and Android. The `portal` roles and the slate palette are gone. The brand package supplies the palette, if decision 3 says so. | `brand/` | `moon run brand:tokens brand:test brand:check`. The contrast test covers each pair of the table above. |
+| **B0 · Brand artwork** (in `momokaya-brand`) | The five pieces of artwork are `approved` in the catalog, with Dogsled as their consumer and stable published filenames. A brand release contains them. | `momokaya-brand`: `authoring/catalog.json`, the generated package payload, `docs/asset-catalog-contract.md` | `pnpm run check` in `momokaya-brand`, with its pack-budget proof. The release is published on GitHub. |
+| **T0 · Tokens** | The roles above exist in light and dark for the web, iOS and Android. The `portal` roles and the slate palette are gone. `brand/` depends on `@oisin-ee/momokaya-brand` 0.11.0 for the palette and the fonts. | `brand/` | `moon run brand:tokens brand:test brand:check`. The contrast test covers each pair of the table above. |
 | **W1 · Web foundation** | The web shell reads the new roles and the three brand faces. The six components are added with `dx components add`. One theme layer styles every official component. The old faces and the slate rules are removed. | `apps/web/assets/`, `apps/web/src/components/`, `apps/web/src/styles.rs`, `apps/web/src/component_styles.rs`, `apps/web/tailwind.css` | `moon run web:test web:clippy`. Captures of every component in light and dark, from the running shell. |
 | **W2 · Web frame** | The rail, the list column with Inbox and Leads, the folds at 1280, 1100 and 800px, and the phone tab bar. | `apps/web/src/frame.rs`, `routes.rs`, `home.rs`, `home/leads.rs`, `home/needs.rs`, `menus.rs`, `status.rs` | Old bookmarks still open the same item. Captures at 1440, 1100, 820 and 390px, in light and dark. |
 | **W3 · Web ask page** | The plan review, the question form and the terminal prompt in the Trailhead layout, with one decision bar. | `apps/web/src/inbox.rs`, `inbox/`, `review.rs`, `review/` | Answer, approve, request changes and dismiss each reach the host on the real stack (`moon run dev`). |
 | **W4 · Web lead** | The thread, the ask card, the Now card, and the Todos, Team, PRs, Files and Decisions panels. | `apps/web/src/thread.rs`, `thread/`, `team.rs`, `team/`, `lead/switches.rs` | A message sends and shows. The panels match the same lead in the old layout. |
 | **W5 · Web New lead and Fleet** | The New lead dialog, the Fleet page, and Metrics on the new tokens. | `apps/web/src/lead.rs`, `lead/composer.rs`, `lead/picker.rs`, `lead/opening.rs`, `lead/metrics.rs`, `home/hosts.rs`, `home/leftovers.rs` | A lead starts from the dialog. Check now and Drop work on the real stack. |
-| **D1 · Documents** | `DESIGN.md` describes Trailhead. `PRODUCT.md` names three platforms. ADR 0002 and ADR 0003 record the brand decisions. | `DESIGN.md`, `PRODUCT.md`, `docs/adr/` | Each rule in this plan is in `DESIGN.md`, with the date of the owner's decision. |
+| **D1 · Documents** | `DESIGN.md` describes Trailhead. `PRODUCT.md` names three platforms. ADR 0002 records Nunito as the display face. ADR 0003 is amended: Nunito for headings, the system font for body text and controls. | `DESIGN.md`, `PRODUCT.md`, `docs/adr/` | Each rule in this plan is in `DESIGN.md`, with the date of the owner's decision. |
 | **N1 · iOS brand and Inbox** | Brand tint roles, Nunito as the display face, the artwork, a `TabView` with Inbox, Leads and Fleet, and the Inbox and ask screens. | `apps/ios/` | `moon run ios:lint`. Simulator captures in light, dark, Increase Contrast, the largest text size and Bold Text. |
 | **N2 · iOS Leads, New lead and Fleet** | The lead list, the thread with its tabs, the New lead sheet and Fleet. | `apps/ios/` | The same captures. A message and a lead start reach the host from a paired Simulator. |
-| **N3 · Android brand and Inbox** | The Material roles from the new palette, the artwork, the three destinations in `NavigationSuiteScaffold`, and the Inbox and ask screens. | `apps/android/` | `moon run android:check`. Emulator captures in light and dark, at normal and 200% text. |
+| **N3 · Android brand and Inbox** | The Material roles from the new palette, Nunito as the display face, the artwork, the three destinations in `NavigationSuiteScaffold`, and the Inbox and ask screens. | `apps/android/` | `moon run android:check`. Emulator captures in light and dark, at normal and 200% text. |
 | **N4 · Android Leads, New lead and Fleet** | As N2, for Android. | `apps/android/` | As N3, and a message and a lead start reach the host. |
 
-Order: T0 first. Then W1, then W2. W3, W4 and W5 own different files and can run at the same time after W2. N1 and N3 can start after T0, beside the web units. N2 follows N1, and N4 follows N3. D1 lands with T0 for the tokens and is updated by the unit that changes a rule.
+Order: B0 and T0 first; they do not depend on each other. W1, N1 and N3 use the artwork, so each takes the brand version of B0 after its release is published. Then W1, then W2. W3, W4 and W5 own different files and can run at the same time after W2. N1 and N3 can start after T0, beside the web units. N2 follows N1, and N4 follows N3. D1 lands with T0 for the tokens and is updated by the unit that changes a rule.
 
 A unit that finds a missing core view (for example, an Unread filter that the core does not project) stops and reports it. The core owns state and policy; a shell does not rebuild them.
 
 Heavy checks (full builds, the device matrix) run on the release candidate, before the release that contains the last unit.
 
-## Open decisions
+## Left to the units
 
-1. **Native scope.** Recommended: full parity (units N1 to N4). The alternative is to restyle the four native screens that exist and stop after N1 and N3.
-2. **Android display face.** ADR 0003 says that Android uses the system font. Recommended: amend it so that Nunito is the display face for headings, with the same limits that ADR 0002 sets for iOS.
-3. **Brand source.** Recommended: `brand/` depends on `@oisin-ee/momokaya-brand`. The alternative is to copy the palette values into `palette.tokens.json`.
-4. **Artwork.** The head marks, the two role avatars and the rounded-square duo mark are not in a published brand package. Recommended: release them from `momokaya-brand`, which needs the owner's authorization for work in that repository. The alternative is to copy the approved masters into `assets/`, as the loader rig does.
-5. **Five derived values.** The brand says to pick no colour outside the palette. Recommended: keep the five values as Dogsled roles in `brand/tokens/`, each with a description and a contrast test. The alternative is to add them to the brand palette first.
-6. **Two `DESIGN.md` rules change.** Shadows replace the Flat Console Rule. "The Inbox count is always visible" replaces the Needs You Never Folds Rule. Recommended: accept both; the chosen mock shows both.
-7. **Errors and destructive actions.** The brand has no red: its error colour is charcoal. The template `error` role is red. Recommended: follow the brand. A destructive action is a neutral button with a confirmation dialog, and an error is an inline alert with an icon.
+No decision of the owner is open. These facts are not known yet, and the named unit settles each one in its research note:
+
+- N3: the icon set for Android, and how Compose loads the bundled Nunito.
+- N1 to N4: each SwiftUI and Compose component of the table above that ADR 0002 and ADR 0003 do not already cite.
+- W1, N1 and N3: how each shell receives the artwork of the brand package at build time.
+- W2: whether the core already projects the Unread filter of the list column. If it does not, the unit stops and reports it.
 
 ## Out of scope
 
