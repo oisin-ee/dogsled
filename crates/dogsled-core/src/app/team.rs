@@ -1,9 +1,9 @@
 //! Team history belongs to the resolved lead. Files and decisions belong to the selected
-//! native session. Repository commands belong to an observed Home card, not to either pane.
+//! native session. A leftover branch's drop belongs to its observed toolbar row, not to a pane.
+mod leftovers;
 mod members;
 mod panels;
 mod pulls;
-mod repository;
 #[cfg(test)]
 mod tests;
 
@@ -20,6 +20,8 @@ use facet::Facet;
 use serde::{Deserialize, Serialize};
 
 pub use lead_start::{StartFailure, StartPhase, StartProxy, StartView};
+pub(super) use leftovers::view as leftovers;
+pub use leftovers::{DropFailure, Leftover, Leftovers};
 pub use members::{MemberGroup, MemberRow, Members, Owner};
 pub(super) use members::{status_only, team, todos};
 pub use panels::{
@@ -29,8 +31,6 @@ pub use panels::{
 pub(super) use panels::{FileCapture, todo_counts};
 pub(super) use pulls::count as pull_count;
 pub use pulls::{PullRow, Pulls};
-pub(super) use repository::actions;
-pub use repository::{CardActions, DropFailure, DropProgress, DropStatus};
 type Cmd = Command<Effect, AppEvent>;
 type Reply<T> = Result<T, RequestFailure<NoError>>;
 
@@ -68,14 +68,9 @@ pub enum TeamEvent {
     RetryDecisions {
         read_instance: u64,
     },
-    /// Use 16 fresh random bytes per explicit activation. Navigate using the returned
-    /// local start handle; the request key is never a route parameter.
-    HaveLeadLand {
-        card_instance: u64,
-        request_nonce: Vec<u8>,
-    },
-    DropRecorded {
-        card_instance: u64,
+    /// Drop the leftover branch of the displayed toolbar row.
+    DropLeftover {
+        instance: u64,
     },
     #[serde(skip)]
     #[facet(skip)]
@@ -89,7 +84,7 @@ pub enum TeamEvent {
     #[facet(skip)]
     DropFinished {
         #[facet(opaque)]
-        stamp: repository::Write,
+        stamp: leftovers::Write,
         #[facet(opaque)]
         result: Box<
             Result<dogsled_contract::lead_work::DropBranchReply, RequestFailure<RecordedDropError>>,
@@ -105,9 +100,7 @@ pub enum TeamView {
         status_only: Option<String>,
         body: Body,
     },
-    /// A drop's receipt outlives the card, including a confirmed card which disappears.
     Home {
-        drops: Vec<DropProgress>,
         starts: Vec<StartProxy>,
     },
     Start(StartView),
@@ -128,7 +121,7 @@ pub(super) struct State {
     region: Region,
     sequence: u64,
     decisions: Option<panels::Window>,
-    repository: repository::State,
+    leftovers: leftovers::State,
 }
 impl State {
     fn next(&mut self) -> u64 {
@@ -182,13 +175,9 @@ pub(super) fn update(model: &mut Model, event: Event) -> Cmd {
             render()
         }
         Event::RetryDecisions { read_instance } => panels::retry(model, read_instance),
-        Event::HaveLeadLand {
-            card_instance,
-            request_nonce,
-        } => repository::start(model, card_instance, &request_nonce),
-        Event::DropRecorded { card_instance } => repository::drop_recorded(model, card_instance),
+        Event::DropLeftover { instance } => leftovers::drop(model, instance),
         Event::DecisionsRead { stamp, result } => panels::read(model, &stamp, *result),
-        Event::DropFinished { stamp, result } => repository::finished(model, stamp, *result),
+        Event::DropFinished { stamp, result } => leftovers::finished(model, stamp, *result),
     }
 }
 pub(super) fn sync(model: &mut Model) -> Cmd {
@@ -197,7 +186,7 @@ pub(super) fn sync(model: &mut Model) -> Cmd {
         model.team.region = Region::Hidden;
     }
     lead_start::sync(model);
-    repository::sync(model);
+    leftovers::sync(model);
     panels::sync(model)
 }
 pub(super) fn view(model: &Model) -> Option<TeamView> {
@@ -206,8 +195,7 @@ pub(super) fn view(model: &Model) -> Option<TeamView> {
     }
     match &model.team.region {
         Region::Hidden => None,
-        Region::Home => repository::home(model).then(|| TeamView::Home {
-            drops: repository::detached(model),
+        Region::Home => on_home(model).then(|| TeamView::Home {
             starts: lead_start::proxies(model),
         }),
         Region::Start(handle) => super::lead::opening(model, *handle).map(TeamView::Start),
@@ -230,6 +218,9 @@ pub(super) fn view(model: &Model) -> Option<TeamView> {
             })
         }
     }
+}
+fn on_home(model: &Model) -> bool {
+    model.team.region == Region::Home && model.home.list_visible && model.live.selection().is_none()
 }
 fn gap(model: &Model, domain: &str) -> Option<String> {
     let parts: Vec<_> = model

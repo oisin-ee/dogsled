@@ -94,36 +94,19 @@ fn open() -> (Shell, PortalSnapshot) {
     none(publish(&mut s, &mut f));
     (s, f)
 }
-fn home(s: &mut Shell) {
-    none(s.event(AppEvent::Home(home::Event::Observe {
-        list_visible: true,
-        detail_host: None,
-    })));
-    none(observe(s, Region::Home));
+fn leftovers(s: &Shell) -> Option<Leftovers> {
+    s.core.view().home.unwrap().bar.leftovers
 }
-fn card(s: &Shell) -> CardActions {
-    s.core
-        .view()
-        .home
+fn row(s: &Shell, branch: &str) -> Leftover {
+    leftovers(s)
         .unwrap()
-        .list
-        .unwrap()
-        .decisions
-        .remove(0)
-        .actions
+        .rows
+        .into_iter()
+        .find(|r| r.branch == branch)
         .unwrap()
 }
-fn drop_it(s: &mut Shell, id: u64) -> Vec<Effect> {
-    event(s, Event::DropRecorded { card_instance: id })
-}
-fn start(s: &mut Shell, id: u64, nonce: Vec<u8>) -> Vec<Effect> {
-    event(
-        s,
-        Event::HaveLeadLand {
-            card_instance: id,
-            request_nonce: nonce,
-        },
-    )
+fn drop_it(s: &mut Shell, instance: u64) -> Vec<Effect> {
+    event(s, Event::DropLeftover { instance })
 }
 
 #[test]
@@ -275,20 +258,39 @@ fn file_capture_serves_header_and_body_and_decision_reads_have_distinct_windows(
     );
 }
 #[test]
-fn drop_rechecks_the_exact_card_and_stops_at_the_first_refusal() {
+fn a_drop_sends_only_the_displayed_row_and_a_refusal_can_be_retried() {
     let (mut s, mut f) = open();
-    home(&mut s);
-    let stale = card(&s).instance;
+    let shown = row(&s, "one");
+    assert_eq!(leftovers(&s).unwrap().label, "3 leftover branches");
+    assert_eq!(
+        (
+            shown.label.as_str(),
+            shown.repository.as_str(),
+            shown.detail.as_str()
+        ),
+        ("r", "github.com/o/r", "local · 1 commit · PR not observed")
+    );
+    assert!(shown.can_drop && shown.status.is_none());
+    // A row whose facts changed has a new instance; the old one sends nothing.
+    let stale = row(&s, "two").instance;
     f.repository_decisions.as_mut().unwrap()[0].branches[1].item = Some("replacement".into());
     none(publish(&mut s, &mut f));
     none(drop_it(&mut s, stale));
-    let id = card(&s).instance;
-    f.board.as_mut().unwrap().hosts[1].reachable = false;
+    // Only a current host can drop its branch.
+    f.board.as_mut().unwrap().hosts[0].reachable = false;
     none(publish(&mut s, &mut f));
-    assert_eq!(id, card(&s).instance);
+    let unreachable = row(&s, "one");
+    assert!(!unreachable.can_drop);
+    assert_eq!(
+        unreachable.status.as_deref(),
+        Some("Drop is unavailable until local is current.")
+    );
+    none(drop_it(&mut s, unreachable.instance));
+    f.board.as_mut().unwrap().hosts[0].reachable = true;
+    none(publish(&mut s, &mut f));
+    let id = row(&s, "one").instance;
     let mut first = one(drop_it(&mut s, id));
     none(drop_it(&mut s, id));
-    none(start(&mut s, id, vec![1; 16]));
     assert_eq!(
         summary(&first),
         (
@@ -297,124 +299,27 @@ fn drop_rechecks_the_exact_card_and_stops_at_the_first_refusal() {
             json!({"host":"local","item":"i1","branch":"one"})
         )
     );
+    assert!(row(&s, "one").dropping);
+    none(s.answer(&mut first, reply(200, br#"{"branch":"one","discarded":7}"#)));
+    let dropped = row(&s, "one");
+    assert_eq!(dropped.status.as_deref(), Some("Dropped."));
+    assert!(!dropped.can_drop);
     f.repository_decisions.as_mut().unwrap()[0]
         .branches
         .remove(0);
     none(publish(&mut s, &mut f));
-    let mut second = one(s.answer(&mut first, reply(200, br#"{"branch":"one","discarded":7}"#)));
+    assert_eq!(leftovers(&s).unwrap().label, "2 leftover branches");
+    let id = row(&s, "two").instance;
+    let mut second = one(drop_it(&mut s, id));
     assert_eq!(
-        summary(&second),
-        (
-            "POST".into(),
-            "/api/branches/drop".into(),
-            json!({"host":"local","item":"replacement","branch":"two"})
-        )
+        summary(&second).2,
+        json!({"host":"local","item":"replacement","branch":"two"})
     );
     none(s.answer(&mut second, reply(409, b"")));
-    let progress = card(&s).drop_progress.unwrap();
-    assert_eq!(progress.status, DropStatus::Refused);
-    assert!(matches!(progress.failure, Some(DropFailure::Conflict(_))));
-    assert_eq!(progress.confirmed, ["one on local"]);
-    assert_eq!(progress.branch.as_deref(), Some("two on local"));
-    assert_eq!(progress.unattempted, ["three on local"]);
-}
-#[test]
-fn only_the_accepted_service_id_can_bind_the_opening_once() {
-    let (mut s, mut f) = open();
-    home(&mut s);
-    let id = card(&s).instance;
-    let mut post = one(start(&mut s, id, vec![4; 16]));
-    let handle = card(&s).start.unwrap();
-    let receipt = |id: &str, revision: u64, state: &str, pane: &str| json!({"id":id,"revision":revision,"state":state,"address":{"host":"peer","pane":pane},"created_ms":0});
-    let show = |s: &Shell| match s.core.view().team.unwrap() {
-        TeamView::Start(v) => v,
-        _ => panic!("displayed start"),
-    };
-    none(observe(&mut s, Region::Start(handle)));
-    f.lead_starts = Some(
-        serde_json::from_value(json!([
-            receipt("different", 5, "ready", "lead"),
-            receipt("service", 1, "ready", "wrong")
-        ]))
-        .unwrap(),
-    );
+    let refused = row(&s, "two");
+    assert!(matches!(refused.failure, Some(DropFailure::Conflict(_))));
+    assert!(refused.can_drop, "a refusal can be retried");
+    f.repository_decisions = Some(Vec::new());
     none(publish(&mut s, &mut f));
-    none(
-        s.answer(
-            &mut post,
-            reply(
-                202,
-                receipt("service", 2, "dispatching", "launch")
-                    .to_string()
-                    .as_bytes(),
-            ),
-        ),
-    );
-    assert_eq!(show(&s).phase, StartPhase::Dispatching);
-    assert_eq!(show(&s).bound, None);
-    f.lead_starts =
-        Some(serde_json::from_value(json!([receipt("service", 3, "ready", "new")])).unwrap());
-    none(publish(&mut s, &mut f));
-    assert_eq!(show(&s).bound, Some(key("peer", "new")));
-    f.lead_starts =
-        Some(serde_json::from_value(json!([receipt("service", 4, "ready", "elsewhere")])).unwrap());
-    none(publish(&mut s, &mut f));
-    assert_eq!(show(&s).bound, Some(key("peer", "new")));
-    home(&mut s);
-    let Some(TeamView::Home { starts, .. }) = s.core.view().team else {
-        panic!()
-    };
-    assert_eq!(
-        starts.iter().map(|p| p.handle).collect::<Vec<_>>(),
-        [handle]
-    );
-    f.agents
-        .as_mut()
-        .unwrap()
-        .push(serde_json::from_value(json!({"host":"peer","pane":"new","state":"idle"})).unwrap());
-    none(publish(&mut s, &mut f));
-    assert!(matches!(s.core.view().team,Some(TeamView::Home{starts,..}) if starts.is_empty()));
-}
-
-#[test]
-fn a_lost_start_posts_once_and_cannot_bind_by_repository_or_nonce() {
-    let (mut s, mut f) = open();
-    home(&mut s);
-    let id = card(&s).instance;
-    none(start(&mut s, id, vec![]));
-    let id = card(&s).instance;
-    let mut r = one(start(&mut s, id, vec![0xab; 16]));
-    none(start(&mut s, id, vec![0xcd; 16]));
-    assert_eq!(
-        summary(&r),
-        (
-            "POST".into(),
-            "/api/leads".into(),
-            json!({"repo":"o/r","prompt":"Review these unled branches in github.com/o/r. Land them if their changes are still needed, or drop them if they are not.\n\n- one on local: 1 commit\n- two on local: 2 commits\n- three on local: 3 commits\n"})
-        )
-    );
-    let keys: Vec<_> = r
-        .operation
-        .headers
-        .iter()
-        .filter(|h| h.name.eq_ignore_ascii_case("idempotency-key"))
-        .map(|h| h.value.clone())
-        .collect();
-    assert_eq!(keys, ["ab".repeat(16)]);
-    let handle = card(&s).start.unwrap();
-    none(observe(&mut s, Region::Start(handle)));
-    none(s.answer(
-        &mut r,
-        crux_http::protocol::HttpResult::Err(crux_http::HttpError::Timeout),
-    ));
-    f.lead_starts=Some(serde_json::from_value(json!([{"id":keys[0],"revision":2,"state":"ready","address":{"host":"local","pane":"lead"},"created_ms":0}])).unwrap());
-    none(publish(&mut s, &mut f));
-    let Some(TeamView::Start(view)) = s.core.view().team else {
-        panic!()
-    };
-    assert_eq!(view.phase, StartPhase::NotConfirmed);
-    assert!(view.bound.is_none());
-    home(&mut s);
-    let id = card(&s).instance;
-    none(start(&mut s, id, vec![3; 16]));
+    assert_eq!(leftovers(&s), None);
 }
