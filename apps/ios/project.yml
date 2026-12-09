@@ -37,6 +37,9 @@ targetTemplates:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ee.dogsled.ios
         INFOPLIST_FILE: Info.plist
+        # The XcodeGen application preset names an AppIcon set. The asset
+        # catalog holds only the Sled Run art, and the app has no icon yet.
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
       configs:
         Release:
           CODE_SIGN_ENTITLEMENTS: Config/Release.entitlements

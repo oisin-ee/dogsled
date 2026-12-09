@@ -26,7 +26,7 @@ struct DogsledView: View {
                 Text("The Dogsled core is unavailable.")
             } else {
                 switch core.pair {
-                case .loading: ProgressView("Loading device pair")
+                case .loading: SledRunView("Loading device pair")
                 case .configurationFailure: Text("This app has no valid Dogsled server address.")
                 case .storageFailure:
                     Section {
@@ -54,7 +54,7 @@ struct DogsledView: View {
 
     @ViewBuilder private func entrance(_ view: ViewModel) -> some View {
         switch view.entrance {
-        case .restoring, .checking: ProgressView("Checking device pair")
+        case .restoring, .checking: SledRunView("Checking device pair")
         case .pairDevice: pairScreen
         case .denied, .unavailable: board(view.board)
         case .portal: EmptyView() // The paired navigation owns this entrance.
@@ -64,7 +64,7 @@ struct DogsledView: View {
     @ViewBuilder private func board(_ region: BoardRegion) -> some View {
         Section("Board summary") {
             switch region {
-            case .loading: ProgressView("Loading board")
+            case .loading: SledLabel("Loading board")
             case let .failed(error): RequestErrorView(error: error, recover: core.recover)
             case let .ready(data, refresh):
                 LabeledContent("Hosts", value: data.hosts.formatted())

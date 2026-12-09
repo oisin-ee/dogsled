@@ -8,8 +8,8 @@ use dioxus::prelude::*;
 use dogsled_core::app::{
     AgentKey, Event,
     lead::{
-        self, Composer, Demand, DraftIntent, Failure, MetricsView, SessionSettings, StartView,
-        Switch,
+        self, Composer, Demand, DraftIntent, Failure, MetricsView, ReadyLead, SessionSettings,
+        StartView, Switch,
     },
 };
 
@@ -26,6 +26,7 @@ pub struct LeadRegions {
     identity: Signal<Option<u64>>,
     composer: Signal<Option<Composer>>,
     pub(crate) opening: Signal<Option<StartView>>,
+    ready: Signal<Vec<ReadyLead>>,
     settings: Signal<Option<SessionSettings>>,
     agent_switch: Signal<Option<Switch>>,
     fleet_switch: Signal<Option<Switch>>,
@@ -53,6 +54,12 @@ impl LeadRegions {
         set(
             &mut self.fleet_switch,
             view.as_mut().and_then(|v| v.fleet_switch.take()),
+        );
+        set(
+            &mut self.ready,
+            view.as_mut()
+                .map(|v| std::mem::take(&mut v.ready))
+                .unwrap_or_default(),
         );
         set(&mut self.metrics, view.and_then(|v| v.metrics));
     }

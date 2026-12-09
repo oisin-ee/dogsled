@@ -34,7 +34,7 @@ extension InboxDetailScreen {
                 }
                 .id(review.control)
             }
-            if let count = review.uploadRemaining { ProgressView("Uploading images: \(count) remaining") }
+            if let count = review.uploadRemaining { SledLabel("Uploading images: \(count) remaining") }
             if review.actions.contains(.quote) {
                 Button("Quote in message") { act(.quote(editor: instance), in: review, requiring: .quote) }
             }

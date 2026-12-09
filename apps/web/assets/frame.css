@@ -2,6 +2,49 @@
  * Responsive frame layouts, controls and sheets. The base console styles live in console.css.
  */
 
+.start-ready {
+  color: var(--console-running);
+}
+.start-warning {
+  color: var(--console-waiting);
+}
+
+.launch-toasts {
+  position: fixed;
+  z-index: 60;
+  inset-block-start: calc(56px + env(safe-area-inset-top));
+  inset-inline-end: max(12px, env(safe-area-inset-right));
+  max-width: min(320px, calc(100vw - 24px));
+  max-height: calc(100dvh - 80px);
+  overflow: auto;
+}
+.launch-toasts ol {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.launch-toasts [data-type="success"] {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--console-line-strong);
+  border-inline-start: 3px solid var(--console-running);
+  border-radius: 8px;
+  background: var(--console-raised);
+  color: var(--console-text);
+  overflow-wrap: anywhere;
+}
+.launch-toasts [role="alert"] > :first-child {
+  font-weight: 600;
+}
+.launch-toasts button {
+  color: var(--console-muted);
+  cursor: pointer;
+}
+
 /* The phone's bar controls, Back and ··· exist only below 800 px. */
 .console-provider .console-shell :is(.frame-bar-controls, .frame-back),
 .console-provider .console-shell .lead-header > .frame-more {
@@ -475,6 +518,11 @@
   }
   .console-provider .console-shell .model-menu .model-options {
     min-height: 0;
+  }
+  /* The command menu opens inside the dock, above the draft it completes. */
+  .console-provider .console-shell .conversation-footer .composer-commands {
+    position: static;
+    max-height: min(36dvh, 18rem);
   }
   .console-provider .console-shell .new-lead-fact {
     padding-block: 4px;

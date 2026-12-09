@@ -31,6 +31,7 @@ import ee.dogsled.android.R
 import ee.dogsled.android.RequestErrorNotice
 import ee.dogsled.android.designsystem.components.InlineFailure
 import ee.dogsled.android.designsystem.components.LoadingContent
+import ee.dogsled.android.designsystem.components.LoadingLabel
 import ee.dogsled.android.designsystem.components.SectionHeading
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.contentGap
@@ -107,7 +108,9 @@ internal fun MessageScreen(
                 ListItem(
                     headlineContent = { Text(entry.message) },
                     supportingContent = {
-                        Text(stringResource(deliveryLabel(entry.delivery)), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        val label = stringResource(deliveryLabel(entry.delivery))
+                        val polite = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        if (entry.delivery == Delivery.SENDING) LoadingLabel(label, polite) else Text(label, polite)
                     },
                 )
             }

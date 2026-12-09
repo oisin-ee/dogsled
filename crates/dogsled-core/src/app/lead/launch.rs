@@ -1,7 +1,7 @@
 use super::*;
 pub use LeadComposer as Composer;
 
-use crate::app::{lead_start::StartFailure, media, thread::Image};
+use crate::app::{media, thread::Image};
 use dogsled_contract::{
     agents::CreateLeadBody,
     endpoints::{GetModels, StageLeadAttachment},
@@ -100,23 +100,47 @@ pub(super) struct Draft {
     model_error: Option<Failure>,
     images: Vec<Image>,
     upload: Option<Stamp>,
-    submitted: Option<Submission>,
     preview: Option<(u64, Stamp, media::AttachmentState)>,
     notice: Option<String>,
     failure: Option<Failure>,
     started: Option<u64>,
 }
-#[derive(Clone, Copy)]
-struct Submission {
-    handle: u64,
-    content_edited: bool,
-}
 impl Draft {
-    fn mark_content_edited(&mut self) {
-        if let Some(submission) = &mut self.submitted {
-            submission.content_edited = true;
-        }
+    pub(super) fn vacant(&self) -> bool {
+        self.text.is_empty() && self.images.is_empty() && self.upload.is_none()
     }
+}
+/// Only an explicit recovery gesture may bring a refused opening back into an empty draft.
+pub(super) fn restore(m: &mut Model, handle: u64) -> Cmd {
+    let Some(body) = m
+        .starts
+        .refused_body(handle)
+        .filter(|_| m.lead.draft.vacant())
+    else {
+        return Cmd::done();
+    };
+    let d = &mut m.lead.draft;
+    d.text.clone_from(&body.prompt);
+    d.repo = Some(body.repo.clone());
+    d.removed = false;
+    d.host.clone_from(&body.host);
+    d.model.clone_from(&body.model);
+    d.effort = body.thinking;
+    d.images = body
+        .attachments
+        .iter()
+        .map(|name| {
+            m.lead.serial += 1;
+            Image {
+                id: m.lead.serial,
+                name: name.clone(),
+            }
+        })
+        .collect();
+    d.notice = None;
+    d.failure = None;
+    d.revision += 1;
+    render()
 }
 fn normalized(origin: &str) -> String {
     let s = origin.trim_end_matches('/').trim_end_matches(".git");
@@ -148,12 +172,6 @@ fn can_send(m: &Model) -> bool {
         && (!d.text.trim().is_empty() || !d.images.is_empty())
         && d.upload.is_none()
         && d.host.as_ref().is_none_or(|host| reachable(m, host))
-        && d.submitted.is_none_or(|s| {
-            matches!(
-                m.starts.phase(s.handle),
-                Some(StartPhase::NotConfirmed | StartPhase::Uncertain(_))
-            )
-        })
         && !m
             .starts
             .unresolved_opening(d.repo.as_deref().unwrap_or_default(), &d.text, &d.images)
@@ -164,40 +182,8 @@ fn can_send(m: &Model) -> bool {
                 .any(|c| &c.model == v && d.effort.is_none_or(|l| c.thinking.contains(&l)))
         })
 }
-fn settle(m: &mut Model) -> Cmd {
-    let d = &mut m.lead.draft;
-    let Some(Submission {
-        handle,
-        content_edited,
-    }) = d.submitted
-    else {
-        return Cmd::done();
-    };
-    match m.starts.phase(handle) {
-        Some(StartPhase::Ready) => {
-            // Clear only the input this opening sent, not edits made while it was starting.
-            if !content_edited {
-                d.text.clear();
-                d.images.clear();
-                d.preview = None;
-            }
-        }
-        Some(StartPhase::Failed(error)) => d.failure = Some(Failure::Common(error.clone())),
-        Some(StartPhase::Refused) => match m.starts.failure(handle) {
-            Some(StartFailure::Common(error)) => d.failure = Some(Failure::Common(error.clone())),
-            Some(StartFailure::NotAccepted(view)) => {
-                d.failure = Some(Failure::Refused(view.clone()))
-            }
-            _ => d.notice = Some(StartPhase::Refused.status().into()),
-        },
-        _ => return Cmd::done(),
-    }
-    d.submitted = None;
-    d.revision += 1;
-    render()
-}
 pub(super) fn sync(m: &mut Model) -> Cmd {
-    let mut c = settle(m);
+    let mut c = Cmd::done();
     let cred = m.session.identity();
     let d = &mut m.lead.draft;
     if d.upload.is_some_and(|s| s.identity != cred) {
@@ -298,7 +284,6 @@ pub(super) fn act(m: &mut Model, i: DraftIntent) -> Cmd {
     match i {
         DraftIntent::Text(text) => {
             d.text = text;
-            d.mark_content_edited();
         }
         DraftIntent::BrowseRepositories(q) => d.query = q,
         DraftIntent::BrowseModels(w) => d.window = w,
@@ -355,7 +340,6 @@ pub(super) fn act(m: &mut Model, i: DraftIntent) -> Cmd {
                 d.notice = Some("Use a PNG, JPEG or WebP image of at most 10 MiB.".into());
                 return render();
             }
-            d.mark_content_edited();
             d.notice = None;
             d.failure = None;
             d.revision += 1;
@@ -386,7 +370,6 @@ pub(super) fn act(m: &mut Model, i: DraftIntent) -> Cmd {
         }
         DraftIntent::Remove(id) if d.upload.is_none() => {
             d.images.retain(|i| i.id != id);
-            d.mark_content_edited();
         }
         DraftIntent::Start { request_nonce } => {
             if !can_send(m) {
@@ -410,10 +393,9 @@ pub(super) fn act(m: &mut Model, i: DraftIntent) -> Cmd {
             };
             let d = &mut m.lead.draft;
             d.started = Some(handle);
-            d.submitted = Some(Submission {
-                handle,
-                content_edited: false,
-            });
+            d.text.clear();
+            d.images.clear();
+            d.preview = None;
             d.failure = None;
             d.notice = None;
             d.revision += 1;
@@ -583,10 +565,7 @@ pub(super) fn view(m: &Model) -> Composer {
         uploading: d.upload.is_some(),
         can_attach: d.upload.is_none(),
         can_send: can_send(m),
-        notice: d.notice.clone().or_else(|| {
-            let phase = m.starts.phase(d.submitted?.handle)?;
-            Some(phase.status().into())
-        }),
+        notice: d.notice.clone(),
         failure: d.failure.clone(),
         started: d.started,
         running,

@@ -86,10 +86,11 @@ fn RepoGroup(
                         { let route = Route::Start { id: start.handle.to_string() };
                           let active = current.as_ref() == Some(&route);
                           rsx! { SidebarMenuItem { key: "{start.handle}",
-                            SidebarMenuButton { is_active: active, title: start.title.clone(), aria_current: active.then_some("page"),
+                            SidebarMenuButton { is_active: active, "data-lead-row": true, title: start.title.clone(), aria_current: active.then_some("page"),
+                                aria_label: format!("{}: {}", start.title, crate::lead::opening::phase_label(&start.phase)),
                                 onclick: move |_| on_open.call(route.clone()),
+                                crate::lead::opening::StartIcon { phase: start.phase.clone() }
                                 span { class: "agent-title", "{start.title}" }
-                                span { class: "agent-now", "{crate::lead::opening::phase_label(&start.phase)}" }
                             }
                           } } }
                     }

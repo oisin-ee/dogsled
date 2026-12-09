@@ -34,6 +34,7 @@ import ee.dogsled.android.LiveFailure
 import ee.dogsled.android.R
 import ee.dogsled.android.SubmissionStatus
 import ee.dogsled.android.designsystem.components.InlineFailure
+import ee.dogsled.android.designsystem.components.LoadingContent
 import ee.dogsled.android.designsystem.components.SectionHeading
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.contentGap
@@ -61,7 +62,7 @@ internal fun PlanReviewScreen(
                 val revision = review.revision?.let { stringResource(R.string.revision_number, it.toLong()) }
                 Text(listOfNotNull(revision, review.lead, review.role, review.repository).joinToString(" · "))
             }
-            review.notice?.let { item { Text(it) } }
+            review.notice?.let { item { if (review.status == Status.LOADING) LoadingContent(it) else Text(it) } }
             review.readError?.let { item { LiveFailure(it, review.revision != null, dispatch) } }
             if (pending) {
                 item {

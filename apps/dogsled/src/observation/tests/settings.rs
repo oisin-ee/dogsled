@@ -1,6 +1,6 @@
 use super::*;
 use crate::observation::{Domains, Publisher, Sources};
-use dogsled_contract::models::{ModelChoice, ThinkingLevel};
+use dogsled_contract::models::{CommandSource, ModelChoice, ThinkingLevel};
 use serde_json::json;
 
 pub(crate) fn selection() -> AgentSettings {
@@ -16,6 +16,11 @@ pub(crate) fn selection() -> AgentSettings {
             scoped: false,
             name: Some("Test model".into()),
             thinking: vec![ThinkingLevel::Off, ThinkingLevel::Low, ThinkingLevel::High],
+        }],
+        commands: vec![SessionCommand {
+            name: "skill:research".into(),
+            description: Some("Verify external behavior".into()),
+            source: CommandSource::Skill,
         }],
     }
 }
@@ -365,4 +370,53 @@ fn settings_validate_bounds_and_native_evidence() {
     let mut settings = selection();
     settings.models = vec![settings.models[0].clone(); 1001];
     assert!(validate_settings(&settings).is_err());
+    let mut settings = selection();
+    settings.commands[0].name = "skill: research".into();
+    assert!(validate_settings(&settings).is_err());
+    let mut settings = selection();
+    settings.commands[0].description = Some("line\nbreak".into());
+    assert!(validate_settings(&settings).is_err());
+}
+
+#[test]
+fn settings_refresh_asks_pi_without_a_change_and_keeps_its_report() {
+    let fixture = Fixture::new();
+    fixture.publish();
+    let mut subscription = fixture
+        .client
+        .settings_subscribe("w1:p1", fixture.publication.evidence.clone())
+        .unwrap();
+    let client = fixture.client.clone();
+    let task = std::thread::spawn(move || client.settings("w1:p1", Command::Refresh));
+    let request = loop {
+        if let Some(request) = subscription.next().unwrap() {
+            break request;
+        }
+    };
+    assert!(request.change.is_none());
+    let mut settings = selection();
+    settings.commands.push(SessionCommand {
+        name: "pong".into(),
+        description: None,
+        source: CommandSource::Prompt,
+    });
+    fixture
+        .client
+        .settings(
+            "w1:p1",
+            Command::Result {
+                id: request.id,
+                result: Applied {
+                    evidence: request.evidence,
+                    settings: Some(settings.clone()),
+                    error: None,
+                },
+            },
+        )
+        .unwrap();
+    assert_eq!(task.join().unwrap().unwrap(), settings);
+    assert_eq!(
+        fixture.client.settings("w1:p1", Command::Current).unwrap(),
+        settings
+    );
 }

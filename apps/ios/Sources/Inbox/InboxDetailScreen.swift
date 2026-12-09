@@ -38,7 +38,7 @@ struct InboxDetailScreen: View {
                 } else if listError == nil {
                     unavailable(view)
                 }
-            } else { ProgressView() }
+            } else { SledRunView("Loading") }
         }
         .navigationTitle(title)
     }
@@ -75,7 +75,7 @@ struct InboxDetailScreen: View {
         if let failure = view.live.failure(in: view.live.inbox, view.live.agents, view.live.board) {
             RequestErrorView(error: failure, recover: core.recover)
         } else if view.live.inbox == .waiting || view.live.agents == .waiting {
-            ProgressView()
+            SledRunView("Loading")
         } else {
             ContentUnavailableView("No pending item to show", systemImage: "tray")
         }
@@ -108,7 +108,7 @@ struct InboxDetailScreen: View {
     @ViewBuilder func submission(_ write: Submission, pending: LocalizedStringKey) -> some View {
         switch write {
         case .idle: EmptyView()
-        case .pending: ProgressView(pending)
+        case .pending: SledLabel(pending)
         case let .failed(error): InlineFailureView(error: error.viewError, recover: core.recover)
         }
     }

@@ -9,7 +9,7 @@ extension InboxDetailScreen {
             Text(prompt.title).font(.headline)
             switch prompt.screenRefresh {
             case let .failed(error): retryInboxRead(error, retained: prompt.screen != nil, generation: generation)
-            case .refreshing: ProgressView()
+            case .refreshing: SledLabel("Loading agent screen")
             case .idle: EmptyView()
             }
             if let note = prompt.screenNote { Text(note) }
@@ -26,7 +26,7 @@ extension InboxDetailScreen {
                 .accessibilityLabel(key.label ?? key.text)
                 .disabled(disabled || !key.allowed)
             }
-            submission(prompt.keyWrite, pending: "Sending key…")
+            submission(prompt.keyWrite, pending: "Sending key")
         }
         Section("Reply") {
             TextField("Reply to the prompt", text: Binding(get: { prompt.reply }, set: { text in
@@ -37,7 +37,7 @@ extension InboxDetailScreen {
                 sendInbox(.sendReply(target: target, generation: generation), generation: generation)
             }
             .disabled(disabled || prompt.reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            submission(prompt.replyWrite, pending: "Sending reply…")
+            submission(prompt.replyWrite, pending: "Sending reply")
         }
     }
 }

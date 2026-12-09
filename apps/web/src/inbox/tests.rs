@@ -218,7 +218,7 @@ fn the_form_takes_chats_place_with_mains_words_and_one_answer_bar() {
     );
     // The host image has no address until the core holds its bytes: no bearer, no URL.
     assert!(tree.tagged(0, "img").is_empty());
-    assert!(text.contains("Loading image…"), "{text}");
+    assert!(text.contains("Loading image"), "{text}");
 }
 
 #[test]

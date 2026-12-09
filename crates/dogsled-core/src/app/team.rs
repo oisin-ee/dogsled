@@ -210,7 +210,7 @@ pub(super) fn view(model: &Model) -> Option<TeamView> {
             drops: repository::detached(model),
             starts: lead_start::proxies(model),
         }),
-        Region::Start(handle) => model.starts.view(*handle).map(TeamView::Start),
+        Region::Start(handle) => super::lead::opening(model, *handle).map(TeamView::Start),
         Region::Detail { .. } => {
             let (target, panel) = detail(model)?;
             let lead = team(model, target);

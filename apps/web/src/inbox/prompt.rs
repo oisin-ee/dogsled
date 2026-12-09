@@ -18,6 +18,7 @@ use crate::components::{
     input::Input,
 };
 use crate::home::{Alert, Status, use_screen};
+use crate::sled::Sledding;
 
 /// The screen's keys that send a terminal key, as the console maps them.
 fn screen_key(key: &Key) -> Option<&'static str> {
@@ -59,7 +60,7 @@ pub fn PromptPanel(prompt: PromptView, generation: u64) -> Element {
                     h2 { "{prompt.title}" }
                     match prompt.screen_refresh {
                         Refresh::Failed(error) => rsx! { super::ReadFailure { error, generation } },
-                        Refresh::Refreshing => rsx! { Status { "Loading agent screen…" } },
+                        Refresh::Refreshing => rsx! { Sledding { "Loading agent screen" } },
                         Refresh::Idle => rsx! {},
                     }
                     if let Some(note) = prompt.screen_note { Status { "{note}" } }

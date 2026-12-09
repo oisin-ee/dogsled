@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -25,6 +26,7 @@ import ee.dogsled.android.R
 import ee.dogsled.android.designsystem.components.EmptyContent
 import ee.dogsled.android.designsystem.components.InlineFailure
 import ee.dogsled.android.designsystem.components.LoadingContent
+import ee.dogsled.android.designsystem.components.LoadingLabel
 import ee.dogsled.android.designsystem.components.SectionHeading
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.contentGap
@@ -50,7 +52,12 @@ internal fun NeedsYouScreen(
         contentPadding = PaddingValues(BrandTheme.screenGutter),
         verticalArrangement = Arrangement.spacedBy(BrandTheme.contentGap),
     ) {
-        item { Text(liveLabel(home.bar.live), style = MaterialTheme.typography.labelLarge) }
+        item {
+            ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+                val live = liveLabel(home.bar.live)
+                if (home.bar.live == LiveStatus.Connecting) LoadingLabel(live) else Text(live)
+            }
+        }
         items(failures) { LiveFailure(it, !list?.needs.isNullOrEmpty(), dispatch) }
         if (list == null) {
             if (failures.isEmpty()) item { LoadingContent(stringResource(R.string.loading)) }

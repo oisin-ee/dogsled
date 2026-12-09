@@ -1,5 +1,6 @@
 use super::events::Body;
 use crate::home::{EndGlyph, TeamPips, use_screen};
+use crate::sled::{SledTrack, SledWords};
 use dioxus::prelude::*;
 use dogsled_core::app::{AgentKey, home::Ending, thread::Delivery};
 
@@ -37,13 +38,15 @@ pub(crate) fn Activity(target: AgentKey) -> Element {
         (_, "Needs you") => "blocked",
         ("Disconnected", _) => "disconnected",
         ("Idle", _) => "idle",
-        (_, "Live") | ("Working…", _) => "working",
+        (_, "Live") | ("Working", _) => "working",
         _ => "",
     };
     rsx! {
         div { class: "conversation-activity", "data-state": state,
             if let Some(kind) = now.ending.as_deref().and_then(ending) {
                 EndGlyph { kind }
+            } else if state == "working" {
+                SledTrack {}
             } else {
                 span { class: "activity-dot", aria_hidden: true }
             }
@@ -117,11 +120,11 @@ pub(super) fn Edge() -> Element {
                         strong { "You" }
                         span { class: "conversation-delivery", role: "status",
                             match row.delivery {
-                                Delivery::Sending => "Sending…",
-                                Delivery::Queued => "Queued",
-                                Delivery::Sent => "Sent",
-                                Delivery::NotConfirmed => "Not confirmed",
-                                Delivery::NotSent => "Not sent",
+                                Delivery::Sending => rsx! { SledWords { "Sending" } },
+                                Delivery::Queued => rsx! { "Queued" },
+                                Delivery::Sent => rsx! { "Sent" },
+                                Delivery::NotConfirmed => rsx! { "Not confirmed" },
+                                Delivery::NotSent => rsx! { "Not sent" },
                             }
                         }
                     }

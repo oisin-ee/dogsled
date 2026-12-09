@@ -20,7 +20,7 @@ The account action opens a menu with Sign out and its status. A failed sign-out 
 
 ## Components and connectors
 
-`designsystem/components` has four pieces: `SectionHeading`, `InlineFailure`, `LoadingContent`, and `EmptyContent`. They take plain values and slots, never core types. A component earns a place only when it owns layout or content policy; there are no aliases over Material controls.
+`designsystem/components` has five pieces: `SectionHeading`, `InlineFailure`, `LoadingContent`, `LoadingLabel`, and `EmptyContent`. The two loading pieces draw the Sled Run loaders of `DESIGN.md` (`Sled.kt`) instead of a Material progress indicator (owner, 2026-12-09). They take plain values and slots, never core types. A component earns a place only when it owns layout or content policy; there are no aliases over Material controls.
 
 `RegionError.kt` holds the connectors that know the core: `RegionError`, `RegionFailure`, `RefreshNotice`, and `SubmissionStatus`. They follow [ADR 0001](0001-typed-errors-and-region-state.md). The core supplies the title, the description, and the recovery actions. `RegionFailure` picks a mark from the `RequestError` case with an exhaustive `when`.
 

@@ -2,6 +2,7 @@
 //! accepts transcript updates; observations here never open a subscription.
 mod actions;
 mod activity;
+mod commands;
 mod composer;
 mod history;
 #[cfg(test)]
@@ -25,7 +26,8 @@ use crux_core::Command;
 use dogsled_contract::{
     NoError,
     agents::DetailSession,
-    endpoints::{AgentPath, BlockedNonReply},
+    endpoints::{AgentPath, BlockedNonReply, SettingsRefusal},
+    models::AgentSettings,
 };
 use facet::Facet;
 use serde::{Deserialize, Serialize};
@@ -33,6 +35,7 @@ use serde::{Deserialize, Serialize};
 pub(super) use actions::file_capture;
 pub use actions::{Action, Header};
 pub use activity::{LiveEdge, Now, RunningCall};
+pub use commands::{CommandChoice, CommandKind, CommandMenu};
 pub use composer::{Composer, Delivery, Outgoing};
 pub use draft::Image;
 pub use history::{
@@ -120,6 +123,7 @@ pub enum Completion {
     Preview(media::Fetched),
     Action(Action, Result<(), RequestFailure<NoError>>),
     Files(Result<dogsled_contract::files::FilesState, RequestFailure<NoError>>),
+    Commands(Result<AgentSettings, RequestFailure<SettingsRefusal>>),
 }
 fn completed(stamp: Stamp, result: Completion) -> AppEvent {
     AppEvent::Thread(Event::Completed {
@@ -203,6 +207,7 @@ pub(crate) struct State {
     reader: HistoryReader,
     activity: activity::State,
     composer: composer::State,
+    commands: commands::State,
     actions: actions::State,
     now_ms: Option<u64>,
     pub(crate) agent_frame: u64,
@@ -378,7 +383,9 @@ pub(crate) fn sync(model: &mut Model) -> Cmd {
     }
     composer::invalidate(model);
     history::sync(model);
-    actions::sync_files(model).and(composer::sync_preview(model))
+    actions::sync_files(model)
+        .and(composer::sync_preview(model))
+        .and(commands::sync(model))
 }
 pub(crate) fn clock(model: &mut Model, now: u64) -> Cmd {
     if model.thread.now_ms.is_some_and(|last| last >= now) {
@@ -435,6 +442,7 @@ pub(crate) fn update(model: &mut Model, event: Event) -> Cmd {
             Completion::Preview(result) => composer::previewed(model, &stamp, result),
             Completion::Action(action, result) => actions::finished(model, &stamp, action, result),
             Completion::Files(result) => actions::files(model, &stamp, result),
+            Completion::Commands(result) => commands::received(model, &stamp, result),
         },
         Event::Act { .. } => Cmd::done(),
     }

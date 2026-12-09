@@ -15,6 +15,7 @@ use dogsled_core::app::{
 
 use crate::home::{RequestAlert, Screen, Status, error_view, use_screen};
 use crate::routes::{LeadTab, Route};
+use crate::sled::SledRun;
 
 pub mod form;
 pub mod media;
@@ -435,7 +436,7 @@ pub fn Detail(target: AgentKey, linked: Option<String>) -> Element {
         return rsx! { prompt::PromptPanel { prompt: prompt.clone(), generation: view.generation } };
     }
     let Some(detail) = question_at(view, &target, linked.as_deref()) else {
-        return rsx! { Status { "Loading question…" } };
+        return rsx! { SledRun { "Loading question" } };
     };
     if let Some(form) = &detail.form {
         return rsx! {
@@ -456,7 +457,7 @@ pub fn Detail(target: AgentKey, linked: Option<String>) -> Element {
 fn QuestionStatus(status: dogsled_core::app::inbox::QuestionStatus, generation: u64) -> Element {
     use dogsled_core::app::inbox::QuestionStatus as Shown;
     match status {
-        Shown::Loading | Shown::Ready => rsx! { Status { "Loading question…" } },
+        Shown::Loading | Shown::Ready => rsx! { SledRun { "Loading question" } },
         Shown::Delayed(text) | Shown::Absent(text) => rsx! { Status { "{text}" } },
         Shown::Failed(error) => rsx! { ReadFailure { error, generation } },
     }

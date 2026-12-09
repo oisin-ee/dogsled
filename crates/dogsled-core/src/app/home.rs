@@ -486,7 +486,7 @@ pub struct HostCheck {
 pub enum CheckState {
     #[default]
     Idle,
-    /// "Requesting…".
+    /// "Requesting", beside the sled track.
     Requesting,
     /// "Check requested." The host's health still comes from the live feed.
     Requested,

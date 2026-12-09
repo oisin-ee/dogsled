@@ -8,6 +8,7 @@ const CONSOLE_CSS: Asset = asset!("/assets/console.css");
 const MARKDOWN_CSS: Asset = asset!("/assets/markdown.css");
 const METRICS_CSS: Asset = asset!("/assets/metrics.css");
 const REVIEW_CSS: Asset = asset!("/assets/review.css");
+const SLED_CSS: Asset = asset!("/assets/sled.css");
 // The faces ship with the app (OFL 1.1, licences beside them), so it never waits on a
 // font service. Bundled assets get hashed names, so the faces are declared here.
 const PLEX_SANS: Asset = asset!("/assets/fonts/ibm-plex-sans-latin.woff2");
@@ -43,5 +44,6 @@ pub fn Styles() -> Element {
         document::Stylesheet { href: MARKDOWN_CSS }
         document::Stylesheet { href: METRICS_CSS }
         document::Stylesheet { href: REVIEW_CSS }
+        document::Stylesheet { href: SLED_CSS }
     }
 }

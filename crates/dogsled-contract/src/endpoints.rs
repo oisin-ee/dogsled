@@ -554,6 +554,16 @@ crate::endpoint!(
     SettingsRefusal
 );
 crate::endpoint!(
+    RefreshAgentSettings,
+    Post,
+    "/api/agents/{host}/{pane}/settings/refresh",
+    AgentPath,
+    (),
+    (),
+    crate::models::AgentSettings,
+    SettingsRefusal
+);
+crate::endpoint!(
     SetFleetAutonomy,
     Post,
     "/api/autonomy/fleet",
