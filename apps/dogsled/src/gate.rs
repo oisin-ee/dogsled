@@ -400,9 +400,9 @@ pub fn deliver(
             "Before you stop: your finished children have branches ready to merge: {names}. \
              Review each child's result with `dogsled read`. \
              Ask children with uncommitted changes to finish and commit their work. \
-             Integrate approved commits. Close a clean child only when you intend to drop its work. \
-             Do not discard uncommitted changes or close a working child. \
-             If work must wait, report the blocker or deferral to the user. \
+             Integrate approved commits. Do not discard uncommitted changes or close a working child. \
+             Closing a child keeps its branch. Land each branch, or run `dogsled drop <id>` \
+             when its work is not needed; `dogsled board` shows each id. \
              This reminder appears once for this set of children and commit/dirty states."
             ));
         }
@@ -479,6 +479,13 @@ mod tests {
             text.contains("branches ready to merge: web (+2), api (uncommitted)."),
             "{text}"
         );
+        assert!(
+            text.contains(
+                "Closing a child keeps its branch. Land each branch, or run `dogsled drop <id>`"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("deferral"), "{text}");
         assert!(!text.contains("busy"), "{text}");
         // The same children: the turn ends. Another owner hears about its own.
         assert_eq!(reminder(&ledger, &first, "w1:p1").unwrap(), None);

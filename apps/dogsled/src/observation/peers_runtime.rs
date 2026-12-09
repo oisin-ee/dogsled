@@ -462,11 +462,10 @@ pub(super) fn peer_gaps(
                 domain: format!("peer:{}:branches", host.id),
                 availability: gap.availability.clone(),
                 detail: if gap.availability == Availability::Stale {
-                    "branch observation requires fresh execution-host facts"
+                    "branch observation requires fresh execution-host facts".into()
                 } else {
-                    "peer branch observation failed"
-                }
-                .into(),
+                    format!("peer branch observation failed: {}", gap.detail)
+                },
             }),
     );
     input.sources.peers.insert(host.id.clone(), source);

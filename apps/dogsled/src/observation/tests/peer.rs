@@ -1369,6 +1369,39 @@ fn marked_items_are_not_missing_mark_interests_or_check_timestamp_updates() {
 }
 
 #[test]
+fn an_open_mark_leaves_its_closed_item_to_its_own_check() {
+    let fixture = Fixture::new();
+    let mut mark = marked_item(&fixture, "local");
+    // The owner closed the item, but the execution host's mark never recorded the close,
+    // so no probe refreshes that mark.
+    mark.closed_ms = None;
+    crate::host_store::put_marks(
+        &fixture.ledger,
+        &BTreeMap::from([(crate::done::key(&mark), mark)]),
+    )
+    .unwrap();
+    fixture.sample(100);
+    let interests = peers::interests(&fixture.ledger, "local", 100).unwrap();
+    assert_eq!(interests.len(), 1);
+    let mut checked = interests.into_iter().next().unwrap();
+    checked.branch.gone = Some(100);
+    assert!(
+        peers::import(
+            &fixture.ledger,
+            "local",
+            &[peers::BranchObservation {
+                checked,
+                measured_ms: 100
+            }]
+        )
+        .unwrap()
+    );
+    let item = crate::items::list(&fixture.ledger).unwrap().remove(0);
+    assert_eq!(item.branch_checked_ms, Some(100));
+    assert!(!crate::board::visible_item(&item));
+}
+
+#[test]
 fn local_mark_arriving_between_interest_and_import_is_guarded_atomically() {
     let fixture = Fixture::new();
     let mark = marked_item(&fixture, "local");

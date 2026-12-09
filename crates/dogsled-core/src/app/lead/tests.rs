@@ -196,32 +196,13 @@ fn failed_and_uncertain_receipts_show_only_the_bounded_service_detail() {
     }
 }
 #[test]
-fn a_card_uses_the_same_opening_and_only_its_ready_address_can_seed_history() {
+fn only_the_ready_address_of_a_start_can_seed_history() {
     let (mut s, mut f) = open();
-    f.repository_decisions=Some(serde_json::from_value(json!([{"repository":"github.com/owner/repo","branches":[{"name":"work","host":"local","item":"i","ahead":1}]}])).unwrap());
-    none(publish(&mut s, &mut f));
-    none(s.event(AppEvent::Team(team::Event::Observe {
-        region: team::Region::Home,
-    })));
-    let card = |s: &Shell| {
-        s.core
-            .view()
-            .home
-            .unwrap()
-            .list
-            .unwrap()
-            .decisions
-            .remove(0)
-            .actions
-            .unwrap()
-    };
-    let id = card(&s).instance;
-    let mut post = one(s.event(AppEvent::Team(team::Event::HaveLeadLand {
-        card_instance: id,
-        request_nonce: vec![1; 16],
-    })));
+    composer(&mut s);
+    none(draft(&mut s, DraftIntent::Text("Land the work".into())));
+    let mut post = one(draft(&mut s, start()));
     let prompt = summary(&post).2["prompt"].as_str().unwrap().to_string();
-    let h = card(&s).start.unwrap();
+    let h = view(&s).composer.unwrap().started.unwrap();
     opening(&mut s, h);
     let receipt = |rev, state, phase: Option<&str>| json!({"id":"service","revision":rev,"state":state,"phase":phase,"created_ms":10,"address":{"host":"peer","pane":"w1"}});
     f.lead_starts = Some(
@@ -242,15 +223,6 @@ fn a_card_uses_the_same_opening_and_only_its_ready_address_can_seed_history() {
         Some(serde_json::from_value(json!([receipt(3, "ready", Some("ready"))])).unwrap());
     none(publish(&mut s, &mut f));
     assert!(s.core.view().selection.is_none());
-    assert_ne!(
-        card(&s).status.as_deref(),
-        Some("Opening the lead's transcript.")
-    );
-    f.repository_decisions.as_mut().unwrap()[0].branches[0].name = "new work".into();
-    none(publish(&mut s, &mut f));
-    assert!(card(&s).can_start);
-    assert!(card(&s).start.is_none());
-    assert!(card(&s).status.is_none());
     opening(&mut s, h);
     assert_eq!(view(&s).opening.unwrap().bound, Some(key("peer", "w1")));
     for (host, count) in [("local", 0), ("peer", 1), ("local", 0), ("peer", 1)] {
@@ -268,6 +240,70 @@ fn a_card_uses_the_same_opening_and_only_its_ready_address_can_seed_history() {
             assert_eq!(out[0].message, prompt)
         }
     }
+}
+#[test]
+fn only_the_accepted_service_id_can_bind_the_opening_once() {
+    let (mut s, mut f) = open();
+    composer(&mut s);
+    none(draft(&mut s, DraftIntent::Text("Land the work".into())));
+    let mut post = one(draft(&mut s, start()));
+    let handle = view(&s).composer.unwrap().started.unwrap();
+    let receipt = |id: &str, revision: u64, state: &str, pane: &str| json!({"id":id,"revision":revision,"state":state,"address":{"host":"peer","pane":pane},"created_ms":0});
+    let show = |s: &Shell| match s.core.view().team.unwrap() {
+        team::TeamView::Start(v) => v,
+        _ => panic!("displayed start"),
+    };
+    let region = |s: &mut Shell, region| {
+        none(s.event(AppEvent::Team(team::Event::Observe { region })));
+    };
+    region(&mut s, team::Region::Start(handle));
+    // The nonce is the request key, not a receipt ID; another ID never binds.
+    f.lead_starts = Some(
+        serde_json::from_value(json!([
+            receipt("different", 5, "ready", "lead"),
+            receipt("ab".repeat(16).as_str(), 6, "ready", "lead"),
+            receipt("service", 1, "ready", "wrong")
+        ]))
+        .unwrap(),
+    );
+    none(publish(&mut s, &mut f));
+    none(
+        s.answer(
+            &mut post,
+            reply(
+                202,
+                receipt("service", 2, "dispatching", "launch")
+                    .to_string()
+                    .as_bytes(),
+            ),
+        ),
+    );
+    assert_eq!(show(&s).phase, StartPhase::Dispatching);
+    assert_eq!(show(&s).bound, None);
+    f.lead_starts =
+        Some(serde_json::from_value(json!([receipt("service", 3, "ready", "new")])).unwrap());
+    none(publish(&mut s, &mut f));
+    assert_eq!(show(&s).bound, Some(key("peer", "new")));
+    f.lead_starts =
+        Some(serde_json::from_value(json!([receipt("service", 4, "ready", "elsewhere")])).unwrap());
+    none(publish(&mut s, &mut f));
+    assert_eq!(show(&s).bound, Some(key("peer", "new")));
+    region(&mut s, team::Region::Home);
+    let Some(team::TeamView::Home { starts }) = s.core.view().team else {
+        panic!()
+    };
+    assert_eq!(
+        starts.iter().map(|p| p.handle).collect::<Vec<_>>(),
+        [handle]
+    );
+    f.agents
+        .as_mut()
+        .unwrap()
+        .push(serde_json::from_value(json!({"host":"peer","pane":"new","state":"idle"})).unwrap());
+    none(publish(&mut s, &mut f));
+    assert!(
+        matches!(s.core.view().team, Some(team::TeamView::Home { starts }) if starts.is_empty())
+    );
 }
 #[test]
 fn healthy_repository_removal_blocks_send_until_the_repository_is_chosen_again() {

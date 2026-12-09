@@ -321,7 +321,7 @@ The service closes a job item after job completion, and any item after pane remo
 
 `done` hands the task back to the owner. The child host captures the final reply, closes the pane and agent worktree, and keeps the branch. The owner receives the reply and lands the branch without a live child. The sweep remains a backstop.
 
-Call `done` during the final working turn, after committing changes. It refuses open children, queued tickets, dirty agent worktrees, and removal that loses content under the shared loss rule. Retaining the local branch protects unlanded commits.
+Call `done` during the final working turn, after committing changes. It refuses open children, queued tickets, closed children whose branches are not merged, gone or dropped, dirty agent worktrees, and removal that loses content under the shared loss rule. Retaining the local branch protects unlanded commits.
 
 Marks in `done.json` use the launch/item id, pane, and `agent_session.value`, not the terminal id. Legacy marks migrate without deletion. The first `idle` or `done` observation ends the marked turn, including after restore without a completion counter. Working, blocked, and unknown states never authorize closure.
 
@@ -918,7 +918,7 @@ Pi receives plain text through its `before_agent_start` extension. All three use
 Before an orchestrator stops, the stop gate checks its own children with retained results or unfinished work.
 Pi calls `dogsled hook gate` from `agent_before_settle` on every completed stop, which also requests a cleanup pass. A reminder is added as a visible message that continues the run.
 Claude Code and Codex include the reminder in their existing `Stop` inbox response.
-The reminder requests a review, a commit from dirty children, integration, or an explicit blocker or deferral.
+The reminder requests a review, a commit from dirty children, and integration. It says that closing a child keeps its branch: the owner lands each branch or drops it with `dogsled drop <id>`.
 It never commits, merges, closes, or discards work itself. Clean readers and working children do not trigger it.
 
 The gate reports failures, `unlinked` holds, and landed-dirty findings from the latest completed pass, without waiting for the requested pass.

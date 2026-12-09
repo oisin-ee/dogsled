@@ -356,8 +356,15 @@ pub(crate) fn mark_matches(item: &crate::items::Item, mark: &crate::done::Mark) 
         .map_or(mark.pane == item.pane, |id| id == item.id)
 }
 
-fn has_mark(item: &crate::items::Item, marks: &[crate::done::Mark]) -> bool {
-    marks.iter().any(|mark| mark_matches(item, mark))
+/// The execution host probes only a closed, undropped mark with a branch. Any other mark
+/// keeps the branch as its done turn saw it, so the item needs its own check.
+fn has_probed_mark(item: &crate::items::Item, marks: &[crate::done::Mark]) -> bool {
+    marks.iter().any(|mark| {
+        mark_matches(item, mark)
+            && mark.closed_ms.is_some()
+            && mark.dropped_ms.is_none()
+            && mark.branch.is_some()
+    })
 }
 
 fn missing(ledger: &Ledger, host: &str, now: u64) -> Result<Vec<Checked>> {
@@ -370,7 +377,7 @@ fn missing(ledger: &Ledger, host: &str, now: u64) -> Result<Vec<Checked>> {
         .into_iter()
         .filter(|item| {
             item.host == host
-                && !has_mark(item, &marks)
+                && !has_probed_mark(item, &marks)
                 && item.kind == "agent"
                 && item.closed_ms.is_some()
                 && item.dropped_ms.is_none()
@@ -903,7 +910,7 @@ impl Ingestion {
             for branch in branches.into_iter().filter(|branch| {
                 !items
                     .iter()
-                    .any(|item| item.id == branch.checked.item && has_mark(item, &marks))
+                    .any(|item| item.id == branch.checked.item && has_probed_mark(item, &marks))
             }) {
                 self.local_changed |= import(ledger, &host.id, std::slice::from_ref(&branch))?;
             }
