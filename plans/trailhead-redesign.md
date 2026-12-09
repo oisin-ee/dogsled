@@ -1,6 +1,8 @@
 # Trailhead: one design system for the web, iOS and Android shells
 
-**Plan, revision 3 · 9 December 2026.** The owner approved revision 2 on 9 December 2026. Revision 3 records that approval and two corrections that the lead made before the first brief: T0 keeps the role names of the template, and the `portal` roles leave in W1a, not in T0. W1 is now two units.
+**Plan, revision 4 · 10 December 2026.** B0, T0 and D1 are on main. Revision 4 records them, corrects two wrong statements of the approved text (a contrast row and the count of values outside the palette), names the package that ships the artwork, and adds the section "How a unit is proved". That section is new and the owner has not seen it: no unit that changes Rust, Swift or Kotlin can be compiled under the current rules, so those units wait for the owner's choice.
+
+**Revision 3 · 9 December 2026.** The owner approved revision 2 on 9 December 2026. Revision 3 records that approval and two corrections that the lead made before the first brief: T0 keeps the role names of the template, and the `portal` roles leave in W1a, not in T0. W1 is now two units.
 
 **Revision 2.** The owner answered the seven open decisions of revision 1. Revision 2 recorded the answers, added unit B0 for the brand artwork, added the `error` role, and gave Android the display face.
 
@@ -68,8 +70,10 @@ Three roles of this table keep the names that the template gives them in `brand/
 | `accent` | `#2E6F9E` (alpine blue) | `#8CD7F5` (sky) | Selection, focus, the primary action, links |
 | `on-accent` | `#FFFFFF` | `#111318` | Text on an accent fill |
 | `waiting` | `#F2C64D` (butter) | `#F2C64D` (butter) | Only what waits on the owner |
+| `on-waiting` | `#111318` (ink) | `#111318` (ink) | Text on a solid waiting fill |
 | `waiting-text` | `#7A5600` | `#F2C64D` | Waiting text on a soft waiting fill |
 | `running` | `#1F6B55` (pine) | `#7FD8B0` (mint) | Only running work |
+| `on-running` | `#FFFFFF` | `#111318` (ink) | Text on a solid running fill |
 | `error` | `#B3261E` | `#F2B8B5` | Error text and destructive actions |
 
 Each state colour also has a soft fill: the colour at 14% in the dark theme, and a fixed tint in the light theme (`#E1EDF6`, `#FCF1CC`, `#DCEFE8`).
@@ -84,16 +88,19 @@ Measured WCAG contrast of the pairs that a reader sees together (computed 9 Dece
 | `accent` on `surface` | 5.4 | 10.7 | 4.5 |
 | `on-accent` on `accent` | 5.4 | 11.6 | 4.5 |
 | `accent` on its soft fill / on `sunken` | 4.5 / 4.8 | — | 4.5 |
-| `waiting-text` on its soft fill | 5.9 | 9.1 on `raised` | 4.5 |
-| `text` on `waiting` | 11.5 | 11.5 | 4.5 |
+| `waiting-text` on its soft fill, over `surface` / `raised` | 5.9 | 7.7 / 6.6 | 4.5 |
+| `accent` and `running` on their soft fills, over `raised` (the worst surface) | — | 6.6 / 6.3 | 4.5 |
+| `on-waiting` on `waiting` | 11.5 | 11.5 | 4.5 |
 | `running` on `surface` | 6.4 | 10.1 | 4.5 |
 | `border` on `ground` / `raised` (the worst surface) | 3.9 | 3.7 | 3.0 |
 | `error` on `sunken` / `raised` (the worst surface) | 5.9 | 8.7 | 4.5 |
 | `on-accent` on an `error` fill | 6.5 | 10.9 | 4.5 |
 
+Revision 4 corrected two rows. The approved table said "`text` on `waiting`" at 11.5 in both themes. That figure is ink on butter; in the dark theme `text` is snow, and snow on butter is 1.56. The design puts ink on a butter fill through `on-waiting`, so the row now names that role. The dark figure for `waiting-text` was measured on plain `raised`, not on the soft fill; the row now gives the composited values. `brand/contrast.test.ts` measures every row (165 tests at `739832f1`).
+
 Two palette colours fail as text and are not text roles: slate on white is 4.05, and ochre on white is 4.17. The mock used mist-grey field borders (1.9:1). The `border` role above replaces them.
 
-Seven values are not in the palette: `text-muted`, `text-dim`, `waiting-text`, the dark `surface`, the dark `selected`, and the two `error` values. The `error` values are the `red.700` and `red.200` of today's `palette.tokens.json`. All seven stay in `brand/tokens/` as Dogsled roles, each with a description and a contrast test (owner, 9 December 2026).
+Fourteen values are not in the palette. The approved text said seven; that count was wrong, and the owner's decision covers all of them the same way. Twelve are in `color.trailhead` of `palette.tokens.json`: `text-muted` and `text-dim` in both themes (four values); light `waiting-text`; the three light soft fills (the `accent` soft fill is also light `selected`, as one value); and dark `surface`, `sunken`, `selected` and `line`. The other two are the `error` values, which are the `red.700` and `red.200` that the file already had. The dark soft fills are palette colours at 14% opacity, so they are not in this count. All fourteen are Dogsled roles in `brand/tokens/`, each with a description and a contrast test (owner, 9 December 2026).
 
 Red means only an error or a destructive action. It joins the One Meaning Rule.
 
@@ -166,9 +173,9 @@ The six components to add (`avatar`, `toggle_group`, `dropdown_menu`, `combobox`
 
 `@oisin-ee/momokaya-brand` 0.11.0 is released on GitHub Packages. It exports `tokens.json` (the palette, the fonts, the type scale, the shadows), the font files and `palette`. The Momokaya site uses it at 0.11.0. Dogsled already installs `@oisin-ee` packages from the same registry (`.npmrc`).
 
-Decided: `brand/` depends on that package. Style Dictionary reads its `tokens.json` as an `include` file for references. `brand/tokens/theme*.tokens.json` map the roles above to it. `palette.tokens.json` keeps only the seven values that the brand does not have.
+Decided and done in T0: `brand/` depends on that package, pinned at 0.12.0. Style Dictionary reads its `tokens.json` as an `include` file for references. `brand/tokens/theme*.tokens.json` map the roles above to it. `palette.tokens.json` holds the values that the brand does not have: twelve in `color.trailhead`, and the two reds.
 
-The published packages do not contain five pieces of artwork that the screens need: `momo-head`, `kaya-head`, `momo-avatar-builder`, `kaya-avatar-reviewer` and `duo-rounded-square`. `momokaya-brand/authoring/catalog.json` has each one as `approved-unpublished` in the `core` package, with no consumer. Decided: unit B0 publishes them from `momokaya-brand`. No shell adopts the new brand version before its GitHub release is published.
+The published packages do not contain five pieces of artwork that the screens need: `momo-head`, `kaya-head`, `momo-avatar-builder`, `kaya-avatar-reviewer` and `duo-rounded-square`. `momokaya-brand/authoring/catalog.json` has each one as `approved-unpublished` in the `core` package, with no consumer. Done in B0: brand release 0.12.0 (9 December 2026) publishes them from `@oisin-ee/momokaya-brand-illustrations`, not from the core package. Each mark ships as a 512px WebP for the web and Android and as a 256px PNG for iOS asset catalogs. The 1024px masters total 3.3 MB and the core package was at 3.24 MB of its 3.30 MB limit, so B0 added a deterministic exporter, as the paw marks have, and no budget changed. A shell that shows a mark depends on the illustrations package at 0.12.0.
 
 ## Screens
 
@@ -194,27 +201,58 @@ Behaviour that stays as it is: the existing routes and bookmarks, read receipts,
 
 Fleet shows capacity, the fleet Autonomous switch and the leftover branches of `plans/leftover-branches.md`. It is the only screen that names machines, besides "Open in Herdr". On a paired device, it also shows "This device" with Forget. A list of all paired devices needs a new service endpoint, so it is not in this plan.
 
+## How a unit is proved
+
+This section is new in revision 4. The owner has not approved it.
+
+**The rules in force.** Outside a release candidate, only a landing command starts a Rust build, and hosted CI runs only before a release (`~/.agents/rules/10-evidence-and-continuity.md`). This repository has no landing command. Project memory also records the owner's instruction not to run the full Rust build, the workspace Clippy or the full test suite on the local Mac, netcup or momokaya-2 without explicit permission.
+
+**What that means for this plan.** `web:clippy`, `web:test`, `web:build` and `web:dev` are Cargo or `dx` builds (`apps/web/moon.yml`). An iOS or Android build compiles the app and the Rust core. So the acceptance lines of W1a to W5 and N1 to N4 below name checks that nobody may run today. The lead wrote those lines before it knew the rules; the approval of the plan is not permission to build.
+
+| Work | Proved without a build | Needs a build |
+| --- | --- | --- |
+| Documents, and `brand/` | Yes: `moon run brand:tokens brand:test brand:check` are Node tasks | — |
+| Web stylesheets (`apps/web/assets/*.css`) | A preview only: the changed stylesheets and the generated roles, loaded in a real browser over the running portal, at four widths in light and dark | The compiled `assets/tailwind.css`, which only `dx` writes |
+| Web Rust: fonts in `styles.rs`, the six components, the frame, routes and screens | No | Yes |
+| iOS and Android screens | SwiftLint only | Yes, and a Simulator or an emulator for the captures |
+
+**Lead's decision, 10 December 2026, with the owner away.** The lead starts no Rust, Xcode or Gradle build and dispatches no hosted CI. W1a is split again. **W1a-css** changes only stylesheets and can proceed with a preview as its evidence. **W1a-rust** (the three brand faces, the artwork, the removal of the `portal` roles and the regenerated `assets/tailwind.css`) and every later unit wait.
+
+**What the owner must choose** before those units start. One of:
+
+1. Permit one package-scoped build per landing as a job on a named machine: `web:clippy` and `web:test` for a web unit, the iOS build on the Mac for N1 and N2, `android:check` for N3 and N4. A dev stack on that machine supplies the captures.
+2. Permit a hosted `ci.yml` dispatch per unit.
+3. Keep both rules. Then the remaining units land together on one branch and are first compiled as a release candidate.
+
+**Two effects of T0 on main, found on 10 December.**
+
+- `apps/web/assets/tailwind.css` is stale. It is the compiled stylesheet that stays in Git, and it still has the old role values (`--primary: #184e37`) and none of the new roles. Only `dx` regenerates it. No workflow or task checks it, and the next build writes a current one. From that build, the pairing and entrance screens show the new palette. The console stays slate until W1a.
+- Android's Material scheme is mixed until N3: the roles that refer to shared roles have the new values, and the containers keep the old green and grey. The lead computed the 73 pairs of `AndroidThemeContrastTest` from the tokens for each theme: none fails. The tightest is the dark text-field outline at 3.06 against 3.0. That test reads its text-field, checkbox and radio colours from Material defaults. The lead mapped those to Material roles from memory, not from the pinned library, so the device test is still owed.
+
+**Facts for every brief.** A worker receives only its unit contract, so the lead sends the brief as a task message after the worker starts. The writer profile forbids installs, builds and full suites: the lead produces a lockfile change and runs the acceptance. On netcup, the Herdr server was not started by its unit, so its panes lack `NPM_CONFIG_USERCONFIG`; a command that fetches an `@oisin-ee` package sets it to `$XDG_RUNTIME_DIR/herdr/npmrc`, or runs on another host.
+
 ## Units
 
 Each unit lands on its own. A unit that changes the use of a framework writes the research note of the `research` skill in its pull request.
 
 | Unit | Outcome | Owns | Acceptance |
 | --- | --- | --- | --- |
-| **B0 · Brand artwork** (in `momokaya-brand`) | The five pieces of artwork are `approved` in the catalog, with Dogsled as their consumer and stable published filenames. A brand release contains them. | `momokaya-brand`: `authoring/catalog.json`, the generated package payload, `docs/asset-catalog-contract.md` | `pnpm run check` in `momokaya-brand`, with its pack-budget proof. The release is published on GitHub. |
-| **T0 · Tokens** | The roles above exist in light and dark for the web, iOS and Android, under the template's role names. `brand/` depends on `@oisin-ee/momokaya-brand` 0.11.0 for the palette and the fonts. The `portal` roles stay until W1a. | `brand/` | `moon run brand:tokens brand:test brand:check`. The contrast test covers each pair of the table above. |
-| **W1a · Web theme** | The web shell reads the new roles and the three brand faces, with no layout change. One theme layer styles every official component. The `portal` roles, the slate palette and the old faces are removed. | `apps/web/assets/`, `apps/web/src/styles.rs`, `apps/web/src/component_styles.rs`, `apps/web/tailwind.css`, `brand/tokens/` | `moon run web:test web:clippy brand:test`. Captures of the running shell in light and dark. |
+| **B0 · Brand artwork** (in `momokaya-brand`) · **done**, PR #6 and #7, release 0.12.0 | The five pieces of artwork are `approved` in the catalog, with Dogsled as their consumer and stable published filenames. A brand release contains them. | `momokaya-brand`: `authoring/catalog.json`, the generated package payload, `docs/asset-catalog-contract.md` | `pnpm run check` in `momokaya-brand`, with its pack-budget proof. The release is published on GitHub. |
+| **T0 · Tokens** · **done**, PR #728 | The roles above exist in light and dark for the web, iOS and Android, under the template's role names. `brand/` depends on `@oisin-ee/momokaya-brand` 0.12.0 for the palette and the fonts. The `portal` roles stay until W1a. | `brand/` | `moon run brand:tokens brand:test brand:check`. The contrast test covers each pair of the table above. |
+| **W1a-css · Web theme, stylesheets** | The console stylesheets read the shared roles instead of the `portal` roles, in light and dark, with no layout change and no Rust change. | `apps/web/assets/*.css`, except `tailwind.css` | A preview: captures at 1440, 1100, 820 and 390px in light and dark, with the changed stylesheets loaded over the running portal. |
+| **W1a-rust · Web theme, fonts and artwork** | The three brand faces and the artwork ship with the shell. The `portal` roles, the slate palette and the old faces are removed. `assets/tailwind.css` is regenerated. Waits for the owner's choice above. | `apps/web/src/styles.rs`, `apps/web/src/component_styles.rs`, `apps/web/tailwind.css`, `apps/web/assets/fonts/`, `apps/web/assets/tailwind.css`, `brand/tokens/` | `moon run web:test web:clippy brand:test`. Captures of the built shell in light and dark. |
 | **W1b · Web components** | The six components are added with `dx components add`, each with a real caller. | `apps/web/src/components/`, `apps/web/src/component_styles.rs` | `moon run web:test web:clippy`. Captures of each new component in light and dark. |
 | **W2 · Web frame** | The rail, the list column with Inbox and Leads, the folds at 1280, 1100 and 800px, and the phone tab bar. | `apps/web/src/frame.rs`, `routes.rs`, `home.rs`, `home/leads.rs`, `home/needs.rs`, `menus.rs`, `status.rs` | Old bookmarks still open the same item. Captures at 1440, 1100, 820 and 390px, in light and dark. |
 | **W3 · Web ask page** | The plan review, the question form and the terminal prompt in the Trailhead layout, with one decision bar. | `apps/web/src/inbox.rs`, `inbox/`, `review.rs`, `review/` | Answer, approve, request changes and dismiss each reach the host on the real stack (`moon run dev`). |
 | **W4 · Web lead** | The thread, the ask card, the Now card, and the Todos, Team, PRs, Files and Decisions panels. | `apps/web/src/thread.rs`, `thread/`, `team.rs`, `team/`, `lead/switches.rs` | A message sends and shows. The panels match the same lead in the old layout. |
 | **W5 · Web New lead and Fleet** | The New lead dialog, the Fleet page, and Metrics on the new tokens. | `apps/web/src/lead.rs`, `lead/composer.rs`, `lead/picker.rs`, `lead/opening.rs`, `lead/metrics.rs`, `home/hosts.rs`, `home/leftovers.rs` | A lead starts from the dialog. Check now and Drop work on the real stack. |
-| **D1 · Documents** | `DESIGN.md` describes Trailhead. `PRODUCT.md` names three platforms. ADR 0002 records Nunito as the display face. ADR 0003 is amended: Nunito for headings, the system font for body text and controls. | `DESIGN.md`, `PRODUCT.md`, `docs/adr/` | Each rule in this plan is in `DESIGN.md`, with the date of the owner's decision. |
+| **D1 · Documents** · **done**, PR #723 | `DESIGN.md` describes Trailhead. `PRODUCT.md` names three platforms. ADR 0002 records Nunito as the display face. ADR 0003 is amended: Nunito for headings, the system font for body text and controls. | `DESIGN.md`, `PRODUCT.md`, `docs/adr/` | Each rule in this plan is in `DESIGN.md`, with the date of the owner's decision. |
 | **N1 · iOS brand and Inbox** | Brand tint roles, Nunito as the display face, the artwork, a `TabView` with Inbox, Leads and Fleet, and the Inbox and ask screens. | `apps/ios/` | `moon run ios:lint`. Simulator captures in light, dark, Increase Contrast, the largest text size and Bold Text. |
 | **N2 · iOS Leads, New lead and Fleet** | The lead list, the thread with its tabs, the New lead sheet and Fleet. | `apps/ios/` | The same captures. A message and a lead start reach the host from a paired Simulator. |
 | **N3 · Android brand and Inbox** | The Material roles from the new palette, Nunito as the display face, the artwork, the three destinations in `NavigationSuiteScaffold`, and the Inbox and ask screens. | `apps/android/` | `moon run android:check`. Emulator captures in light and dark, at normal and 200% text. |
 | **N4 · Android Leads, New lead and Fleet** | As N2, for Android. | `apps/android/` | As N3, and a message and a lead start reach the host. |
 
-Order: B0, T0 and D1 first; they do not depend on each other. W1a, N1 and N3 use the artwork, so each takes the brand version of B0 after its release is published. Then W1a, W1b and W2, in that order. W3, W4 and W5 own different files and can run at the same time after W2. N1 and N3 can start after T0, beside the web units. N2 follows N1, and N4 follows N3. D1 lands with T0 for the tokens and is updated by the unit that changes a rule.
+Order: B0, T0 and D1 are done. W1a-css is next. W1a-rust, N1 and N3 use the artwork from the illustrations package at 0.12.0; they, and every later unit, wait for the owner's choice in "How a unit is proved". Then W1a-rust, W1b and W2, in that order. W3, W4 and W5 own different files and can run at the same time after W2. N1 and N3 can start after T0, beside the web units. N2 follows N1, and N4 follows N3. D1 lands with T0 for the tokens and is updated by the unit that changes a rule.
 
 A unit that finds a missing core view (for example, an Unread filter that the core does not project) stops and reports it. The core owns state and policy; a shell does not rebuild them.
 
@@ -226,7 +264,9 @@ No decision of the owner is open. These facts are not known yet, and the named u
 
 - N3: the icon set for Android, and how Compose loads the bundled Nunito.
 - N1 to N4: each SwiftUI and Compose component of the table above that ADR 0002 and ADR 0003 do not already cite.
-- W1a, N1 and N3: how each shell receives the artwork of the brand package at build time.
+- W1a-rust, N1 and N3: how each shell receives the artwork of the illustrations package at build time.
+- W3, N1 and N3: the unified Ask page landed on 10 December 2026 (PR #730, `5e06e07f`), after this plan was approved. An ask is now one page for a plan, its open questions, or both, on the web, iOS and Android. The lead checks the owned paths and the screens of these three units against that code before it briefs them. The W3 row above predates it.
+- W1a-css: the status paragraph of `DESIGN.md` names W1a. The unit that makes the console stop being slate updates that paragraph.
 - W2: whether the core already projects the Unread filter of the list column. If it does not, the unit stops and reports it.
 
 ## Out of scope
