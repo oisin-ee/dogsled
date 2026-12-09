@@ -2,6 +2,31 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.52.0](https://github.com/oisin-ee/dogsled/compare/v0.51.0...v0.52.0) (2026-12-09)
+
+
+### Features
+
+* **close:** the owner's close of a lead closes and prunes all its work ([#701](https://github.com/oisin-ee/dogsled/issues/701)) ([bbfbc3a](https://github.com/oisin-ee/dogsled/commit/bbfbc3a66b8b3e62620114f9812ed72aa7caf119))
+* **ios:** upload signed builds to internal TestFlight ([#708](https://github.com/oisin-ee/dogsled/issues/708)) ([181bf59](https://github.com/oisin-ee/dogsled/commit/181bf59f2ee1eba9c10604f603ed397d03e8f82e))
+
+
+### Bug Fixes
+
+* **branches:** stop leftover branches piling up and list them in a toolbar error ([#697](https://github.com/oisin-ee/dogsled/issues/697)) ([2d5aba1](https://github.com/oisin-ee/dogsled/commit/2d5aba1d1773feb5c1e8230a3ed06e7d39e65a68))
+* **jobs:** stop a job's process group while its leader reserves the group ID ([#710](https://github.com/oisin-ee/dogsled/issues/710)) ([39d7880](https://github.com/oisin-ee/dogsled/commit/39d7880a3c32d6fecf83dc5bea22ba4bf927981e))
+* **launch:** a later launch in another terminal replaces a reused pane's earlier launch ([#707](https://github.com/oisin-ee/dogsled/issues/707)) ([d88fbd7](https://github.com/oisin-ee/dogsled/commit/d88fbd727640cd0f6f929d3ff5eee778a0376497))
+* **observation:** publish each status record once ([#703](https://github.com/oisin-ee/dogsled/issues/703)) ([eaa5b33](https://github.com/oisin-ee/dogsled/commit/eaa5b33a0f43952ad7dbbefd788d3e7863f29924))
+* **observation:** wait for the Herdr reconcile pass in the observer fixture ([#704](https://github.com/oisin-ee/dogsled/issues/704)) ([79cfd0f](https://github.com/oisin-ee/dogsled/commit/79cfd0fc7c3e8cebb0a07395bd4c9d8dfd843b31))
+* **observation:** write only changed peer rows and wake on lane failures only ([#702](https://github.com/oisin-ee/dogsled/issues/702)) ([61317c1](https://github.com/oisin-ee/dogsled/commit/61317c11bb8065e23bea61a1bfc3b63493038705))
+* **service:** skip intervals that a slow observation pass overran ([#711](https://github.com/oisin-ee/dogsled/issues/711)) ([b7905ef](https://github.com/oisin-ee/dogsled/commit/b7905ef5225dcd696e25e7b533bdf757baf8a138))
+
+
+### Performance Improvements
+
+* **observation:** publish host history apart from host facts ([#706](https://github.com/oisin-ee/dogsled/issues/706)) ([a328435](https://github.com/oisin-ee/dogsled/commit/a328435d63e50d13b6a6d268f9852769249577bb))
+* **store:** write host rows only when their value changes ([#709](https://github.com/oisin-ee/dogsled/issues/709)) ([9807335](https://github.com/oisin-ee/dogsled/commit/98073354155c8901953c4234788b0675abbba2a5))
+
 ## [0.51.0](https://github.com/oisin-ee/dogsled/compare/v0.50.0...v0.51.0) (2026-12-09)
 
 
