@@ -180,7 +180,7 @@ tasks:
       - "$DEPLOY_API_HOST"
       - "$CODE_SIGN_IDENTITY"
       - "$DEVELOPMENT_TEAM"
-      - "$PROVISIONING_PROFILE_SPECIFIER"
+      - "$DOGSLED_APP_PROFILE"
     outputs:
       - /target/ios/Products/release/Release-iphoneos/Dogsled.app
     options:
@@ -239,6 +239,18 @@ tasks:
       - "$DEPLOY_API_URL"
     options:
       cache: false
+  # A signed App Store archive, uploaded for internal TestFlight testing only.
+  # Run scripts/testflight.sh, which prepares the signing keychain, the App
+  # Store profile, and the environment that scripts/archive.sh requires.
+  archive:
+    command: [bash, scripts/archive.sh]
+    env:
+      MOMOKAYA_APPLE_VARIANT: release
+    deps: [project-files, core:pack-apple-release]
+    options:
+      cache: false
+      shell: false
+      mutex: ios-build
   dev:
     extends: ios-launch-base
     args:
