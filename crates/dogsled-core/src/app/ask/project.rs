@@ -1,6 +1,6 @@
 use dogsled_contract::{
     asks::{Block, OutcomeKind},
-    questions::QuestionKind,
+    questions::{Question, QuestionKind, answer_text},
 };
 use facet::Facet;
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,26 @@ pub enum AskBlock {
     },
 }
 
+/// A question of the previous revision that the latest revision no longer asks: the agent
+/// settled it, usually by turning the answer into plan text.
+#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskSettled {
+    pub id: String,
+    pub question: String,
+    /// The answer that counted, or `None` when the owner gave none.
+    pub answer: Option<String>,
+}
+
+/// One outcome button. A disabled button shows its hint.
+#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskAction {
+    pub kind: AskOutcomeKind,
+    pub enabled: bool,
+    pub hint: Option<String>,
+}
+
+const APPROVE_NEEDS_ANSWERS: &str = "Approve needs every answer.";
+
 #[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AskOutcome {
     pub kind: AskOutcomeKind,
@@ -49,6 +69,9 @@ pub struct AskData {
     pub revision: u32,
     pub has_previous: bool,
     pub blocks: Vec<AskBlock>,
+    /// From revision 2 of a plan: the questions that the previous revision asked and the
+    /// latest does not.
+    pub settled: Vec<AskSettled>,
     pub answered: u32,
     pub total: u32,
     pub notes: Vec<Note>,
@@ -72,7 +95,9 @@ pub struct AskView {
     pub editor: Option<Editor>,
     pub images: Vec<Image>,
     pub writable: bool,
-    pub outcomes: Vec<AskOutcomeKind>,
+    /// The outcomes that fit the ask, in footer order. Approve stays listed, disabled, until
+    /// every question has an answer.
+    pub outcomes: Vec<AskAction>,
     pub dismiss: Option<DismissControl>,
     pub submission: AskSubmission,
 }
@@ -119,6 +144,19 @@ fn data(model: &Model, doc: &Document, host: &str) -> Option<AskData> {
             }
         })
         .collect();
+    let settled = match doc.revisions.as_slice() {
+        [.., previous, latest] if doc.is_plan() => previous
+            .questions()
+            .filter(|question| question.kind != QuestionKind::Info)
+            .filter(|question| !latest.questions().any(|kept| kept.id == question.id))
+            .map(|question| AskSettled {
+                id: question.id.clone(),
+                question: question.question.clone(),
+                answer: settled_answer(draft, question),
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
     let count = |count| u32::try_from(count).unwrap_or(u32::MAX);
     Some(AskData {
         pane: doc.pane.clone(),
@@ -128,6 +166,7 @@ fn data(model: &Model, doc: &Document, host: &str) -> Option<AskData> {
         revision: revision.n,
         has_previous: doc.is_plan() && doc.revisions.len() > 1,
         blocks,
+        settled,
         answered: count(
             doc.questions()
                 .filter(|question| writes::answered(draft, question))
@@ -147,6 +186,16 @@ fn data(model: &Model, doc: &Document, host: &str) -> Option<AskData> {
         withdrawn: doc.withdrawn_ms.is_some(),
         dismissed: doc.dismissed_ms.is_some(),
     })
+}
+
+/// The answer that counts, as `writes::answered` counts it: the owner's, else the
+/// recommendation.
+fn settled_answer(draft: &super::drafts::Draft, question: &Question) -> Option<String> {
+    let value = draft
+        .answer(&question.id)
+        .map(|answer| &answer.value)
+        .or(question.recommended.as_ref())?;
+    writes::answered(draft, question).then(|| answer_text(value))
 }
 
 pub(in crate::app) fn view(model: &Model) -> Option<AskView> {
@@ -186,8 +235,16 @@ pub(in crate::app) fn view(model: &Model) -> Option<AskView> {
                 OutcomeKind::Reject,
             ]
             .into_iter()
-            .filter(|kind| writes::permits(doc, &state.draft, *kind))
-            .map(AskOutcomeKind::from)
+            .filter(|kind| writes::fits(doc, *kind))
+            .map(|kind| {
+                let enabled =
+                    kind != OutcomeKind::Approve || writes::permits(doc, &state.draft, kind);
+                AskAction {
+                    kind: kind.into(),
+                    enabled,
+                    hint: (!enabled).then(|| APPROVE_NEEDS_ANSWERS.to_owned()),
+                }
+            })
             .collect()
         })
         .unwrap_or_default();

@@ -1,10 +1,16 @@
 //! Drive Ask through the real core and inspect the requests at the shell boundary.
 
 use crux_core::Request;
-use dogsled_contract::asks::document_blocks;
+use dogsled_contract::{
+    asks::{document_blocks, form_blocks},
+    questions::QuestionSet,
+};
 use serde_json::{Value, json};
 
-use super::{AskControl, AskFailure, AskOutcomeKind, AskSubmission, AskView, Event, Intent};
+use super::{
+    AskAction, AskControl, AskFailure, AskOutcomeKind, AskSettled, AskSubmission, AskView, Event,
+    Intent,
+};
 use crate::{
     app::{
         Effect, Event as AppEvent, PortalHttp,
@@ -26,12 +32,36 @@ First passage.
 ```
 
 Last passage."#;
+/// Revision 2 turns the answered question into plan text.
+const REVISED: &str = "# Plan\n\nFirst passage.\n\nKeep the data.\n\nLast passage.";
 
 fn document(n: u32) -> Value {
+    let content = |rev| if rev == 1 { PLAN } else { REVISED };
     json!({
         "id": "a/1", "pane": "w1", "session": "producer", "cwd": "/work", "path": "plan.md", "title": "Plan",
-        "revisions": (1..=n).map(|rev| json!({"n": rev, "content": PLAN, "blocks": document_blocks(PLAN).unwrap(), "submitted_ms": rev})).collect::<Vec<_>>(),
+        "revisions": (1..=n).map(|rev| json!({"n": rev, "content": content(rev), "blocks": document_blocks(content(rev)).unwrap(), "submitted_ms": rev})).collect::<Vec<_>>(),
+        "answers": if n > 1 { json!([{"id": "why", "value": "Keep the data."}]) } else { json!([]) },
     })
+}
+
+/// An ask without plan text: one text question.
+fn form() -> Value {
+    let set: QuestionSet = serde_json::from_value(
+        json!({"questions": [{"id": "why", "type": "text", "question": "Why?"}]}),
+    )
+    .unwrap();
+    json!({
+        "id": "a/1", "pane": "w1", "session": "producer", "cwd": "/work", "title": "Questions",
+        "revisions": [{"n": 1, "content": "", "blocks": form_blocks(&set).unwrap(), "submitted_ms": 1}],
+    })
+}
+
+fn action(shell: &Shell, kind: AskOutcomeKind) -> AskAction {
+    shown(shell)
+        .outcomes
+        .into_iter()
+        .find(|action| action.kind == kind)
+        .expect("listed outcome")
 }
 
 fn publication(n: u32) -> Value {
@@ -47,6 +77,10 @@ fn shown(shell: &Shell) -> AskView {
 }
 
 fn open() -> (Shell, Value) {
+    open_with(document(1))
+}
+
+fn open_with(doc: Value) -> (Shell, Value) {
     let mut shell = portal(&publication(1), &agents());
     let selection = select(&mut shell, &key("peer", "w1"));
     let detail = r#"{"terminal":"term-1","session":"producer","harness":"pi","transcript":null}"#;
@@ -60,7 +94,6 @@ fn open() -> (Shell, Value) {
         },
     ));
     verify(&request, "GET", "", Value::Null);
-    let doc = document(1);
     no_http(&loaded(&mut shell, request, &doc));
     assert!(shown(&shell).writable);
     (shell, doc)
@@ -90,7 +123,15 @@ fn act(shell: &mut Shell, intent: Intent) -> Vec<Effect> {
 #[test]
 fn ask_approve_waits_for_answers_and_saves_dirty_drafts_before_outcome() {
     let (mut shell, mut doc) = open();
-    assert!(!shown(&shell).outcomes.contains(&AskOutcomeKind::Approve));
+    assert_eq!(
+        action(&shell, AskOutcomeKind::Approve),
+        AskAction {
+            kind: AskOutcomeKind::Approve,
+            enabled: false,
+            hint: Some("Approve needs every answer.".into()),
+        }
+    );
+    assert!(action(&shell, AskOutcomeKind::RequestChanges).enabled);
     no_http(&act(
         &mut shell,
         Intent::SendOutcome(AskOutcomeKind::Approve),
@@ -102,6 +143,7 @@ fn ask_approve_waits_for_answers_and_saves_dirty_drafts_before_outcome() {
             text: "Keep the data.".into(),
         },
     ));
+    assert!(action(&shell, AskOutcomeKind::Approve).enabled);
     no_http(&act(
         &mut shell,
         Intent::EditGeneral {
@@ -169,7 +211,17 @@ fn ask_stale_outcome_loads_new_revision_without_replaying() {
     ));
     verify(&read, "GET", "", Value::Null);
     no_http(&loaded(&mut shell, read, &document(2)));
-    assert_eq!(shown(&shell).document.data().unwrap().revision, 2);
+    let data = shown(&shell).document.data().unwrap().clone();
+    assert_eq!(data.revision, 2);
+    assert_eq!(
+        data.settled,
+        vec![AskSettled {
+            id: "why".into(),
+            question: "Why?".into(),
+            answer: Some("Keep the data.".into()),
+        }],
+        "the question that revision 2 turned into plan text is settled with its answer"
+    );
     no_http(&act_at(
         &mut shell,
         control,
@@ -233,4 +285,31 @@ fn ask_saves_prose_note_and_dismisses_the_exact_revision_without_an_outcome() {
     assert!(view.dismiss.is_none());
     assert!(view.document.data().unwrap().dismissed);
     assert!(view.document.data().unwrap().outcome.is_none());
+}
+
+#[test]
+fn ask_form_sends_answers_with_an_empty_field_as_the_question_form_does() {
+    let (mut shell, _) = open_with(form());
+    let kinds: Vec<_> = shown(&shell)
+        .outcomes
+        .iter()
+        .map(|action| (action.kind, action.enabled))
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![
+            (AskOutcomeKind::SendAnswers, true),
+            (AskOutcomeKind::Reject, true)
+        ]
+    );
+    let outcome = one(act(
+        &mut shell,
+        Intent::SendOutcome(AskOutcomeKind::SendAnswers),
+    ));
+    verify(
+        &outcome,
+        "POST",
+        "/outcome",
+        json!({"kind": "send_answers", "revision": 1, "reason": ""}),
+    );
 }

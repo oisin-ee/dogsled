@@ -223,15 +223,30 @@ pub(super) fn answered(
     )
 }
 
+/// Whether `kind` fits the latest revision of an open ask, whatever its answers.
+pub(super) fn fits(doc: &Document, kind: OutcomeKind) -> bool {
+    doc.latest().is_some_and(|revision| {
+        matches!(
+            doc.check_outcome(kind, revision.n),
+            Ok(()) | Err(OutcomeRefusal::Unanswered(_))
+        )
+    })
+}
+
+/// Whether the drafts let the owner send `kind`. Approve needs an answer for every question
+/// (the owner's decision). Send answers and Request changes need only the text of a selected
+/// Other, as the question form's Send answers does. Reject never checks the answers.
 pub(super) fn permits(doc: &Document, draft: &super::drafts::Draft, kind: OutcomeKind) -> bool {
-    let Some(revision) = doc.latest() else {
-        return false;
-    };
-    matches!(
-        doc.check_outcome(kind, revision.n),
-        Ok(()) | Err(OutcomeRefusal::Unanswered(_))
-    ) && (!matches!(kind, OutcomeKind::Approve | OutcomeKind::SendAnswers)
-        || doc.questions().all(|question| answered(draft, question)))
+    fits(doc, kind)
+        && match kind {
+            OutcomeKind::Approve => doc.questions().all(|question| answered(draft, question)),
+            OutcomeKind::RequestChanges | OutcomeKind::SendAnswers => {
+                !doc.questions().any(|question| {
+                    form::missing_other(std::slice::from_ref(question), &draft.values(question))
+                })
+            }
+            OutcomeKind::Reject => true,
+        }
 }
 
 pub(super) fn outcome(model: &mut Model, kind: AskOutcomeKind) -> Cmd {

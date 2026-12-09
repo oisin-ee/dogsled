@@ -32,7 +32,7 @@ mod tests;
 mod writes;
 
 pub(super) use project::view;
-pub use project::{AskBlock, AskData, AskDocument, AskOutcome, AskView};
+pub use project::{AskAction, AskBlock, AskData, AskDocument, AskOutcome, AskSettled, AskView};
 pub(super) use reads::sync;
 pub use writes::{AskFailure, AskSubmission};
 
