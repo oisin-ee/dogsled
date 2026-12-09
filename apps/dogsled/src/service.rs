@@ -767,6 +767,16 @@ impl Drop for LeadWorker {
 
 const BASELINE_SAMPLE_DELAY: Duration = Duration::from_secs(1);
 
+/// The first interval boundary after `now`. A pass that overran one or more intervals
+/// skips them, so the missed passes do not run back to back.
+fn following(mut next: Instant, interval: Duration, now: Instant) -> Instant {
+    next += interval;
+    while next <= now {
+        next += interval;
+    }
+    next
+}
+
 fn start_sweep(
     node: &Node<'_>,
     policy: &Policy,
@@ -905,7 +915,7 @@ impl Service {
                 {
                     workers.start_once(node, policy, &self.send, &self.observation.publisher)?;
                 }
-                next += interval;
+                next = following(next, interval, Instant::now());
             }
             // Recover durable requests even when their wake was lost or the socket could not bind.
             if !self.draining {
