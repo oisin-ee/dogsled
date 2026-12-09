@@ -580,16 +580,24 @@ pub fn outcome_text(
             "User rejected the interview. Do not treat this as approval.\n\nReason: {reason}"
         );
     }
+    format!(
+        "User completed the interview form.\n\nAnswered responses:\n{}",
+        answered_summary(&form.questions, responses)
+    )
+}
+
+/// The answered questions of `questions`, in their order, as the agent reads them: one line
+/// each, then their structured data. `(none)` when nothing is answered.
+pub(crate) fn answered_summary(questions: &[Question], responses: &[ResponseItem]) -> String {
     // The last response for a question wins, as the form sends its latest value.
-    let answered: Vec<(&Question, &ResponseItem)> = form
-        .questions
+    let answered: Vec<(&Question, &ResponseItem)> = questions
         .iter()
         .filter_map(|question| {
             let response = responses.iter().rev().find(|r| r.id == question.id)?;
             has_answer(response).then_some((question, response))
         })
         .collect();
-    let summary = if answered.is_empty() {
+    if answered.is_empty() {
         "(none)".to_owned()
     } else {
         let lines: Vec<String> = answered
@@ -609,8 +617,7 @@ pub fn outcome_text(
             "{}\n\nStructured response data:\n\n```json\n{json}\n```",
             lines.join("\n")
         )
-    };
-    format!("User completed the interview form.\n\nAnswered responses:\n{summary}")
+    }
 }
 
 /// A choice the owner picked, with the note the owner added to it.
@@ -648,7 +655,9 @@ fn has_value(value: &Value) -> bool {
     }
 }
 
-fn has_answer(response: &ResponseItem) -> bool {
+/// Whether a response answers its question: a choice, non-blank text, or an attachment.
+#[must_use]
+pub fn has_answer(response: &ResponseItem) -> bool {
     has_value(&response.value) || response.attachments.as_ref().is_some_and(|f| !f.is_empty())
 }
 

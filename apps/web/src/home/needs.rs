@@ -38,7 +38,9 @@ pub fn target(item: &NeedItem) -> Route {
             id: item.id.clone(),
             pane,
         },
-        NeedKind::Blocked | NeedKind::Prompt | NeedKind::Idle => Route::Lead { host, pane },
+        NeedKind::Ask | NeedKind::Blocked | NeedKind::Prompt | NeedKind::Idle => {
+            Route::Lead { host, pane }
+        }
     }
 }
 
@@ -57,6 +59,7 @@ pub fn badge_label(badge: NeedsBadge) -> Option<String> {
 /// The kind as the card says it.
 pub fn kind_label(kind: NeedKind) -> &'static str {
     match kind {
+        NeedKind::Ask => "Ask",
         NeedKind::Prompt => "Prompt",
         NeedKind::Question => "Questions",
         NeedKind::Review => "Plan review",
@@ -68,7 +71,7 @@ pub fn kind_label(kind: NeedKind) -> &'static str {
 /// The glyph of a card: a question is the agent's ask.
 fn glyph(kind: NeedKind) -> Option<Ending> {
     match kind {
-        NeedKind::Question => Some(Ending::Ask),
+        NeedKind::Ask | NeedKind::Question => Some(Ending::Ask),
         NeedKind::Blocked => Some(Ending::Blocked),
         NeedKind::Prompt | NeedKind::Review | NeedKind::Idle => None,
     }

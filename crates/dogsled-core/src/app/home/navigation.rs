@@ -596,6 +596,7 @@ impl<'a> Context<'a> {
             host: item.host.to_owned(),
             pane: source.pane.clone(),
             kind: match source.kind {
+                InboxKind::Ask => NeedKind::Ask,
                 InboxKind::Question => NeedKind::Question,
                 InboxKind::Review => NeedKind::Review,
                 InboxKind::Blocked => NeedKind::Blocked,

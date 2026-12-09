@@ -1,6 +1,6 @@
 # Ask page: one page for a plan, its open questions, or both
 
-Status: proposal, revision 2. The owner settled the open questions in form `r-1796810135114-13987-0` (see [Decisions](#decisions)). The plan waits for review. Nothing is built.
+Status: approved on 2026-12-09, in progress on the integration branch `feat/ask-page`. The owner settled the open questions in form `r-1796810135114-13987-0` (see [Decisions](#decisions)).
 
 Wireframes: [ask-page.squig.json](ask-page.squig.json), feature "Ask page". The frames are desktop 1440×900 A, B and C, and phone 390×844 D.
 
@@ -117,8 +117,8 @@ The Ctrl+Alt+P gate stays. Its opening message changes: write the plan as one Ma
 
 | Layer | Change | Paths |
 | --- | --- | --- |
-| Contract | New `asks` module: `Ask`, `AskRevision`, `Block` (`Prose` or `Question`), `Outcome`, outcome text. `InboxKind::Ask`. `end_turn` gets `document`. | `crates/dogsled-contract/src/{asks,inbox,agents}.rs` |
-| Service | One ask store. A store migration moves `web_reviews`, `web_review_*`, `web_questions` and `web_answers` into ask tables, so recorded history stays readable. `end_turn` `ask` reads and checks the document. The outcome goes to the inbox. The decisions stream and its ack go. | `apps/dogsled/src/{done,mcp,cli,web_store}.rs`, `apps/dogsled/src/web/{reviews,questions,inbox}.rs`, `apps/dogsled/src/observation/project/inbox.rs` |
+| Contract | New `asks` module: `Ask`, `AskRevision`, `Block` (`Prose` or `Question`), `Outcome`, the question-block parser, outcome text, the ask endpoints. `InboxKind::Ask`. | `crates/dogsled-contract/src/{asks,endpoints,inbox}.rs` |
+| Service | One ask store. A store migration moves `web_reviews`, `web_review_*`, `web_questions` and `web_answers` into ask tables, so recorded history stays readable. `end_turn` gets `document`; `ask` reads the file and checks it with the contract parser. The outcome goes to the inbox. The decisions stream and its ack go. | `apps/dogsled/src/{done,mcp,cli,web_store}.rs`, `apps/dogsled/src/web/{reviews,questions,inbox}.rs`, `apps/dogsled/src/observation/project/inbox.rs` |
 | Core | `app::ask` replaces `app::review` and `app::inbox::form`. It reuses the note editor, the field reducer, media and the write fences. `Demand::Ask` replaces `Demand::Review` and `Demand::Question`. Prompts stay in `app::inbox`. | `crates/dogsled-core/src/app/{ask,review,inbox}/` |
 | Web | `AskScreen` replaces `ReviewScreen` and `QuestionForm`. It reuses the field components and the review document and notes. One `Route::Ask`. | `apps/web/src/{ask,review,inbox}/`, `apps/web/src/routes.rs` |
 | iOS | `AskScreen` replaces `PlanReview` and `QuestionForm`. It keeps `QuestionMedia`, `ReviewNotes` and `ReviewImageImport`. | `apps/ios/Sources/Inbox/` |
@@ -130,14 +130,14 @@ The one-shot `dogsled review` and `dogsled interview` commands (`README.md`, `ap
 
 ## Work split
 
-The units share one contract, so the contract lands first.
+The units share one contract, so the contract lands first. The first seven units add the ask beside the old review and question paths. The last unit removes the old paths.
 
-1. **Contract and service** (writer): the ask model, the store migration, `end_turn` `ask` with `document`, outcome delivery, the removal of the decisions stream, MCP and CLI. Check: the ask, store and `end_turn` tests below.
-2. **Core** (writer, after 1): `app::ask`. Check: the core ask tests.
-3. **Web**, **iOS** and **Android** (three writers, after 2, at the same time): the shells. Check: the shell's lint task, and the page in the real app with a real ask.
-4. **Pi and docs** (lead, after 1): the tool changes, plan mode and the contract text.
-
-All units ship in one release. The native shells read the core's views, so the old review and question views cannot stay behind for them.
+1. **Contract** (lead): the `asks` module, the question-block parser, the outcome text, the ask endpoints, `InboxKind::Ask` and `NeedKind::Ask`. Check: the contract ask tests.
+2. **Service** (writer, after 1): the ask store, `end_turn` `ask` with `document`, the ask endpoints, outcome delivery to the inbox, the autonomous rule, MCP and `dogsled ask`. Check: the service ask tests.
+3. **Core** (writer, after 1, beside 2): `app::ask` and its view. Check: the core ask tests.
+4. **Web**, **iOS** and **Android** (three writers, after 2 and 3, at the same time): the shells. Check: the shell's lint task, and the page in the real app with a real ask.
+5. **Pi** (lead, after 2): plan mode through `end_turn` `ask`, and the approved plan to pi-todo.
+6. **Retire** (lead, after 4 and 5): the store migration of recorded reviews and questions, and the removal of `submit_plan`, `interview`, the decisions stream, the review and question endpoints, contract modules and core apps, and `dogsled review` and `dogsled interview`. The docs change here.
 
 ## Tests
 
@@ -167,4 +167,4 @@ From the owner (form `r-1796810135114-13987-0`, 2026-12-09):
 
 ## Delivery
 
-Each unit merges to `main` in its own pull request after the checks in `AGENTS.md`. Cheap checks run on the machine hosts. The change ships with the next release.
+Each unit merges into the integration branch `feat/ask-page` in its own pull request. A new variant such as `NeedKind::Ask` breaks a shell until that shell's unit lands, so main takes the whole change at once. The lead merges main into `feat/ask-page` as main moves. After the retire unit, one pull request merges `feat/ask-page` to main, after the checks in `AGENTS.md`. The change ships with the next release.
