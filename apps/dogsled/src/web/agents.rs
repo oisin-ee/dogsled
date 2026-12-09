@@ -75,6 +75,7 @@ pub(crate) enum PeerOperation {
     Activity,
     Settings,
     ChangeSettings(dogsled_contract::models::SettingsChange),
+    RefreshSettings,
     SetFleetAutonomy(dogsled_contract::autonomy::SwitchBody),
     SetAgentAutonomy(dogsled_contract::autonomy::SwitchBody),
     Interactive(super::producer::Interactive),
@@ -328,6 +329,10 @@ pub(crate) async fn peer_read(
             )
             .await
         }
+        PeerOperation::RefreshSettings => {
+            super::settings::local(state, pane, crate::observation::settings::Command::Refresh)
+                .await
+        }
         PeerOperation::SetFleetAutonomy(body) => {
             super::autonomy::local_fleet(state.web, body).await
         }
@@ -377,6 +382,7 @@ pub(super) fn send_peer_command(
 ) -> crate::error::Result<PeerReply> {
     let write = match operation {
         PeerOperation::ChangeSettings(_)
+        | PeerOperation::RefreshSettings
         | PeerOperation::SetFleetAutonomy(_)
         | PeerOperation::SetAgentAutonomy(_)
         | PeerOperation::Register(_)

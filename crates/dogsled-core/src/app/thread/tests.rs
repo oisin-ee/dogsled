@@ -476,3 +476,53 @@ fn live_detail_expires_without_extending_a_duplicate_and_long_records_continue()
     assert!(shown(&s).live_edge.is_none());
     assert_eq!(shown(&s).now.unwrap().detail, "Detailed activity expired");
 }
+
+#[test]
+fn a_slash_asks_pi_once_for_its_commands_and_a_sent_command_settles_on_acceptance() {
+    let mut s = portal(
+        &json!([]),
+        &json!([{"host":"peer","pane":"w1","state":"idle","agent":"pi"}]),
+    );
+    let id = select(&mut s, &target());
+    s.text(1, agent_event(id, "w1", "native", None));
+    observe(&mut s, vec![Region::History, Region::Composer]);
+    let mut refresh = one(act(&mut s, Intent::EditDraft("/".into())));
+    assert_eq!(
+        summary(&refresh),
+        (
+            "POST".into(),
+            "/api/agents/peer/w1/settings/refresh".into(),
+            serde_json::Value::Null
+        )
+    );
+    assert!(composer(&s).commands.unwrap().loading);
+    edit(&mut s, "/re");
+    let commands = json!([
+        {"name":"review","description":"Review the diff","source":"extension"},
+        {"name":"skill:research","source":"skill"},
+        {"name":"dogsled","source":"extension"}
+    ]);
+    let settings = json!({"model":null,"thinking":"high","models":[],"commands":commands});
+    none(s.answer(&mut refresh, reply(200, settings.to_string().as_bytes())));
+    let menu = composer(&s).commands.unwrap();
+    assert!(!menu.loading);
+    assert_eq!(menu.query, "re");
+    assert_eq!(
+        menu.choices
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect::<Vec<_>>(),
+        ["review", "skill:research"]
+    );
+    assert_eq!(menu.choices[1].kind, CommandKind::Skill);
+    edit(&mut s, "/review now");
+    assert!(composer(&s).commands.is_none());
+    let mut sent = one(send(&mut s));
+    none(s.answer(&mut sent, reply(202, b"")));
+    assert!(
+        composer(&s).outbox.is_empty(),
+        "Pi never records the typed command"
+    );
+    let _reopened = one(act(&mut s, Intent::EditDraft("/d".into())));
+    assert_eq!(composer(&s).commands.unwrap().choices[0].name, "dogsled");
+}

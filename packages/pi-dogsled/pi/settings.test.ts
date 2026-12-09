@@ -13,6 +13,7 @@ function fixture() {
   let allowed = true;
   const calls: { method: string; path: string; body: unknown }[] = [];
   const setters: string[] = [];
+  const commands: ReturnType<ExtensionAPI["getCommands"]> = [];
   const handlers = new Map<string, (event: unknown, ctx: ExtensionContext) => void>();
   const pi = {
     registerFlag() {},
@@ -32,6 +33,7 @@ function fixture() {
       level = value;
     },
     getThinkingLevel: () => level,
+    getCommands: () => commands,
   };
   const ctx = {
     get model() {
@@ -69,6 +71,7 @@ function fixture() {
     client,
     calls,
     setters,
+    commands,
     handlers,
     refuse: () => {
       allowed = false;
@@ -114,6 +117,31 @@ test("live settings apply model before thinking and return the actual settings",
   const body = f.calls[0]!.body as { settings: { model: unknown; thinking: string } };
   assert.deepEqual(body.settings.model, { provider: second.provider, id: second.id });
   assert.equal(body.settings.thinking, "low");
+  session.stop();
+});
+
+test("a request without a change reports the commands Pi has loaded since it started", async () => {
+  const f = fixture();
+  const session = new SessionSettings(f.pi, f.client, "w1:p1", evidence, f.ctx);
+  const source = { path: "/x", source: "local", scope: "user", origin: "top-level" } as const;
+  f.commands.push(
+    { name: "review", description: "Review\nthe diff\u0007 ", source: "extension", sourceInfo: source },
+    { name: "review", description: "duplicate", source: "prompt", sourceInfo: source },
+    { name: "two words", source: "prompt", sourceInfo: source },
+    { name: "skill:research", description: "界".repeat(400), source: "skill", sourceInfo: source },
+  );
+  await session.apply({ id: "request", evidence });
+  assert.deepEqual(f.setters, []);
+  const call = f.calls[0]!;
+  assert.equal(call.path, "/api/agents/w1%3Ap1/settings/requests/request/result");
+  const listed = (call.body as { settings: { commands: { name: string; description?: string }[] } })
+    .settings.commands;
+  assert.deepEqual(
+    listed.map((command) => command.name),
+    ["review", "skill:research"],
+  );
+  assert.equal(listed[0]!.description, "Review the diff");
+  assert.equal(listed[1]!.description, "界".repeat(300));
   session.stop();
 });
 

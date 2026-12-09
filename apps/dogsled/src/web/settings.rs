@@ -7,7 +7,7 @@ use crate::observation::settings::{self, Command, Failure};
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use dogsled_contract::models::SettingsChange;
 
@@ -17,6 +17,7 @@ pub fn router() -> Router<AppState> {
             "/api/agents/{host}/{pane}/settings",
             get(current).post(change),
         )
+        .route("/api/agents/{host}/{pane}/settings/refresh", post(refresh))
         .layer(axum::extract::DefaultBodyLimit::max(settings::MAX_BODY))
 }
 
@@ -62,6 +63,17 @@ async fn change(
         return peer_response(state, host, pane, PeerOperation::ChangeSettings(change)).await;
     }
     local(state, pane, Command::Change(change)).await
+}
+
+/// Pi loads some commands after its session starts, so the portal asks before it lists them.
+async fn refresh(
+    State(state): State<AppState>,
+    Path((host, pane)): Path<(String, String)>,
+) -> Response {
+    if host != crate::hosts::LOCAL {
+        return peer_response(state, host, pane, PeerOperation::RefreshSettings).await;
+    }
+    local(state, pane, Command::Refresh).await
 }
 
 #[cfg(test)]

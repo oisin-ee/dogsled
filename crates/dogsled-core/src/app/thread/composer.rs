@@ -47,6 +47,7 @@ pub struct ThreadComposer {
     pub error: Option<ThreadError>,
     pub preview: Option<media::AttachmentState>,
     pub preview_id: Option<u64>,
+    pub commands: Option<super::CommandMenu>,
 }
 struct Entry {
     stamp: Stamp,
@@ -129,7 +130,13 @@ pub(super) fn view(model: &Model) -> Composer {
         error: queue.and_then(|q| q.error.clone()),
         preview: state.preview.as_ref().map(|p| p.state.clone()),
         preview_id: state.preview.as_ref().map(|p| p.id),
+        commands: super::commands::menu(model).filter(|_| writable),
     }
+}
+/// Pi records a command's expansion or output, never the typed `/name`, so no transcript
+/// turn settles it. The host's acceptance does.
+fn command(message: &str) -> bool {
+    message.starts_with('/')
 }
 fn error(model: &mut Model, key: Key, error: ThreadError) -> Cmd {
     model.thread.composer.queues.entry(key).or_default().error = Some(error);
@@ -332,7 +339,7 @@ pub(super) fn sent(
     {
         q.blocked_after = Some((stamp.selection, model.thread.agent_frame));
     }
-    if q.entries[i].matched {
+    if q.entries[i].matched || (result.is_ok() && command(&q.entries[i].message)) {
         q.entries.remove(i);
     } else if let Err(f) = result {
         let error = super::write_error(
