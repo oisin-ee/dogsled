@@ -115,9 +115,6 @@ impl State {
             )
         })
     }
-    pub(super) fn phase(&self, handle: u64) -> Option<&StartPhase> {
-        Some(&self.openings.get(&handle)?.phase)
-    }
     /// A lost reply must not turn a second click on the same opening into a new lead.
     /// A different opening can still use Home, even if the first reply never arrives.
     pub(super) fn unresolved_opening(
