@@ -1866,13 +1866,13 @@ pub(crate) fn observed_agent_launch(
 /// An active launch on the live terminal can still name an owner on older records that
 /// do not include the owner's hostname. An unproven terminal match cannot disprove ownership.
 pub(crate) fn has_owned_launch(ledger: &Ledger, agent: &crate::probe::Agent) -> Result<bool> {
-    Ok(
-        recovery::owned_candidates(ledger, &agent.pane, agent.terminal_id.as_deref())?
-            .into_iter()
-            .any(|(_, progress)| {
-                progress.closed_ms.is_none() && !progress.request.owner.is_empty()
-            }),
-    )
+    Ok(recovery::candidates(ledger, Some(&agent.pane))?
+        .into_iter()
+        .any(|(_, progress)| {
+            progress.closed_ms.is_none()
+                && !progress.request.owner.is_empty()
+                && recovery::owns_pane(&progress, agent.terminal_id.as_deref())
+        }))
 }
 
 /// A saved launch can disprove an item's claim to the live pane. Without a mismatch the

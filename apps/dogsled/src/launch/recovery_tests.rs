@@ -303,15 +303,9 @@ fn obsolete_records_do_not_compete_but_multiple_remaining_owners_still_hold() {
                 ledger: ledger.clone(),
                 closed: AtomicUsize::new(0),
             };
-            let pane = "w2:p2";
-            match matching {
-                1 => assert!(close_unfinished(&ledger, &shell, pane).unwrap()),
-                _ => assert!(close_unfinished(&ledger, &shell, pane).is_err()),
-            }
-            assert_eq!(
-                shell.closed.load(Ordering::SeqCst),
-                usize::from(matching == 1)
-            );
+            // Filtering classification never weakens recovery's locked competing-record check.
+            assert!(close_unfinished(&ledger, &shell, "w2:p2").is_err());
+            assert_eq!(shell.closed.load(Ordering::SeqCst), 0);
             std::fs::remove_dir_all(ledger.dir).unwrap();
         }
     }
