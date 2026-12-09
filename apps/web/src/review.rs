@@ -24,8 +24,8 @@ use dogsled_core::app::{
     },
 };
 use dogsled_core::region::Submission;
-mod document;
-mod media;
+pub(crate) mod document;
+pub(crate) mod media;
 mod notes;
 #[cfg(test)]
 mod tests;

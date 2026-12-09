@@ -204,6 +204,28 @@ fn legacy_link_finds_an_unlisted_worker_and_detects_a_collision_with_a_visible_l
 }
 
 #[test]
+fn legacy_link_resolves_an_ask_without_selecting_a_review_with_the_same_id() {
+    let mut shell = shown();
+    shell.event(AppEvent::Home(Event::LookupLegacy(Some(LegacyLink::Ask(
+        "1".into(),
+    )))));
+    shell.text(
+        1,
+        inbox(
+            &json!([
+                item("local", "p", "review", "1", 0),
+                item("peer", "p2", "ask", "1", 0),
+            ]),
+            &json!([]),
+        ),
+    );
+    assert_eq!(
+        resolution(&shell),
+        LegacyResolution::Open(key("peer", "p2"))
+    );
+}
+
+#[test]
 fn legacy_link_only_confirms_absence_from_a_complete_live_inbox() {
     let mut shell = shown();
     shell.event(AppEvent::Home(Event::LookupLegacy(Some(

@@ -44,6 +44,7 @@ pub fn Styles() -> Element {
         document::Stylesheet { href: MARKDOWN_CSS }
         document::Stylesheet { href: METRICS_CSS }
         document::Stylesheet { href: REVIEW_CSS }
+        document::Style { {include_str!("ask/style.css")} }
         document::Stylesheet { href: SLED_CSS }
     }
 }
