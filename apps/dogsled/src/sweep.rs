@@ -236,6 +236,10 @@ pub fn children(fleet: &crate::hosts::ActionFleet, now: u64) -> Result<()> {
     let reports = fleet.reports()?;
     crate::items::handoffs(fleet.ledger, &reports)?;
     close_requested(fleet)?;
+    // The owner closed these leads: their work closes before any orphan rule keeps it.
+    if let Err(error) = crate::lead_prune::pass(fleet, &reports, now) {
+        eprintln!("dogsled sweep: failed: prune closed leads: {error}");
+    }
     let items: Vec<Item> = crate::items::list(fleet.ledger)?
         .into_iter()
         .filter(|i| i.closed_ms.is_none() && i.kind == "agent")
