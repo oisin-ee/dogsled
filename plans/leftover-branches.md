@@ -1,6 +1,8 @@
 # Leftover branches: why they pile up, and the fix
 
-**Plan, revision 2 · 9 December 2026.** The owner approved the plan and answered its questions. Revision 2 records the answers.
+**Plan, revision 3 · 9 December 2026.** Revision 3 adds Unit 6: when the owner closes a lead, Dogsled closes and prunes all of the lead's work. The owner decided this after the lead found that leads never use `done`.
+
+**Revision 2.** The owner approved the plan and answered its questions. Revision 2 records the answers.
 
 **Revision 1.** The lead wrote this from the netcup board, `state.db` on netcup, GitHub, the branch refs on local-mac, and Pi transcripts.
 
@@ -78,6 +80,8 @@ Example: the lead closed PRs #2185 and #2184 (`feat/calendar-timetable-web` and 
 - Gate text: remove "report the blocker or deferral". Say: "Closing keeps the branch. Land it, or run `dogsled drop <id>`."
 - Add one test for the refusal and one for the gate text.
 
+Finding during Unit 2: a lead never uses `done`. Dogsled refuses `done` for a lead, and a lead ends only when it is closed. The portal's Close closes only the lead's terminal (`web/agents.rs` `close`). The lead's children, queued work, worktrees and branches stay, and they lose their owner. This is the main source of the real leftovers. Unit 6 fixes it.
+
 ### Unit 3: portal
 
 - Remove the Decision cards from Home and `/new`:
@@ -92,6 +96,19 @@ Example: the lead closed PRs #2185 and #2184 (`feat/calendar-timetable-web` and 
 - Give each refusal in Diagnosis 5 the command that resolves it.
 
 This unit first collects the facts on local-mac, so it lands as a separate PR.
+
+### Unit 6: the owner's close of a lead closes and prunes all of its work (owner decision, 9 December 2026)
+
+The owner said: "if I close a lead by myself, then it should close and prune everything."
+
+- When the owner closes a lead in the portal or with `dogsled close <lead>` from outside an agent pane, Dogsled first resolves every child of the lead, on every host:
+  - It cancels the lead's queued work.
+  - It closes each open child and removes its worktree. Uncommitted work is saved as a pinned recovery, as `close` does now.
+  - It drops each retained branch of a closed child, locally and on origin, as `dogsled drop` does now.
+- Then it closes the lead's pane.
+- A lead that disappears without a close (a crash or a host restart) is not pruned. Its leftovers appear in the toolbar list with Drop.
+- An agent's close of a lead does not change.
+- This unit lands in its own PR after Units 1 to 3.
 
 ### Unit 5: clear today's real leftovers
 
@@ -110,4 +127,5 @@ The lead does Units 1 to 3 in worktree `.worktrees/home-branch-decisions` on bra
 
 1. Toolbar: a list plus a Drop button when the owner is proven gone.
 2. The Unit 2 refusal of `done` is approved.
+4. Closing a lead: no refusal. The owner's close closes and prunes all of the lead's work (Unit 6).
 3. `fix/canvas-kept-board-identity`: a lead opens a PR and lands it.
