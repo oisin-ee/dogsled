@@ -5,7 +5,7 @@ import { type Board, clean, herdrAvailable } from "./board.ts";
 import { WorkTodo, TodoPublisher } from "./work-todo.ts";
 import { UnitBridge } from "./unit-bridge.ts";
 import { workBoard, workText, type WorkState } from "./work.ts";
-import { type Details, InboxReader, MESSAGE_TYPE } from "./inbox.ts";
+import { type Details, deliveredRecords, InboxReader, MESSAGE_TYPE } from "./inbox.ts";
 import { openPanel } from "./panel.ts";
 import type { JobHistory } from "./work-history.ts";
 import { Observation, type Observed } from "./observation.ts";
@@ -361,7 +361,14 @@ export default function dogsled(pi: ExtensionAPI) {
 		if (ctx.mode === "tui" && !sideDisplay) ctx.ui.setWidget("dogsled", undefined);
 	});
 	// A delivered message is in the transcript once Pi ends it: only then is it acknowledged.
-	pi.on("message_end", async event => { await inbox.ended(event.message); });
+	// An approved plan ask goes on to the todo handoff before its record is acknowledged.
+	pi.on("message_end", async (event, ctx) => {
+		for (const record of deliveredRecords(event.message)) {
+			try { await planMode.outcome(record, ctx); }
+			catch (error) { ctx.ui.notify(`Dogsled could not hand the approved plan to todo: ${error instanceof Error ? error.message : String(error)}`, "warning"); }
+		}
+		await inbox.ended(event.message);
+	});
 	pi.on("agent_settled", async (_event, ctx) => {
 		inbox.settled();
 		try { await units.settled(ctx); } catch (error) { ctx.ui.notify(`Dogsled unit acknowledgement pending: ${String(error)}`, "warning"); }

@@ -29,6 +29,11 @@ function portal(decisions: string[] = [], reviews: { id: string; revision: numbe
 				response.end(JSON.stringify(reviews[Math.min(submitted++, reviews.length - 1)]));
 				return;
 			}
+			if (request.method === "GET" && request.url === "/api/hosts/local/asks/a1") {
+				response.writeHead(200, { "content-type": "application/json" });
+				response.end(JSON.stringify({ id: "a1", revisions: [{ n: 1, content: "# Plan 1" }, { n: 2, content: "# Plan 2" }] }));
+				return;
+			}
 			if (request.method === "POST" && request.url === "/api/decisions/rev-1/ack") {
 				response.writeHead(204);
 				response.end();
@@ -219,6 +224,24 @@ test("a decision is delivered, acknowledged, and handed on through the approval 
 	assert.deepEqual(h.sent, ["Looks good."]);
 	assert.ok(p.calls.some(call => call.method === "POST" && call.path === "/api/decisions/rev-1/ack"));
 	assert.deepEqual(approved, [{ cwd: "/repo", planFilePath: "/repo/plans/plan.md", planContent: "# Plan", feedback: "Looks good." }]);
+});
+
+test("an approved plan ask hands the approved revision to todo once and ends planning; other outcomes do not", async t => {
+	const p = portal();
+	const port = await listen(p.server);
+	t.after(() => p.server.close());
+	const approved: unknown[] = [];
+	const mode = new PlanMode(host().plan, plan => { approved.push(plan); }, new PortalClient(environment(port)));
+	const ctx = context();
+	const answer = (outcome: string) => ({ id: `answer-a1-2-${outcome}`, kind: "answer", sender: "your owner", text: "User approved the plan.", created_ms: 1, ask: { ask: "a1", revision: 2, path: "plans/plan.md", outcome } as const });
+	mode.start();
+	await mode.outcome({ ...answer("request_changes"), ask: { ...answer("x").ask, outcome: "request_changes" } }, ctx);
+	assert.deepEqual(approved, []);
+	assert.equal(mode.active, true);
+	await mode.outcome({ ...answer("x"), ask: { ...answer("x").ask, outcome: "approve" } }, ctx);
+	await mode.outcome({ ...answer("y"), ask: { ...answer("y").ask, outcome: "approve" } }, ctx);
+	assert.deepEqual(approved, [{ cwd: "/repo", planFilePath: "/repo/plans/plan.md", planContent: "# Plan 2", feedback: "User approved the plan." }]);
+	assert.equal(mode.active, false);
 });
 
 test("a decision that arrives while the agent is busy is steered into the running turn", async t => {

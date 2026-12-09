@@ -8,12 +8,22 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 
 export const MESSAGE_TYPE = "dogsled";
 
+/** The ask an `answer` record settles: its id, the revision the owner read, the plan file,
+ * and the outcome. */
+export interface AskRef {
+	ask: string;
+	revision: number;
+	path?: string;
+	outcome: "approve" | "request_changes" | "send_answers" | "reject";
+}
+
 export interface Delivered {
 	id: string;
 	kind: string;
 	sender: string;
 	text: string;
 	created_ms: number;
+	ask?: AskRef;
 }
 
 export interface Details {
@@ -29,6 +39,15 @@ type Exec = (args: string[]) => Promise<string>;
 export type WatchDirectory = (dir: string, listener: (event: string, name: string | null) => void) => FSWatcher;
 const watchDirectory: WatchDirectory = (dir, listener) => watch(dir, { persistent: false }, listener);
 
+const OUTCOMES = new Set(["approve", "request_changes", "send_answers", "reject"]);
+
+/** The ask reference of a record, when it has a well-formed one. */
+function askRef(value: unknown): AskRef | undefined {
+	const r = value as Partial<AskRef> | null | undefined;
+	if (typeof r?.ask !== "string" || !r.ask || typeof r.revision !== "number" || typeof r.outcome !== "string" || !OUTCOMES.has(r.outcome)) return undefined;
+	return { ask: r.ask, revision: r.revision, outcome: r.outcome, ...(typeof r.path === "string" && r.path ? { path: r.path } : {}) };
+}
+
 function parseClaimed(stdout: string): Claimed[] {
 	const value: unknown = JSON.parse(stdout);
 	if (!Array.isArray(value)) throw new Error("dogsled inbox claim returned no list");
@@ -37,15 +56,21 @@ function parseClaimed(stdout: string): Claimed[] {
 		if (typeof r?.id !== "string" || typeof r.message !== "string" || typeof r.kind !== "string") {
 			throw new Error("dogsled inbox claim returned a record without id, kind, or message");
 		}
-		return { id: r.id, kind: r.kind, sender: String(r.sender ?? "dogsled"), text: String(r.text ?? ""), created_ms: Number(r.created_ms ?? 0), message: r.message };
+		const ask = askRef(r.ask);
+		return { id: r.id, kind: r.kind, sender: String(r.sender ?? "dogsled"), text: String(r.text ?? ""), created_ms: Number(r.created_ms ?? 0), message: r.message, ...(ask ? { ask } : {}) };
 	});
+}
+
+/** The records a finished message carries, when it is one of ours. */
+export function deliveredRecords(message: unknown): Delivered[] {
+	const m = message as { role?: unknown; customType?: unknown; details?: Partial<Details> } | null;
+	if (m?.role !== "custom" || m.customType !== MESSAGE_TYPE || !Array.isArray(m.details?.records)) return [];
+	return m.details.records.filter(r => typeof r?.id === "string");
 }
 
 /** The ids a finished message carries, when it is one of ours. */
 export function deliveredIds(message: unknown): string[] {
-	const m = message as { role?: unknown; customType?: unknown; details?: Partial<Details> } | null;
-	if (m?.role !== "custom" || m.customType !== MESSAGE_TYPE || !Array.isArray(m.details?.records)) return [];
-	return m.details.records.map(r => r.id).filter((id): id is string => typeof id === "string");
+	return deliveredRecords(message).map(r => r.id);
 }
 
 export class InboxReader {

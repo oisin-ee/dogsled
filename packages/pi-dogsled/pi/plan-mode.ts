@@ -1,5 +1,5 @@
-// Plan mode: the model explores read-only, writes one markdown plan, and sends
-// it to the portal for review. The decision comes back later, as a message.
+// Plan mode: the model explores read-only, writes one markdown plan, and asks its
+// owner with end_turn ask. The outcome comes back later, through the dogsled inbox.
 // While planning, the gate stops the model from changing anything but a
 // markdown file. It is a guard against mistakes, not a sandbox: it can be
 // wrong, and it does not cover every tool that can change a file.
@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI, ExtensionContext, ToolCallEvent, ToolCallEventResult } from "@earendil-works/pi-coding-agent";
 import { Key } from "@earendil-works/pi-tui";
+import type { Delivered } from "./inbox.ts";
 import { type PortalClient, portalUrl, sleep } from "./portal-client.ts";
 import { ServeClient } from "./serve-client.ts";
 
@@ -19,7 +20,12 @@ const PLAN_EXTENSIONS = new Set([".md", ".mdx"]);
 /** The message the model reads when planning starts. */
 const PLANNING_MESSAGE =
 	"Plan mode is on. Explore the repository read-only: read files, search, and run read-only commands. " +
-	"Write the plan as one markdown file in the working directory, then call submit_plan with that file. " +
+	"Write the plan as one markdown file in the working directory. " +
+	"Where you need your owner's answer, put it in the plan as a fenced ```question block that holds one question as JSON: " +
+	"{ \"id\", \"type\": \"single\" | \"multi\" | \"text\", \"question\", \"options\"?, \"recommended\"? }. " +
+	"Then end your turn with end_turn kind ask and document set to that file. " +
+	"Your owner approves, requests changes, or rejects, and the outcome comes to your inbox. " +
+	"After requested changes, change the file and ask again with the same document. " +
 	"Do not change any other file until the plan is approved.";
 
 /** The bash commands the gate blocks while planning. */
@@ -108,6 +114,9 @@ function planningBlock(event: ToolCallEvent, cwd: string): string | undefined {
 
 interface ReviewCreated { id: string; revision: number }
 
+/** The part of a served ask that the approval handoff reads. */
+interface ServedAsk { revisions?: { n?: unknown; content?: unknown }[] }
+
 /** The plan-mode state of one Pi session. */
 export class PlanMode {
 	private readonly pi: PlanHost;
@@ -116,6 +125,8 @@ export class PlanMode {
 	private planning = false;
 	private framed = false;
 	private watching: AbortController | undefined;
+	/** The approved ask revisions this session already handed on. */
+	private readonly handed = new Set<string>();
 	/** The reviews this session already delivered, so a reconnect never delivers one twice. */
 	private readonly delivered = new Set<string>();
 	/** The reviews the portal acknowledged. A review that was delivered but not acked is acked again, not delivered again. */
@@ -157,6 +168,26 @@ export class PlanMode {
 		const reason = planningBlock(event, ctx.cwd);
 		if (!reason) return undefined;
 		return { block: true, reason };
+	}
+
+	/** Hand an approved plan ask on to the todo handoff, once, and leave planning. The inbox
+	 * message already put the outcome text in the transcript, so only an approval acts. */
+	async outcome(record: Delivered, ctx: ExtensionContext): Promise<void> {
+		const ask = record.ask;
+		if (record.kind !== "answer" || ask?.outcome !== "approve" || !ask.path) return;
+		const key = `${ask.ask}@${ask.revision}`;
+		if (this.handed.has(key)) return;
+		const served = await this.client.json<ServedAsk>("GET", `/api/hosts/local/asks/${encodeURIComponent(ask.ask)}`);
+		const content = served?.revisions?.find(revision => revision.n === ask.revision)?.content;
+		if (typeof content !== "string") throw new Error(`dogsled serve has no revision ${ask.revision} of ask ${ask.ask}`);
+		this.approved({
+			cwd: ctx.cwd,
+			planFilePath: isAbsolute(ask.path) ? ask.path : resolve(ctx.cwd, ask.path),
+			planContent: content,
+			...(record.text ? { feedback: record.text } : {}),
+		}, ctx);
+		this.handed.add(key);
+		this.stop();
 	}
 
 	/** Send a plan to the portal and start waiting for its decision. */
