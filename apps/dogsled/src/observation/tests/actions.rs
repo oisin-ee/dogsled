@@ -307,6 +307,41 @@ fn origin_validity_commit_wakes_an_observer_with_owned_holds_before_admission() 
 }
 
 #[test]
+fn an_admission_without_room_wakes_no_observation() {
+    use std::os::unix::net::UnixDatagram;
+    let ledger = Ledger::temporary();
+    let shell = Fake::new();
+    let policy = crate::config::Policy::default();
+    let now = crate::ledger::now_ms();
+    let mut full = snapshot();
+    full.sampled_ms = now;
+    full.probe.disk_free_percent = 1.0;
+    crate::host_store::put_snapshot(&ledger, &full).unwrap();
+    let validity =
+        crate::jobs::issue_request_validity(&ledger, "waiting", "owner", "local").unwrap();
+    let request = serde_json::from_value(json!({
+        "id": "waiting", "action": {"type": "agent", "kind": "pi", "name": "waiting", "message": "task"},
+        "host": "local", "cwd": "/", "owner": "owner", "owner_host": "local", "validity": validity
+    }))
+    .unwrap();
+    crate::work::enqueue(&ledger, request, false, now).unwrap();
+    let fleet = Fleet::cold(&shell, &ledger, &policy, "/".into(), vec![Host::local()]);
+    let actions = captured_actions(&fleet, now).unwrap();
+    let notifications = UnixDatagram::bind(ledger.dir.join("observation-wake.sock")).unwrap();
+    notifications.set_nonblocking(true).unwrap();
+    crate::work::tick(&actions, &crate::launch::ReleaseRetries::default(), now).unwrap();
+    let ticket = crate::work::queue(&ledger).unwrap().remove(0);
+    assert_eq!(ticket.state, "pending");
+    assert!(ticket.wait_reason.unwrap().contains("disk"));
+    assert_eq!(
+        notifications.recv(&mut [0; 16]).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    drop(notifications);
+    std::fs::remove_dir_all(ledger.dir).unwrap();
+}
+
+#[test]
 fn lanes_use_the_in_process_publication_without_snapshot_reads_or_ipc() {
     let ledger = Ledger::temporary();
     let shell = Fake::new();
