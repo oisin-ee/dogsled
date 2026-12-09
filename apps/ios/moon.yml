@@ -215,34 +215,23 @@ tasks:
       mergeOutputs: replace
   # This pure inspector never builds, installs, launches, or reads credentials.
   # Passing it does not prove authorized signing or store acceptance.
+  # Moon passes command args without environment expansion, so the shell of
+  # this script expands DEPLOY_API_URL.
   release-check:
-    command: swift
-    args:
-      - $workspaceRoot/.config/momokaya/ios/check-release.swift
-      - --approved-origin
-      - $DEPLOY_API_URL
-      - --app
-      - $workspaceRoot/target/ios/Products/release-check/Release-iphoneos/Dogsled.app
-      - --bundle-id
-      - ee.dogsled.ios
-      - --framework
-      - $workspaceRoot/apps/ios/Packages/DogsledCore/Generated/bridge-release/DogsledCore.xcframework
-      - --device-arch
-      - arm64
-      - --simulator-arch
-      - arm64
-      - --expected-entitlements
-      - $workspaceRoot/apps/ios/Config/Release.entitlements
-      - --signing-mode
-      - unsigned
-      - --forbid-artifact
-      - InjectionLite
-      - --forbid-artifact
-      - HotReloading
-      - --forbid-artifact
-      - injectionIII
-      - --forbid-artifact
-      - embedded.mobileprovision
+    script: |-
+      swift "$workspaceRoot/.config/momokaya/ios/check-release.swift" \
+        --approved-origin "$DEPLOY_API_URL" \
+        --app "$workspaceRoot/target/ios/Products/release-check/Release-iphoneos/Dogsled.app" \
+        --bundle-id ee.dogsled.ios \
+        --framework "$workspaceRoot/apps/ios/Packages/DogsledCore/Generated/bridge-release/DogsledCore.xcframework" \
+        --device-arch arm64 \
+        --simulator-arch arm64 \
+        --expected-entitlements "$workspaceRoot/apps/ios/Config/Release.entitlements" \
+        --signing-mode unsigned \
+        --forbid-artifact InjectionLite \
+        --forbid-artifact HotReloading \
+        --forbid-artifact injectionIII \
+        --forbid-artifact embedded.mobileprovision
     deps: [build-release-check]
     inputs:
       - /.config/momokaya/ios/check-release.swift
@@ -250,7 +239,6 @@ tasks:
       - "$DEPLOY_API_URL"
     options:
       cache: false
-      shell: false
   dev:
     extends: ios-launch-base
     args:
