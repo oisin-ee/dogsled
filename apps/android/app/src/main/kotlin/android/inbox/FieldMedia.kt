@@ -34,6 +34,18 @@ internal fun FieldMedia(
     question: QuestionKey,
     attachments: List<AttachmentView>,
     dispatch: (Event) -> Unit,
+) = FieldMedia(media) { image, alt ->
+    val key = AttachmentKey(question, image.name)
+    if (image.host == question.host) {
+        LaunchedEffect(key) { dispatch(Event.Inbox(InboxEvent.ShowAttachment(key))) }
+        AttachmentPreview(attachments.find { it.key == key }?.state, alt, dispatch)
+    }
+}
+
+@Composable
+internal fun FieldMedia(
+    media: MediaView,
+    hostImage: @Composable (ImageSource.HostAttachment, String) -> Unit,
 ) {
     val caption =
         when (media) {
@@ -41,13 +53,10 @@ internal fun FieldMedia(
                 val alt = media.alt ?: stringResource(R.string.image)
                 when (val image = media.source) {
                     is ImageSource.HostAttachment -> {
-                        val key = AttachmentKey(question, image.name)
-                        if (image.host == question.host) {
-                            LaunchedEffect(key) { dispatch(Event.Inbox(InboxEvent.ShowAttachment(key))) }
-                            AttachmentPreview(attachments.find { it.key == key }?.state, alt, dispatch)
-                        }
+                        hostImage(image, alt)
                     }
-                    is ImageSource.Inline ->
+
+                    is ImageSource.Inline -> {
                         ImagePreview(image, alt) {
                             val encoded = image.value.substringAfter(";base64,", "")
                             try {
@@ -56,29 +65,40 @@ internal fun FieldMedia(
                                 null
                             }
                         }
+                    }
+
                     // The paired HTTP transport is only for the approved host. Never send a bearer to this URL.
-                    is ImageSource.Remote -> Text("$alt\n${image.value}")
+                    is ImageSource.Remote -> {
+                        Text("$alt\n${image.value}")
+                    }
                 }
                 media.caption
             }
+
             is MediaView.Table -> {
                 Text(media.headers.joinToString(" · "))
                 media.rows.forEach { Text(it.joinToString(" · ")) }
                 media.caption
             }
+
             is MediaView.Chart -> {
                 Text(media.source)
                 media.caption
             }
+
             is MediaView.Mermaid -> {
                 Text(media.source)
                 media.caption
             }
+
             is MediaView.Html -> {
                 Text(media.html)
                 media.caption
             }
-            is MediaView.Unsupported -> media.value
+
+            is MediaView.Unsupported -> {
+                media.value
+            }
         }
     caption?.let { Text(it) }
 }
@@ -90,13 +110,20 @@ internal fun AttachmentPreview(
     dispatch: (Event) -> Unit,
 ) {
     when (state) {
-        null, AttachmentState.Loading -> LoadingContent(stringResource(R.string.loading))
-        is AttachmentState.Failed -> RequestErrorNotice(state.value, dispatch)
-        is AttachmentState.Ready ->
+        null, AttachmentState.Loading -> {
+            LoadingContent(stringResource(R.string.loading))
+        }
+
+        is AttachmentState.Failed -> {
+            RequestErrorNotice(state.value, dispatch)
+        }
+
+        is AttachmentState.Ready -> {
             ImagePreview(state.bytes, alt) {
                 val bytes = state.bytes.value
                 ByteArray(bytes.size) { bytes[it].toByte() }
             }
+        }
     }
 }
 

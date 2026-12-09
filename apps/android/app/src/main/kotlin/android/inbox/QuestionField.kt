@@ -22,6 +22,7 @@ import app.FieldInput
 import app.FieldView
 import app.InboxEvent
 import app.MediaPlacement
+import app.MediaView
 import app.OptionView
 import app.QuestionKey
 import ee.dogsled.android.R
@@ -35,6 +36,24 @@ internal fun QuestionField(
     writable: Boolean,
     attachments: List<AttachmentView>,
     dispatch: (Event) -> Unit,
+) = QuestionField(
+    field = field,
+    writable = writable,
+    choose = { dispatch(Event.Inbox(InboxEvent.Choose(question, field.id, it))) },
+    editText = { dispatch(Event.Inbox(InboxEvent.EditText(question, field.id, it))) },
+    editNote = { label, note -> dispatch(Event.Inbox(InboxEvent.EditNote(question, field.id, label, note))) },
+    mediaContent = { FieldMedia(it, question, attachments, dispatch) },
+)
+
+@Composable
+internal fun QuestionField(
+    field: FieldView,
+    writable: Boolean,
+    choose: (String) -> Unit,
+    editText: (String) -> Unit,
+    editNote: (String, String) -> Unit,
+    mediaContent: @Composable (MediaView) -> Unit,
+    answerContent: @Composable () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.contentGap)) {
         Text(stringResource(R.string.field_number, field.number.toLong(), field.question), style = MaterialTheme.typography.titleMedium)
@@ -42,7 +61,7 @@ internal fun QuestionField(
         field.content?.let { Text(it.source) }
         val media = field.media
         val above = field.mediaPlacement == MediaPlacement.ABOVE
-        if (media != null && above) FieldMedia(media, question, attachments, dispatch)
+        if (media != null && above) mediaContent(media)
         when (val input = field.input) {
             is FieldInput.Single, is FieldInput.Multi -> {
                 val options = if (input is FieldInput.Single) input.value else (input as FieldInput.Multi).value
@@ -51,23 +70,32 @@ internal fun QuestionField(
                         option = option,
                         multi = input is FieldInput.Multi,
                         enabled = writable,
-                        choose = { dispatch(Event.Inbox(InboxEvent.Choose(question, field.id, option.label))) },
-                        editNote = { dispatch(Event.Inbox(InboxEvent.EditNote(question, field.id, option.label, it))) },
+                        choose = { choose(option.label) },
+                        editNote = { editNote(option.label, it) },
                     )
                 }
             }
-            is FieldInput.Text ->
+
+            is FieldInput.Text -> {
                 OutlinedTextField(
                     value = input.value,
-                    onValueChange = { dispatch(Event.Inbox(InboxEvent.EditText(question, field.id, it))) },
+                    onValueChange = editText,
                     label = { Text(stringResource(R.string.answer)) },
                     enabled = writable,
                     modifier = Modifier.fillMaxWidth(),
                 )
-            is FieldInput.Unsupported -> Text(input.value)
-            FieldInput.Info -> Unit
+            }
+
+            is FieldInput.Unsupported -> {
+                Text(input.value)
+            }
+
+            FieldInput.Info -> {
+                Unit
+            }
         }
-        if (media != null && !above) FieldMedia(media, question, attachments, dispatch)
+        answerContent()
+        if (media != null && !above) mediaContent(media)
     }
 }
 

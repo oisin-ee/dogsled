@@ -74,10 +74,13 @@ internal fun NeedsYouScreen(
             val current = listOf(live.board, live.agents, live.inbox, live.portal).all { it == Freshness.Current }
             val listReady = list.state == ListState.EMPTY || list.state == ListState.POPULATED
             when {
-                listReady && current && badge == NeedsBadge.Hidden && reportedCount == null ->
+                listReady && current && badge == NeedsBadge.Hidden && reportedCount == null -> {
                     item { EmptyContent(stringResource(R.string.nothing_pending)) }
-                failures.isEmpty() && badge !is NeedsBadge.Partial ->
+                }
+
+                failures.isEmpty() && badge !is NeedsBadge.Partial -> {
                     item { LoadingContent(stringResource(R.string.loading)) }
+                }
             }
         }
         for (card in list.needs) {
@@ -129,15 +132,26 @@ private fun liveLabel(status: LiveStatus): String =
 @Composable
 private fun badgeLabel(badge: NeedsBadge): String? =
     when (badge) {
-        NeedsBadge.Hidden -> null
-        NeedsBadge.Unknown -> stringResource(R.string.unknown)
-        is NeedsBadge.Exact -> badge.value.toString()
-        is NeedsBadge.Partial ->
+        NeedsBadge.Hidden -> {
+            null
+        }
+
+        NeedsBadge.Unknown -> {
+            stringResource(R.string.unknown)
+        }
+
+        is NeedsBadge.Exact -> {
+            badge.value.toString()
+        }
+
+        is NeedsBadge.Partial -> {
             badge.value?.let { stringResource(R.string.partial_count, it.toLong()) } ?: stringResource(R.string.partial)
+        }
     }
 
 private fun kindLabel(kind: NeedKind): Int =
     when (kind) {
+        NeedKind.ASK -> R.string.ask
         NeedKind.QUESTION -> R.string.question
         NeedKind.REVIEW -> R.string.plan_review
         NeedKind.BLOCKED -> R.string.blocked

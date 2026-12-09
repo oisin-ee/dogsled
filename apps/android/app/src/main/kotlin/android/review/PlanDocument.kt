@@ -31,6 +31,13 @@ internal fun PlanText(
     source: String,
     annotate: Boolean,
     act: (ReviewIntent) -> Unit,
+) = SelectablePlanText(source, annotate) { quote, start, end -> act(ReviewIntent.Begin(quote, start, end)) }
+
+@Composable
+internal fun SelectablePlanText(
+    source: String,
+    annotate: Boolean,
+    note: (String, UInt, UInt) -> Unit,
 ) {
     var selection by remember(source) { mutableStateOf(TextRange.Zero) }
     // Only the OS selection handles are local state. The text always comes from this revision.
@@ -46,7 +53,7 @@ internal fun PlanText(
         TextButton(enabled = quote.isNotBlank(), onClick = {
             val start = source.take(selection.min).count { it == '\n' }.toUInt() + 1u
             val end = start + quote.dropLast(1).count { it == '\n' }.toUInt()
-            act(ReviewIntent.Begin(quote, start, end))
+            note(quote, start, end)
         }) { Text(stringResource(R.string.add_note)) }
     }
 }
@@ -56,9 +63,18 @@ internal fun LazyListScope.changes(
     dispatch: (Event) -> Unit,
 ) {
     when (diff) {
-        Diff.Loading -> item { LoadingContent(stringResource(R.string.loading)) }
-        Diff.Waiting -> item { Text(stringResource(R.string.waiting_changes)) }
-        is Diff.Failed -> item { RegionFailure(diff.value, dispatch) }
+        Diff.Loading -> {
+            item { LoadingContent(stringResource(R.string.loading)) }
+        }
+
+        Diff.Waiting -> {
+            item { Text(stringResource(R.string.waiting_changes)) }
+        }
+
+        is Diff.Failed -> {
+            item { RegionFailure(diff.value, dispatch) }
+        }
+
         is Diff.Ready -> {
             item { Text("${diff.from} → ${diff.to}", style = MaterialTheme.typography.labelLarge) }
             items(diff.lines) { line ->

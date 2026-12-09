@@ -1,0 +1,133 @@
+package ee.dogsled.android.ask
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import app.AskBlock
+import app.AskData
+import app.AskIntent
+import app.AskSettled
+import app.AskView
+import app.AttachmentState
+import app.Event
+import ee.dogsled.android.R
+import ee.dogsled.android.designsystem.components.SectionHeading
+import ee.dogsled.android.designsystem.theme.BrandTheme
+import ee.dogsled.android.designsystem.theme.contentGap
+import ee.dogsled.android.inbox.AttachmentPreview
+import ee.dogsled.android.inbox.FieldMedia
+import ee.dogsled.android.inbox.QuestionField
+import ee.dogsled.android.review.PasteNoteImage
+import ee.dogsled.android.review.SelectablePlanText
+
+internal fun LazyListScope.askDocument(
+    data: AskData,
+    view: AskView,
+    act: (AskIntent) -> Unit,
+    dispatch: (Event) -> Unit,
+) {
+    items(data.blocks) { block ->
+        when (block) {
+            is AskBlock.Prose -> {
+                key(view.control, block.startLine) {
+                    SelectablePlanText(block.text, view.writable) { _, start, end ->
+                        val offset = block.startLine.toUInt() - 1u
+                        act(AskIntent.BeginNote(offset + start, offset + end))
+                    }
+                }
+            }
+
+            is AskBlock.Question -> {
+                key(view.control, block.field.id) { AskQuestion(block, view, act, dispatch) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AskQuestion(
+    block: AskBlock.Question,
+    view: AskView,
+    act: (AskIntent) -> Unit,
+    dispatch: (Event) -> Unit,
+) {
+    val field = block.field
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(BrandTheme.contentGap)) {
+            QuestionField(
+                field = field,
+                writable = view.writable,
+                choose = { act(AskIntent.Choose(field.id, it)) },
+                editText = { act(AskIntent.EditText(field.id, it)) },
+                editNote = { label, note -> act(AskIntent.EditOptionNote(field.id, label, note)) },
+                mediaContent = { media ->
+                    FieldMedia(media) { image, alt ->
+                        if (image.host == view.control.key.host) AskImage(image.name, alt, view, act, dispatch)
+                    }
+                },
+                answerContent = {
+                    block.imageAnswer?.let { paths ->
+                        AskImages(paths, view, act, dispatch) { index -> act(AskIntent.RemoveAnswerImage(field.id, index)) }
+                        if (view.writable) PasteNoteImage(true) { act(AskIntent.UploadAnswerImages(field.id, listOf(it))) }
+                    }
+                },
+            )
+        }
+    }
+}
+
+internal fun LazyListScope.askSettled(settled: List<AskSettled>) {
+    if (settled.isEmpty()) return
+    item { SectionHeading(stringResource(R.string.ask_settled_questions)) }
+    items(settled) { question ->
+        Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.contentGap)) {
+            Text(question.question, style = MaterialTheme.typography.titleMedium)
+            Text(question.answer ?: stringResource(R.string.ask_no_answer))
+        }
+    }
+}
+
+@Composable
+internal fun AskImages(
+    paths: List<String>,
+    view: AskView,
+    act: (AskIntent) -> Unit,
+    dispatch: (Event) -> Unit,
+    remove: ((UInt) -> Unit)? = null,
+) {
+    paths.forEachIndexed { index, path ->
+        val name = path.substringAfterLast('/')
+        AskImage(name, name, view, act, dispatch)
+        if (remove != null && view.writable) {
+            TextButton(onClick = { remove(index.toUInt()) }) { Text(stringResource(R.string.remove_image, index + 1)) }
+        }
+    }
+}
+
+@Composable
+private fun AskImage(
+    name: String,
+    alt: String,
+    view: AskView,
+    act: (AskIntent) -> Unit,
+    dispatch: (Event) -> Unit,
+) {
+    val state = view.images.find { it.name == name }?.state
+    if (state == null && name.isNotEmpty()) LaunchedEffect(view.control, name) { act(AskIntent.ShowImage(name)) }
+    AttachmentPreview(state, alt, dispatch)
+    if (state is AttachmentState.Failed) {
+        TextButton(onClick = { act(AskIntent.ShowImage(name)) }) { Text(stringResource(R.string.retry)) }
+    }
+}

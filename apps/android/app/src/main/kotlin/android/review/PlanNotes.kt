@@ -21,6 +21,7 @@ import androidx.compose.ui.res.stringResource
 import app.Actions
 import app.Editor
 import app.Event
+import app.Note
 import app.ReviewIntent
 import app.ReviewView
 import ee.dogsled.android.R
@@ -37,15 +38,28 @@ internal fun LazyListScope.reviewNotes(
     val annotate = Actions.ANNOTATE in view.actions
     if (annotate && view.notes.isEmpty()) item { Text(stringResource(R.string.select_passage)) }
     items(view.notes, key = { it.id }) { note ->
-        Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.contentGap)) {
-            Text(note.quote, style = MaterialTheme.typography.titleMedium)
-            Text(note.comment)
+        PlanNote(note, annotate, { act(ReviewIntent.Edit(note.id)) }, { act(ReviewIntent.Delete(note.id)) }) {
             NoteImages(note.images, view, act, dispatch)
+        }
+    }
+}
+
+@Composable
+internal fun PlanNote(
+    note: Note,
+    editable: Boolean,
+    edit: () -> Unit,
+    delete: () -> Unit,
+    images: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.contentGap)) {
+        Text(note.quote, style = MaterialTheme.typography.titleMedium)
+        Text(note.comment)
+        images()
+        if (editable) {
             FlowRow {
-                TextButton(enabled = annotate, onClick = { act(ReviewIntent.Edit(note.id)) }) { Text(stringResource(R.string.edit_note)) }
-                TextButton(enabled = annotate, onClick = { act(ReviewIntent.Delete(note.id)) }) {
-                    Text(stringResource(R.string.delete_note))
-                }
+                TextButton(onClick = edit) { Text(stringResource(R.string.edit_note)) }
+                TextButton(onClick = delete) { Text(stringResource(R.string.delete_note)) }
             }
         }
     }
@@ -62,41 +76,61 @@ internal fun NoteEditor(
     val actions = review.actions
     val cancel = Actions.CANCEL in actions
     val save = Actions.SAVE in actions
+    PlanNoteDialog(
+        note = editor.note,
+        editable = save || review.uploadRemaining != null,
+        edit = { act(ReviewIntent.Comment(instance, it)) },
+        save = if (save) ({ act(ReviewIntent.Save(instance)) }) else null,
+        cancel = if (cancel) ({ act(ReviewIntent.Cancel(instance)) }) else null,
+    ) {
+        NoteImages(editor.note.images, review, act, dispatch)
+        for (index in editor.note.images.indices) {
+            TextButton(enabled = Actions.UPLOAD in actions, onClick = { act(ReviewIntent.RemoveImage(instance, index.toUInt())) }) {
+                Text(stringResource(R.string.remove_image, index + 1))
+            }
+        }
+        PasteNoteImage(enabled = Actions.UPLOAD in actions) { act(ReviewIntent.Upload(instance, listOf(it))) }
+        TextButton(enabled = Actions.QUOTE in actions, onClick = { act(ReviewIntent.Quote(instance)) }) {
+            Text(stringResource(R.string.quote_note))
+        }
+        ReviewFeedback(
+            review.feedbackMessage,
+            dispatchRetry = if (Actions.RETRY in actions) ({ act(ReviewIntent.Retry) }) else null,
+        )
+        SubmissionStatus(review.write, dispatch)
+    }
+}
+
+@Composable
+internal fun PlanNoteDialog(
+    note: Note,
+    editable: Boolean,
+    edit: (String) -> Unit,
+    save: (() -> Unit)?,
+    cancel: (() -> Unit)?,
+    details: @Composable () -> Unit,
+) {
     AlertDialog(
-        onDismissRequest = { if (cancel) act(ReviewIntent.Cancel(instance)) },
+        onDismissRequest = { cancel?.invoke() },
         title = { Text(stringResource(R.string.note)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(BrandTheme.contentGap)) {
-                Text(editor.note.quote)
+                Text(note.quote)
                 OutlinedTextField(
-                    value = editor.note.comment,
-                    onValueChange = { act(ReviewIntent.Comment(instance, it)) },
-                    enabled = save || review.uploadRemaining != null,
+                    value = note.comment,
+                    onValueChange = edit,
+                    enabled = editable,
                     label = { Text(stringResource(R.string.note)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                NoteImages(editor.note.images, review, act, dispatch)
-                for (index in editor.note.images.indices) {
-                    TextButton(enabled = Actions.UPLOAD in actions, onClick = { act(ReviewIntent.RemoveImage(instance, index.toUInt())) }) {
-                        Text(stringResource(R.string.remove_image, index + 1))
-                    }
-                }
-                PasteNoteImage(enabled = Actions.UPLOAD in actions) { act(ReviewIntent.Upload(instance, listOf(it))) }
-                TextButton(enabled = Actions.QUOTE in actions, onClick = { act(ReviewIntent.Quote(instance)) }) {
-                    Text(stringResource(R.string.quote_note))
-                }
-                ReviewFeedback(
-                    review.feedbackMessage,
-                    dispatchRetry = if (Actions.RETRY in actions) ({ act(ReviewIntent.Retry) }) else null,
-                )
-                SubmissionStatus(review.write, dispatch)
+                details()
             }
         },
         confirmButton = {
-            Button(enabled = save, onClick = { act(ReviewIntent.Save(instance)) }) { Text(stringResource(R.string.save_note)) }
+            Button(enabled = save != null, onClick = { save?.invoke() }) { Text(stringResource(R.string.save_note)) }
         },
         dismissButton = {
-            TextButton(enabled = cancel, onClick = { act(ReviewIntent.Cancel(instance)) }) { Text(stringResource(R.string.cancel)) }
+            TextButton(enabled = cancel != null, onClick = { cancel?.invoke() }) { Text(stringResource(R.string.cancel)) }
         },
     )
 }
