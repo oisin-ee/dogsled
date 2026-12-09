@@ -12,6 +12,8 @@ use crate::ledger::Ledger;
 /// column, a new column that is `NOT NULL` with no default, or a changed meaning. A raise
 /// locks every older release out of the store, so it must be greater than `REVISION`.
 const VERSION: i64 = 19;
+/// The largest WAL file kept after a checkpoint resets the log.
+const WAL_KEEP_BYTES: i64 = 64 * 1024 * 1024;
 /// Base for the additive revisions of schema version 10.
 const BASE_REVISION: i64 = 10;
 
@@ -181,7 +183,12 @@ fn open(ledger: &Ledger) -> Result<Connection> {
     connection.busy_timeout(ledger.budget.remaining("state.db")?)?;
     // Refuse a newer schema before changing persistent connection settings.
     let current = version(&connection)?;
-    connection.execute_batch("PRAGMA synchronous=FULL;")?;
+    // SQLite reuses a WAL file after a checkpoint without shrinking it, so one burst
+    // that starved checkpoints would keep its disk space. Normal use stays far below
+    // the limit.
+    connection.execute_batch(&format!(
+        "PRAGMA synchronous=FULL; PRAGMA journal_size_limit={WAL_KEEP_BYTES};"
+    ))?;
     if current < VERSION || revision(&connection)? < REVISION {
         // Two fresh openers deadlock upgrading SHARED to EXCLUSIVE for WAL; SQLite returns BUSY without calling the busy handler.
         ledger.with_lock("state-db", || {
