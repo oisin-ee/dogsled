@@ -32,10 +32,12 @@ struct QuestionField<HostImage: View, Answer: View>: View {
         } header: {
             if let askTotal {
                 VStack(alignment: .leading, spacing: 4) {
+                    // A section header bases its hierarchical styles on the secondary label
+                    // color, so `.primary` would draw the question gray. Name the colors.
                     Text("Open question \(field.number) of \(askTotal)")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(Color.secondary)
                     Text(field.question)
-                        .font(.headline).foregroundStyle(.primary)
+                        .font(.headline).foregroundStyle(Color.primary)
                         .accessibilityAddTraits(.isHeader)
                 }
                 .textCase(nil)
