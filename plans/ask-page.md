@@ -1,6 +1,6 @@
 # Ask page: one page for a plan, its open questions, or both
 
-Status: proposal, revision 1. It waits for the owner's decisions in [Open questions](#open-questions). Nothing is built.
+Status: proposal, revision 2. The owner settled the open questions in form `r-1796810135114-13987-0` (see [Decisions](#decisions)). The plan waits for review. Nothing is built.
 
 Wireframes: [ask-page.squig.json](ask-page.squig.json), feature "Ask page". The frames are desktop 1440×900 A, B and C, and phone 390×844 D.
 
@@ -27,7 +27,7 @@ These problems follow from the split:
 
 **`end_turn` `ask` becomes the only way an agent asks its owner.** It posts one document, called an *ask*. An ask has plan sections, open questions, or both, in the order the agent wrote them. The turn ends, and the agent is in the Asking state until the owner sends an outcome. The outcome comes back through the dogsled inbox, which every harness reads.
 
-`submit_plan` goes away. `interview` goes away if the owner agrees (open question 1).
+`submit_plan` and `interview` go away (decision 1).
 
 ### How the agent asks
 
@@ -87,6 +87,10 @@ Dogsled writes the outcome text in Rust. It joins `questions::outcome_text` and 
 - The withdrawal rules of `end_turn` `ask` stay. A new ask from the same pane releases an older open ask with another path. A worker's proven next turn withdraws an unanswered ask. The owner's draft notes and answers stay with the withdrawn ask. The next revision of the same path takes them.
 - A lead's ask records no signal, as now. Its pending ask puts the lead in Needs you.
 
+### Autonomous mode
+
+One rule applies to every ask (decision 2). In autonomous mode, `end_turn` `ask` approves the ask in the same call. Each question takes its `recommended` answer. Each answer is saved as a decision record, as an autonomous plan approval is now (`reviews::plan_decision`). If a question has no `recommended` answer, the call is refused and records nothing. The agent then decides that question itself and records it with `decide`. The outcome goes to the inbox at once, so the agent's next turn starts with it.
+
 ### Plan mode in Pi
 
 The Ctrl+Alt+P gate stays. Its opening message changes: write the plan as one Markdown file, put each open question in a `question` block, and end the turn with `end_turn` `ask` and `document`. Plan mode ends when an Approve outcome arrives through the inbox.
@@ -119,7 +123,7 @@ The Ctrl+Alt+P gate stays. Its opening message changes: write the plan as one Ma
 | Web | `AskScreen` replaces `ReviewScreen` and `QuestionForm`. It reuses the field components and the review document and notes. One `Route::Ask`. | `apps/web/src/{ask,review,inbox}/`, `apps/web/src/routes.rs` |
 | iOS | `AskScreen` replaces `PlanReview` and `QuestionForm`. It keeps `QuestionMedia`, `ReviewNotes` and `ReviewImageImport`. | `apps/ios/Sources/Inbox/` |
 | Android | `AskScreen` replaces `PlanReviewScreen` and `QuestionScreen`. It keeps `PlanDocument`, `PlanNotes`, `QuestionField` and `FieldMedia`. | `apps/android/app/src/main/kotlin/android/{review,inbox}/` |
-| Pi | `submit_plan` and the decisions stream go. The plan-mode message changes. The inbox reader gives an approved ask to pi-todo. `interview` goes if the owner agrees. | `packages/pi-dogsled/pi/{plan-mode,end-turn,interview,inbox,index}.ts` |
+| Pi | `submit_plan`, the decisions stream and `interview` go. The plan-mode message changes. The inbox reader gives an approved ask to pi-todo. | `packages/pi-dogsled/pi/{plan-mode,end-turn,interview,inbox,index}.ts` |
 | Docs | The contract text in `done::CONTRACT`, the MCP and Pi tool descriptions, `README.md`, `docs/lifecycle.md`, `DESIGN.md` and the skill's `references/commands.md`. | as named |
 
 The one-shot `dogsled review` and `dogsled interview` commands (`README.md`, `apps/dogsled/src/web/oneshot.rs`) become one `dogsled ask` command with `--document` or `--questions`.
@@ -145,18 +149,20 @@ The fewest tests that prove behaviour, on real store data:
 - Each outcome puts one inbox record with its text for the pane.
 - The store migration reads a recorded review and an answered question back as asks.
 
-## Open questions
+## Decisions
 
-1. **Retire `interview`?** It is the only way to ask without ending the turn. In the end-turn-states plan, you kept it for questions in the middle of a turn. I recommend that it goes: with `end_turn` `ask`, the agent stops and the answer starts its next turn, in every harness. Your global rules name `interview` for every question, so they change after the release.
-2. **Autonomous mode.** I recommend this rule: the ask is approved in the same call, each question takes its `recommended` answer, and each answer is saved as a decision record. A question with no recommendation refuses the call, and the agent decides and records it with `decide`. Today a plan is approved and a form is refused.
-3. **The agent's format.** Fenced `question` blocks in the plan file (recommended), or a plan file plus anchored questions.
-4. **Approve with an open question.** I recommend that Approve needs every answer, and that a recommendation counts as an answer. The other choice: Approve with open questions, and the agent chooses their answers.
-5. **One release for all shells.** I recommend web, iOS and Android in one release. The other choice: web first, while the native apps keep the old screens on a compatibility view for one release.
+From the owner (form `r-1796810135114-13987-0`, 2026-12-09):
+
+1. **Retire `interview`.** `end_turn` `ask` is the only way to ask. This replaces decision 2 of [end-turn-states.md](end-turn-states.md), which kept `interview` for questions in the middle of a turn.
+2. **Autonomous mode approves the ask with the recommended answers.** Each answer is saved as a decision record. A question with no recommendation refuses the call. See [Autonomous mode](#autonomous-mode).
+3. **Fenced `question` blocks in the plan file.** Each block sits where its answer belongs.
+4. **Approve needs every answer.** A pre-selected recommendation counts as an answer.
+5. **One release for all shells.** Web, iOS and Android change together, with no compatibility view.
 
 ## Out of scope
 
 - Terminal prompts. They answer a screen, not a document.
-- Your global rules and worker profiles in the dotfiles. They change after the release is published, as the release gate requires.
+- Your global rules and worker profiles in the dotfiles. `40-communication.md` names `interview` for every question, so it must name `end_turn` `ask` instead. They change after the release is published, as the release gate requires.
 - Writing plans into `docs/plans/<slug>/PLAN.md` by dogsled itself. That is the repository-records work.
 
 ## Delivery
