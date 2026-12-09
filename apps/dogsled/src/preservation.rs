@@ -181,7 +181,7 @@ pub const TEARDOWN_FAILED: &str = "failed teardown: ";
 const TEARDOWN_RERUN: &str = "teardown rerun requested: ";
 
 /// Kept by this store, not item retention. Incomplete operations must never expire.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Operation {
     /// The original store key stays stable when an origin request is adopted.
     #[serde(skip)]
