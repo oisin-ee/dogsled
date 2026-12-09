@@ -90,9 +90,7 @@ internal fun QuestionField(
                 Text(input.value)
             }
 
-            FieldInput.Info -> {
-                Unit
-            }
+            FieldInput.Info -> {}
         }
         answerContent()
         if (media != null && !above) mediaContent(media)

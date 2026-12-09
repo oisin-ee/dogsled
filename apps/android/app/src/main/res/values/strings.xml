@@ -39,6 +39,7 @@
     <string name="ask_save_answers">Save draft answers</string>
     <string name="ask_answers_sent">Answers sent</string>
     <string name="ask_rejected">Rejected</string>
+    <string name="ask_decided_autonomously">Decided in autonomous mode</string>
     <string name="ask_dismissed">Dismissed</string>
     <string name="ask_withdrawn">Withdrawn</string>
     <string name="ask_question_index">Questions</string>

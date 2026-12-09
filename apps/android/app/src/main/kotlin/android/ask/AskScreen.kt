@@ -190,9 +190,7 @@ internal fun AskWriteStatus(
     dispatch: (Event) -> Unit,
 ) {
     when (submission) {
-        AskSubmission.Idle -> {
-            Unit
-        }
+        AskSubmission.Idle -> {}
 
         AskSubmission.Pending -> {
             LoadingLabel(stringResource(R.string.loading))

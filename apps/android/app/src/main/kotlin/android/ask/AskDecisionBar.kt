@@ -114,9 +114,7 @@ private fun AskActionButton(
             Button(enabled = action.enabled, onClick = send) { Text(stringResource(R.string.submit_answers)) }
         }
 
-        AskOutcomeKind.REJECT -> {
-            Unit
-        } // Reject is confirmed separately.
+        AskOutcomeKind.REJECT -> {} // Reject is confirmed separately.
     }
 }
 
@@ -231,6 +229,7 @@ internal fun AskResult(data: AskData) {
         verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
     ) {
         SectionHeading(stringResource(title))
-        outcome?.text?.takeIf { it.isNotBlank() }?.let { Text(it) }
+        if (outcome?.autonomous == true) Text(stringResource(R.string.ask_decided_autonomously))
+        outcome?.reason?.takeIf { it.isNotEmpty() }?.let { Text(it) }
     }
 }
