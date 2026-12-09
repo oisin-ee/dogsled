@@ -2,25 +2,6 @@
 
 All notable changes to this project are documented in this file.
 
-## [0.53.0](https://github.com/oisin-ee/dogsled/compare/v0.52.0...v0.53.0) (2026-12-09)
-
-
-### Features
-
-* **ios:** pair by entering the pairing link ([#712](https://github.com/oisin-ee/dogsled/issues/712)) ([a320063](https://github.com/oisin-ee/dogsled/commit/a320063a34f1d2cb116eaa6a280f4576baad4fee))
-
-
-### Bug Fixes
-
-* **ios:** send the live socket Host with its port ([#718](https://github.com/oisin-ee/dogsled/issues/718)) ([c7ccfe6](https://github.com/oisin-ee/dogsled/commit/c7ccfe692d26c775bf67f19421f8751cd13bb96d))
-* **store:** shrink the WAL file after a burst of writes ([#717](https://github.com/oisin-ee/dogsled/issues/717)) ([eea21b0](https://github.com/oisin-ee/dogsled/commit/eea21b0fe2749e290a782da461463fd2fe4767e0))
-
-
-### Performance Improvements
-
-* **service:** stop clock, watchdog, and checkout bookkeeping from waking observation ([#713](https://github.com/oisin-ee/dogsled/issues/713)) ([f9b4cca](https://github.com/oisin-ee/dogsled/commit/f9b4ccacafae68a20721232e3fb2e2941e0bf625))
-* **work:** stop admission attempts without room from waking observation ([#721](https://github.com/oisin-ee/dogsled/issues/721)) ([de0f27a](https://github.com/oisin-ee/dogsled/commit/de0f27afdf358c32677866c91196488dba9f2657))
-
 ## [0.52.0](https://github.com/oisin-ee/dogsled/compare/v0.51.0...v0.52.0) (2026-12-09)
 
 
