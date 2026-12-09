@@ -252,7 +252,19 @@ fn Decision(
 ) -> Element {
     let mut rejecting = use_signal(|| false);
     if let Some(outcome) = data.outcome {
-        return rsx! { Status { "{outcome.text}" } };
+        let result = match outcome.kind {
+            AskOutcomeKind::Approve => "Approved",
+            AskOutcomeKind::RequestChanges => "Changes requested",
+            AskOutcomeKind::SendAnswers => "Answers sent",
+            AskOutcomeKind::Reject => "Rejected",
+        };
+        return rsx! {
+            Status {
+                strong { "{result}" }
+                if outcome.autonomous { div { "Decided in autonomous mode" } }
+                if !outcome.reason.is_empty() { div { "{outcome.reason}" } }
+            }
+        };
     }
     if data.withdrawn || data.dismissed {
         return rsx! { Status { if data.dismissed { "Ask dismissed. No reply was sent." } else { "This ask was withdrawn." } } };
