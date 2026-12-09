@@ -1,4 +1,4 @@
-use super::{Lane, LaneDiagnostics};
+use super::{Lane, LaneDiagnostics, following};
 use crate::error::Error;
 use crate::ledger::Ledger;
 use std::os::unix::net::UnixDatagram;
@@ -40,4 +40,22 @@ fn lane_passes_wake_observation_only_when_published_failures_change() {
     pass(Ok(()));
     assert_eq!(wakes(), 0);
     std::fs::remove_dir_all(&ledger.dir).unwrap();
+}
+
+#[test]
+fn an_overrun_pass_skips_the_missed_intervals() {
+    let start = std::time::Instant::now();
+    let second = std::time::Duration::from_secs;
+    assert_eq!(
+        following(start, second(10), start + second(3)),
+        start + second(10)
+    );
+    assert_eq!(
+        following(start, second(10), start + second(35)),
+        start + second(40)
+    );
+    assert_eq!(
+        following(start, second(10), start + second(40)),
+        start + second(50)
+    );
 }
