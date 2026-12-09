@@ -7,7 +7,7 @@ use crate::{
 use dioxus::prelude::*;
 use dogsled_core::app::{
     AgentKey, Event,
-    team::{self, Body, DropProgress, Owner, Panel, Region, StartProxy, StartView, TeamView},
+    team::{self, Body, DropProgress, Owner, Panel, Region, TeamView},
 };
 
 mod decisions;
@@ -25,8 +25,6 @@ pub struct TeamRegions {
     pub(crate) status_only: Signal<Option<String>>,
     body: Signal<Option<Body>>,
     drops: Signal<Vec<DropProgress>>,
-    starts: Signal<Vec<StartProxy>>,
-    start: Signal<Option<StartView>>,
 }
 impl Default for TeamRegions {
     fn default() -> Self {
@@ -40,27 +38,22 @@ impl TeamRegions {
             status_only: Signal::new(None),
             body: Signal::new(None),
             drops: Signal::new(Vec::new()),
-            starts: Signal::new(Vec::new()),
-            start: Signal::new(None),
         }
     }
     pub fn update(mut self, view: Option<TeamView>) {
-        let (owner, status, body, drops, starts, start) = match view {
+        let (owner, status, body, drops) = match view {
             Some(TeamView::Detail {
                 owner,
                 status_only,
                 body,
-            }) => (owner, status_only, Some(body), Vec::new(), Vec::new(), None),
-            Some(TeamView::Home { drops, starts }) => (None, None, None, drops, starts, None),
-            Some(TeamView::Start(s)) => (None, None, None, Vec::new(), Vec::new(), Some(s)),
-            None => Default::default(),
+            }) => (owner, status_only, Some(body), Vec::new()),
+            Some(TeamView::Home { drops, .. }) => (None, None, None, drops),
+            Some(TeamView::Start(_)) | None => Default::default(),
         };
         set(&mut self.owner, owner);
         set(&mut self.status_only, status);
         set(&mut self.body, body);
         set(&mut self.drops, drops);
-        set(&mut self.starts, starts);
-        set(&mut self.start, start);
     }
 }
 

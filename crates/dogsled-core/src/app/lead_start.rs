@@ -53,6 +53,13 @@ pub struct StartView {
     pub pane: Option<String>,
     pub failure: Option<StartFailure>,
     pub bound: Option<AgentKey>,
+    pub can_restore: bool,
+}
+/// A local start has a confirmed conversation address. This notice survives sidebar row replacement.
+#[derive(Facet, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadyLead {
+    pub handle: u64,
+    pub title: String,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Stamp {
@@ -63,6 +70,7 @@ struct Opening {
     key: String,
     listed: bool,
     seeded: bool,
+    notified: bool,
     body: CreateLeadBody,
     stamp: Stamp,
     receipt: Option<LeadStartView>,
@@ -129,10 +137,28 @@ impl State {
                     .eq(images.iter().map(|i| i.name.as_str()))
         })
     }
-    pub(super) fn failure(&self, handle: u64) -> Option<&StartFailure> {
-        self.openings.get(&handle)?.failure.as_ref()
+    pub(super) fn ready_notices(&self) -> Vec<ReadyLead> {
+        self.openings
+            .values()
+            .filter(|o| o.bound.is_some() && !o.notified)
+            .map(|o| ReadyLead {
+                handle: o.stamp.handle,
+                title: o.title(),
+            })
+            .collect()
     }
-    pub(super) fn view(&self, handle: u64) -> Option<StartView> {
+    pub(super) fn notified(&mut self, handles: &[u64]) {
+        for handle in handles {
+            if let Some(o) = self.openings.get_mut(handle).filter(|o| o.bound.is_some()) {
+                o.notified = true;
+            }
+        }
+    }
+    pub(super) fn refused_body(&self, handle: u64) -> Option<&CreateLeadBody> {
+        let o = self.openings.get(&handle)?;
+        matches!(o.phase, StartPhase::Failed(_) | StartPhase::Refused).then_some(&o.body)
+    }
+    pub(super) fn view(&self, handle: u64, empty_draft: bool) -> Option<StartView> {
         let o = self.openings.get(&handle)?;
         let r = o.receipt.as_ref();
         Some(StartView {
@@ -146,6 +172,7 @@ impl State {
             launch_phase: r.and_then(|r| safe(r.phase.as_deref())),
             pane: r.and_then(|r| r.address.as_ref()).map(|a| a.pane.clone()),
             bound: o.bound.clone(),
+            can_restore: empty_draft && self.refused_body(handle).is_some(),
         })
     }
 }
@@ -215,6 +242,7 @@ pub(super) fn submit(model: &mut Model, nonce: &[u8], body: CreateLeadBody) -> O
             key,
             listed: false,
             seeded: false,
+            notified: false,
             body,
             receipt: None,
             phase: StartPhase::Saving,

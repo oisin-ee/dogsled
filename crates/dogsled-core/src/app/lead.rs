@@ -2,8 +2,8 @@
 //! schedule reads. Only a displayed control can issue a write.
 //!
 //! Echo the composer revision or control generation from the displayed view. Generate a
-//! 16-byte nonce only on explicit Start. Navigate using `composer.started`, never that
-//! nonce. Only replace the displayed opening when `opening.bound` has an address.
+//! 16-byte nonce only on explicit Start. Keep composing after submission. Only replace
+//! an explicitly opened start when `opening.bound` has an address.
 //! Home owns the ordered start proxies and exact unread replies; observing Home marks
 //! nothing read. An absent region or measurement supplies no evidence.
 mod autonomy;
@@ -39,7 +39,7 @@ pub use launch::{
     Composer, DraftIntent, Location, RepositoryOption, RepositoryStatus, RunningLead,
 };
 pub(super) use lead_start::submit;
-pub use lead_start::{StartPhase, StartProxy, StartView};
+pub use lead_start::{ReadyLead, StartPhase, StartProxy, StartView};
 pub use metrics::{
     Column, Coverage, ErrorRate, Injection, MetricsIntent, MetricsView, Percentiles, Query,
     ReportState, Run, RunGroup, Tables, Tool, ToolGroup, Wait, Window,
@@ -87,6 +87,14 @@ pub enum LeadEvent {
         on: bool,
     },
     Metrics(MetricsIntent),
+    ReadyNotified {
+        identity: u64,
+        handles: Vec<u64>,
+    },
+    RestoreDraft {
+        identity: u64,
+        handle: u64,
+    },
     #[serde(skip)]
     #[facet(skip)]
     Completed {
@@ -175,6 +183,7 @@ pub struct View {
     pub identity: u64,
     pub composer: Option<Composer>,
     pub opening: Option<StartView>,
+    pub ready: Vec<ReadyLead>,
     pub settings: Option<SessionSettings>,
     pub agent_switch: Option<Switch>,
     pub fleet_switch: Option<Switch>,
@@ -205,6 +214,15 @@ pub(super) fn update(m: &mut Model, e: Event) -> Cmd {
             }
             m.lead.demand = d;
             render()
+        }
+        Event::ReadyNotified { identity, handles } if identity == m.session.identity() => {
+            m.starts.notified(&handles);
+            render()
+        }
+        Event::RestoreDraft { identity, handle }
+            if identity == m.session.identity() && m.lead.demand.opening == Some(handle) =>
+        {
+            launch::restore(m, handle)
         }
         Event::Draft {
             identity,
@@ -257,12 +275,20 @@ pub(super) fn sync(m: &mut Model) -> Cmd {
         .and(autonomy::sync(m))
         .and(metrics::sync(m))
 }
+pub(super) fn opening(m: &Model, handle: u64) -> Option<StartView> {
+    m.starts.view(handle, m.lead.draft.vacant())
+}
 pub(super) fn view(m: &Model) -> Option<View> {
     let d = &m.lead.demand;
-    (available(m) && d != &Demand::default()).then(|| View {
+    if !available(m) {
+        return None;
+    }
+    let ready = m.starts.ready_notices();
+    (d != &Demand::default() || !ready.is_empty()).then(|| View {
+        ready,
         identity: m.session.identity(),
         composer: d.composer.then(|| launch::view(m)),
-        opening: d.opening.and_then(|h| m.starts.view(h)),
+        opening: d.opening.and_then(|h| opening(m, h)),
         settings: picker::view(m),
         agent_switch: d.agent.as_ref().map(|_| autonomy::view(m, true)),
         fleet_switch: d.fleet.then(|| autonomy::view(m, false)),

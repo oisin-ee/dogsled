@@ -178,6 +178,7 @@ pub fn Frame() -> Element {
             }
             main { class: "console-main", Outlet::<Route> {} }
             HostsSheet {}
+            dioxus_primitives::toast::ToastProvider { class: "launch-toasts", crate::lead::opening::ReadyToasts {} }
         }
         }
     }

@@ -1,7 +1,14 @@
-use crate::home::{RequestAlert, Status, error_view};
+use crate::{
+    components::button::{Button, ButtonVariant},
+    home::{Alert, RequestAlert, error_view, use_screen},
+    routes::Route,
+};
 use dioxus::prelude::*;
+use dioxus_icons::lucide::{CircleCheck, LoaderCircle, TriangleAlert};
+use dioxus_primitives::toast::{ToastOptions, use_toast};
 use dogsled_core::app::{
-    lead::{StartPhase, StartView},
+    Event,
+    lead::{self, StartPhase, StartView},
     team::StartFailure,
 };
 
@@ -18,7 +25,58 @@ pub(crate) fn phase_label(phase: &StartPhase) -> &'static str {
 }
 
 #[component]
+pub(crate) fn StartIcon(phase: StartPhase) -> Element {
+    match phase {
+        StartPhase::Saving | StartPhase::Accepted | StartPhase::Dispatching => {
+            rsx! { LoaderCircle { class: "start-spinner", size: 14, "aria-hidden": "true" } }
+        }
+        StartPhase::Ready => {
+            rsx! { CircleCheck { class: "start-ready", size: 14, "aria-hidden": "true" } }
+        }
+        StartPhase::NotConfirmed
+        | StartPhase::Refused
+        | StartPhase::Failed(_)
+        | StartPhase::Uncertain(_) => {
+            rsx! { TriangleAlert { class: "start-warning", size: 14, "aria-hidden": "true" } }
+        }
+    }
+}
+
+#[component]
+pub(crate) fn ReadyToasts() -> Element {
+    let screen = use_screen();
+    let toast = use_toast();
+    use_effect(move || {
+        let ready = (screen.lead.ready)();
+        if ready.is_empty() {
+            return;
+        }
+        let Some(identity) = *screen.lead.identity.peek() else {
+            return;
+        };
+        let handles = ready
+            .into_iter()
+            .map(|lead| {
+                toast.success(
+                    "Lead ready".to_owned(),
+                    ToastOptions::new().description(lead.title),
+                );
+                lead.handle
+            })
+            .collect();
+        screen.send(Event::Lead(lead::Event::ReadyNotified {
+            identity,
+            handles,
+        }));
+    });
+    rsx! {}
+}
+
+#[component]
 pub(crate) fn Record(start: StartView) -> Element {
+    let screen = use_screen();
+    let navigator = use_navigator();
+    let identity = (screen.lead.identity)();
     let failure = match &start.phase {
         StartPhase::Failed(e) | StartPhase::Uncertain(Some(e)) => Some(error_view(e)),
         _ => start.failure.as_ref().map(|f| match f {
@@ -27,15 +85,22 @@ pub(crate) fn Record(start: StartView) -> Element {
         }),
     };
     rsx! {
-        article { class: "conversation-event conversation-owner conversation-pending", aria_label: "You", title: start.status.clone(),
+        article { class: "conversation-event conversation-owner conversation-pending", aria_label: "You",
             div { class: "conversation-body",
-                div { class: "conversation-meta", strong { "You" } span { class: "conversation-delivery", "{phase_label(&start.phase)}" } }
+                div { class: "conversation-meta", strong { "You" } span { class: "conversation-delivery", role: "img", aria_label: phase_label(&start.phase), StartIcon { phase: start.phase.clone() } } }
                 if !start.prompt.trim().is_empty() { p { class: "conversation-pending-text", "{start.prompt}" } }
             }
         }
-        Status { "{start.status}" }
-        if let Some(phase) = start.launch_phase.as_deref().filter(|_| start.phase != StartPhase::Ready) { p { "Launch phase: {phase}" } }
-        if let Some(pane) = &start.pane { p { "Pane: {pane}" } }
+        if matches!(start.phase, StartPhase::Uncertain(_)) { Alert { "{start.status}" } }
         if let Some(view) = failure { RequestAlert { view: view.clone() } }
+        if matches!(start.phase, StartPhase::Failed(_) | StartPhase::Uncertain(_)) && let Some(pane) = &start.pane { p { "Pane: {pane}" } }
+        if start.can_restore && let Some(identity) = identity {
+            Button { variant: ButtonVariant::Outline, r#type: "button", onclick: move |_| {
+                screen.send(Event::Lead(lead::Event::RestoreDraft { identity, handle: start.handle }));
+                if *screen.lead.identity.peek() == Some(identity) && screen.lead.opening.peek().as_ref().is_some_and(|s| s.handle == start.handle && !s.can_restore) {
+                    navigator.push(Route::New {});
+                }
+            }, "Edit in new draft" }
+        }
     }
 }
