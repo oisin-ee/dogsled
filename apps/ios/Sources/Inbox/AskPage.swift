@@ -1,0 +1,184 @@
+import struct App.AskControl
+import struct App.AskData
+import enum App.AskIntent
+import enum App.AskOutcomeKind
+import struct App.AskView
+import enum App.Refresh
+import enum App.Tab
+import SwiftUI
+
+enum AskScrollTarget: Hashable {
+    case heading, question(String)
+}
+
+struct AskPage: View {
+    let core: CoreRuntime
+    let ask: AskView
+    let data: AskData
+    let refresh: Refresh
+    let send: (AskIntent) -> Void
+
+    @State private var rejection: AskControl?
+    @State private var questionJump: String?
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var largeText: Bool { textSize.isAccessibilitySize }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if data.path != nil { tabs }
+            ScrollViewReader { reader in
+                Form {
+                    header.id(AskScrollTarget.heading)
+                    switch ask.tab {
+                    case .plan: document
+                    case .changes: changes
+                    case .notes:
+                        notes { field in
+                            questionJump = field
+                            send(.tab(.plan))
+                        }
+                    }
+                    if largeText, ask.writable {
+                        Section { generalNote }
+                    }
+                    if largeText, data.total > 0, !ask.outcomes.isEmpty { Section { answerProgress } }
+                    if !ask.writable, !data.general.isEmpty {
+                        Section(data.path == nil ? "Note for the agent" : "Note for the whole plan") { Text(data.general) }
+                    }
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: data.outcome) { _, outcome in
+                    if outcome != nil { reader.scrollTo(AskScrollTarget.heading, anchor: .top) }
+                }
+                .task(id: ask.tab) {
+                    guard ask.tab == .plan, let questionJump else { return }
+                    reader.scrollTo(AskScrollTarget.question(questionJump), anchor: .top)
+                    self.questionJump = nil
+                }
+            }
+        }
+        .background(.regularMaterial)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !ask.outcomes.isEmpty {
+                decisionBar { if !largeText { generalNote } }
+            }
+        }
+        .toolbar { actionsMenu }
+        .sheet(isPresented: editingNote) {
+            NavigationStack {
+                Form {
+                    if let editor = ask.editor { noteEditor(editor) }
+                }
+                .navigationTitle("Passage note")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        .sheet(isPresented: rejecting) { rejectionForm }
+        .onChange(of: ask.control) { _, _ in
+            rejection = nil
+            questionJump = nil
+        }
+    }
+
+    private var tabs: some View {
+        Group {
+            if largeText { tabPicker.pickerStyle(.menu) }
+            else { tabPicker.pickerStyle(.segmented) }
+        }
+        .accessibilityIdentifier("ask-tabs")
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+    }
+
+    private var tabPicker: some View {
+        Picker("Ask view", selection: Binding(get: { ask.tab }, set: { send(.tab($0)) })) {
+            Text("Document").tag(Tab.plan)
+            if data.hasPrevious { Text("Changes").tag(Tab.changes) }
+            Text("Notes \(data.notes.count)").tag(Tab.notes)
+        }
+    }
+
+    @ViewBuilder private var header: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(data.title).font(Font.brandDisplay(.title2).weight(.semibold))
+                    .foregroundStyle(.primary).accessibilityAddTraits(.isHeader)
+                if data.path != nil { Text("Revision \(data.revision)") }
+                if data.total == 1 { Text(data.path == nil ? "1 question" : "1 open question") }
+                if data.total > 1 { Text(data.path == nil ? "\(data.total) questions" : "\(data.total) open questions") }
+                if let lead = ask.lead { Text(lead) }
+                if let path = data.path { Text(path).textSelection(.enabled) }
+            }
+            .foregroundStyle(.secondary)
+            if let description = data.description { Text(description) }
+            closure
+            readStatus
+            writeStatus
+        }
+    }
+
+    private var generalNote: some View {
+        TextField(data.path == nil ? "Note for the agent" : "Note for the whole plan",
+                  text: Binding(get: { data.general }, set: { send(.editGeneral(text: $0)) }), axis: .vertical)
+            .textFieldStyle(.roundedBorder)
+            .lineLimit(2...3)
+            .accessibilityIdentifier("ask-general-note")
+    }
+
+    private var editingNote: Binding<Bool> {
+        Binding(get: { ask.editor != nil }, set: { if !$0 { cancelNote() } })
+    }
+
+    private func cancelNote() {
+        if let editor = ask.editor { send(.cancelNote(editor: editor.instance)) }
+    }
+
+    private var rejecting: Binding<Bool> {
+        Binding(get: { rejection != nil }, set: { if !$0 { rejection = nil } })
+    }
+
+    private var rejectionForm: some View {
+        NavigationStack {
+            Form {
+                Text("Rejecting is not approval.")
+                TextField("Reason (optional)", text: Binding(get: { data.reason }, set: { send(.editReason(reason: $0)) }),
+                          axis: .vertical)
+                    .disabled(rejection != ask.control || !ask.writable)
+                Button("Reject ask", role: .destructive) {
+                    guard rejection == ask.control else { return }
+                    rejection = nil
+                    send(.sendOutcome(.reject))
+                }
+                .disabled(rejection != ask.control || !ask.outcomes.contains { $0.kind == .reject && $0.enabled })
+            }
+            .navigationTitle("Reject ask")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Cancel", role: .cancel) { rejection = nil } }
+        }
+    }
+
+    @ToolbarContentBuilder private var actionsMenu: some ToolbarContent {
+        if !ask.outcomes.isEmpty || ask.dismiss?.allowed == true {
+            ToolbarItem(placement: .primaryAction) {
+                Menu("Ask actions", systemImage: "ellipsis.circle") {
+                    if ask.writable {
+                        if data.total > 0 { Button("Save draft answers") { send(.saveAnswers) } }
+                        Button("Save draft note") { send(.saveGeneral) }
+                    }
+                    if let dismiss = ask.dismiss, dismiss.allowed, dismiss.key.revision == UInt64(data.revision) {
+                        Button("Dismiss without replying") {
+                            guard core.view?.ask?.control == ask.control else { return }
+                            core.dispatch(.inbox(.dismiss(item: dismiss.key)))
+                        }
+                    }
+                    if let reject = ask.outcomes.first(where: { $0.kind == .reject }) {
+                        Button("Reject ask", role: .destructive) { rejection = ask.control }
+                            .disabled(!reject.enabled)
+                    }
+                }
+                .accessibilityIdentifier("ask-actions")
+            }
+        }
+    }
+}

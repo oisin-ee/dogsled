@@ -15,6 +15,7 @@ struct HomeStack: View {
                 .navigationDestination(for: HomeDestination.self) { destination in
                     switch destination {
                     case let .message(target): AgentMessageScreen(core: core, target: target)
+                    case let .ask(item): AskScreen(core: core, item: item)
                     case .question, .prompt, .review: InboxDetailScreen(core: core, destination: destination)
                     }
                 }
