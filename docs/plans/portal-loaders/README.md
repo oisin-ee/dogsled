@@ -11,4 +11,4 @@ The first loader (#691) moved one still cutout of the README picture. The owner 
 - `web-sled-run.webp`: 2.8 seconds of the real portal while it loads a plan, captured frame by frame.
 - `web-plan-loading-1440.webp` and `web-plan-loading-390.webp`: the portal while it loads a plan.
 - `web-now-and-inline.webp`: the Now panel and the inline sled track.
-- `ios-gallery.webp` and `android-gallery.webp`: the loaders in the simulator and the emulator, in dark and light mode.
+- `ios-gallery.webp` and `android-gallery.webp`: the loader in the simulator and the emulator. The top row shows four moving frames in dark mode. The bottom row shows two frames in light mode, then two frames with Reduce Motion or Remove animations, which do not change.
