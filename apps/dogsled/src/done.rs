@@ -297,6 +297,19 @@ fn owners(ledger: &Ledger) -> Result<BTreeMap<String, Vec<String>>> {
     Ok(owners)
 }
 
+/// The owner's closed children whose branches are not merged, not gone and not dropped.
+/// Closing a child keeps its branch, so only the owner can land or drop it.
+fn unlanded(ledger: &Ledger, pane: &str) -> Result<Vec<String>> {
+    Ok(crate::items::list(ledger)?
+        .into_iter()
+        .filter(|i| i.owner_pane == pane && i.closed_ms.is_some() && i.dropped_ms.is_none())
+        .filter_map(|i| {
+            let branch = i.branch.as_ref().filter(|b| b.open())?;
+            Some(format!("{} (+{}, id {})", branch.name, branch.ahead, i.id))
+        })
+        .collect())
+}
+
 /// The pane's unit evidence. An error stays an error: it never reads as a plain pane.
 type Evidence = std::result::Result<crate::launch::Execution, String>;
 
@@ -482,6 +495,13 @@ fn mark_with(
         return Err(Error::Invalid(format!(
             "{pane} still owns open work: {}. Finish or close each child and cancel queued work before calling done",
             open.join(", ")
+        )));
+    }
+    let unlanded = unlanded(ledger, pane)?;
+    if !unlanded.is_empty() {
+        return Err(Error::Invalid(format!(
+            "{pane} still owns branches that are not merged: {}. Merge each one, or run `dogsled drop <id>` when its work is not needed, before calling done",
+            unlanded.join(", ")
         )));
     }
     let session = agent.agent_session.clone().ok_or_else(|| {

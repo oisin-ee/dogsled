@@ -1830,3 +1830,48 @@ fn done_refuses_open_children_and_pending_or_admitting_tickets() {
         assert_eq!(crate::host_store::marks(&ledger).unwrap(), BTreeMap::new());
     }
 }
+
+#[test]
+fn done_refuses_closed_children_with_branches_that_are_not_merged() {
+    let ledger = ledger();
+    let shell = Fake::new();
+    shell.on("herdr agent list", r#"{"result":{"agents":[{"pane_id":"w2:p1","agent":"pi","agent_status":"working","agent_session":{"kind":"path","value":"session"}}]}}"#);
+    let branch = |name: &str, landed: bool, gone: Option<u64>| Branch {
+        repo: "/repo".into(),
+        name: name.into(),
+        ahead: 2,
+        landed,
+        gone,
+    };
+    for (id, branch, dropped) in [
+        ("open", branch("feature", false, None), None),
+        ("merged", branch("merged", true, None), None),
+        ("gone", branch("gone", false, Some(5)), None),
+        ("dropped", branch("dropped", false, None), Some(5)),
+    ] {
+        crate::items::record(
+            &ledger,
+            crate::items::Item {
+                id: id.into(),
+                owner_pane: "w2:p1".into(),
+                closed_ms: Some(1),
+                dropped_ms: dropped,
+                branch: Some(branch),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+    let error = mark(&ledger, &shell, "w2:p1", 1).unwrap_err().to_string();
+    assert!(
+        error.contains(
+            "not merged: feature (+2, id open). Merge each one, or run `dogsled drop <id>`"
+        ),
+        "{error}"
+    );
+    assert!(
+        !error.contains("gone (") && !error.contains("dropped ("),
+        "{error}"
+    );
+    assert_eq!(crate::host_store::marks(&ledger).unwrap(), BTreeMap::new());
+}

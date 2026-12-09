@@ -83,7 +83,7 @@ For managed agents, use the native `end_turn` tool, not the shell commands, for 
 If the worker has an imported unit, close the unit with `todo` first. Until then, Pi refuses `end_turn` with kind `done`.
 Call `end_turn` with kind `done` as the last action of the final turn, with the final reply as its message.
 
-`done` refuses open children, pending or admitting child tickets, and uncommitted work in a managed agent checkout.
+`done` refuses open children, pending or admitting child tickets, closed children whose branches are not merged, gone or dropped, and uncommitted work in a managed agent checkout.
 A local retained branch protects commits during normal handoff.
 The child host captures the final reply and closes eligible resources after the turn ends.
 Closure can still refuse when a safety condition changes.
