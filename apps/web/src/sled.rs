@@ -46,7 +46,7 @@ struct Spray {
     at: [f32; 2],
     travel: [f32; 2],
     period: f32,
-    radii: [f32; 3],
+    radii: &'static [f32],
 }
 
 fn percent(value: f32, whole: f32) -> f32 {

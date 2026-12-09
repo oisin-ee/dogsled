@@ -11,9 +11,9 @@ pub(super) const GROUND: f32 = 2.0;
 
 pub(super) const SPRAY: Spray = Spray {
     at: [205.63, 135.23],
-    travel: [26.0, -14.0],
-    period: 0.9,
-    radii: [1.5, 1.0, 1.5],
+    travel: [34.0, -18.0],
+    period: 0.8,
+    radii: &[2.4, 1.6, 2.0, 1.4, 2.2],
 };
 
 /// The nodes in drawing order. A parent comes before its children.
@@ -24,12 +24,12 @@ pub(super) const NODES: [Node; 19] = [
         art: None,
         pivot: [181.95, 136.05],
         turn: Some(Wave {
-            amplitude: 1.2,
+            amplitude: 2.0,
             period: 0.7,
             phase: 0.0,
         }),
         lift: Some(Wave {
-            amplitude: 1.47,
+            amplitude: 2.61,
             period: 0.7,
             phase: 1.2,
         }),
@@ -43,8 +43,8 @@ pub(super) const NODES: [Node; 19] = [
         }),
         pivot: [183.9, 114.0],
         turn: Some(Wave {
-            amplitude: 7.0,
-            period: 0.9,
+            amplitude: 12.0,
+            period: 0.6,
             phase: 0.0,
         }),
         lift: None,
@@ -66,7 +66,7 @@ pub(super) const NODES: [Node; 19] = [
         art: None,
         pivot: [65.17, 72.84],
         turn: Some(Wave {
-            amplitude: 2.0,
+            amplitude: 4.0,
             period: 1.4,
             phase: 0.0,
         }),
@@ -81,7 +81,7 @@ pub(super) const NODES: [Node; 19] = [
         }),
         pivot: [49.49, 17.8],
         turn: Some(Wave {
-            amplitude: 7.0,
+            amplitude: 10.0,
             period: 0.45,
             phase: 0.0,
         }),
@@ -96,7 +96,7 @@ pub(super) const NODES: [Node; 19] = [
         }),
         pivot: [74.48, 20.09],
         turn: Some(Wave {
-            amplitude: 6.0,
+            amplitude: 9.0,
             period: 0.45,
             phase: 1.2,
         }),
@@ -119,7 +119,7 @@ pub(super) const NODES: [Node; 19] = [
         art: None,
         pivot: [137.85, 71.54],
         turn: Some(Wave {
-            amplitude: 2.0,
+            amplitude: 4.0,
             period: 1.4,
             phase: 1.6,
         }),
@@ -134,7 +134,7 @@ pub(super) const NODES: [Node; 19] = [
         }),
         pivot: [118.25, 18.13],
         turn: Some(Wave {
-            amplitude: 7.0,
+            amplitude: 10.0,
             period: 0.5,
             phase: 0.5,
         }),
@@ -149,7 +149,7 @@ pub(super) const NODES: [Node; 19] = [
         }),
         pivot: [147.48, 21.89],
         turn: Some(Wave {
-            amplitude: 6.0,
+            amplitude: 9.0,
             period: 0.5,
             phase: 1.8,
         }),
@@ -172,7 +172,7 @@ pub(super) const NODES: [Node; 19] = [
         art: None,
         pivot: [158.75, 60.1],
         turn: Some(Wave {
-            amplitude: 5.0,
+            amplitude: 7.0,
             period: 0.6,
             phase: 0.0,
         }),
@@ -187,7 +187,7 @@ pub(super) const NODES: [Node; 19] = [
         }),
         pivot: [186.84, 47.36],
         turn: Some(Wave {
-            amplitude: 9.0,
+            amplitude: 10.0,
             period: 0.6,
             phase: -1.2,
         }),
@@ -210,7 +210,7 @@ pub(super) const NODES: [Node; 19] = [
         art: None,
         pivot: [158.75, 65.0],
         turn: Some(Wave {
-            amplitude: 5.0,
+            amplitude: 7.0,
             period: 0.6,
             phase: 1.0,
         }),
@@ -225,7 +225,7 @@ pub(super) const NODES: [Node; 19] = [
         }),
         pivot: [188.48, 60.92],
         turn: Some(Wave {
-            amplitude: 9.0,
+            amplitude: 10.0,
             period: 0.6,
             phase: -0.2,
         }),

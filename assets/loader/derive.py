@@ -216,7 +216,7 @@ pub(super) const SPRAY: Spray = Spray {{
     at: [{number(spray["at"][0])}, {number(spray["at"][1])}],
     travel: [{number(spray["travel"][0])}, {number(spray["travel"][1])}],
     period: {number(spray["period"])},
-    radii: [{", ".join(number(radius) for radius in spray["radii"])}],
+    radii: &[{", ".join(number(radius) for radius in spray["radii"])}],
 }};
 
 /// The nodes in drawing order. A parent comes before its children.

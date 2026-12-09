@@ -11,13 +11,14 @@ ground = 2
 # The pixel width of the pieces at the widest that a shell shows the duo, 240 points at 3x.
 pixels = 720
 
-# Snow that the back of the runners throws up: three puffs that fly back and up and fade.
+# Snow that the back of the runners throws up: puffs that fly back and up and fade, one
+# after another.
 [spray]
 at = [1345, 930]
 # The flight of one puff, in scene units.
-travel = [26, -14]
-period = 0.9
-radii = [1.5, 1.0, 1.5]
+travel = [34, -18]
+period = 0.8
+radii = [2.4, 1.6, 2.0, 1.4, 2.2]
 
 # The pieces, in the order that they claim pixels. A pixel belongs to the first piece
 # whose region holds it; the body keeps every pixel that no piece claims.
@@ -127,15 +128,15 @@ keep = [
 [[node]]
 name = "sled"
 pivot = [1200, 935]
-turn = { amplitude = 1.2, period = 0.7, phase = 0.0 }
-lift = { amplitude = 9, period = 0.7, phase = 1.2 }
+turn = { amplitude = 2.0, period = 0.7, phase = 0.0 }
+lift = { amplitude = 16, period = 0.7, phase = 1.2 }
 
 [[node]]
 name = "kaya-tail"
 parent = "sled"
 piece = "kaya-tail"
 pivot = [1212, 800]
-turn = { amplitude = 7, period = 0.9, phase = 0.0 }
+turn = { amplitude = 12, period = 0.6, phase = 0.0 }
 
 [[node]]
 name = "body"
@@ -146,21 +147,21 @@ piece = "body"
 name = "momo-head"
 parent = "sled"
 pivot = [485, 548]
-turn = { amplitude = 2, period = 1.4, phase = 0.0 }
+turn = { amplitude = 4, period = 1.4, phase = 0.0 }
 
 [[node]]
 name = "momo-ear-left"
 parent = "momo-head"
 piece = "momo-ear-left"
 pivot = [389, 211]
-turn = { amplitude = 7, period = 0.45, phase = 0.0 }
+turn = { amplitude = 10, period = 0.45, phase = 0.0 }
 
 [[node]]
 name = "momo-ear-right"
 parent = "momo-head"
 piece = "momo-ear-right"
 pivot = [542, 225]
-turn = { amplitude = 6, period = 0.45, phase = 1.2 }
+turn = { amplitude = 9, period = 0.45, phase = 1.2 }
 
 [[node]]
 name = "momo-face"
@@ -171,21 +172,21 @@ piece = "momo-head"
 name = "kaya-head"
 parent = "sled"
 pivot = [930, 540]
-turn = { amplitude = 2, period = 1.4, phase = 1.6 }
+turn = { amplitude = 4, period = 1.4, phase = 1.6 }
 
 [[node]]
 name = "kaya-ear-left"
 parent = "kaya-head"
 piece = "kaya-ear-left"
 pivot = [810, 213]
-turn = { amplitude = 7, period = 0.5, phase = 0.5 }
+turn = { amplitude = 10, period = 0.5, phase = 0.5 }
 
 [[node]]
 name = "kaya-ear-right"
 parent = "kaya-head"
 piece = "kaya-ear-right"
 pivot = [989, 236]
-turn = { amplitude = 6, period = 0.5, phase = 1.8 }
+turn = { amplitude = 9, period = 0.5, phase = 1.8 }
 
 [[node]]
 name = "kaya-face"
@@ -196,14 +197,14 @@ piece = "kaya-head"
 name = "kaya-scarf-upper"
 parent = "sled"
 pivot = [1058, 470]
-turn = { amplitude = 5, period = 0.6, phase = 0.0 }
+turn = { amplitude = 7, period = 0.6, phase = 0.0 }
 
 [[node]]
 name = "kaya-scarf-upper-tip"
 parent = "kaya-scarf-upper"
 piece = "kaya-scarf-upper-tip"
 pivot = [1230, 392]
-turn = { amplitude = 9, period = 0.6, phase = -1.2 }
+turn = { amplitude = 10, period = 0.6, phase = -1.2 }
 
 [[node]]
 name = "kaya-scarf-upper-root"
@@ -214,14 +215,14 @@ piece = "kaya-scarf-upper"
 name = "kaya-scarf-lower"
 parent = "sled"
 pivot = [1058, 500]
-turn = { amplitude = 5, period = 0.6, phase = 1.0 }
+turn = { amplitude = 7, period = 0.6, phase = 1.0 }
 
 [[node]]
 name = "kaya-scarf-lower-tip"
 parent = "kaya-scarf-lower"
 piece = "kaya-scarf-lower-tip"
 pivot = [1240, 475]
-turn = { amplitude = 9, period = 0.6, phase = -0.2 }
+turn = { amplitude = 10, period = 0.6, phase = -0.2 }
 
 [[node]]
 name = "kaya-scarf-lower-root"

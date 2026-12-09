@@ -16,10 +16,10 @@ internal object SledRig {
         SledSpray(
             x = 205.63f,
             y = 135.23f,
-            travelX = 26.0f,
-            travelY = -14.0f,
-            period = 0.9f,
-            radii = listOf(1.5f, 1.0f, 1.5f),
+            travelX = 34.0f,
+            travelY = -18.0f,
+            period = 0.8f,
+            radii = listOf(2.4f, 1.6f, 2.0f, 1.4f, 2.2f),
         )
 
     /** The nodes in drawing order. A parent comes before its children. */
@@ -33,13 +33,13 @@ internal object SledRig {
                 pivotY = 136.05f,
                 turn =
                     SledWave(
-                        amplitude = 1.2f,
+                        amplitude = 2.0f,
                         period = 0.7f,
                         phase = 0.0f,
                     ),
                 lift =
                     SledWave(
-                        amplitude = 1.47f,
+                        amplitude = 2.61f,
                         period = 0.7f,
                         phase = 1.2f,
                     ),
@@ -59,8 +59,8 @@ internal object SledRig {
                 pivotY = 114.0f,
                 turn =
                     SledWave(
-                        amplitude = 7.0f,
-                        period = 0.9f,
+                        amplitude = 12.0f,
+                        period = 0.6f,
                         phase = 0.0f,
                     ),
                 lift = null,
@@ -89,7 +89,7 @@ internal object SledRig {
                 pivotY = 72.84f,
                 turn =
                     SledWave(
-                        amplitude = 2.0f,
+                        amplitude = 4.0f,
                         period = 1.4f,
                         phase = 0.0f,
                     ),
@@ -110,7 +110,7 @@ internal object SledRig {
                 pivotY = 17.8f,
                 turn =
                     SledWave(
-                        amplitude = 7.0f,
+                        amplitude = 10.0f,
                         period = 0.45f,
                         phase = 0.0f,
                     ),
@@ -131,7 +131,7 @@ internal object SledRig {
                 pivotY = 20.09f,
                 turn =
                     SledWave(
-                        amplitude = 6.0f,
+                        amplitude = 9.0f,
                         period = 0.45f,
                         phase = 1.2f,
                     ),
@@ -161,7 +161,7 @@ internal object SledRig {
                 pivotY = 71.54f,
                 turn =
                     SledWave(
-                        amplitude = 2.0f,
+                        amplitude = 4.0f,
                         period = 1.4f,
                         phase = 1.6f,
                     ),
@@ -182,7 +182,7 @@ internal object SledRig {
                 pivotY = 18.13f,
                 turn =
                     SledWave(
-                        amplitude = 7.0f,
+                        amplitude = 10.0f,
                         period = 0.5f,
                         phase = 0.5f,
                     ),
@@ -203,7 +203,7 @@ internal object SledRig {
                 pivotY = 21.89f,
                 turn =
                     SledWave(
-                        amplitude = 6.0f,
+                        amplitude = 9.0f,
                         period = 0.5f,
                         phase = 1.8f,
                     ),
@@ -233,7 +233,7 @@ internal object SledRig {
                 pivotY = 60.1f,
                 turn =
                     SledWave(
-                        amplitude = 5.0f,
+                        amplitude = 7.0f,
                         period = 0.6f,
                         phase = 0.0f,
                     ),
@@ -254,7 +254,7 @@ internal object SledRig {
                 pivotY = 47.36f,
                 turn =
                     SledWave(
-                        amplitude = 9.0f,
+                        amplitude = 10.0f,
                         period = 0.6f,
                         phase = -1.2f,
                     ),
@@ -284,7 +284,7 @@ internal object SledRig {
                 pivotY = 65.0f,
                 turn =
                     SledWave(
-                        amplitude = 5.0f,
+                        amplitude = 7.0f,
                         period = 0.6f,
                         phase = 1.0f,
                     ),
@@ -305,7 +305,7 @@ internal object SledRig {
                 pivotY = 60.92f,
                 turn =
                     SledWave(
-                        amplitude = 9.0f,
+                        amplitude = 10.0f,
                         period = 0.6f,
                         phase = -0.2f,
                     ),
