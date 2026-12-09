@@ -396,6 +396,8 @@ Both commands support `--json`. MCP exposes `claim` and `accept`, named `mcp__do
 
 `dogsled close` waits for the result. `--host` defaults to the host of the pane's open item, or local if there is no open item.
 
+When you close a lead from the portal, the sidebar, or a terminal that runs no agent, Dogsled closes the lead's pane at once, also during a turn. It then closes all the lead's children and drops their branches, locally and on origin. A child in a turn finishes that turn first. An agent's close of a lead closes only its idle pane. See [Close a lead](docs/lifecycle.md#close-a-lead).
+
 For an owned child, the `close` tool can return `closing` after 30 seconds. The service sends the result to your inbox. A `closing` child still counts as open for `done`.
 
 If the owner closes the same child again by ID, name, or pane, Dogsled returns the saved pane, retained branch, and recovery.

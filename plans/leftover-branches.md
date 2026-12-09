@@ -1,6 +1,8 @@
 # Leftover branches: why they pile up, and the fix
 
-**Plan, revision 3 · 9 December 2026.** Revision 3 adds Unit 6: when the owner closes a lead, Dogsled closes and prunes all of the lead's work. The owner decided this after the lead found that leads never use `done`.
+**Plan, revision 4 · 9 December 2026.** Revision 4 records the owner's answers for Unit 6: the lead's pane closes first, and a child in a turn finishes that turn before Dogsled closes it.
+
+**Revision 3.** Revision 3 adds Unit 6: when the owner closes a lead, Dogsled closes and prunes all of the lead's work. The owner decided this after the lead found that leads never use `done`.
 
 **Revision 2.** The owner approved the plan and answered its questions. Revision 2 records the answers.
 
@@ -101,11 +103,12 @@ This unit first collects the facts on local-mac, so it lands as a separate PR.
 
 The owner said: "if I close a lead by myself, then it should close and prune everything."
 
-- When the owner closes a lead in the portal or with `dogsled close <lead>` from outside an agent pane, Dogsled first resolves every child of the lead, on every host:
-  - It cancels the lead's queued work.
-  - It closes each open child and removes its worktree. Uncommitted work is saved as a pinned recovery, as `close` does now.
+- When the owner closes a lead in the portal, the sidebar, or with `dogsled close <lead>` from a terminal that runs no agent, Dogsled first closes the lead's pane, also during a turn, so that the lead cannot start new work. It records the prune durably, so a restart resumes it.
+- It cancels the queued work of the lead and its children.
+- Each children-sweep pass then settles the rest, on every host:
+  - It closes each open child whose turn has ended and removes its worktree. Uncommitted work is saved as a pinned recovery, as `close` does now. It stops each running job.
   - It drops each retained branch of a closed child, locally and on origin, as `dogsled drop` does now.
-- Then it closes the lead's pane.
+- A child in a turn finishes that turn first. Dogsled then closes it and drops its branch with no action from the owner. (Owner answer, 9 December 2026. The rejected alternative interrupted the child.)
 - A lead that disappears without a close (a crash or a host restart) is not pruned. Its leftovers appear in the toolbar list with Drop.
 - An agent's close of a lead does not change.
 - This unit lands in its own PR after Units 1 to 3.

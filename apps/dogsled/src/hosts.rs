@@ -197,18 +197,21 @@ fn autonomy_refusal(args: &[String], out: &crate::shell::Output) -> Option<crate
     .then_some(crate::error::Refusal::AutonomyUnsupported)
 }
 
-/// Classify only the old peer's clap rejection of the recorded drop command.
-fn drop_recorded_refusal(
+/// Classify only an old peer's clap rejection of a host command it predates.
+fn unsupported_refusal(
     args: &[String],
     out: &crate::shell::Output,
 ) -> Option<crate::error::Refusal> {
-    (args.first().map(String::as_str) == Some("drop-recorded")
-        && out.status == i32::from(crate::error::EXIT_ERROR)
-        && out
-            .stderr
-            .lines()
-            .any(|line| line == "error: unrecognized subcommand 'drop-recorded'"))
-    .then_some(crate::error::Refusal::DropUnsupported)
+    let command = args.first()?;
+    let refusal = match command.as_str() {
+        "drop-recorded" => crate::error::Refusal::DropUnsupported,
+        "close-lead" => crate::error::Refusal::CloseLeadUnsupported,
+        _ => return None,
+    };
+    let rejection = format!("error: unrecognized subcommand '{command}'");
+    (out.status == i32::from(crate::error::EXIT_ERROR)
+        && out.stderr.lines().any(|line| line == rejection))
+    .then_some(refusal)
 }
 
 fn record_ssh_detail(target: &str, detail: &str) {
@@ -699,7 +702,7 @@ impl<'a> Fleet<'a> {
         if out.status != 0
             && let Some(refusal) = agent_files_refusal(args, out)
                 .or_else(|| autonomy_refusal(args, out))
-                .or_else(|| drop_recorded_refusal(args, out))
+                .or_else(|| unsupported_refusal(args, out))
         {
             return Err(Error::Ssh {
                 target: host.label.clone(),
@@ -1746,20 +1749,24 @@ mod tests {
     }
 
     #[test]
-    fn legacy_drop_recorded_rejection_is_scoped_to_the_command_and_exit_code() {
-        let mut output = crate::shell::Output {
-            status: 2,
-            stdout: String::new(),
-            stderr: "error: unrecognized subcommand 'drop-recorded'\n\nUsage: dogsled host [OPTIONS] <COMMAND>\n".into(),
-        };
-        let args = ["drop-recorded".into()];
-        assert_eq!(
-            drop_recorded_refusal(&args, &output),
-            Some(Refusal::DropUnsupported)
-        );
-        assert_eq!(drop_recorded_refusal(&["snapshot".into()], &output), None);
-        output.status = SSH_FAILED;
-        assert_eq!(drop_recorded_refusal(&args, &output), None);
+    fn legacy_host_command_rejection_is_scoped_to_the_command_and_exit_code() {
+        for (command, refusal) in [
+            ("drop-recorded", Refusal::DropUnsupported),
+            ("close-lead", Refusal::CloseLeadUnsupported),
+        ] {
+            let mut output = crate::shell::Output {
+                status: 2,
+                stdout: String::new(),
+                stderr: format!(
+                    "error: unrecognized subcommand '{command}'\n\nUsage: dogsled host [OPTIONS] <COMMAND>\n"
+                ),
+            };
+            let args = [command.into()];
+            assert_eq!(unsupported_refusal(&args, &output), Some(refusal));
+            assert_eq!(unsupported_refusal(&["snapshot".into()], &output), None);
+            output.status = SSH_FAILED;
+            assert_eq!(unsupported_refusal(&args, &output), None);
+        }
     }
 
     #[test]

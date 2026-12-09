@@ -38,6 +38,7 @@ mod launch;
 mod launch_files;
 mod launch_store;
 mod lead_history;
+mod lead_prune;
 mod lead_receipts;
 mod lead_store;
 #[cfg_attr(not(test), expect(dead_code, reason = "wired by lead lifetime in L2"))]
@@ -1138,6 +1139,7 @@ fn child(cmd: HostCommand, node: &Node<'_>) -> Result<()> {
             watchdog::register_parent(node.ledger, node.shell, &pane)?;
             print(true, &true, String::new)?;
         }
+        HostCommand::CloseLead { pane } => print_host_lead_close(node, &pane)?,
         HostCommand::Drop { item } => print(
             true,
             &drop::local(node.shell, node.ledger, &serde_json::from_str(&item)?)?,
@@ -1413,6 +1415,12 @@ fn print_tail(node: &Node<'_>, kind: &str, id: &str) -> Result<()> {
         watchdog::pane_tail(node.shell, id)?
     };
     print(true, &tail, String::new)
+}
+
+/// The owner's close of a lead on this host, from the portal on another host.
+fn print_host_lead_close(node: &Node<'_>, pane: &str) -> Result<()> {
+    let closing = lead_prune::owner_close_pane(node.shell, node.ledger, pane)?;
+    print(true, &closing, String::new)
 }
 
 fn print_host_repo_open(node: &Node<'_>, repo: &str) -> Result<()> {
@@ -1826,6 +1834,7 @@ fn host(cmd: HostCommand, node: &Node<'_>) -> Result<ExitCode> {
         | HostCommand::ReferenceReleaseStatus { .. }
         | HostCommand::Drop { .. }
         | HostCommand::RefreshBranches { .. }
+        | HostCommand::CloseLead { .. }
         | HostCommand::Parent { .. } => {
             child(cmd, node)?;
         }

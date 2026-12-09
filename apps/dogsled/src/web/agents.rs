@@ -627,7 +627,17 @@ async fn machine_action(state: AppState, host: String, action: MachineAction) ->
                 command.extend(keys);
             }
             MachineAction::Focus { pane } => command.extend(["focus".into(), pane]),
-            MachineAction::Close { pane } => command.extend(["close".into(), pane]),
+            MachineAction::Close { pane } => {
+                // The lead's host proves the lead, closes it, and prunes its work.
+                if published_lead(&state, &target.label, &pane) {
+                    let closed: Option<Value> =
+                        fleet.remote(target, &["close-lead".into(), pane.clone()])?;
+                    if closed.is_some() {
+                        return Ok(StatusCode::ACCEPTED.into_response());
+                    }
+                }
+                command.extend(["close".into(), pane]);
+            }
         }
         launch.shell.run_ok("herdr", &command)?;
         Ok(StatusCode::ACCEPTED.into_response())
@@ -1067,13 +1077,59 @@ async fn focus(
     }
 }
 
-/// Close the selected terminal, not its Dogsled work or sibling panes.
+/// Whether the portal shows this pane as a lead. The lead's host proves it before any close.
+fn published_lead(state: &AppState, host: &str, pane: &str) -> bool {
+    state
+        .portal
+        .borrow()
+        .snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.lead_teams.as_ref())
+        .is_some_and(|teams| {
+            teams.iter().any(|team| {
+                team.address
+                    .as_ref()
+                    .is_some_and(|address| address.host == host && address.pane == pane)
+            })
+        })
+}
+
+/// The owner's close of a local lead: its pane closes, and Dogsled prunes all its work.
+/// `false` when the pane's terminal does not run an open lead.
+fn close_local_lead(state: &AppState, pane: &str) -> crate::error::Result<bool> {
+    let launch = state.leads.as_ref().ok_or_else(|| {
+        crate::error::Error::Invalid("lead close is unavailable on this server".into())
+    })?;
+    Ok(crate::lead_prune::owner_close_pane(launch.shell.as_ref(), &state.web, pane)?.is_some())
+}
+
+/// Close the selected terminal, not its Dogsled work or sibling panes. The owner's close of
+/// a lead is the exception: it also closes and prunes the lead's work.
 async fn close(
     State(state): State<AppState>,
     Path((host, pane)): Path<(String, String)>,
 ) -> Response {
     if host != crate::hosts::LOCAL {
         return machine_action(state, host, MachineAction::Close { pane }).await;
+    }
+    if published_lead(&state, crate::hosts::LOCAL, &pane) {
+        let lead = state.clone();
+        let target = pane.clone();
+        match tokio::task::spawn_blocking(move || close_local_lead(&lead, &target)).await {
+            Ok(Ok(true)) => return StatusCode::ACCEPTED.into_response(),
+            Ok(Ok(false)) => {}
+            Ok(Err(error @ crate::error::Error::Refused { .. })) => {
+                return refuse(&error.to_string());
+            }
+            Ok(Err(error)) => return error_response(&error),
+            Err(error) => {
+                return (
+                    StatusCode::BAD_GATEWAY,
+                    Json(json!({"error": error.to_string()})),
+                )
+                    .into_response();
+            }
+        }
     }
     let Some(socket) = socket(&state) else {
         return no_socket();
@@ -1739,6 +1795,70 @@ mod tests {
             assert_eq!(response.status(), StatusCode::ACCEPTED, "{route}");
         }
         assert_eq!(local.methods(), Vec::<String>::new());
+    }
+
+    /// The owner's portal Close of a lead in a turn closes its pane and records the prune of
+    /// its work, which the children sweep settles.
+    #[tokio::test]
+    async fn the_portal_close_of_a_local_lead_prunes_its_work() {
+        let shell = Arc::new(crate::shell::Fake::new());
+        shell
+            .on(
+                "herdr pane list",
+                &json!({"result":{"panes":[{"pane_id":"w1:p1","workspace_id":"w1",
+                    "agent":"pi","agent_status":"working","terminal_id":"lead-terminal"}]}})
+                .to_string(),
+            )
+            .on("herdr workspace list", r#"{"result":{"workspaces":[]}}"#)
+            .on("herdr pane close w1:p1", r#"{"result":{}}"#);
+        let mut state = state(None).with_leads(crate::web::LeadLaunch {
+            config_path: "/missing/config.toml".into(),
+            home: "/home/test".into(),
+            shell: shell.clone(),
+        });
+        let lead: crate::leads::Record = serde_json::from_value(json!({
+            "id":"lead","name":"tidy-lead",
+            "repository":{"path":"/home/repo","origin":"https://github.com/oisin-ee/dogsled",
+                "relative":"repo","working_root":"/home/repo"},
+            "prompt":"go","validity":{"version":1,"created_ms":100},"created_ms":100,
+            "phase":"ready","pane":"w1:p1","terminal":"lead-terminal","workspace":"w1",
+            "updated_ms":100,"error":null,"close_requested_ms":null,"closed_ms":null
+        }))
+        .unwrap();
+        crate::lead_store::insert(&state.web, &lead).unwrap();
+        let mut portal = crate::web::test_support::empty(&state.web);
+        portal.snapshot.as_mut().unwrap().lead_teams =
+            Some(vec![dogsled_contract::lead_work::LeadTeam {
+                lead_id: "lead".into(),
+                host: crate::hosts::LOCAL.into(),
+                pane: Some("w1:p1".into()),
+                address: Some(AgentAddress::local("w1:p1")),
+                members: vec![],
+                receipts: vec![],
+            }]);
+        state.portal = watch::channel(portal).1;
+
+        let response = call(
+            state.clone(),
+            request(Method::POST, "/api/agents/local/w1:p1/close", None),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        assert!(
+            shell
+                .calls
+                .lock()
+                .unwrap()
+                .contains(&"herdr pane close w1:p1".to_owned())
+        );
+        let record = crate::lead_store::get(&state.web, "lead").unwrap().unwrap();
+        assert!(record.closed_ms.is_some());
+        assert_eq!(
+            crate::lead_prune::state(&state.web, "lead").unwrap(),
+            Some((false, None))
+        );
+        std::fs::remove_dir_all(&state.web.dir).unwrap();
     }
 
     #[tokio::test]

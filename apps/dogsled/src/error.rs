@@ -143,6 +143,8 @@ pub enum Refusal {
     DropRefused,
     /// The recording host runs a version without recorded branch drop.
     DropUnsupported,
+    /// The lead's host runs a version without the owner's close of a lead.
+    CloseLeadUnsupported,
 }
 
 impl Refusal {
@@ -172,6 +174,7 @@ impl Refusal {
             Self::DropHeld => "DROP_HELD",
             Self::DropRefused => "DROP_REFUSED",
             Self::DropUnsupported => "DROP_UNSUPPORTED",
+            Self::CloseLeadUnsupported => "CLOSE_LEAD_UNSUPPORTED",
         }
     }
 
@@ -201,6 +204,7 @@ impl Refusal {
             Self::DropHeld,
             Self::DropRefused,
             Self::DropUnsupported,
+            Self::CloseLeadUnsupported,
         ]
         .into_iter()
         .find(|r| r.code() == code)
@@ -251,6 +255,9 @@ impl Refusal {
             Self::DropHeld => "a live custodian still holds the child",
             Self::DropRefused => "the recording host refused the branch drop",
             Self::DropUnsupported => "upgrade Dogsled on the recording host to drop branches there",
+            Self::CloseLeadUnsupported => {
+                "upgrade Dogsled on the lead's host to close a lead and its work there; nothing was closed"
+            }
         }
     }
 }

@@ -712,8 +712,10 @@ impl Server {
         self.call_bounded(crate::budget::SETUP_LIMIT, move |fleet| {
             let caller = crate::close::Caller::from_env();
             let started = std::time::Instant::now();
+            // The close tool is always an agent's close: it never prunes a lead's work.
             let target =
-                crate::runtime::close_target(fleet, &args.pane, args.host.as_deref(), &caller)?;
+                crate::runtime::close_target(fleet, &args.pane, args.host.as_deref(), &caller)?
+                    .for_agent();
             let crate::runtime::CloseTarget::Pane {
                 pane,
                 host,
@@ -721,8 +723,8 @@ impl Server {
                 owned_child: true,
             } = target
             else {
-                let (closed, _) = target.run(fleet, &caller, false)?;
-                return Ok(serde_json::to_value(closed)?);
+                let closing = target.run(fleet, &caller, false)?;
+                return Ok(serde_json::to_value(closing)?);
             };
             let mut ledger = fleet.ledger.clone();
             let deadline = started + crate::budget::CALL_LIMIT;

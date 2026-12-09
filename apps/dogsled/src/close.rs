@@ -55,6 +55,17 @@ impl Caller {
                 .map(|d| d.display().to_string()),
         }
     }
+
+    /// The owner closes from outside every agent: with no pane, as the portal and SSH do,
+    /// or from a pane that runs no agent, such as a plain terminal or the sidebar. A pane
+    /// that this host does not list proves nothing, so it is never the owner.
+    pub(crate) fn is_owner(&self, panes: &[crate::probe::Pane]) -> bool {
+        self.pane.as_deref().is_none_or(|own| {
+            panes
+                .iter()
+                .any(|pane| pane.pane_id == own && pane.agent.is_none())
+        })
+    }
 }
 
 /// Close context carried over host transport. Every variant uses the same loss rule.
@@ -1016,6 +1027,16 @@ fn validate_target<'a>(
             )],
         )));
     }
+    refuse_group_hold(shell, panes, pane)?;
+    Ok(target)
+}
+
+/// Closing this pane would close a checkout group that Herdr asks to confirm.
+fn refuse_group_hold(
+    shell: &dyn crate::shell::Shell,
+    panes: &[crate::probe::Pane],
+    pane: &str,
+) -> Result<()> {
     if let Some(reason) = crate::cleanup::close_group_hold(shell, panes, pane)? {
         return Err(
             worktree::refuse_as(Refusal::CloseHeld, &reason).with_diagnostic(
@@ -1028,12 +1049,12 @@ fn validate_target<'a>(
             ),
         );
     }
-    Ok(target)
+    Ok(())
 }
 
 /// The open lead on `pane`. Only an observed terminal that positively differs from the
 /// stored one proves the pane now runs something else.
-fn lead_on(
+pub(crate) fn lead_on(
     shell: &dyn crate::shell::Shell,
     ledger: &Ledger,
     pane: &str,
@@ -1045,6 +1066,16 @@ fn lead_on(
     crate::leads::on_pane(ledger, pane, terminals.get(pane).map(String::as_str))
 }
 
+/// Who closes a lead pane.
+#[derive(Clone, Copy)]
+enum LeadCloser<'a> {
+    /// An agent closes only an idle lead.
+    Agent(&'a Caller),
+    /// The owner closes a busy lead too. The prune is recorded once every check passes and
+    /// before the pane closes, so a refused close records nothing.
+    Owner(&'a dyn Fn() -> Result<()>),
+}
+
 /// Close only the lead's pane: never its repository, teardown, branch, or child work.
 /// The stored terminal identity authorizes it; a name or pane ID alone does not.
 pub(crate) fn lead(
@@ -1053,12 +1084,35 @@ pub(crate) fn lead(
     lead: &crate::leads::Record,
     caller: &Caller,
 ) -> Result<Closed> {
+    close_lead(shell, ledger, lead, LeadCloser::Agent(caller))
+}
+
+/// The owner's close of the lead's pane, which [`crate::lead_prune`] follows with the
+/// prune of its work. `prune` records that prune.
+pub(crate) fn owner_lead(
+    shell: &dyn crate::shell::Shell,
+    ledger: &Ledger,
+    lead: &crate::leads::Record,
+    prune: impl Fn() -> Result<()>,
+) -> Result<Closed> {
+    close_lead(shell, ledger, lead, LeadCloser::Owner(&prune))
+}
+
+fn close_lead(
+    shell: &dyn crate::shell::Shell,
+    ledger: &Ledger,
+    lead: &crate::leads::Record,
+    by: LeadCloser<'_>,
+) -> Result<Closed> {
     let pane = lead
         .pane
         .as_deref()
         .ok_or_else(|| refuse(&format!("lead {} has no pane yet", lead.name)))?;
     let (panes, terminals) = crate::cleanup::pane_snapshot(shell)?;
     if panes.iter().all(|p| p.pane_id != pane) {
+        if let LeadCloser::Owner(prune) = by {
+            prune()?;
+        }
         crate::lead_store::update(ledger, &lead.id, |record| {
             let now = crate::ledger::now_ms();
             record.close_requested_ms.get_or_insert(now);
@@ -1084,7 +1138,15 @@ pub(crate) fn lead(
             )));
         }
     }
-    validate_target(shell, &panes, pane, caller)?;
+    match by {
+        LeadCloser::Agent(caller) => {
+            validate_target(shell, &panes, pane, caller)?;
+        }
+        LeadCloser::Owner(prune) => {
+            refuse_group_hold(shell, &panes, pane)?;
+            prune()?;
+        }
+    }
     crate::lead_store::update(ledger, &lead.id, |record| {
         let now = crate::ledger::now_ms();
         record.close_requested_ms = Some(now);

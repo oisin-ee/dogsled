@@ -118,9 +118,17 @@ fn drop_orphan(fleet: &Fleet<'_>, item: &Item, target: Host) -> Result<Dropped> 
     drop_item(fleet, item, Caller::Portal(target))
 }
 
+/// The owner closed this item's lead, which authorizes dropping the lead's retained branches
+/// as its own owner would. See [`crate::lead_prune`].
+pub(crate) fn pruned(fleet: &Fleet<'_>, item: &Item) -> Result<Dropped> {
+    let target = crate::hosts::command_host(fleet, &item.host)?;
+    drop_item(fleet, item, Caller::Pruned(target))
+}
+
 enum Caller<'a> {
     Pane(Option<&'a str>),
     Portal(Host),
+    Pruned(Host),
 }
 
 fn drop_item(fleet: &Fleet<'_>, item: &Item, caller: Caller<'_>) -> Result<Dropped> {
@@ -128,6 +136,7 @@ fn drop_item(fleet: &Fleet<'_>, item: &Item, caller: Caller<'_>) -> Result<Dropp
     let owner = match caller {
         Caller::Pane(_) => crate::inbox::own_pane(None)? == item.owner_pane,
         Caller::Portal(_) => false,
+        Caller::Pruned(_) => true,
     };
     let id = &item.id;
     if !owner && !orphaned(fleet, item)? {
@@ -141,7 +150,7 @@ fn drop_item(fleet: &Fleet<'_>, item: &Item, caller: Caller<'_>) -> Result<Dropp
     }
     let target = match caller {
         Caller::Pane(host) => crate::hosts::command_host(fleet, host.unwrap_or(&item.host))?,
-        Caller::Portal(target) => target,
+        Caller::Portal(target) | Caller::Pruned(target) => target,
     };
     if target.id != item.host {
         return Err(Error::Invalid(format!(

@@ -307,8 +307,9 @@ pub enum Command {
         owner: Option<String>,
     },
     /// Close a finished child: run its worktree's `teardown`, close the panes and Herdr workspace
-    /// that use it, remove the worktree, and end its item. Refuses busy or dirty work. A lead,
-    /// by name or pane, loses only its idle pane; its repository and children stay.
+    /// that use it, remove the worktree, and end its item. Refuses busy or dirty work. An agent's
+    /// close of a lead, by name or pane, takes only its idle pane. From a terminal that runs no
+    /// agent, closing a lead also closes all its children and drops their branches.
     Close {
         /// The child's Herdr pane (the spawn result's `target`), its name or ID, or a lead's name.
         pane: String,
@@ -950,6 +951,11 @@ pub enum HostCommand {
     Drop {
         #[arg(long)]
         item: String,
+    },
+    /// The owner's close of the lead on this pane: close its pane and prune its work.
+    #[command(hide = true)]
+    CloseLead {
+        pane: String,
     },
     /// Drop a branch using this host's recorded item and orphan rule.
     #[command(hide = true)]

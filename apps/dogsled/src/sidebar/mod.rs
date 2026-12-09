@@ -291,10 +291,8 @@ fn perform(
                 home.to_owned(),
                 published.ok_or_else(|| Error::Invalid("observation unavailable".into()))?,
             )?;
-            let (closed, label) = crate::runtime::close(&fleet, &pane, Some(&card.host), false)?;
-            Ok(crate::runtime::closed_line(&closed, &label)
-                .trim_end()
-                .to_owned())
+            let closing = crate::runtime::close(&fleet, &pane, Some(&card.host), false)?;
+            Ok(closing.line().trim_end().to_owned())
         }
         Effect::CloseDock => {
             let socket = crate::herdr_socket::Client::from_env()?;
