@@ -312,7 +312,7 @@ fn parse_machine_list(text: &str) -> Result<Vec<Host>> {
         .collect())
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Cached {
     #[serde(default)]
     pub(crate) service_lanes: Vec<crate::tables::ServiceLane>,
@@ -1072,10 +1072,11 @@ impl Fleet<'_> {
         }
         self.ledger.with_lock(&Self::peer_lock(host), || {
             crate::store::write(self.ledger, |tx| {
-                if let Some(mut cached) = crate::host_store::peer_row(tx, &host.id)? {
+                if let Some(stored) = crate::host_store::peer_row(tx, &host.id)? {
+                    let mut cached = stored.clone();
                     cached.retry.reset();
                     cached.fetched_ms = 0;
-                    crate::host_store::put_peer_row(tx, &host.id, &cached)?;
+                    crate::host_store::put_peer_row(tx, &host.id, Some(&stored), &cached)?;
                 }
                 Ok(())
             })

@@ -1636,11 +1636,69 @@ pub(crate) fn peer_row(tx: &Transaction<'_>, id: &str) -> Result<Option<crate::h
         job_validity: optional_number::<u32>(row, "job_validity")?,
     }))
 }
+/// Store `value` over `stored`, the cache as the caller last read or wrote it. A part that
+/// equals `stored` is not written, and a changed list writes only its changed rows. A peer
+/// cache changes on almost every push, but its retained handoffs and holds seldom do.
 pub(crate) fn put_peer_row(
     tx: &Transaction<'_>,
     id: &str,
+    stored: Option<&crate::hosts::Cached>,
     value: &crate::hosts::Cached,
 ) -> Result<()> {
+    let present = tx
+        .prepare_cached("SELECT 1 FROM host_peer WHERE row_key=?1")?
+        .exists([id])?;
+    let stored = stored.filter(|_| present);
+    if stored.is_none_or(|stored| peer_columns_differ(stored, value)) {
+        put_peer_columns(tx, id, value)?;
+    }
+    if stored.is_none_or(|stored| stored.source != value.source) {
+        tx.execute("DELETE FROM host_peer_source WHERE owner = ?1", [id])?;
+        for (position, child) in (0_i64..).zip(value.source.iter()) {
+            put_peer_source(tx, id, position, "", child)?;
+        }
+    }
+    if stored.is_none_or(|stored| stored.handoffs != value.handoffs) {
+        peer_rows::sync_handoffs(tx, id, &value.handoffs)?;
+    }
+    if stored.is_none_or(|stored| stored.holds != value.holds) {
+        peer_rows::sync_holds(tx, id, &value.holds)?;
+    }
+    if stored.is_none_or(|stored| stored.service_lanes != value.service_lanes) {
+        peer_rows::put_service_lanes(tx, id, &value.service_lanes)?;
+    }
+    Ok(())
+}
+
+/// The `host_peer` columns differ. Child rows are compared on their own.
+fn peer_columns_differ(stored: &crate::hosts::Cached, value: &crate::hosts::Cached) -> bool {
+    let crate::hosts::Cached {
+        service_lanes: _,
+        fetched_ms,
+        source: _,
+        snapshot,
+        reachable,
+        available,
+        running,
+        handoffs: _,
+        holds: _,
+        error,
+        failure,
+        retry,
+        job_validity,
+    } = value;
+    stored.fetched_ms != *fetched_ms
+        || stored.reachable != *reachable
+        || stored.available != *available
+        || stored.running != *running
+        || stored.error != *error
+        || stored.failure != *failure
+        || stored.retry != *retry
+        || stored.job_validity != *job_validity
+        || stored.snapshot != *snapshot
+}
+
+fn put_peer_columns(tx: &Transaction<'_>, id: &str, value: &crate::hosts::Cached) -> Result<()> {
     let mut columns = Columns::default();
     columns.text("row_key", Some(id));
     columns.number("fetched_ms", Some(value.fetched_ms))?;
@@ -1661,21 +1719,7 @@ pub(crate) fn put_peer_row(
     if let Some(value) = &value.job_validity {
         columns.number("job_validity", Some(u64::from(*value)))?;
     }
-    columns.upsert(tx, "host_peer", "row_key")?;
-    tx.execute("DELETE FROM host_peer_source WHERE owner = ?1", [id])?;
-    for (position, child) in (0_i64..).zip(value.source.iter()) {
-        put_peer_source(tx, id, position, "", child)?;
-    }
-    tx.execute("DELETE FROM host_peer_handoffs WHERE owner = ?1", [id])?;
-    tx.execute("DELETE FROM host_peer_holds WHERE owner = ?1", [id])?;
-    for (position, mark) in (0_i64..).zip(&value.handoffs) {
-        peer_rows::put_handoff(tx, id, position, "", mark)?;
-    }
-    for (position, hold) in (0_i64..).zip(&value.holds) {
-        peer_rows::put_hold(tx, id, position, hold)?;
-    }
-    peer_rows::put_service_lanes(tx, id, &value.service_lanes)?;
-    Ok(())
+    columns.upsert(tx, "host_peer", "row_key")
 }
 
 fn put_quota_pools(
@@ -3779,8 +3823,17 @@ pub(crate) fn peer(ledger: &Ledger, id: &str) -> Result<Option<crate::hosts::Cac
 pub(crate) fn put_peer(ledger: &Ledger, id: &str, value: &crate::hosts::Cached) -> Result<()> {
     crate::store::write(ledger, |tx| {
         tx.execute("DELETE FROM host_peer WHERE row_key=?1", [id])?;
-        put_peer_row(tx, id, value)
+        put_peer_row(tx, id, None, value)
     })
+}
+/// [`put_peer_row`] in its own transaction.
+pub(crate) fn update_peer(
+    ledger: &Ledger,
+    id: &str,
+    stored: Option<&crate::hosts::Cached>,
+    value: &crate::hosts::Cached,
+) -> Result<()> {
+    crate::store::write(ledger, |tx| put_peer_row(tx, id, stored, value))
 }
 pub(crate) fn quota(ledger: &Ledger) -> Result<Option<crate::quota::Snapshot>> {
     crate::store::read(ledger, quota_rows)

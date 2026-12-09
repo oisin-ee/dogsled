@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 
 pub(crate) mod accept;
 mod scheduler;
+#[cfg(test)]
+mod tests;
 
 #[path = "observation/wake.rs"]
 pub(crate) mod wake;
@@ -66,10 +68,17 @@ struct LaneDiagnostics {
 
 impl LaneDiagnostics {
     fn record(&mut self, ledger: &Ledger, name: &'static str, error: Option<&str>) -> bool {
-        match crate::store::write(ledger, |tx| {
-            crate::tables::record_lane(tx, name, error, now_ms())
+        // Every pass is recorded, but observation publishes only failing lanes. The pass of
+        // a lane that was and stays healthy changes nothing that observation reads.
+        match crate::store::observing(|| {
+            crate::store::write(ledger, |tx| {
+                crate::tables::record_lane(tx, name, error, now_ms())
+            })
         }) {
             Ok(changed) => {
+                if changed || error.is_some() {
+                    wake::notify(ledger);
+                }
                 self.unrecorded.remove(name);
                 if changed {
                     if let Some(error) = error {
@@ -790,7 +799,6 @@ fn run(
             policy,
             interval,
             observation.publisher.subscribe(),
-            dirty.clone(),
             Arc::clone(&diagnostics),
             send.clone(),
         )

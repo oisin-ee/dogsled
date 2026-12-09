@@ -565,6 +565,92 @@ fn explicit_retry_forces_a_peer_request_even_after_an_inflight_cache_write() {
 }
 
 #[test]
+fn peer_pushes_rewrite_only_the_handoffs_and_holds_that_changed() {
+    let fixture = Fixture::new();
+    let fleet = fixture.fleet();
+    let mark = |pane: &str| -> crate::done::Mark {
+        serde_json::from_value(json!({"pane":pane,"item":pane,"marked_ms":1})).unwrap()
+    };
+    let hold = |resource: &str| -> crate::holds::Hold {
+        serde_json::from_value(json!({
+            "host":"peer-id", "resource":resource, "owner":"owner", "code":"code",
+            "reason":"reason", "next_command":"next", "command_host":"peer-id",
+            "command_argv":["dogsled", resource],
+        }))
+        .unwrap()
+    };
+    let mut publisher = Publisher::new().unwrap();
+    let mut ingestion = peers::Ingestion::default();
+    let mut push = |now: u64, marks: &[crate::done::Mark], holds: &[crate::holds::Hold]| {
+        let mut input = input(now);
+        let host = input.local.get_mut("host").unwrap();
+        host["handoffs"] = json!(marks);
+        host["holds"] = json!(holds);
+        let export = peers::Export::of(&publisher.replace(input).unwrap());
+        assert!(
+            ingestion
+                .pushed(&fleet, &fixture.host, now, export)
+                .unwrap()
+        );
+    };
+    push(100, &[mark("a"), mark("b")], &[hold("x"), hold("y")]);
+    let tables = [
+        ("host_peer_handoffs", "pane"),
+        ("host_peer_holds", "resource"),
+    ];
+    let events = [
+        ("INSERT", "+", "new"),
+        ("UPDATE", "~", "new"),
+        ("DELETE", "-", "old"),
+    ];
+    let triggers = tables
+        .iter()
+        .flat_map(|table| events.iter().map(move |event| (table, event)))
+        .map(|((table, key), (event, sign, row))| {
+            format!(
+                "CREATE TRIGGER {table}_{event} AFTER {event} ON {table} \
+                 BEGIN INSERT INTO writes VALUES ('{sign}' || {row}.{key}); END;"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    crate::store::write(&fixture.ledger, |tx| {
+        Ok(tx.execute_batch(&format!("CREATE TABLE writes (row TEXT);\n{triggers}"))?)
+    })
+    .unwrap();
+    let writes = || -> Vec<String> {
+        crate::store::write(&fixture.ledger, |tx| {
+            let rows = tx
+                .prepare("SELECT row FROM writes ORDER BY row")?
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            tx.execute("DELETE FROM writes", [])?;
+            Ok(rows)
+        })
+        .unwrap()
+    };
+
+    // Each push carries a new sample, so the peer row changes, but its lists do not.
+    push(101, &[mark("a"), mark("b")], &[hold("x"), hold("y")]);
+    assert_eq!(writes(), [] as [String; 0]);
+
+    // An added, changed, or removed value writes its own row only.
+    let mut closed = mark("b");
+    closed.closed_ms = Some(2);
+    let marks = [mark("0"), mark("a"), closed];
+    push(102, &marks, &[hold("y"), hold("z")]);
+    assert_eq!(writes(), ["+0", "+z", "-x", "~b"]);
+    let stored = crate::host_store::peer(&fixture.ledger, &fixture.host.id)
+        .unwrap()
+        .unwrap();
+    let mut handoffs = stored.handoffs;
+    handoffs.sort_by(|a, b| a.pane.cmp(&b.pane));
+    assert_eq!(handoffs, marks);
+    assert_eq!(stored.holds, [hold("y"), hold("z")]);
+    assert_eq!(stored.snapshot.unwrap().sampled_ms, 102);
+}
+
+#[test]
 fn retry_receipt_window_keeps_the_latest_64_attempts() {
     let mut previous = None;
     for token in 0..65 {
@@ -1116,7 +1202,8 @@ fn missing_mark_interests_and_imports_require_fresh_peer_facts_and_resume() {
     ingestion
         .refresh(&fleet, &fixture.host, 100, Vec::new(), false)
         .unwrap();
-    let checks = peers::interests(&fixture.ledger, &fixture.host.id, 101).unwrap();
+    let host = &fixture.host.id;
+    let checks = ingestion.interests(&fixture.ledger, host, 101).unwrap();
     assert_eq!(checks, vec![checked.clone()]);
     let request = peers::Request {
         epoch: Some(initial.epoch.clone()),
@@ -1148,10 +1235,8 @@ fn missing_mark_interests_and_imports_require_fresh_peer_facts_and_resume() {
     );
 
     let stale_now = 3_600_102;
-    assert_eq!(
-        peers::interests(&fixture.ledger, &fixture.host.id, stale_now).unwrap(),
-        []
-    );
+    let expired = ingestion.interests(&fixture.ledger, host, stale_now);
+    assert_eq!(expired.unwrap(), []);
     let stale_request = peers::Request {
         epoch: Some(fresh.epoch.clone()),
         local_revision: Some(fresh.local_revision),
@@ -1238,7 +1323,9 @@ fn resume_peer_checks(
             true,
         )
         .unwrap();
-    let checks = peers::interests(&fixture.ledger, &fixture.host.id, resumed_now).unwrap();
+    let checks = ingestion
+        .interests(&fixture.ledger, &fixture.host.id, resumed_now)
+        .unwrap();
     assert_eq!(checks.len(), 1);
     let request = peers::Request {
         epoch: Some(recovered.epoch),
@@ -1352,7 +1439,7 @@ fn marked_items_are_not_missing_mark_interests_or_check_timestamp_updates() {
     )
     .unwrap();
     fixture.sample(100);
-    assert_eq!(peers::interests(&fixture.ledger, "local", 100).unwrap(), []);
+    assert_eq!(peers::local_interests(&fixture.ledger, 100).unwrap(), []);
     let node = Node::new(&git, &fixture.ledger, &fixture.policy, "/home");
     let mut branches = peers::Branches::default();
     assert_eq!(branches.observe(&node, &[], 100).unwrap(), []);
@@ -1381,7 +1468,7 @@ fn an_open_mark_leaves_its_closed_item_to_its_own_check() {
     )
     .unwrap();
     fixture.sample(100);
-    let interests = peers::interests(&fixture.ledger, "local", 100).unwrap();
+    let interests = peers::local_interests(&fixture.ledger, 100).unwrap();
     assert_eq!(interests.len(), 1);
     let mut checked = interests.into_iter().next().unwrap();
     checked.branch.gone = Some(100);
@@ -1406,7 +1493,7 @@ fn local_mark_arriving_between_interest_and_import_is_guarded_atomically() {
     let fixture = Fixture::new();
     let mark = marked_item(&fixture, "local");
     fixture.sample(100);
-    let interests = peers::interests(&fixture.ledger, "local", 100).unwrap();
+    let interests = peers::local_interests(&fixture.ledger, 100).unwrap();
     assert_eq!(interests.len(), 1);
     crate::host_store::put_marks(
         &fixture.ledger,
@@ -1453,7 +1540,9 @@ fn peer_marks_correlate_with_results_from_the_same_export() {
         .refresh(&fixture.fleet(), &fixture.host, 100, Vec::new(), false)
         .unwrap();
     assert_eq!(
-        peers::interests(&fixture.ledger, &fixture.host.id, 100).unwrap(),
+        ingestion
+            .interests(&fixture.ledger, &fixture.host.id, 100)
+            .unwrap(),
         []
     );
     assert_eq!(

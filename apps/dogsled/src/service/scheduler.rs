@@ -1,6 +1,6 @@
 //! The continuous service's action clock and worker lifetimes.
 
-use super::{Event, LANES, Lane, LaneDiagnostics, Workers, wake};
+use super::{Event, LANES, Lane, LaneDiagnostics, Workers};
 use crate::config::Policy;
 use crate::error::{Error, Result};
 use crate::node::Node;
@@ -22,7 +22,6 @@ impl Scheduler {
         policy: &Policy,
         interval: Duration,
         frames: watch::Receiver<Option<Arc<Frame>>>,
-        dirty: wake::Dirty,
         diagnostics: Arc<Mutex<LaneDiagnostics>>,
         main: mpsc::Sender<Event>,
     ) -> Self {
@@ -37,7 +36,6 @@ impl Scheduler {
             let node = Node::new(&shell, &ledger, &policy, &home);
             let mut schedule = Schedule {
                 frames,
-                dirty,
                 diagnostics,
                 workers: Workers::new(Arc::default()),
                 interval,
@@ -82,7 +80,6 @@ impl Drop for Scheduler {
 
 struct Schedule {
     frames: watch::Receiver<Option<Arc<Frame>>>,
-    dirty: wake::Dirty,
     diagnostics: Arc<Mutex<LaneDiagnostics>>,
     workers: Workers,
     interval: Duration,
@@ -187,7 +184,6 @@ impl Schedule {
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .action(node.ledger, LANES[lane], result);
-                    self.dirty.mark(wake::LEDGER);
                     if LANES[lane] == Lane::Quota && quota_wake && !draining {
                         quota_wake = self.quota(node, policy, send)?;
                     }
