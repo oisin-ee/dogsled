@@ -113,7 +113,15 @@ jobs:
             *) fail ;;
           esac
           unset GITHUB_ENV GITHUB_OUTPUT GITHUB_STEP_SUMMARY
-          moon run "$task" >/dev/null 2>&1 || fail
+          # On failure, print the tail only after replacing the host and port.
+          # The origin is http://<host>:<port>, so no origin text remains.
+          if ! out=$(moon run "$task" 2>&1); then
+            out=$(tail -n 200 <<<"$out")
+            out=${out//"$host"/<host>}
+            out=${out//"$port"/<port>}
+            printf '%s\n' "$out" >&2
+            fail
+          fi
       - name: Delete native products, DerivedData, reports, and moon state
         if: always()
         run: |
