@@ -30,8 +30,8 @@ pub enum Block {
         end_line: usize,
         text: String,
     },
-    /// One open question.
-    Question { question: Question },
+    /// One open question. It is boxed, as a question is much larger than prose.
+    Question { question: Box<Question> },
 }
 
 /// Why a document or a form does not make an ask. Nothing is saved.
@@ -104,7 +104,9 @@ pub fn document_blocks(content: &str) -> Result<Vec<Block>, AskError> {
                 error: error.to_string(),
             })?;
         check(&question, fence.first, &mut ids)?;
-        blocks.push(Block::Question { question });
+        blocks.push(Block::Question {
+            question: Box::new(question),
+        });
         next = fence.last + 1;
     }
     push_prose(&mut blocks, &lines, next, lines.len());
@@ -127,7 +129,7 @@ pub fn form_blocks(form: &QuestionSet) -> Result<Vec<Block>, AskError> {
         .map(|question| {
             check(question, 0, &mut ids)?;
             Ok(Block::Question {
-                question: question.clone(),
+                question: Box::new(question.clone()),
             })
         })
         .collect()
@@ -278,6 +280,10 @@ pub struct Ask {
     /// closed. The next revision of the same path takes its drafts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub withdrawn_ms: Option<u64>,
+    /// When the owner closed the ask without an outcome. A dismissed ask is closed, and the
+    /// agent gets nothing. The next ask of the same path starts a new ask.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dismissed_ms: Option<u64>,
 }
 
 /// One asked version of the document.
@@ -295,7 +301,7 @@ impl AskRevision {
     /// The questions of the revision, in order.
     pub fn questions(&self) -> impl Iterator<Item = &Question> {
         self.blocks.iter().filter_map(|block| match block {
-            Block::Question { question } => Some(question),
+            Block::Question { question } => Some(question.as_ref()),
             Block::Prose { .. } => None,
         })
     }
@@ -315,10 +321,10 @@ impl Ask {
         self.path.is_some()
     }
 
-    /// Whether the ask has an outcome or was withdrawn.
+    /// Whether the ask has an outcome, was withdrawn or was dismissed.
     #[must_use]
     pub const fn is_closed(&self) -> bool {
-        self.outcome.is_some() || self.withdrawn_ms.is_some()
+        self.outcome.is_some() || self.withdrawn_ms.is_some() || self.dismissed_ms.is_some()
     }
 
     /// The questions of the latest revision that take an answer, in order.
@@ -450,6 +456,7 @@ impl Ask {
             notes: self.notes.len(),
             outcome: self.outcome.as_ref().map(|outcome| outcome.kind),
             withdrawn_ms: self.withdrawn_ms,
+            dismissed_ms: self.dismissed_ms,
             updated_ms: self.latest().map_or(0, |latest| latest.submitted_ms),
         }
     }
@@ -584,6 +591,8 @@ pub struct AskSummary {
     pub outcome: Option<OutcomeKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub withdrawn_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dismissed_ms: Option<u64>,
     /// When the latest revision was asked.
     pub updated_ms: u64,
 }
@@ -666,6 +675,7 @@ Last line.
             general: String::new(),
             outcome: None,
             withdrawn_ms: None,
+            dismissed_ms: None,
         }
     }
 
@@ -770,6 +780,13 @@ Last line.
         assert_eq!(
             ask.check_outcome(OutcomeKind::Reject),
             Err(OutcomeRefusal::Closed)
+        );
+        ask.withdrawn_ms = None;
+        ask.dismissed_ms = Some(10);
+        assert_eq!(
+            ask.check_outcome(OutcomeKind::Reject),
+            Err(OutcomeRefusal::Closed),
+            "a dismissed ask takes no outcome"
         );
     }
 
