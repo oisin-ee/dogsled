@@ -46,6 +46,7 @@ internal fun HostLoadScreen(
     home: HomeView,
     live: LiveView,
     dispatch: (Event) -> Unit,
+    forget: () -> Unit,
 ) {
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     val host = home.hosts.find { it.id == openId }
@@ -56,6 +57,7 @@ internal fun HostLoadScreen(
     ) {
         val errors = live.failures(live.portal, live.board)
         items(errors) { LiveFailure(it, home.hosts.isNotEmpty(), dispatch) }
+        item { SectionHeading(stringResource(R.string.host_load)) }
         if (home.hosts.isEmpty() && errors.isEmpty()) {
             item {
                 if (live.board == Freshness.Current) {
@@ -82,6 +84,10 @@ internal fun HostLoadScreen(
                     }
                 },
             )
+        }
+        item {
+            SectionHeading(stringResource(R.string.this_device))
+            TextButton(onClick = forget) { Text(stringResource(R.string.forget_device)) }
         }
     }
     if (host != null) {

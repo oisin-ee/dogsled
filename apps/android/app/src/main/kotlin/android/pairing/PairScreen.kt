@@ -5,10 +5,12 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -22,7 +24,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.ViewError
 import ee.dogsled.android.R
@@ -67,6 +71,11 @@ internal fun PairScreen(
             modifier.verticalScroll(rememberScrollState()).padding(BrandTheme.screenGutter),
             verticalArrangement = Arrangement.spacedBy(BrandTheme.sectionGap),
         ) {
+            Image(
+                painter = painterResource(R.drawable.brand_duo_rounded_square),
+                contentDescription = stringResource(R.string.app_name),
+                modifier = Modifier.size(64.dp),
+            )
             SectionHeading(refusal?.title ?: stringResource(R.string.pair_device))
             Text(refusal?.description ?: stringResource(R.string.pair_instruction))
             if (message != 0) Text(stringResource(message))

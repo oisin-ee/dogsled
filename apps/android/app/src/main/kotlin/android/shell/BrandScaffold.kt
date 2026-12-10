@@ -10,9 +10,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScope
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
@@ -27,8 +30,8 @@ import ee.dogsled.android.R
 /**
  * The screen frame: a top bar with Back and the caller's actions, and the
  * navigation destinations as a bar on compact widths and a rail from the
- * expanded width. The caller emits the destinations from the core's view, and
- * the core owns which one is selected. Without destinations there is no bar or
+ * expanded width. The caller supplies the displayed destinations and their
+ * actions. Without destinations there is no bar or
  * rail. The top bar and the navigation own the system insets, and the content
  * consumes the padding it receives exactly once.
  */
@@ -38,6 +41,7 @@ fun BrandScaffold(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    largeTitle: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
     destinations: (NavigationSuiteScope.() -> Unit)? = null,
     content: @Composable (Modifier) -> Unit,
@@ -55,18 +59,25 @@ fun BrandScaffold(
             layoutType = layout,
         ) {
             Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
                 topBar = {
-                    TopAppBar(
-                        title = { Text(title) },
-                        navigationIcon = {
-                            if (onBack != null) {
-                                IconButton(onClick = onBack) {
-                                    Icon(painterResource(R.drawable.symbol_back), stringResource(R.string.back))
+                    val colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                    if (largeTitle) {
+                        LargeTopAppBar(title = { Text(title) }, actions = actions, colors = colors)
+                    } else {
+                        TopAppBar(
+                            title = { Text(title) },
+                            navigationIcon = {
+                                if (onBack != null) {
+                                    IconButton(onClick = onBack) {
+                                        Icon(painterResource(R.drawable.symbol_back), stringResource(R.string.back))
+                                    }
                                 }
-                            }
-                        },
-                        actions = actions,
-                    )
+                            },
+                            actions = actions,
+                            colors = colors,
+                        )
+                    }
                 },
             ) { padding ->
                 content(
