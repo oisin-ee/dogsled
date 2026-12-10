@@ -496,6 +496,51 @@ fn close_runs_teardown_removes_the_worktree_and_deletes_an_integrated_branch() {
 }
 
 #[test]
+fn close_deletes_the_checkout_files_after_it_releases_the_repository_lock() {
+    let (rig, tree) = close_rig("close-parked");
+    advance_main(&rig);
+    panes(&rig, "done", &tree);
+    item(&rig, "local");
+    let repo = rig.dir.join("home/repo");
+    fs::create_dir_all(tree.join("node_modules/pkg")).unwrap();
+    fs::write(repo.join(".git/info/exclude"), "node_modules/\n").unwrap();
+    let ready = Fifo::new(&rig.dir, "parked.ready");
+    let go = Fifo::new(&rig.dir, "parked.go");
+    let _ready = ready.hold();
+    let _go = go.hold();
+    let mut command = rig.cmd(&["close", "worker", "--json"]);
+    command.env("DOGSLED_TEST_LAUNCH_REMOVAL_PARKED", rig.dir.join("parked"));
+    command.stdout(fs::File::create(rig.dir.join("close-output")).unwrap());
+    let mut closing = Owned::spawn(&mut command);
+    read_fifo(ready.path(), "removal with parked files");
+    // Git has forgotten the checkout, its files wait for deletion, and the lock is free.
+    assert!(!tree.exists());
+    let listed = git(&repo, &["worktree", "list", "--porcelain"]);
+    assert!(!listed.contains("worktrees/x"), "{listed}");
+    let removing = repo.join(".git/dogsled-removing");
+    let parked = |removing: &Path| {
+        fs::read_dir(removing)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.is_dir())
+            .collect::<Vec<_>>()
+    };
+    let [dir] = parked(&removing).try_into().unwrap();
+    assert!(dir.join("files/node_modules/pkg").is_dir());
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(repo.join(".git/dogsled-lifecycle.lock"))
+        .unwrap();
+    lock.try_lock().unwrap();
+    drop(lock);
+    std::io::Write::write_all(&mut go.hold(), b"go\n").unwrap();
+    assert!(closing.wait().success(), "{}", rig.log("close-output"));
+    assert_eq!(parked(&removing), Vec::<PathBuf>::new());
+    assert!(!branch_exists(&rig, "feat/x"));
+}
+
+#[test]
 fn close_finishes_a_child_tab_in_the_callers_workspace_but_not_the_callers_worktree() {
     let (rig, tree) = close_rig("close-own-workspace");
     rig.put(

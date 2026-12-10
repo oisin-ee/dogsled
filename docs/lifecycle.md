@@ -305,6 +305,13 @@ The claim keeps cleanup away from the worktree while setup runs.
 Another request does not reuse a worktree whose preparation has not recorded an outcome.
 It refuses with `workspace_occupied`.
 
+Removal deletes a checkout's files without this lock, because ignored build output can take minutes to delete.
+Under the lock, Dogsled makes the same checks as `git worktree remove` without `--force`.
+It then moves the checkout to `.git/dogsled-removing/` in the Git common directory, and Git forgets the checkout.
+After Dogsled releases the lock, it deletes the files.
+If a removal stops before its files are deleted, the next sweep deletes them.
+A checkout on a different file system from the Git common directory cannot move there, so it is deleted under the lock.
+
 A path alone does not identify a checkout.
 The identity includes the Git common directory, administrative directory, and a write-once checkout generation.
 A replacement checkout at the same path does not inherit removal authority.
