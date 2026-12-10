@@ -144,12 +144,9 @@ fn detail(model: &Model) -> Option<(&AgentKey, Panel)> {
     else {
         return None;
     };
-    if !super::selected(model, target)
-        || matches!(
-            inbox::resolve::resolve(model),
-            inbox::resolve::Resolved::Ask { .. }
-        )
-    {
+    // An opened Ask page replaces the thread. A lead's own pending ask shows as a card in the
+    // thread, so its panels stay as the shell reports them.
+    if !super::selected(model, target) || matches!(model.inbox.demand, inbox::Demand::Ask { .. }) {
         return None;
     }
     Some((target, *panel))
