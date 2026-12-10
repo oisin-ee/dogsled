@@ -732,6 +732,8 @@ fn owner_hold(
     };
     let mut hold = report(code, host, resource, owner, id, "");
     hold.owner_pane = Some(owner.clone());
+    // These commands need the owner's records. A child's item lives on its owner's host, so
+    // `dogsled drop` of a branch that this host retains runs there.
     if matches!(
         code,
         "placement"
@@ -739,6 +741,7 @@ fn owner_hold(
             | "reference_release"
             | "launch_reference"
             | "ordinary_reference_release"
+            | "retained_branch"
     ) {
         hold.command_host = origin.into();
     }
@@ -1966,6 +1969,46 @@ mod tests {
             assert_eq!(hold.command_argv, ["dogsled", "doctor", "--host", "worker"]);
         }
         assert_eq!(before, saved_files(&ledger.dir));
+        std::fs::remove_dir_all(ledger.dir).unwrap();
+    }
+
+    /// The item of a remote owner's child lives on the owner's host: `dogsled drop` on this
+    /// host answers "unknown item".
+    #[test]
+    fn a_retained_branch_of_a_remote_owners_child_is_dropped_on_the_owners_host() {
+        let ledger = fixture();
+        let request = serde_json::json!({"id":"child","action":{"type":"agent","kind":"pi","name":"worker","message":"go"},"host":"worker","cwd":"/","owner":"w1:p1","owner_host":"origin"});
+        crate::launch_store::put_progress_value(
+            &ledger,
+            "child",
+            &serde_json::json!({
+                "request":request,"pane":"w2:p2","terminal":"terminal",
+                "attempted":true,"confirmed":true,"result":{},"error":null
+            }),
+        )
+        .unwrap();
+        crate::host_store::put_marks(
+            &ledger,
+            &BTreeMap::from([(
+                "child".into(),
+                serde_json::from_value(serde_json::json!({
+                    "pane":"w2:p2","item":"child","marked_ms":1,"closed_ms":2,
+                    "branch":{"repo":"/repo","name":"feat/x","ahead":1,"landed":false}
+                }))
+                .unwrap(),
+            )]),
+        )
+        .unwrap();
+        let holds = local(&ledger, "worker", 100, 90).unwrap();
+        let hold = holds
+            .iter()
+            .find(|hold| hold.code == "retained_branch")
+            .unwrap();
+        assert_eq!(
+            hold.command_argv,
+            ["dogsled", "drop", "child", "--host", "worker"]
+        );
+        assert_eq!(hold.command_host, "origin");
         std::fs::remove_dir_all(ledger.dir).unwrap();
     }
 
