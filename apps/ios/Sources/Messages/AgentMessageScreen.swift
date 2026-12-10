@@ -23,17 +23,28 @@ struct AgentMessageScreen: View {
                 let needs = owner?.items ?? view.home?.list?.needs.flatMap(\.items).filter {
                     $0.host == target.host && $0.pane == target.pane
                 } ?? []
-                List {
-                    Section {
-                        header(thread.header, view: view, needsYou: !needs.isEmpty)
-                        tabs(thread.header)
-                    }
-                    if panel == .chat {
+                if panel == .chat {
+                    VStack(spacing: 0) {
+                        VStack(spacing: 8) {
+                            header(thread.header, view: view, needsYou: !needs.isEmpty)
+                            tabs(thread.header)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
                         chat(thread, view: view, ask: needs.first { $0.kind == .ask })
-                    } else if let detail = view.team {
-                        LeadThreadPanels(core: core, target: target, panel: panel, detail: detail)
-                    } else {
-                        SledRunView("Loading lead panel")
+                            .id(target)
+                    }
+                } else {
+                    List {
+                        Section {
+                            header(thread.header, view: view, needsYou: !needs.isEmpty)
+                            tabs(thread.header)
+                        }
+                        if let detail = view.team {
+                            LeadThreadPanels(core: core, target: target, panel: panel, detail: detail)
+                        } else {
+                            SledRunView("Loading lead panel")
+                        }
                     }
                 }
             } else {
@@ -96,19 +107,45 @@ struct AgentMessageScreen: View {
         if let count { Text("\(name) \(count)") } else { Text(name) }
     }
 
-    @ViewBuilder private func chat(_ thread: ThreadView, view: ViewModel, ask: NeedItem?) -> some View {
-        if let state = thread.header?.state { Text(state).foregroundStyle(.secondary) }
-        availability(thread.availability, view: view)
-        if let ask { askCard(ask) }
+    private func chat(_ thread: ThreadView, view: ViewModel, ask: NeedItem?) -> some View {
+        ThreadTranscript(history: thread.history, liveEdge: thread.liveEdge) { intent in
+            guard let current = core.view?.thread, current.target == target,
+                  current.generation == thread.generation else { return nil }
+            core.dispatch(.thread(.act(generation: current.generation, intent: intent)))
+            return core.view?.thread?.historyDetail
+        } status: {
+            if let state = thread.header?.state { Text(state).foregroundStyle(.secondary) }
+            availability(thread.availability, view: view, hasHistory: thread.history != nil)
+        } dock: {
+            if let ask { askCard(ask) }
+            if let now = thread.now, now.running == true {
+                let elapsed = now.seconds.map { "\($0)s" }
+                let phase = now.ending ?? now.phase
+                let parts = [phase, phase == now.detail ? nil : now.detail, now.step, elapsed].compactMap { $0 }
+                Text(parts.joined(separator: " · "))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Now: \(parts.joined(separator: ", "))")
+            }
+            chatComposer(thread, view: view)
+        }
+    }
+
+    @ViewBuilder private func chatComposer(_ thread: ThreadView, view: ViewModel) -> some View {
         if let composer = thread.composer {
             if let draft = view.messageDraft, draft.target == target, draft.generation == thread.generation {
-                Section("Message") { editor(draft, composer: composer) }
+                VStack(alignment: .leading, spacing: 8) {
+                    editor(draft, composer: composer)
+                }
+                .padding(12)
+                .background(.regularMaterial, in: .rect(cornerRadius: 12))
             }
             if let error = composer.error {
                 InlineFailureView(error: error.viewError, recover: core.recover)
             }
             if !composer.outbox.isEmpty {
-                Section("Outbox") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Outbox").font(.headline).accessibilityAddTraits(.isHeader)
                     ForEach(composer.outbox, id: \.id) { entry in
                         VStack(alignment: .leading) {
                             Text(entry.message)
@@ -133,7 +170,9 @@ struct AgentMessageScreen: View {
             NavigationLink("Answer", value: HomeDestination.ask(ask.itemKey))
         }
         .foregroundStyle(Color.brandWaitingText)
-        .listRowBackground(Color.brandWaitingSoft)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.brandWaitingSoft, in: .rect(cornerRadius: 12))
     }
 
     @ViewBuilder private func editor(_ draft: MessageDraft, composer: ThreadComposer) -> some View {
@@ -150,9 +189,10 @@ struct AgentMessageScreen: View {
         .disabled(!composer.canSend)
     }
 
-    @ViewBuilder private func availability(_ state: Availability, view: ViewModel) -> some View {
+    @ViewBuilder private func availability(_ state: Availability, view: ViewModel, hasHistory: Bool) -> some View {
         switch state {
-        case .loading: SledRunView("Loading conversation")
+        case .loading:
+            if !hasHistory { SledRunView("Loading conversation") }
         case .missing: Text("This agent is no longer available.")
         case .current: EmptyView()
         case .lastKnown, .disconnected:

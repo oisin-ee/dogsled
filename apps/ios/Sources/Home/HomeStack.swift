@@ -111,7 +111,7 @@ struct HomeStack: View {
         case .inbox: core.view?.home?.list?.needs.isEmpty == false
         case let .hosts(id): id != nil
         case let .thread(_, panel):
-            panel == .team || panel == .pulls || core.view?.home?.list?.needs.isEmpty == false
+            panel == .chat || panel == .team || panel == .pulls || core.view?.home?.list?.needs.isEmpty == false
         case .hidden, .detail, .leads: false
         }
     }
@@ -147,7 +147,7 @@ struct HomeStack: View {
         var regions: [ThreadRegion] = []
         if thread != nil {
             regions.append(.header)
-            if panel == .chat { regions.append(.composer) }
+            if panel == .chat { regions += [.history, .now, .composer] }
         }
         core.dispatch(.thread(.observe(target: thread, regions: regions)))
         core.dispatch(.team(.observe(region: thread.map { .detail(target: $0, panel: panel) } ?? .hidden)))
