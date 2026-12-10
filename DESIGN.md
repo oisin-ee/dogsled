@@ -152,7 +152,7 @@ components:
 
 # Trailhead design system
 
-**Status.** The web console uses the shared Trailhead color roles and the three brand faces. The layout of the rail, the list column and the screens follows unit by unit ([plan](plans/trailhead-redesign.md)).
+**Status.** Every unit of the [Trailhead plan](plans/trailhead-redesign.md) is on main, on the web, iOS and Android. The release candidate compares captures of each platform with the approved mocks.
 
 ## Overview
 
