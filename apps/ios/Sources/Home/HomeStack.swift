@@ -10,6 +10,7 @@ struct HomeStack: View {
     @State private var tab = Destination.inbox
     @State private var inboxPath: [HomeDestination] = []
     @State private var leadsPath: [HomeDestination] = []
+    @State private var fleetPath: [HomeDestination] = []
     @State private var detailHost: String?
     @State private var panels: [AgentKey: Panel] = [:]
     @State private var newLead = false
@@ -28,7 +29,7 @@ struct HomeStack: View {
                 }
             }
             Tab("Fleet", systemImage: "server.rack", value: .fleet) {
-                NavigationStack { HostLoadScreen(core: core, detailHost: $detailHost) }
+                listStack(path: $fleetPath) { HostLoadScreen(core: core, detailHost: $detailHost) }
             }
             // Move to the prominent role when the deployment target reaches iOS 27.
             Tab(value: Destination.newLead, role: .search) {
@@ -107,7 +108,9 @@ struct HomeStack: View {
         switch tab {
         case .inbox: route = inboxPath.last
         case .leads: route = leadsPath.last
-        case .fleet: return .hosts(detailHost)
+        case .fleet:
+            if fleetPath.isEmpty { return .hosts(detailHost) }
+            route = fleetPath.last
         case .newLead: return .hidden
         }
         if let route {
@@ -124,10 +127,11 @@ struct HomeStack: View {
 
     private var showsClock: Bool {
         switch demand {
-        case let .hosts(id): id != nil
+        case .hosts: true
         case let .thread(_, panel):
             panel == .chat || panel == .team || panel == .pulls || core.view?.home?.list?.needs.isEmpty == false
-        case .detail, .home: core.view?.home?.list?.needs.isEmpty == false
+        case .detail: true
+        case .home: core.view?.home?.list?.needs.isEmpty == false
         case .hidden: false
         }
     }
@@ -154,8 +158,6 @@ struct HomeStack: View {
             listVisible = true
         case let .detail(destination):
             route = destination
-            // Ask displays its matching Inbox preview age.
-            listVisible = true
         case .hidden: break
         }
         let selection = thread ?? route?.target

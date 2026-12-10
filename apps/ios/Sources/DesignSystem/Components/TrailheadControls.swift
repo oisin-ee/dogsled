@@ -1,27 +1,46 @@
 import SwiftUI
 
 struct OwnerAvatar: View {
+    let name: String?
+    let initials: String?
+
     var body: some View {
-        // C2: owner initials
-        Image(systemName: "person.crop.circle")
-            .font(.title2)
-            .foregroundStyle(.primary)
-            .accessibilityLabel("Owner")
+        Group {
+            if let initials, !initials.isEmpty {
+                Text(initials)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.brandPrimary)
+                    .padding(8)
+                    .background(Color(uiColor: .tertiarySystemFill), in: .circle)
+            } else {
+                Image(systemName: "person.crop.circle").font(.title2)
+            }
+        }
+        .accessibilityLabel(name ?? "Owner")
     }
 }
 
 struct SearchAndOwnerToolbar: ToolbarContent {
+    let ownerName: String?
+    let ownerInitials: String?
+
     var body: some ToolbarContent {
         DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
-        ToolbarItem(placement: .topBarTrailing) { OwnerAvatar() }
+        ToolbarItem(placement: .topBarTrailing) { OwnerAvatar(name: ownerName, initials: ownerInitials) }
     }
 }
 
-struct MomoAvatar: View {
+struct SledAvatar: View {
+    enum Artwork: String {
+        case momo = "Sled/MomoHead"
+        case kaya = "Sled/KayaHead"
+    }
+
     let size: CGFloat
+    var artwork: Artwork = .momo
 
     var body: some View {
-        Image("Sled/MomoHead")
+        Image(artwork.rawValue)
             .resizable().scaledToFit()
             .frame(width: size)
             .padding(3)

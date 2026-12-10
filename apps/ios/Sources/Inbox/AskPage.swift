@@ -16,7 +16,6 @@ struct AskPage: View {
     let ask: AskView
     let data: AskData
     let refresh: Refresh
-    let age: String?
     let send: (AskIntent) -> Void
 
     @State private var rejection: AskControl?
@@ -143,10 +142,10 @@ struct AskPage: View {
 
     private var questionByline: some View {
         HStack(alignment: .center, spacing: 8) {
-            MomoAvatar(size: avatarSize)
+            SledAvatar(size: avatarSize)
             VStack(alignment: .leading, spacing: 2) {
                 if let lead = ask.lead { Text(lead).font(.headline).foregroundStyle(.primary) }
-                let metadata = [ask.repository, age.map { $0 == "now" ? "asked just now" : "asked \($0) ago" }].compactMap { $0 }
+                let metadata = [ask.repository, ask.age].compactMap { $0 }
                 if !metadata.isEmpty { Text(metadata.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
             }
         }
@@ -203,7 +202,7 @@ struct AskPage: View {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 2) {
                     Text(ask.lead ?? data.title).font(.headline)
-                    let subtitle = ["Plan review", "revision \(data.revision)", age]
+                    let subtitle = ["Plan review", "revision \(data.revision)", ask.age]
                     Text(subtitle.compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)

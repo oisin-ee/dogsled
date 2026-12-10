@@ -4,6 +4,7 @@ import enum App.Delivery
 import struct App.Header
 import struct App.MessageDraft
 import struct App.NeedItem
+import struct App.ReceiptKey
 import enum App.Panel
 import struct App.ThreadView
 import struct App.ThreadComposer
@@ -121,6 +122,8 @@ struct AgentMessageScreen: View {
             guard let current = core.view?.thread, current.target == target,
                   current.generation == thread.generation else { return }
             core.dispatch(.thread(.act(generation: current.generation, intent: intent)))
+        } visibleReply: { receipt in
+            markRead(receipt, thread: thread)
         } status: {
             if let state = thread.header?.state { Text(state).foregroundStyle(.secondary) }
             availability(thread.availability, view: view, hasHistory: thread.history != nil)
@@ -130,6 +133,13 @@ struct AgentMessageScreen: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             chatComposer(thread, view: view)
         }
+    }
+
+    private func markRead(_ receipt: ReceiptKey, thread: ThreadView) {
+        guard let view = core.view, let home = view.home, let current = view.thread,
+              current.target == target, current.generation == thread.generation,
+              receipt.host == target.host, receipt.pane == target.pane else { return }
+        core.dispatch(.home(.visibleReply(identity: home.identity, target: target, session: receipt.session, id: receipt.id)))
     }
 
     @ViewBuilder private func chatComposer(_ thread: ThreadView, view: ViewModel) -> some View {
@@ -187,19 +197,19 @@ struct AgentMessageScreen: View {
     private func askLabel(_ ask: NeedItem) -> some View {
         Label {
             VStack(alignment: .leading, spacing: 4) {
-                // C2: Use typed ask preview to distinguish questions and plan reviews.
-                Text("Question · \(ask.phoneAge)").font(.caption)
+                Text("\(ask.preview?.kind.phoneLabel ?? "Ask") · \(ask.phoneAge)").font(.caption)
                 Text(ask.title).font(.headline).foregroundStyle(.primary)
             }
         } icon: {
-            Image(systemName: "questionmark.bubble").padding(8)
+            Image(systemName: ask.preview?.kind.phoneSymbol ?? "bell").padding(8)
                 .foregroundStyle(Color.brandOnWaiting)
                 .background(Color.brandWaiting, in: .rect(cornerRadius: 7))
         }
     }
 
     private func answerLink(_ ask: NeedItem) -> some View {
-        NavigationLink("Answer", value: HomeDestination.ask(ask.itemKey)).buttonStyle(.bordered)
+        NavigationLink(ask.preview?.primaryAction ?? "Open ask", value: HomeDestination.ask(ask.itemKey))
+            .buttonStyle(.bordered)
     }
 
     @ViewBuilder private func editor(_ draft: MessageDraft, composer: ThreadComposer, title: String?) -> some View {
@@ -225,9 +235,11 @@ struct AgentMessageScreen: View {
                 }
             }
         }
-        HStack {
-            // C2: Add controls for the running model and effort here.
-            Spacer()
+        HStack(alignment: .bottom, spacing: 8) {
+            if let settings = composer.settings, settings.target == target {
+                ThreadSessionControls(core: core, settings: settings)
+            }
+            Spacer(minLength: 0)
             ImageImport(title: "Attach images", reading: $readingImage) { bytes, contentType in
                 core.dispatch(.thread(.act(generation: generation, intent: .attachImage(contentType: contentType, bytes: bytes))))
             }
@@ -241,6 +253,15 @@ struct AgentMessageScreen: View {
             .buttonBorderShape(.circle)
             .accessibilityIdentifier("send-message")
             .disabled(!composer.canSend || readingImage)
+        }
+        if let settings = composer.settings, settings.target == target {
+            switch settings.state {
+            case .idle: EmptyView()
+            case .reading: SledLabel("Reading settings")
+            case .applying: SledLabel("Applying settings")
+            }
+            if let reason = settings.readOnlyReason { Text(reason).font(.caption).foregroundStyle(.secondary) }
+            if let error = settings.error { InlineFailureView(error: error.viewError, recover: core.recover) }
         }
         if readingImage || composer.uploading { SledLabel(readingImage ? "Reading image" : "Uploading image") }
     }
