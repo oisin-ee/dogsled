@@ -3,10 +3,13 @@
 @layer theme, base, components, utilities;
 @layer theme {
   :root, :host {
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
+    monospace;
     --spacing: 0.25rem;
     --text-2xl: 1.5rem;
     --text-2xl--line-height: calc(2 / 1.5);
     --font-weight-semibold: 600;
+    --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
   }
 }
 @layer utilities {
@@ -103,12 +106,6 @@
   .text-error {
     color: var(--error);
   }
-  .text-text-muted {
-    color: var(--text-muted);
-  }
-  .italic {
-    font-style: italic;
-  }
   .ring {
     --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(1px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
     box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
@@ -125,27 +122,10 @@
   }
 }
 :root {
-  --font-display: system-ui;
-  --font-body: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-portal-ui: 'IBM Plex Sans', system-ui, sans-serif;
-  --font-portal-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --font-body: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-heading: Nunito, system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
   --radius: 0.25rem;
-  --portal-bg: #0f1626;
-  --portal-panel: #131b2e;
-  --portal-raised: #1a2339;
-  --portal-selected: #1f2943;
-  --portal-line: #222c45;
-  --portal-line-strong: #2c3754;
-  --portal-text: #e8ecf5;
-  --portal-muted: #9aa3b9;
-  --portal-dim: #68728c;
-  --portal-accent: #8b95ff;
-  --portal-accent-soft: rgba(139, 149, 255, 0.14);
-  --portal-on-accent: #0b0f2a;
-  --portal-waiting: #f2c94c;
-  --portal-waiting-soft: rgba(242, 201, 76, 0.1);
-  --portal-on-waiting: #1d1600;
-  --portal-running: #4cc38a;
   --background: #f8fbff;
   --surface: #ffffff;
   --sunken: #eaf4f8;
@@ -168,43 +148,12 @@
   --on-running: #ffffff;
   --running-soft: #dcefe8;
   --error: #b3261e;
-  --portal-radius-xs: 0.25rem;
-  --portal-radius-sm: 0.375rem;
-  --portal-radius-track: 0.4375rem;
-  --portal-radius-md: 0.5rem;
-  --portal-radius-pill: 0.5625rem;
-  --portal-radius-lg: 0.625rem;
-  --portal-radius-xl: 0.75rem;
-  --portal-spacing-20: 1.25rem;
-  --portal-spacing-28: 1.75rem;
-  --portal-spacing-xxs: 0.25rem;
-  --portal-spacing-xs: 0.375rem;
-  --portal-spacing-sm: 0.5rem;
-  --portal-spacing-md: 0.75rem;
-  --portal-spacing-lg: 1rem;
-  --portal-spacing-xl: 1.5rem;
   --spacing-small: 0.75rem;
   --spacing-medium: 1rem;
   --spacing-large: 1.5rem;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --portal-bg: #0f1626;
-    --portal-panel: #131b2e;
-    --portal-raised: #1a2339;
-    --portal-selected: #1f2943;
-    --portal-line: #222c45;
-    --portal-line-strong: #2c3754;
-    --portal-text: #e8ecf5;
-    --portal-muted: #9aa3b9;
-    --portal-dim: #68728c;
-    --portal-accent: #8b95ff;
-    --portal-accent-soft: rgba(139, 149, 255, 0.14);
-    --portal-on-accent: #0b0f2a;
-    --portal-waiting: #f2c94c;
-    --portal-waiting-soft: rgba(242, 201, 76, 0.1);
-    --portal-on-waiting: #1d1600;
-    --portal-running: #4cc38a;
     --background: #111318;
     --surface: #191c21;
     --sunken: #0b0d10;
