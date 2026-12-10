@@ -4,8 +4,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Badge
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -13,14 +17,18 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
 import app.AgentKey
 import app.AskKey
 import app.Body
 import app.Event
 import app.FileStatus
 import app.Panel
+import app.Pip
 import app.TeamEvent
 import app.TeamView
 import app.TodoLine
@@ -33,6 +41,7 @@ import ee.dogsled.android.designsystem.components.SectionHeading
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.compactGap
 import ee.dogsled.android.designsystem.theme.contentGap
+import ee.dogsled.android.designsystem.theme.running
 import ee.dogsled.android.designsystem.theme.screenGutter
 
 @Composable
@@ -53,11 +62,17 @@ internal fun TeamPanel(
             panel == Panel.TODOS && body is Body.Todos -> {
                 val todos = body.value
                 todos.notice?.let { item { Text(it) } }
+                val total = todos.total
+                val completed = todos.completed
+                if (total != null && completed != null) {
+                    val left = (total - minOf(total, completed)).toLong()
+                    item { SectionHeading(pluralStringResource(R.plurals.todos_left, left.toInt(), left)) }
+                }
                 for (section in todos.sections) {
                     item { SectionHeading(stringResource(R.string.tab_count, section.label, section.count.toLong())) }
                     items(section.rows) { row ->
                         TodoItem(row.line)
-                        row.children.forEach { TodoItem(it) }
+                        row.children.forEach { TodoItem(it, Modifier.padding(start = BrandTheme.contentGap)) }
                     }
                 }
             }
@@ -76,6 +91,17 @@ internal fun TeamPanel(
                                     Text(row.kind)
                                     row.branch?.let { Text(it, fontFamily = FontFamily.Monospace) }
                                     row.activity?.let { Text(it) }
+                                }
+                            },
+                            leadingContent = {
+                                // C2: use Builder/Reviewer artwork once the worker's role is projected.
+                                Icon(painterResource(R.drawable.symbol_account), contentDescription = null)
+                            },
+                            trailingContent = {
+                                if (row.pip == Pip.RUNNING) {
+                                    Badge(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = BrandTheme.running) {
+                                        Text(stringResource(R.string.working))
+                                    }
                                 }
                             },
                             modifier = if (address == null) Modifier else Modifier.clickable { selectMember(address) },
@@ -154,8 +180,21 @@ internal fun TeamPanel(
 }
 
 @Composable
-private fun TodoItem(line: TodoLine) {
+private fun TodoItem(
+    line: TodoLine,
+    modifier: Modifier = Modifier,
+) {
+    // The Rust projection provides these marker labels, not a mutable Android checkbox state.
+    val icon =
+        when (line.status) {
+            "Completed" -> R.drawable.symbol_done
+            "In progress" -> R.drawable.symbol_working
+            "Abandoned" -> R.drawable.symbol_blocked
+            else -> R.drawable.symbol_idle
+        }
     ListItem(
+        modifier = modifier,
+        leadingContent = { Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp)) },
         headlineContent = { Text(line.text, style = MaterialTheme.typography.titleMedium) },
         supportingContent = {
             Column {

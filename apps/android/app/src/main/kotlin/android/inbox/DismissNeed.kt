@@ -15,10 +15,11 @@ import ee.dogsled.android.RequestErrorNotice
 internal fun DismissNeedButton(
     control: DismissControl,
     dispatch: (Event) -> Unit,
+    label: Int = R.string.dismiss_need,
 ) {
-    val label = if (control.state == Submission.Pending) R.string.dismissing_need else R.string.dismiss_need
+    val actionLabel = if (control.state == Submission.Pending) R.string.dismissing_need else label
     TextButton(enabled = control.allowed, onClick = { dispatch(Event.Inbox(InboxEvent.Dismiss(control.key))) }) {
-        Text(stringResource(label))
+        Text(stringResource(actionLabel))
     }
 }
 
