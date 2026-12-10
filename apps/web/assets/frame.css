@@ -50,11 +50,16 @@
   background: var(--surface);
 }
 .console-provider .console-shell .frame-brand {
-  padding-block: 10px;
-  color: var(--text);
-  font-weight: 800;
-  text-align: center;
+  display: grid;
+  place-items: center;
+  padding-block: 6px;
+  border-radius: 12px;
   text-decoration: none;
+}
+.console-provider .console-shell .frame-brand-mark {
+  display: block;
+  width: 44px;
+  height: 44px;
 }
 .console-provider .console-shell .frame-destinations {
   display: grid;

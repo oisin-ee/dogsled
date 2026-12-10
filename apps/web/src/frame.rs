@@ -43,6 +43,8 @@ use crate::routes::{LeadTab, Route};
 
 /// The new rules of the phone layout and the sheets.
 const FRAME_CSS: Asset = asset!("/assets/frame.css");
+/// Momo and Kaya, the Homepage link at the top of the rail (`assets/brand/README.md`).
+const BRAND_MARK: Asset = asset!("/assets/brand/duo-rounded-square.webp");
 
 /// Links the frame's stylesheet. Mount it after the console's `Styles` and the
 /// component styles: a link in a parent scope enters the head before its children's.
@@ -166,7 +168,9 @@ pub fn Frame() -> Element {
             },
             if !phone {
                 Sidebar { class: "frame-rail", collapsible: SidebarCollapsible::None,
-                    Link { class: "frame-brand", to: Route::home(), aria_label: "Homepage", "Dogsled" }
+                    Link { class: "frame-brand", to: Route::home(), aria_label: "Homepage", title: "Dogsled",
+                        img { class: "frame-brand-mark", src: BRAND_MARK, alt: "", width: "44", height: "44" }
+                    }
                     Navigation { destination, phone }
                     SettingsMenu {}
                 }
