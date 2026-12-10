@@ -488,6 +488,7 @@ Source: [`src/inbox.rs`](../src/inbox.rs), [`src/launch.rs`](../src/launch.rs), 
 Each report names the resource, host, owner, reason, and next command.
 JSON includes `code`, `command_host`, and `command_argv` as well as the quoted command text.
 Remote commands name the host on which they must operate.
+A command that needs the owner's records runs on the owner's host. For example, a child's item lives on its owner's host, so `dogsled drop <id> --host <child host>` for a branch that the child's host retains runs on the owner's host.
 An unavailable host retains its last observed ownership with an explicit warning.
 
 The shared table covers preparation claims, capacity, admissions, cancellation, checkout ownership, retained branches, and origin references.
