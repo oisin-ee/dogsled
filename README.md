@@ -712,7 +712,7 @@ Existing worktree records stay. Configured paths, discovered paths, unreadable p
 ### The sweep in `serve`
 
 The sweep closes finished children (see [Items and closing](#items-and-closing)), and a job closes its own tab. That closed loop ends most work.
-The sweep catches what a broken loop leaves behind: a crashed owner, a killed process, or a worktree that something else made.
+The sweep catches what a broken loop leaves behind: a crashed owner or a killed process.
 The Stop gate writes `sweep-request.json` and wakes the local service through `sweep.sock`. It never runs the survey inside the hook.
 The service checks the durable request at startup, on notification, and on each publication iteration. No request means no survey.
 The socket is optional. A bind failure produces a warning, and pending requests still reach the worker on the publication interval.
@@ -720,7 +720,9 @@ A Stop request failure produces a warning without preventing existing gate or in
 Each requested pass builds the doctor plan in sweep scope. It applies only entries whose removal loses nothing:
 
 - `panes` and `workspaces`: the shared pane rule above. A workspace closes whole only when every pane qualifies. Final launch panes close separately under their launch locks.
-- `worktrees` and `branches`: the shared loss rule and holds described above, identical to prune.
+- `worktrees` and `branches`: the shared loss rule and holds described above. The sweep also needs ownership: it removes only the recorded checkout or branch of a child that has closed.
+  A worktree that Dogsled did not record, such as a lead's own `git worktree add`, stays with the hold `not a recorded checkout or branch of a closed child; use dogsled prune`.
+  Explicit `prune` has no ownership rule. It removes such a worktree when the removal loses nothing and no hold applies. Its commits are then on the default branch or a remote branch, so `git worktree add` recreates the checkout.
 - `targets`: remove tagged build output from unused linked worktrees whose branches have landed, but only after 24 hours without a write. If free disk space is below the admission gate, remove tagged build output from every unused linked worktree without an age check.
 - Stale repository and worktree registrations: remove only records whose paths are absent, with the same locked recheck as prune.
 - Orphaned children: a child that called `done`, whose owner is gone, and whose checkout passes the shared loss rule. Close runs teardown and removes its workspace, checkout, and item.
