@@ -38,8 +38,8 @@ internal fun HomeObservation(
         onStopOrDispose { dispatch(Event.Team(TeamEvent.Observe(TeamRegion.Hidden))) }
     }
     val regions =
-        if (panel == Panel.CHAT) {
-            listOf(ThreadRegion.HEADER, ThreadRegion.COMPOSER)
+        if (thread != null && panel == Panel.CHAT) {
+            listOf(ThreadRegion.HEADER, ThreadRegion.HISTORY, ThreadRegion.NOW, ThreadRegion.COMPOSER)
         } else {
             listOf(ThreadRegion.HEADER)
         }

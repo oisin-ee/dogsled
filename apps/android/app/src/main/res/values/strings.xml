@@ -33,6 +33,48 @@
     <string name="thread_pulls">PRs</string>
     <string name="thread_files">Files</string>
     <string name="thread_decisions">Decisions</string>
+    <string name="loading_conversation">Loading conversation</string>
+    <string name="thread_empty">No messages yet</string>
+    <string name="thread_earlier">Show earlier messages (%1$d)</string>
+    <string name="thread_truncated">Older history is not available.</string>
+    <string name="thread_latest">Jump to latest</string>
+    <string name="thread_show_rest">Show the rest</string>
+    <string name="thread_earlier_work">Earlier work</string>
+    <string name="thread_more_work">More work</string>
+    <string name="thread_worked">Worked</string>
+    <string name="thread_worked_for">Worked for %1$s</string>
+    <string name="thread_context">Context</string>
+    <string name="thread_tool_call">Tool call</string>
+    <string name="thread_tool_summary">%1$s · %2$s</string>
+    <string name="thread_running_call">Running · %1$s</string>
+    <string name="thread_expanded">Expanded</string>
+    <string name="thread_collapsed">Collapsed</string>
+    <string name="thread_question">Question</string>
+    <string name="thread_time_unavailable">Time unavailable</string>
+    <string name="thread_time_description">%1$s: %2$s</string>
+    <string name="thread_seconds">%1$ds</string>
+    <string name="thread_minutes">%1$dm %2$ds</string>
+    <string name="thread_summary_separator" translatable="false">" · "</string>
+    <plurals name="thread_thoughts">
+        <item quantity="one">%1$d thought</item>
+        <item quantity="other">%1$d thoughts</item>
+    </plurals>
+    <plurals name="thread_tool_calls">
+        <item quantity="one">%1$d tool call</item>
+        <item quantity="other">%1$d tool calls</item>
+    </plurals>
+    <plurals name="thread_check_ins">
+        <item quantity="one">%1$d check-in</item>
+        <item quantity="other">%1$d check-ins</item>
+    </plurals>
+    <plurals name="thread_later_messages">
+        <item quantity="one">%1$d message after the reply</item>
+        <item quantity="other">%1$d messages after the reply</item>
+    </plurals>
+    <plurals name="thread_earlier_lines">
+        <item quantity="one">%1$d earlier line</item>
+        <item quantity="other">%1$d earlier lines</item>
+    </plurals>
     <string name="tab_count">%1$s · %2$d</string>
     <string name="tab_progress">%1$s %2$d/%3$d</string>
     <string name="pull_title">#%1$d %2$s</string>

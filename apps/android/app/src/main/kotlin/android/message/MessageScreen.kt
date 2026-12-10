@@ -2,13 +2,12 @@ package ee.dogsled.android.message
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import app.AgentKey
@@ -37,12 +37,10 @@ import ee.dogsled.android.LiveFailure
 import ee.dogsled.android.R
 import ee.dogsled.android.RequestErrorNotice
 import ee.dogsled.android.designsystem.components.InlineFailure
-import ee.dogsled.android.designsystem.components.LoadingContent
 import ee.dogsled.android.designsystem.components.LoadingLabel
 import ee.dogsled.android.designsystem.components.SectionHeading
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.compactGap
-import ee.dogsled.android.designsystem.theme.contentGap
 import ee.dogsled.android.designsystem.theme.screenGutter
 import ee.dogsled.android.failures
 
@@ -58,59 +56,73 @@ internal fun MessageScreen(
     val composer = thread?.composer
     val draft = view.messageDraft?.takeIf { it.target == target && it.generation == thread?.generation }
     val live = view.live
+    val history = thread?.history
+    val retained = history != null || draft != null
     Column(Modifier.fillMaxSize()) {
-        LazyColumn(
+        ThreadTimeline(
+            thread = thread,
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(BrandTheme.screenGutter),
-            verticalArrangement = Arrangement.spacedBy(BrandTheme.contentGap),
-        ) {
-            thread?.header?.state?.let { item { Text(it) } }
-            items(live.failures(live.portal, live.board, live.agents)) { LiveFailure(it, draft != null, dispatch) }
-            item {
-                when (thread?.availability) {
-                    null, Availability.LOADING -> LoadingContent(stringResource(R.string.loading))
-                    Availability.MISSING -> Text(stringResource(R.string.agent_missing))
-                    Availability.DISCONNECTED -> Text(stringResource(R.string.agent_disconnected, target.host))
-                    Availability.HISTORYUNAVAILABLE -> {
-                        val error = view.conversation?.unavailable
-                        if (error != null) {
-                            LiveFailure(error, draft != null, dispatch)
-                        } else {
-                            InlineFailure(title = stringResource(R.string.history_unavailable))
+            dispatch = dispatch,
+            footer = {
+                if (pendingAsk != null) item(key = "pending-ask") { PendingAskCard(pendingAsk) { answer(pendingAsk) } }
+                if (composer != null && composer.outbox.isNotEmpty()) {
+                    items(composer.outbox.asReversed(), key = { "outbox:${it.id}" }) { entry ->
+                        ListItem(
+                            headlineContent = { Text(entry.message) },
+                            supportingContent = {
+                                val label = stringResource(deliveryLabel(entry.delivery))
+                                val polite = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                if (entry.delivery == Delivery.SENDING) LoadingLabel(label, polite) else Text(label, polite)
+                            },
+                        )
+                    }
+                    item(key = "outbox-heading") { SectionHeading(stringResource(R.string.outbox)) }
+                }
+                composer?.error?.let { error ->
+                    item(key = "composer-error") {
+                        when (error) {
+                            is ThreadError.Common -> RequestErrorNotice(error.value, dispatch)
+                            is ThreadError.BlockedNonReply -> InlineErrorNotice(error.value, dispatch)
+                            is ThreadError.NotSent -> InlineErrorNotice(error.value, dispatch)
                         }
                     }
-                    Availability.LASTKNOWN -> Text(stringResource(R.string.last_known))
-                    Availability.CURRENT -> Unit
                 }
-            }
-            composer?.error?.let { error ->
-                item {
-                    when (error) {
-                        is ThreadError.Common -> RequestErrorNotice(error.value, dispatch)
-                        is ThreadError.BlockedNonReply -> InlineErrorNotice(error.value, dispatch)
-                        is ThreadError.NotSent -> InlineErrorNotice(error.value, dispatch)
+                val availability = thread?.availability
+                if (availability != Availability.CURRENT || history == null) {
+                    item(key = "availability") {
+                        when (availability) {
+                            null, Availability.LOADING, Availability.CURRENT -> {
+                                if (history == null) {
+                                    val label = stringResource(R.string.loading_conversation)
+                                    CircularProgressIndicator(Modifier.semantics { contentDescription = label })
+                                }
+                            }
+
+                            Availability.MISSING -> Text(stringResource(R.string.agent_missing))
+                            Availability.DISCONNECTED -> Text(stringResource(R.string.agent_disconnected, target.host))
+                            Availability.HISTORYUNAVAILABLE -> {
+                                val error = view.conversation?.unavailable
+                                if (error != null) {
+                                    LiveFailure(error, retained, dispatch)
+                                } else {
+                                    InlineFailure(title = stringResource(R.string.history_unavailable))
+                                }
+                            }
+
+                            Availability.LASTKNOWN -> Text(stringResource(R.string.last_known))
+                        }
                     }
                 }
-            }
-            if (composer != null && composer.outbox.isNotEmpty()) {
-                item { SectionHeading(stringResource(R.string.outbox)) }
-                items(composer.outbox, key = { it.id.toString() }) { entry ->
-                    ListItem(
-                        headlineContent = { Text(entry.message) },
-                        supportingContent = {
-                            val label = stringResource(deliveryLabel(entry.delivery))
-                            val polite = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                            if (entry.delivery == Delivery.SENDING) LoadingLabel(label, polite) else Text(label, polite)
-                        },
-                    )
+                items(live.failures(live.portal, live.board, live.agents).asReversed()) {
+                    LiveFailure(it, retained, dispatch)
                 }
-            }
-            if (pendingAsk != null) item { PendingAskCard(pendingAsk) { answer(pendingAsk) } }
-        }
+            },
+        )
         Column(
             Modifier.padding(BrandTheme.screenGutter),
             verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
         ) {
+            thread?.now?.takeIf { it.running == true }?.let { ThreadNow(it) }
             if (composer != null && draft != null) {
                 OutlinedTextField(
                     value = draft.text,
