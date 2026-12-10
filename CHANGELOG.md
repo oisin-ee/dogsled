@@ -2,6 +2,46 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.54.0](https://github.com/oisin-ee/dogsled/compare/v0.53.0...v0.54.0) (2026-12-10)
+
+
+### Features
+
+* **android:** add Trailhead destinations and restyle Inbox and Ask ([#737](https://github.com/oisin-ee/dogsled/issues/737)) ([9d3506e](https://github.com/oisin-ee/dogsled/commit/9d3506ebebbaf5ed26241ba4e3d36ab77846298d))
+* **android:** add Trailhead leads, thread tabs, and fleet controls ([#740](https://github.com/oisin-ee/dogsled/issues/740)) ([ed7c92a](https://github.com/oisin-ee/dogsled/commit/ed7c92a27ddd4ecb3bfaa2830a588af8085f4c68))
+* **android:** align Trailhead phone screens with approved mocks ([#758](https://github.com/oisin-ee/dogsled/issues/758)) ([b0f9cfd](https://github.com/oisin-ee/dogsled/commit/b0f9cfdde7c2d718abeae9ccb3ba939f58204840))
+* **android:** show the lead conversation in Chat ([#753](https://github.com/oisin-ee/dogsled/issues/753)) ([f645351](https://github.com/oisin-ee/dogsled/commit/f6453511e91d040b6559b348adfb6d202c113396))
+* **ask:** one Ask page for plans and open questions ([#730](https://github.com/oisin-ee/dogsled/issues/730)) ([5e06e07](https://github.com/oisin-ee/dogsled/commit/5e06e07fd77e42b6963fc0de899b519130288342))
+* **brand:** add the Trailhead colour roles from the Momokaya palette ([#728](https://github.com/oisin-ee/dogsled/issues/728)) ([739832f](https://github.com/oisin-ee/dogsled/commit/739832f132cbf8cb85a490804925fc54cecb6cd6))
+* **ios:** add Trailhead leads, thread, launcher and fleet ([#739](https://github.com/oisin-ee/dogsled/issues/739)) ([f3595ab](https://github.com/oisin-ee/dogsled/commit/f3595aba5b97eb11adbdac9539bb5685a4809976))
+* **ios:** add Trailhead tabs, brand roles and Inbox ([#736](https://github.com/oisin-ee/dogsled/issues/736)) ([62198e2](https://github.com/oisin-ee/dogsled/commit/62198e2687b380315107995c0cdad7303544ab32))
+* **ios:** align Trailhead phone screens with the approved mocks ([#754](https://github.com/oisin-ee/dogsled/issues/754)) ([a84948e](https://github.com/oisin-ee/dogsled/commit/a84948e91bb104c2acd27b1da8ba383669071b94))
+* **ios:** show the lead conversation in Chat ([#752](https://github.com/oisin-ee/dogsled/issues/752)) ([5e092a9](https://github.com/oisin-ee/dogsled/commit/5e092a9a1d38f6ec0b56e9d73cafcfbb2b679929))
+* **web:** add the Trailhead rail, lists and phone navigation ([#742](https://github.com/oisin-ee/dogsled/issues/742)) ([4c730bf](https://github.com/oisin-ee/dogsled/commit/4c730bfc3c5ff3fcfd5263e729ff4dc121e6ac87))
+* **web:** bring Trailhead screens in line with approved mocks ([#755](https://github.com/oisin-ee/dogsled/issues/755)) ([07bdb25](https://github.com/oisin-ee/dogsled/commit/07bdb25c003887568c8b770cbf00206790027b8e))
+* **web:** lay out the Trailhead ask with one decision bar ([#741](https://github.com/oisin-ee/dogsled/issues/741)) ([97c089f](https://github.com/oisin-ee/dogsled/commit/97c089fe53191c0b279fb362a83f57643b270bb3))
+* **web:** lay out the Trailhead lead workspace ([#745](https://github.com/oisin-ee/dogsled/issues/745)) ([be8d1e5](https://github.com/oisin-ee/dogsled/commit/be8d1e5b0da702b4802ec4b84f391885c66ca53f))
+* **web:** read the Trailhead colour roles in the console stylesheets ([#732](https://github.com/oisin-ee/dogsled/issues/732)) ([a8dde83](https://github.com/oisin-ee/dogsled/commit/a8dde836906f61d2fb650567dee753f2c15736af))
+* **web:** ship the Trailhead faces and brand files, and retire the portal roles ([#738](https://github.com/oisin-ee/dogsled/issues/738)) ([a3b1e7a](https://github.com/oisin-ee/dogsled/commit/a3b1e7a76580b2b077d09169c8adef478e8a8589))
+* **web:** show the Momo and Kaya mark at the top of the rail ([#747](https://github.com/oisin-ee/dogsled/issues/747)) ([9e7eb35](https://github.com/oisin-ee/dogsled/commit/9e7eb35a0a5ae7486a5cdd6be901f66f10e0ca92))
+* **web:** Trailhead New lead, Fleet, and Metrics ([#748](https://github.com/oisin-ee/dogsled/issues/748)) ([c48ac14](https://github.com/oisin-ee/dogsled/commit/c48ac14b31110b1b3fe5bf9ecc2a1c4ca171d210))
+
+
+### Bug Fixes
+
+* **android:** ship the brand font and marks through template v1.11.0 ([#757](https://github.com/oisin-ee/dogsled/issues/757)) ([890c34d](https://github.com/oisin-ee/dogsled/commit/890c34dcc4c02aefde3b07240bdd6d200d63ee26))
+* **diagnostic:** accept a peer's unavailable envelope instead of calling it malformed ([#763](https://github.com/oisin-ee/dogsled/issues/763)) ([49fa88c](https://github.com/oisin-ee/dogsled/commit/49fa88c511a39310e6fb9853e9705ce7c5430ffa))
+* **jobs:** take a stopped job's status from its reap, not its spent exit watch ([#743](https://github.com/oisin-ee/dogsled/issues/743)) ([2ed47ee](https://github.com/oisin-ee/dogsled/commit/2ed47eeb1bb8b603aa808ced53fe3a0428656a63))
+* **pi:** show why a ticket is queued in Inspect ([#750](https://github.com/oisin-ee/dogsled/issues/750)) ([00870ac](https://github.com/oisin-ee/dogsled/commit/00870acd66849fd89c7510c87ab3df79783c5260))
+* **prepare:** settle cancellations whose preparation failed before setup ([#762](https://github.com/oisin-ee/dogsled/issues/762)) ([1677625](https://github.com/oisin-ee/dogsled/commit/16776250c6497a1ef1dad203903f02786c20e22c))
+* **web, android:** restore the shell builds on main ([#761](https://github.com/oisin-ee/dogsled/issues/761)) ([bd33be0](https://github.com/oisin-ee/dogsled/commit/bd33be083f18f8d3056145eb1987216d914e46ed))
+* **web:** compile the copied toast test and the New lead dialog ([#751](https://github.com/oisin-ee/dogsled/issues/751)) ([e5168b0](https://github.com/oisin-ee/dogsled/commit/e5168b0c81221f3df5520797081c0affaaee9be5))
+
+
+### Performance Improvements
+
+* **work:** stop unchanged release retries and orphan reply captures from waking observation ([#733](https://github.com/oisin-ee/dogsled/issues/733)) ([90bcc90](https://github.com/oisin-ee/dogsled/commit/90bcc90545688458794ce421eb66e0e7c50a42b6))
+
 ## [0.53.0](https://github.com/oisin-ee/dogsled/compare/v0.52.0...v0.53.0) (2026-12-09)
 
 
