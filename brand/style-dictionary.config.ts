@@ -12,14 +12,15 @@ import {
 } from "style-dictionary/enums";
 import type { Config } from "style-dictionary/types";
 
+import { androidBrandFiles, iosBrandFiles } from "./brand-files.ts";
 import {
   androidPrefix,
   buildPath,
   isDisplayFont,
   isNativeResource,
-  isOwned,
   isOwnedColor,
   isOwnedDimension,
+  isWebToken,
   swiftFontName,
 } from "./style-dictionary.shared.ts";
 
@@ -35,6 +36,10 @@ const styleDictionary: Config = {
     "tokens/android-material.tokens.json",
   ],
   hooks: {
+    actions: {
+      "dogsled/ios-brand-files": iosBrandFiles,
+      "dogsled/android-brand-files": androidBrandFiles,
+    },
     transforms: {
       "font/swift-name": {
         type: transformTypes.value,
@@ -44,6 +49,17 @@ const styleDictionary: Config = {
     },
   },
   platforms: {
+    // The bundled font and marks. These platforms write no token file.
+    iosBrandFiles: {
+      buildPath: buildPath("ios"),
+      files: [],
+      actions: ["dogsled/ios-brand-files"],
+    },
+    androidBrandFiles: {
+      buildPath: buildPath("android/res"),
+      files: [],
+      actions: ["dogsled/android-brand-files"],
+    },
     iosFonts: {
       transforms: [transforms.nameCamel, "font/swift-name"],
       buildPath: buildPath("ios"),
@@ -63,7 +79,7 @@ const styleDictionary: Config = {
         {
           destination: "theme.css",
           format: formats.cssVariables,
-          filter: isOwned,
+          filter: isWebToken,
           options: { selector: ":root" },
         },
       ],

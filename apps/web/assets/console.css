@@ -1,7 +1,8 @@
 :root {
   color-scheme: light dark;
-  --console-ui: var(--font-portal-ui);
-  --console-mono: var(--font-portal-mono);
+  --console-ui: var(--font-body);
+  --console-mono: var(--font-mono);
+  --console-display: var(--font-heading);
   --primary-color: var(--background);
   --primary-color-1: var(--surface);
   --primary-color-2: var(--background);
@@ -616,7 +617,7 @@ dogsled-read-edge { display: block; height: 1px; }
   padding: 24px;
 }
 .console-provider .console-shell .console-empty h1 {
-  font-size: 16px;
+  font: 800 16px/1.25 var(--console-display);
   color: var(--text);
 }
 .console-provider .console-shell .lead-panel {
@@ -641,8 +642,7 @@ dogsled-read-edge { display: block; height: 1px; }
   min-width: 0;
 }
 .console-provider .console-shell .lead-heading h1 {
-  font-size: 18px;
-  font-weight: 600;
+  font: 800 18px/1.25 var(--console-display);
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }

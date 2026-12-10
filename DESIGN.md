@@ -152,7 +152,7 @@ components:
 
 # Trailhead design system
 
-**Status.** The web console stylesheets use the shared Trailhead color roles. The brand fonts and artwork follow in [W1a-rust](plans/trailhead-redesign.md).
+**Status.** The web console uses the shared Trailhead color roles and the three brand faces. The layout of the rail, the list column and the screens follows unit by unit ([plan](plans/trailhead-redesign.md)).
 
 ## Overview
 

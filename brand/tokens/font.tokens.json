@@ -1,21 +1,14 @@
 {
   "font": {
     "$type": "fontFamily",
-    "portal-ui": {
-      "$description": "The Dogsled console interface and prose face. The web shell ships the font files.",
-      "$value": ["IBM Plex Sans", "system-ui", "sans-serif"]
-    },
-    "portal-mono": {
-      "$description": "The Dogsled console face for machine text: code, paths, hosts and times.",
-      "$value": ["JetBrains Mono", "ui-monospace", "monospace"]
-    },
-    "display": {
-      "$description": "Selected iOS headings and numbers. system-ui uses the semantic system font; a custom PostScript name requires project-owned bundled font files.",
-      "$value": "system-ui"
+    "heading": {
+      "$description": "Web headings and large numbers, at weight 800. The web shell ships the font files. iOS uses `display`; Android bundles the same face from the generated resources.",
+      "$value": ["Nunito", "system-ui", "sans-serif"]
     },
     "body": {
-      "$description": "The system interface font of each platform. The web uses this stack. iOS and Android use their system font, so the native builds do not write it.",
+      "$description": "The web interface and prose face. The web shell ships the font files. iOS and Android use their system font, so the native builds do not write it.",
       "$value": [
+        "Inter",
         "system-ui",
         "-apple-system",
         "Segoe UI",
@@ -24,6 +17,14 @@
         "Arial",
         "sans-serif"
       ]
+    },
+    "mono": {
+      "$description": "The face for machine text: code, branches, paths, hosts and times. The web shell ships the font files.",
+      "$value": ["Geist Mono", "ui-monospace", "monospace"]
+    },
+    "display": {
+      "$description": "The PostScript name of the iOS display face, for selected headings and numbers: the 800 named instance of the variable Nunito that `brand:tokens` copies to `generated/ios/Nunito.ttf`. system-ui would select the semantic system font. The web output leaves it out.",
+      "$value": "Nunito-ExtraBold"
     }
   }
 }
