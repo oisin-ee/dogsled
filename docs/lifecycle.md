@@ -296,6 +296,15 @@ Repository lifecycle operations share a lock in the canonical Git common directo
 Close, prune, preparation, handoff, and recovery restore use this lock before their final ownership decisions.
 They retain protection through record reconciliation.
 
+A repository's setup command does not hold this lock, so other work in the repository continues while setup runs.
+Preparation creates the worktree and records its claim under the lock.
+It then releases the lock and runs setup.
+After setup, it takes the lock again, checks the worktree's identity, and opens the worktree in Herdr.
+If setup fails, it removes the new worktree under the lock.
+The claim keeps cleanup away from the worktree while setup runs.
+Another request does not reuse a worktree whose preparation has not recorded an outcome.
+It refuses with `workspace_occupied`.
+
 A path alone does not identify a checkout.
 The identity includes the Git common directory, administrative directory, and a write-once checkout generation.
 A replacement checkout at the same path does not inherit removal authority.
@@ -365,6 +374,7 @@ A local branch or commit does not trigger a fetch.
 
 The host records the preparation intent before it waits for the repository lifecycle lock.
 If the lock wait fails, or the request is refused before setup, that failure is the recorded outcome.
+If the lock wait after setup fails, that failure is the recorded outcome, and the worktree's claim stays until release settles it.
 A later call for the same request replays the failure. It does not prepare the branch again.
 A receipt with only its intent shows that the host stopped before it recorded an outcome.
 

@@ -1105,6 +1105,60 @@ fn a_preparation_refused_the_repository_lock_records_its_failure() {
     assert_eq!(rig.preparations(), json!([]));
 }
 
+/// Setup runs without the repository lifecycle lock. While one branch's setup runs, another
+/// branch of the same repository is prepared, and no other request reuses the worktree
+/// whose setup has not finished.
+#[test]
+fn another_preparation_finishes_while_setup_runs() {
+    let (rig, repo) = place::place_rig_with(
+        "setup-unlocked",
+        "[worktree]\nsetup = ['if test {branch} = slow; then : > \"$RIG/setup-started\"; \
+         until test -f \"$RIG/setup-release\"; do sleep 0.05; done; fi']\n",
+    );
+    let repo = repo.to_str().unwrap();
+    // The budget bounds both the lock wait and setup, so only the waiting setup gets a long one.
+    let prepare = |budget, branch, id, base: &[&'static str]| {
+        let mut args = vec![
+            "--budget-ms",
+            budget,
+            "host",
+            "prepare",
+            "--preparation-protocol",
+            "1",
+            "--repo",
+            repo,
+            "--branch",
+            branch,
+            "--request-id",
+            id,
+        ];
+        args.extend(base);
+        args
+    };
+    let mut slow = rig.start(&prepare(
+        "120000",
+        "slow",
+        "slow",
+        &["--base", "main", "--json"],
+    ));
+    let started = std::time::Instant::now();
+    while !rig.dir.join("setup-started").exists() {
+        assert!(started.elapsed().as_secs() < 60, "setup did not start");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let (code, fast) = rig.json(&prepare("5000", "fast", "fast", &["--base", "main"]));
+    assert_eq!(code, 0, "{fast}");
+    let (code, reused) = rig.json(&prepare("5000", "slow", "reuse", &[]));
+    assert_ne!(code, 0, "{reused}");
+    assert_eq!(reused["diagnostic"]["cause"], "workspace_occupied");
+    fs::write(rig.dir.join("setup-release"), "").unwrap();
+    let status = slow.wait();
+    let (stdout, stderr) = slow.output();
+    assert!(status.success(), "{stdout} {stderr}");
+    let receipt = rig.preparation_record("state", "receipt", "slow").read();
+    assert!(!receipt["prepared"].is_null(), "{receipt}");
+}
+
 fn replace_unmarked_checkout(repo: &Path, tree: &Path, branch: &str) -> PathBuf {
     close::git(
         repo,
