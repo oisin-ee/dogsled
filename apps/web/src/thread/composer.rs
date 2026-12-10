@@ -326,11 +326,12 @@ fn InputForm(target: AgentKey, generation: Option<u64>) -> Element {
             send(Intent::Send { revision })
         }
     };
-    let worker = t
-        .header
-        .read()
-        .as_ref()
-        .is_some_and(|h| h.role.as_deref() == Some("worker"));
+    let placeholder = generation
+        .and_then(|_| t.header.read().as_ref()?.title.clone())
+        .map_or_else(
+            || "Message this agent…".to_owned(),
+            |name| format!("Message {name}…"),
+        );
     let menu = c
         .as_ref()
         .and_then(|c| c.commands.clone())
@@ -453,7 +454,7 @@ fn InputForm(target: AgentKey, generation: Option<u64>) -> Element {
                     aria_expanded: expanded,
                     aria_activedescendant: descendant,
                     rows: "1",
-                    placeholder: worker.then_some("Message the worker…"),
+                    placeholder,
                     disabled: !writable,
                     value: d.map(|d| d.text).unwrap_or_default(),
                     oninput: move |e: FormEvent| send(Intent::EditDraft(e.value())),
@@ -471,27 +472,29 @@ fn InputForm(target: AgentKey, generation: Option<u64>) -> Element {
             }
             div { class: "composer-toolbar",
                 crate::lead::picker::SessionControls { target }
-                Button {
-                    class: "icon-button attach-button",
-                    variant: ButtonVariant::Ghost,
-                    r#type: "button",
-                    aria_label: "Attach images",
-                    title: "Attach images",
-                    disabled: !attach,
-                    onclick: move |_| {
-                        document::eval("document.getElementById('composer-images')?.click()");
-                    },
-                    Paperclip { size: 16, "aria-hidden": "true" }
-                }
-                Button {
-                    class: "icon-button send-button",
-                    r#type: "button",
-                    aria_label: "Send message",
-                    title: "Send message",
-                    tabindex: "-1",
-                    disabled: revision.is_none(),
-                    onclick: move |_| submit(),
-                    ArrowUp { size: 16, "aria-hidden": "true" }
+                div { class: "composer-actions",
+                    Button {
+                        class: "icon-button attach-button",
+                        variant: ButtonVariant::Ghost,
+                        r#type: "button",
+                        aria_label: "Attach images",
+                        title: "Attach images",
+                        disabled: !attach,
+                        onclick: move |_| {
+                            document::eval("document.getElementById('composer-images')?.click()");
+                        },
+                        Paperclip { size: 16, "aria-hidden": "true" }
+                    }
+                    Button {
+                        class: "icon-button send-button",
+                        variant: ButtonVariant::Primary,
+                        r#type: "button",
+                        aria_label: "Send message",
+                        title: "Send message",
+                        disabled: revision.is_none(),
+                        onclick: move |_| submit(),
+                        ArrowUp { size: 16, "aria-hidden": "true" }
+                    }
                 }
                 for round in [chooser()] {
                     Input {

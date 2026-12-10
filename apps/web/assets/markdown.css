@@ -170,6 +170,15 @@
   color: var(--text);
 }
 
+/* Keep the conversation at the Trailhead prose measure without changing Ask. */
+.console-provider .console-shell .conversation-body .markdown-body {
+  font: 15px/1.6 var(--console-ui);
+}
+.console-provider .console-shell .conversation-body .markdown-body :is(h1, h2, h3, h4, h5, h6) {
+  font-family: var(--console-display);
+  font-weight: 800;
+}
+
 /* syntect scopes use separate prefixed classes for each scope atom. */
 .console-provider .console-shell .markdown-body .syn-comment {
   color: var(--text-muted);

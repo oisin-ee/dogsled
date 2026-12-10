@@ -7,8 +7,8 @@ use std::{cell::RefCell, collections::HashSet, rc::Rc};
 
 use dioxus::prelude::*;
 use dioxus_icons::lucide::{
-    ChartNoAxesColumnIncreasing, ChevronLeft, Inbox as InboxIcon, Plus, Server, Square, UsersRound,
-    X,
+    ChartNoAxesColumnIncreasing, ChevronLeft, ExternalLink, Inbox as InboxIcon, Plus, Server,
+    UsersRound, X,
 };
 use dioxus_primitives::scroll_area::ScrollDirection;
 
@@ -18,6 +18,7 @@ use dogsled_core::app::{
     thread::{Action, Header},
 };
 
+use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::scroll_area::ScrollArea;
 use crate::components::sidebar::{Sidebar, SidebarCollapsible, SidebarProvider};
@@ -442,10 +443,10 @@ pub fn HomeView(#[props(default)] focus: bool) -> Element {
     }
 }
 
-/// The lead header: the heading, the narrow tab row, and the lead's actions. A phone
-/// shows Back and ··· instead of the actions; ··· opens the thread menu.
+/// The shared heading and tab row. The more menu keeps the session actions available
+/// on both layouts.
 #[component]
-fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<AgentKey>) -> Element {
+fn LeadHeader(host: String, pane: String, aside: Option<AgentKey>, needs_you: bool) -> Element {
     let navigator = use_navigator();
     let screen = use_screen();
     let target = AgentKey {
@@ -474,6 +475,11 @@ fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<AgentKey>) -
         .as_ref()
         .and_then(|h| h.title.as_deref())
         .unwrap_or("—");
+    let state = if needs_you {
+        Some("Needs you")
+    } else {
+        header.as_ref().and_then(|h| h.state.as_deref())
+    };
     let machine = header
         .as_ref()
         .and_then(|h| h.machine.as_deref())
@@ -483,10 +489,11 @@ fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<AgentKey>) -
             if let Some(to) = back.clone() { BackLink { to, label: "Back to lead" } }
             else { BackLink { to: Route::Leads {}, label: "Back to Leads" } }
             div { class: "lead-heading",
-                h1 { title: "{title}", "{title}" }
-                p { class: "lead-meta",
-                    if !phone && let Some(state) = header.as_ref().and_then(|h| h.state.as_ref()) {
-                        span { "{state}" }
+                div { class: "lead-meta",
+                    if let Some(h) = &header {
+                        if let Some(branch) = &h.branch { code { title: "{branch}", "{branch}" } }
+                        if let Some(harness) = &h.harness { span { "{harness}" } }
+                        if !matches!(h.harness.as_deref(), Some("claude" | "codex")) && let Some(model) = &h.model { span { "{model}" } }
                     }
                     if let Some(o) = &owner {
                         span { "Worker of "
@@ -494,23 +501,17 @@ fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<AgentKey>) -
                             else { "{o.title.as_deref().unwrap_or(&o.lead_id)}" }
                         }
                     } else if let Some(role) = header.as_ref().and_then(|h| h.role.as_ref()) { span { "{role}" } }
-                    if let Some(h) = &header {
-                        if let Some(harness) = &h.harness { span { "{harness}" } }
-                        if let Some(branch) = &h.branch { code { "{branch}" } }
-                        if !matches!(h.harness.as_deref(), Some("claude" | "codex")) && let Some(model) = &h.model { span { "{model}" } }
+                }
+                div { class: "lead-title-line",
+                    h1 { title: "{title}", "{title}" }
+                    if let Some(state) = state {
+                        Badge { class: "lead-state", variant: BadgeVariant::Secondary,
+                            "data-waiting": state.eq_ignore_ascii_case("Needs you") || state.eq_ignore_ascii_case("Blocked"), "{state}"
+                        }
                     }
                 }
                 if header.as_ref().is_some_and(|h| matches!(h.harness.as_deref(), Some("claude" | "codex"))) {
                     crate::lead::picker::RecordedModel { target: target.clone() }
-                }
-            }
-            if tabs {
-                div { class: "lead-tabs",
-                    TabList { aria_label: "Lead view",
-                        for (index, tab) in LeadTab::ALL.into_iter().enumerate() {
-                            TabTrigger { key: "{tab}", value: tab.value(), index, "{tab_name(tab, header.as_ref())}" }
-                        }
-                    }
                 }
             }
             if !phone { Autonomy { id: "agent-autonomy", target: target.clone() } }
@@ -524,19 +525,20 @@ fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<AgentKey>) -
                         X { size: 16, "aria-hidden": "true" }
                     }
                 }
-                Button { class: "icon-button", variant: ButtonVariant::Outline, r#type: "button", disabled: !allows(Action::Interrupt), onclick: move |_| if let Some(g) = generation { crate::thread::action(screen, g, Action::Interrupt) },
-                    aria_label: "Interrupt", title: "Interrupt",
-                    Square { size: 16, "aria-hidden": "true" }
-                }
                 Button { class: "herdr-control", variant: ButtonVariant::Outline, r#type: "button", disabled: !allows(Action::Focus), onclick: move |_| if let Some(g) = generation { crate::thread::action(screen, g, Action::Focus) },
-                    "Herdr · {machine} ↗"
-                }
-                Button { class: "icon-button", variant: ButtonVariant::Outline, r#type: "button", disabled: !allows(Action::Close), onclick: move |_| if let Some(g) = generation { crate::thread::action(screen, g, Action::Close) },
-                    aria_label: "Close session", title: "Close session",
-                    X { size: 16, "aria-hidden": "true" }
+                    title: "Open in Herdr on {machine}",
+                    ExternalLink { size: 14, "aria-hidden": "true" }
+                    "Open in Herdr"
                 }
             }
-            ThreadMenuButton {}
+            div { class: "lead-menu", ThreadMenuButton {} }
+            div { class: "lead-tabs",
+                TabList { aria_label: "Lead view",
+                    for (index, tab) in LeadTab::ALL.into_iter().enumerate() {
+                        TabTrigger { key: "{tab}", value: tab.value(), index, "{tab_name(tab, header.as_ref())}" }
+                    }
+                }
+            }
         }
         ThreadMenu { target, title: title.to_owned(), host: machine.to_owned(), header: header.clone(), generation, conversation: aside }
     }
@@ -556,35 +558,41 @@ fn tab_name(tab: LeadTab, h: Option<&Header>) -> String {
 
 /// Chat, or its pending prompt with its reply dock.
 #[component]
-fn ChatSlot(target: AgentKey, pending: bool) -> Element {
+fn ChatSlot(target: AgentKey, pending: bool, now: bool, status: Option<String>) -> Element {
     rsx! {
-        if pending {
+        if let Some(text) = status {
+            div { class: "lead-chat",
+                div { class: "conversation-turns", div { class: "conversation-column",
+                    Status { "{text}" }
+                    crate::thread::ask_card::AskCard { target }
+                } }
+            }
+        } else if pending {
             div { class: "lead-chat", inbox::Detail { target } }
         } else {
-            crate::thread::timeline::Chat { key: "{target.host}:{target.pane}", target }
+            crate::thread::timeline::Chat { key: "{target.host}:{target.pane}", target, now }
         }
     }
 }
 
-/// A lead's thread. A wide window shows Chat in the centre and Now with the other
-/// tabs in a 348 px column; a narrower one puts all six tabs in the header. A pending
-/// prompt takes Chat's place. An open ask replaces the entire thread.
+/// A lead's thread. The header's tabs select the panel beside Chat on wide screens,
+/// or the full-width view after the fold. A terminal prompt takes Chat's place.
 #[component]
 pub fn LeadView(host: String, pane: String, #[props(default)] tab: LeadTab) -> Element {
     let width = use_context::<ConsoleWidth>().0;
     let wide = width() >= WIDE;
-    let navigator = use_navigator();
     let screen = use_screen();
     let target = AgentKey {
         host: host.clone(),
         pane: pane.clone(),
     };
-    if let Some(id) = crate::ask::replacing_thread(screen, &target) {
+    if let Some(id) = crate::thread::ask_card::full_page(screen, &target) {
         return rsx! { crate::ask::AskScreen { host, pane, id } };
     }
     let detail = screen.inbox.detail.read();
     let view = Option::as_ref(&*detail);
     let pending = inbox::takes_chat(view, &target);
+    let needs_you = pending || crate::ask::replacing_thread(screen, &target).is_some();
     let can_set_aside = view.and_then(|v| inbox::shown(v, &target)).is_some();
     drop(detail);
     let aside = (pending && can_set_aside && !pane.is_empty()).then(|| target.clone());
@@ -595,43 +603,24 @@ pub fn LeadView(host: String, pane: String, #[props(default)] tab: LeadTab) -> E
         .read()
         .clone()
         .filter(|_| screen.inbox.selection.read().as_ref() == Some(&target));
-    let details = &LeadTab::ALL[1..];
     let header = screen
         .thread
         .generation(&target)
         .and_then(|_| (screen.thread.header)());
     rsx! {
         section { class: "lead-panel", aria_label: "Lead conversation",
-            LeadHeader { host: host.clone(), pane: pane.clone(), tabs: !wide, aside }
+            LeadHeader { host, pane, aside, needs_you }
             div { class: "lead-notices",
                 if let Some(error) = header.as_ref().and_then(|h| h.feedback.clone()) { crate::thread::Failure { error } }
             }
             if wide {
-                if let Some(text) = &status_only { div { class: "lead-chat", crate::home::Status { "{text}" } } }
-                else { ChatSlot { target: target.clone(), pending } }
-                aside { class: "console-todos",
-                    section { class: "now-panel", aria_label: "Now",
-                        h2 { class: "detail-heading", "Now" }
-                        crate::thread::activity::Activity { target: target.clone() }
-                    }
-                    Tabs { class: "lead-detail", horizontal: true, value: Some(detail.value().to_owned()),
-                        on_value_change: move |value: String| {
-                            if let Ok(next) = value.parse::<LeadTab>() {
-                                navigator.replace(Route::lead(host.clone(), pane.clone(), next));
-                            }
-                        },
-                        header { class: "console-column-header detail-header",
-                            div { class: "lead-tabs detail-tabs",
-                                TabList { aria_label: "Lead detail",
-                                    for (index, tab) in details.iter().enumerate() {
-                                        TabTrigger { key: "{tab}", value: tab.value(), index, "{tab_name(*tab, header.as_ref())}" }
-                                    }
-                                }
-                            }
-                        }
-                        for (index, tab) in details.iter().enumerate() {
-                            TabContent { key: "{tab}", class: "detail-content", value: tab.value(), index,
-                                if detail == *tab { crate::team::PanelBody { tab: *tab, target: target.clone() } }
+                ChatSlot { target: target.clone(), pending, now: false, status: status_only.clone() }
+                aside { class: "console-todos", aria_label: "Lead details",
+                    crate::thread::activity::Activity { target: target.clone(), card: true }
+                    for (index, panel) in LeadTab::ALL.into_iter().enumerate() {
+                        TabContent { key: "{panel}", class: "detail-content", value: panel.value(), index,
+                            if tab == panel {
+                                crate::team::PanelBody { tab: detail, target: target.clone() }
                             }
                         }
                     }
@@ -639,14 +628,13 @@ pub fn LeadView(host: String, pane: String, #[props(default)] tab: LeadTab) -> E
             } else {
                 TabContent { class: "chat-tab", value: "chat", index: 0usize,
                     if tab == LeadTab::Chat {
-                        if let Some(text) = &status_only { crate::home::Status { "{text}" } }
-                        else { ChatSlot { target: target.clone(), pending } }
+                        ChatSlot { target: target.clone(), pending, now: true, status: status_only.clone() }
                     }
                 }
                 TabContent { class: "todos-tab", value: "todos", index: 1usize,
                     if tab == LeadTab::Todos {
                         div { class: "todo-tab-body", crate::team::PanelBody { tab, target: target.clone() } }
-                        if status_only.is_none() { crate::thread::composer::Dock { target: target.clone(), now: false } }
+                        if status_only.is_none() { crate::thread::composer::Dock { target: target.clone(), now: true } }
                     }
                 }
                 for (index, panel) in LeadTab::ALL.into_iter().enumerate().skip(2) {

@@ -1,12 +1,13 @@
 //! Render a projected transcript record. Join all slices of one body before parsing Markdown.
 use super::{act, activity::ending};
 use crate::{
+    components::avatar::{Avatar, AvatarFallback},
     home::{EndGlyph, Screen},
     markdown,
 };
 use dioxus::prelude::*;
 use dioxus_icons::lucide::{
-    Activity, ArrowUpRight, CircleX, ClipboardList, CornerDownRight, Inbox, TriangleAlert,
+    Activity, ArrowUpRight, CircleX, ClipboardList, CornerDownRight, Dog, Inbox, TriangleAlert,
 };
 use dogsled_core::app::thread::{HistoryRow, Intent, Record, Tool};
 
@@ -52,7 +53,10 @@ pub(super) fn Message(record: Record) -> Element {
         }
         _ => "notice",
     };
-    let class = if r.tool.is_some() {
+    let assistant = r.role == "assistant" && r.tool.is_none() && label.is_none();
+    let class = if assistant {
+        "conversation-event conversation-assistant"
+    } else if r.tool.is_some() {
         "conversation-event conversation-tool"
     } else if label.is_some() {
         "conversation-event ds-delivery"
@@ -70,7 +74,13 @@ pub(super) fn Message(record: Record) -> Element {
             "data-tone": label.map(|_| tone),
             "data-record-id": "{r.id}",
             aria_label: "{r.author}",
-            RecordTime { ms: r.time_ms, meaning: r.time_meaning.clone() }
+            if assistant {
+                Avatar { class: "conversation-avatar", aria_hidden: "true",
+                    AvatarFallback { Dog { size: 16, "aria-hidden": "true" } }
+                }
+            } else {
+                RecordTime { ms: r.time_ms, meaning: r.time_meaning.clone() }
+            }
             div { class: "conversation-body",
                 if let Some(tool) = &r.tool {
                     ToolPanel { tool: tool.clone() }
@@ -99,6 +109,7 @@ pub(super) fn Message(record: Record) -> Element {
                     }
                     div { class: "conversation-meta",
                         strong { "{r.author}" }
+                        if assistant { RecordTime { ms: r.time_ms, meaning: r.time_meaning.clone() } }
                         span { "{r.source}" }
                         if let Some(kind) = r.ending.as_deref().and_then(ending) {
                             EndGlyph { kind }
