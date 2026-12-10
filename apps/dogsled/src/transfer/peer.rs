@@ -167,10 +167,13 @@ pub(crate) fn push(
             .shell
             .budget()
             .with_limit("ssh", crate::budget::SETUP_LIMIT)?;
-        let output = fleet
-            .shell
-            .run_input_bounded("ssh", &fleet.remote_argv(host, &args), &envelope, timeout)
-            .ok();
+        let output = crate::hosts::ssh::run(
+            fleet.shell,
+            &fleet.remote_argv(host, &args),
+            Some(&envelope),
+            timeout,
+        )
+        .ok();
         if launch.is_some()
             && output
                 .as_ref()

@@ -218,10 +218,13 @@ fn send(
         .budget()
         .with_limit("ssh", crate::budget::SETUP_LIMIT)
         .map_err(|error| correlated(&delivery.id, error))?;
-    let output = fleet
-        .shell
-        .run_input_bounded("ssh", &fleet.remote_argv(host, &args), &input, timeout)
-        .map_err(|_| uncertain("lead peer delivery failed; start may be uncertain; not retried"))?;
+    let output = crate::hosts::ssh::run(
+        fleet.shell,
+        &fleet.remote_argv(host, &args),
+        Some(&input),
+        timeout,
+    )
+    .map_err(|_| uncertain("lead peer delivery failed; start may be uncertain; not retried"))?;
     if !output.ok() {
         return Err(uncertain(
             "lead peer delivery failed; start may be uncertain; not retried",

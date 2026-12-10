@@ -1022,7 +1022,13 @@ impl Session {
             .stderr(Stdio::piped())
             .process_group(0)
             .spawn()?;
-        let mut process = Process::new(child);
+        let ssh = (command.get_program() == "ssh").then(|| {
+            command
+                .get_args()
+                .map(|s| s.to_string_lossy().into_owned())
+                .collect()
+        });
+        let mut process = Process::new(child, ssh);
         let mut output = BufReader::new(
             process
                 .child
@@ -1169,11 +1175,29 @@ struct Process {
 }
 
 impl Process {
-    fn new(mut child: Child) -> Self {
+    fn new(mut child: Child, mut ssh: Option<Vec<String>>) -> Self {
         let stderr = child.stderr.take().map(|mut pipe| {
             thread::spawn(move || {
                 let mut first = Vec::new();
-                let _ = (&mut pipe).take(8192).read_to_end(&mut first);
+                // The held command can outlive its master. Act on the refusal when
+                // SSH emits it, not when the command eventually closes stderr.
+                let mut prefix = BufReader::new((&mut pipe).take(8192));
+                loop {
+                    let start = first.len();
+                    match prefix.read_until(b'\n', &mut first) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => (),
+                    }
+                    if crate::hosts::ssh::refused(&String::from_utf8_lossy(&first[start..]))
+                        && let Some(argv) = ssh.take()
+                    {
+                        crate::hosts::ssh::retire_if_refusing(
+                            &crate::shell::System::default(),
+                            &argv,
+                            crate::budget::Budget::until(Instant::now() + START_TIMEOUT),
+                        );
+                    }
+                }
                 let _ = std::io::copy(&mut pipe, &mut std::io::sink());
                 first
             })
