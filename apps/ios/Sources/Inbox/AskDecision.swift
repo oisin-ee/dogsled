@@ -79,8 +79,12 @@ extension AskPage {
         .accessibilityHint(action.hint ?? "")
         .accessibilityIdentifier(action.kind.accessibilityID)
         if action.kind == .requestChanges { button.buttonStyle(.bordered) }
-        // The brand's on-primary keeps the label readable on the light dark-mode primary.
-        else { button.buttonStyle(.borderedProminent).foregroundStyle(Color.brandOnPrimary) }
+        // The brand's on-primary keeps the label readable on the light dark-mode primary;
+        // a disabled button keeps the system's disabled label.
+        else {
+            button.buttonStyle(.borderedProminent)
+                .foregroundStyle(action.enabled ? Color.brandOnPrimary : Color.secondary)
+        }
     }
 
     @ViewBuilder var closure: some View {

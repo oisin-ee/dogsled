@@ -251,7 +251,7 @@ struct AgentMessageScreen: View {
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderedProminent)
-            .foregroundStyle(Color.brandOnPrimary)
+            .foregroundStyle(composer.canSend && !readingImage ? Color.brandOnPrimary : Color.secondary)
             .buttonBorderShape(.circle)
             .accessibilityIdentifier("send-message")
             .disabled(!composer.canSend || readingImage)
