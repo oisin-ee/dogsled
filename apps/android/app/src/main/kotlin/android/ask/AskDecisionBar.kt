@@ -12,6 +12,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -24,6 +26,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -31,11 +35,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.AskAction
 import app.AskData
+import app.AskEvent
 import app.AskIntent
 import app.AskOutcomeKind
 import app.AskSubmission
 import app.AskView
 import app.Event
+import app.Tab
 import ee.dogsled.android.R
 import ee.dogsled.android.designsystem.components.LoadingLabel
 import ee.dogsled.android.designsystem.components.SectionHeading
@@ -53,19 +59,17 @@ internal fun AskDecisionBar(
 ) {
     if (view.outcomes.isEmpty() && view.submission != AskSubmission.Pending && view.dismiss == null) return
     if (view.editor != null || data.outcome != null || data.withdrawn || data.dismissed) return
-    var rejecting by remember(view.control) { mutableStateOf(false) }
-    val reject = view.outcomes.firstOrNull { it.kind == AskOutcomeKind.REJECT }
+    val plan = data.path != null
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth(), shadowElevation = 2.dp) {
         Column(
             Modifier.padding(horizontal = BrandTheme.screenGutter, vertical = BrandTheme.compactGap),
             verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
         ) {
-            if (data.total > 0u) {
-                val count = stringResource(R.string.answer_count, data.answered.toLong(), data.total.toLong())
-                val hint = view.outcomes.firstNotNullOfOrNull { it.hint }
+            if (plan && (view.writable || data.general.isNotBlank())) AskGeneralNote(data, view.writable, act)
+            view.outcomes.firstNotNullOfOrNull { it.hint }?.let { hint ->
                 Text(
-                    listOfNotNull(count, hint).joinToString(" · "),
-                    style = MaterialTheme.typography.labelLarge,
+                    hint,
+                    style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
@@ -73,36 +77,31 @@ internal fun AskDecisionBar(
                 LoadingLabel(stringResource(R.string.loading))
             } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap)) {
-                    view.dismiss?.let { DismissNeedButton(it, dispatch) }
-                    view.outcomes.firstOrNull { it.kind == AskOutcomeKind.REQUESTCHANGES }?.let { AskActionButton(it, act) }
-                    if (data.path == null && reject != null) {
-                        OutlinedButton(
-                            onClick = { rejecting = true },
-                            enabled = reject.enabled,
-                        ) { Text(stringResource(R.string.ask_reject)) }
-                    }
-                    if (data.path != null && reject != null) AskPlanMenu(reject.enabled) { rejecting = true }
+                    if (!plan) view.dismiss?.let { DismissNeedButton(it, dispatch) }
+                    view.outcomes.firstOrNull { it.kind == AskOutcomeKind.REQUESTCHANGES }?.let { AskActionButton(it, data, act) }
                     view.outcomes
                         .firstOrNull { it.kind == AskOutcomeKind.APPROVE || it.kind == AskOutcomeKind.SENDANSWERS }
-                        ?.let { AskActionButton(it, act) }
+                        ?.let { AskActionButton(it, data, act) }
                 }
+                if (plan) view.dismiss?.let { DismissNeedButton(it, dispatch, label = R.string.dismiss_without_reply) }
             }
         }
-    }
-    if (rejecting && reject?.enabled == true) {
-        RejectAsk(data.reason, cancel = { rejecting = false }, act = act) { rejecting = false }
     }
 }
 
 @Composable
 private fun AskActionButton(
     action: AskAction,
+    data: AskData,
     act: (AskIntent) -> Unit,
 ) {
     val send = { act(AskIntent.SendOutcome(action.kind)) }
     when (action.kind) {
         AskOutcomeKind.APPROVE -> {
-            Button(enabled = action.enabled, onClick = send) { Text(stringResource(R.string.ask_approve)) }
+            Button(enabled = action.enabled, onClick = send) {
+                Icon(painterResource(R.drawable.symbol_done), contentDescription = null)
+                Text(stringResource(R.string.ask_approve), modifier = Modifier.padding(start = BrandTheme.compactGap))
+            }
         }
 
         AskOutcomeKind.REQUESTCHANGES -> {
@@ -112,7 +111,13 @@ private fun AskActionButton(
         }
 
         AskOutcomeKind.SENDANSWERS -> {
-            Button(enabled = action.enabled, onClick = send) { Text(stringResource(R.string.submit_answers)) }
+            Button(enabled = action.enabled, onClick = send) {
+                Icon(painterResource(R.drawable.symbol_send), contentDescription = null)
+                Text(
+                    pluralStringResource(R.plurals.submit_answers_count, data.total.toInt()),
+                    modifier = Modifier.padding(start = BrandTheme.compactGap),
+                )
+            }
         }
 
         AskOutcomeKind.REJECT -> {} // Reject is confirmed separately.
@@ -120,22 +125,44 @@ private fun AskActionButton(
 }
 
 @Composable
-private fun AskPlanMenu(
-    enabled: Boolean,
-    reject: () -> Unit,
+internal fun AskMenu(
+    view: AskView,
+    data: AskData,
+    dispatch: (Event) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember(view.control) { mutableStateOf(false) }
+    var rejecting by remember(view.control) { mutableStateOf(false) }
+    val reject = view.outcomes.firstOrNull { it.kind == AskOutcomeKind.REJECT }
+    val changes = data.path != null && data.hasPrevious
+    if (!changes && reject == null && !view.writable) return
+    val act = { intent: AskIntent -> dispatch(Event.Ask(AskEvent.Act(view.control, intent))) }
     Box {
-        TextButton(onClick = { expanded = true }, enabled = enabled) { Text(stringResource(R.string.ask_more_actions)) }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.ask_reject)) },
-                onClick = {
-                    expanded = false
-                    reject()
-                },
-            )
+        IconButton(onClick = { expanded = true }) {
+            Icon(painterResource(R.drawable.symbol_more), stringResource(R.string.ask_more_actions))
         }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (changes) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.changes)) }, onClick = {
+                    expanded = false
+                    act(AskIntent.Tab(Tab.CHANGES))
+                })
+            }
+            if (view.writable && data.total > 0u) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.ask_save_answers)) }, onClick = {
+                    expanded = false
+                    act(AskIntent.SaveAnswers)
+                })
+            }
+            if (reject != null) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.ask_reject)) }, enabled = reject.enabled, onClick = {
+                    expanded = false
+                    rejecting = true
+                })
+            }
+        }
+    }
+    if (rejecting && reject?.enabled == true) {
+        RejectAsk(data.reason, cancel = { rejecting = false }, act = act) { rejecting = false }
     }
 }
 
@@ -184,12 +211,11 @@ internal fun AskGeneralNote(
                 value = data.general,
                 onValueChange = { act(AskIntent.EditGeneral(it)) },
                 label = { Text(label) },
+                leadingIcon = { Icon(painterResource(R.drawable.symbol_note), contentDescription = null) },
+                maxLines = 3,
                 modifier = Modifier.fillMaxWidth(),
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap)) {
-                if (data.total > 0u) {
-                    TextButton(onClick = { act(AskIntent.SaveAnswers) }) { Text(stringResource(R.string.ask_save_answers)) }
-                }
+            if (data.general.isNotBlank()) {
                 TextButton(onClick = { act(AskIntent.SaveGeneral) }) { Text(stringResource(R.string.save_note)) }
             }
         } else {

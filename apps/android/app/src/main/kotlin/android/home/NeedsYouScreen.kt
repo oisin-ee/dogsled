@@ -2,28 +2,41 @@ package ee.dogsled.android.home
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.Event
 import app.Freshness
 import app.HomeView
+import app.InboxEvent
 import app.ListState
 import app.LiveStatus
 import app.LiveView
@@ -48,11 +61,13 @@ import ee.dogsled.android.failures
 import ee.dogsled.android.inbox.DismissNeedButton
 import ee.dogsled.android.inbox.DismissNeedFailure
 import ee.dogsled.android.view
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun NeedsYouScreen(
     home: HomeView,
     live: LiveView,
+    query: String,
     open: (NeedItem) -> Unit,
     dispatch: (Event) -> Unit,
 ) {
@@ -67,10 +82,12 @@ internal fun NeedsYouScreen(
         verticalArrangement = Arrangement.spacedBy(BrandTheme.contentGap),
     ) {
         item { InboxCounts(home, badge, empty) }
-        item {
-            ProvideTextStyle(MaterialTheme.typography.labelLarge) {
-                val live = liveLabel(home.bar.live)
-                if (home.bar.live == LiveStatus.Connecting) LoadingLabel(live) else Text(live)
+        if (home.bar.live != LiveStatus.Live) {
+            item {
+                ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+                    val live = liveLabel(home.bar.live)
+                    if (home.bar.live == LiveStatus.Connecting) LoadingLabel(live) else Text(live)
+                }
             }
         }
         items(failures) { LiveFailure(it, !list?.needs.isNullOrEmpty(), dispatch) }
@@ -93,10 +110,23 @@ internal fun NeedsYouScreen(
             }
         }
         val sectionByLead = list.repos.flatMap { repo -> repo.rows.map { it.key to repo.label } }.toMap()
+        val filter = query.trim()
+        var matches = 0
         for (card in list.needs) {
-            items(card.items, key = { listOf(it.kind.name, it.host, it.pane, it.id, it.revision.toString()) }) { need ->
-                NeedRow(need, card.title, sectionByLead[card.owner], { open(need) }, dispatch)
+            val repository = sectionByLead[card.owner]
+            val needs =
+                card.items.filter {
+                    it.title.contains(filter, ignoreCase = true) ||
+                        card.title.contains(filter, ignoreCase = true) ||
+                        repository?.contains(filter, ignoreCase = true) == true
+                }
+            matches += needs.size
+            items(needs, key = { listOf(it.kind.name, it.host, it.pane, it.id, it.revision.toString()).joinToString("\u0000") }) { need ->
+                NeedRow(need, card.title, { open(need) }, dispatch)
             }
+        }
+        if (filter.isNotEmpty() && matches == 0 && list.needs.isNotEmpty()) {
+            item { EmptyContent(stringResource(R.string.no_matching_asks)) }
         }
     }
 }
@@ -110,7 +140,7 @@ private fun InboxCounts(
     val unknown = stringResource(R.string.unknown)
     Row(horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap)) {
         val count = badge?.full ?: if (empty) "0" else unknown
-        CountTile(count, stringResource(R.string.needs_you), Modifier.weight(1f), waiting = badge?.positive == true)
+        CountTile(count, stringResource(R.string.inbox_need_you), Modifier.weight(1f), waiting = badge?.positive == true)
         CountTile(home.bar.working?.toString() ?: unknown, stringResource(R.string.working), Modifier.weight(1f))
         CountTile(home.bar.idle?.toString() ?: unknown, stringResource(R.string.idle), Modifier.weight(1f))
     }
@@ -136,19 +166,65 @@ private fun CountTile(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NeedRow(
     need: NeedItem,
     lead: String,
-    repository: String?,
+    open: () -> Unit,
+    dispatch: (Event) -> Unit,
+) {
+    val dismiss = need.dismiss
+    if (dismiss?.allowed == true) {
+        val state = rememberSwipeToDismissBoxState()
+        val scope = rememberCoroutineScope()
+        SwipeToDismissBox(
+            state = state,
+            enableDismissFromStartToEnd = false,
+            onDismiss = { value ->
+                if (value == SwipeToDismissBoxValue.EndToStart) dispatch(Event.Inbox(InboxEvent.Dismiss(dismiss.key)))
+                scope.launch { state.reset() }
+            },
+            backgroundContent = {
+                Surface(shape = MaterialTheme.shapes.medium, color = BrandTheme.waitingSoft, contentColor = BrandTheme.waitingText) {
+                    Box(Modifier.fillMaxSize().padding(BrandTheme.contentGap), contentAlignment = Alignment.CenterEnd) {
+                        Text(stringResource(R.string.dismiss_need))
+                    }
+                }
+            },
+        ) { NeedCardContent(need, lead, open, dispatch) }
+    } else {
+        NeedCardContent(need, lead, open, dispatch)
+    }
+}
+
+@Composable
+private fun NeedCardContent(
+    need: NeedItem,
+    lead: String,
     open: () -> Unit,
     dispatch: (Event) -> Unit,
 ) {
     val dismiss = need.dismiss
     val (icon, label) = kindPresentation(need.kind)
+    val dismissLabel = stringResource(R.string.dismiss_need)
+    val dismissAction =
+        if (dismiss?.allowed == true) {
+            Modifier.semantics {
+                customActions =
+                    listOf(
+                        CustomAccessibilityAction(dismissLabel) {
+                            dispatch(Event.Inbox(InboxEvent.Dismiss(dismiss.key)))
+                            true
+                        },
+                    )
+            }
+        } else {
+            Modifier
+        }
     OutlinedCard {
         ListItem(
-            modifier = Modifier.clickable(onClick = open),
+            modifier = dismissAction.clickable(onClick = open),
             leadingContent = {
                 Surface(shape = MaterialTheme.shapes.small, color = BrandTheme.waitingSoft, contentColor = BrandTheme.waitingText) {
                     Icon(painterResource(icon), stringResource(label), Modifier.padding(BrandTheme.compactGap).size(20.dp))
@@ -156,17 +232,15 @@ private fun NeedRow(
             },
             headlineContent = { Text(need.title, style = MaterialTheme.typography.titleMedium) },
             supportingContent = {
-                Text(
-                    if (repository == null) lead else stringResource(R.string.lead_repository, lead, repository),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                // C2: Inbox ask kind (question or plan), display revision and question count.
+                Text(lead, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             },
-            trailingContent = { Text(need.age, style = MaterialTheme.typography.labelSmall) },
+            trailingContent = { Text(need.age, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace) },
         )
+        // C2: show Dismiss and Review plan side by side for the projected inline plan action.
         if (dismiss != null) {
             Column(Modifier.padding(horizontal = BrandTheme.contentGap)) {
-                DismissNeedButton(dismiss, dispatch)
+                if (need.kind != NeedKind.ASK) DismissNeedButton(dismiss, dispatch)
                 DismissNeedFailure(dismiss, dispatch)
             }
         }

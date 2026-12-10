@@ -1,14 +1,18 @@
 package ee.dogsled.android.shell
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,11 +23,14 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import app.AgentKey
+import app.AskDocument
 import app.BoardRegion
 import app.Event
 import app.InboxDemand
@@ -37,7 +44,9 @@ import app.TeamView
 import app.ViewModel
 import ee.dogsled.android.R
 import ee.dogsled.android.RefreshNotice
+import ee.dogsled.android.ask.AskMenu
 import ee.dogsled.android.designsystem.components.LoadingContent
+import ee.dogsled.android.designsystem.components.OwnerAvatar
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.onWaiting
 import ee.dogsled.android.designsystem.theme.screenGutter
@@ -77,6 +86,8 @@ internal fun PortalScreen(
     var newLead by rememberSaveable { mutableStateOf(false) }
     var opening by rememberSaveable { mutableStateOf<Long?>(null) }
     var detailHost by rememberSaveable { mutableStateOf<String?>(null) }
+    var searching by rememberSaveable(destination) { mutableStateOf(false) }
+    var query by rememberSaveable(destination) { mutableStateOf("") }
     val home = view.home
     val lead = view.lead
     val target = view.selection
@@ -97,7 +108,10 @@ internal fun PortalScreen(
         dispatch(Event.Select(agent))
     }
 
-    fun openAsk(ask: InboxDemand.Ask, fromThread: AgentKey?) {
+    fun openAsk(
+        ask: InboxDemand.Ask,
+        fromThread: AgentKey?,
+    ) {
         returnToThread = fromThread?.bincodeSerialize()
         demand = ask
     }
@@ -145,15 +159,31 @@ internal fun PortalScreen(
         }
     }
 
-    val askOpen = demand is InboxDemand.Ask
+    val askDemand = demand as? InboxDemand.Ask
+    val askOpen = askDemand != null
+    val activeAsk =
+        askDemand?.let { route ->
+            view.ask?.takeIf { it.control.key.host == route.host && it.control.key.id == route.id }
+        }
+    val askData = (activeAsk?.document as? AskDocument.Ready)?.data
+    val askAge =
+        askDemand?.let { route ->
+            list
+                ?.needs
+                ?.asSequence()
+                ?.flatMap { it.items.asSequence() }
+                ?.firstOrNull {
+                    it.kind == NeedKind.ASK && it.host == route.host && it.id == route.id
+                }?.age
+        }
     val detailOpen = demand != InboxDemand.None || thread != null || newLead
     val fleetVisible = !detailOpen && destination == Destination.FLEET
     val leadsVisible = !detailOpen && destination == Destination.LEADS
     val host = home?.hosts?.find { it.id == detailHost }
     HomeObservation(
-        listVisible = thread != null || (!detailOpen && !fleetVisible),
+        listVisible = askOpen || thread != null || (!detailOpen && !fleetVisible),
         detailHost = host?.id?.takeIf { fleetVisible },
-        showsAge = thread != null || (fleetVisible && host != null) || (!detailOpen && destination == Destination.INBOX),
+        showsAge = askOpen || thread != null || (fleetVisible && host != null) || (!detailOpen && destination == Destination.INBOX),
         thread = thread,
         panel = panel,
         lead = LeadDemand(newLead, opening?.toULong()?.takeIf { leadsVisible }, null, fleetVisible, false),
@@ -165,6 +195,7 @@ internal fun PortalScreen(
             close = { newLead = false },
             started = {
                 opening = it.toLong()
+                destination = Destination.LEADS
                 newLead = false
             },
             dispatch = dispatch,
@@ -173,6 +204,8 @@ internal fun PortalScreen(
     }
     val title =
         when {
+            askOpen && askData?.path != null -> activeAsk?.lead ?: askData.title
+            askOpen && askData != null -> stringResource(R.string.thread_question)
             askOpen -> stringResource(R.string.ask)
             demand is InboxDemand.Lead -> stringResource(R.string.prompt)
             thread != null -> header?.title ?: thread.pane
@@ -188,6 +221,12 @@ internal fun PortalScreen(
         }
     val subtitle =
         when {
+            askData?.path != null ->
+                listOfNotNull(
+                    stringResource(R.string.plan_review),
+                    stringResource(R.string.revision_number, askData.revision.toLong()),
+                    askAge,
+                ).joinToString(stringResource(R.string.thread_summary_separator))
             repo != null && todos != null -> stringResource(R.string.lead_repository, repo.label, todos)
             else -> repo?.label ?: todos
         }
@@ -208,19 +247,30 @@ internal fun PortalScreen(
         subtitle = subtitle,
         snackbar = snackbar,
         actions = {
-            if (needsYou) {
-                NeedsYouLabel()
-            } else if (askOpen) {
-                TextButton(onClick = { navigate(Destination.INBOX) }) {
-                    if (badge == null) {
-                        Text(stringResource(R.string.inbox))
-                    } else {
-                        val label = stringResource(R.string.inbox_count, badge.full)
-                        Text(
-                            stringResource(R.string.inbox_count, badge.short),
-                            modifier = Modifier.clearAndSetSemantics { contentDescription = label },
-                        )
+            if (needsYou) NeedsYouLabel()
+            if (activeAsk != null && askData != null) AskMenu(activeAsk, askData, dispatch)
+            if (!detailOpen) {
+                if (destination != Destination.FLEET) {
+                    IconButton(onClick = {
+                        searching = !searching
+                        if (!searching) query = ""
+                    }) {
+                        val label = stringResource(if (searching) R.string.close_search else R.string.search)
+                        Icon(painterResource(R.drawable.symbol_search), label)
                     }
+                }
+                OwnerAvatar(Modifier.padding(end = BrandTheme.screenGutter))
+            }
+        },
+        floatingAction = {
+            if (!detailOpen) {
+                FloatingActionButton(
+                    onClick = ::openComposer,
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
+                    Icon(painterResource(R.drawable.symbol_add), stringResource(R.string.new_lead))
                 }
             }
         },
@@ -229,9 +279,20 @@ internal fun PortalScreen(
     ) { modifier ->
         Column(modifier) {
             (view.board as? BoardRegion.Ready)?.let { RefreshNotice(it.refresh, dispatch) }
+            if (!detailOpen && searching && destination != Destination.FLEET) {
+                val focus = remember { FocusRequester() }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text(stringResource(R.string.search)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = BrandTheme.screenGutter).focusRequester(focus),
+                )
+                LaunchedEffect(focus) { focus.requestFocus() }
+            }
             when {
                 demand != InboxDemand.None -> {
-                    InboxDetail(demand, view, dispatch)
+                    InboxDetail(demand, view, askAge, dispatch)
                 }
 
                 thread != null -> {
@@ -254,12 +315,13 @@ internal fun PortalScreen(
 
                 else -> {
                     when (destination) {
-                        Destination.INBOX -> NeedsYouScreen(home, view.live, ::open, dispatch)
+                        Destination.INBOX -> NeedsYouScreen(home, view.live, query, ::open, dispatch)
                         Destination.LEADS -> {
                             LeadsScreen(
                                 home,
                                 view.live,
                                 lead,
+                                query,
                                 ::openComposer,
                                 { opening = it.toLong() },
                                 ::select,

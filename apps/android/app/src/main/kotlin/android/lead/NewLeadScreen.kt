@@ -1,9 +1,5 @@
 package ee.dogsled.android.lead
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -21,12 +19,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import app.DraftIntent
 import app.Event
 import app.LeadComposer
@@ -40,13 +39,11 @@ import ee.dogsled.android.designsystem.components.InlineFailure
 import ee.dogsled.android.designsystem.components.LoadingContent
 import ee.dogsled.android.designsystem.components.LoadingLabel
 import ee.dogsled.android.designsystem.theme.BrandTheme
+import ee.dogsled.android.designsystem.theme.compactGap
 import ee.dogsled.android.designsystem.theme.contentGap
 import ee.dogsled.android.designsystem.theme.screenGutter
-import ee.dogsled.android.media.readImage
+import ee.dogsled.android.media.rememberPhotoAttachment
 import ee.dogsled.android.shell.BrandScaffold
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.IOException
 import java.security.SecureRandom
 
 @OptIn(ExperimentalUnsignedTypes::class)
@@ -64,76 +61,55 @@ internal fun NewLeadScreen(
     LaunchedEffect(handle) {
         if (submitted && handle != null && handle.toLong() != priorStart) started(handle)
     }
-    val resolver = LocalContext.current.contentResolver
-    val currentLead by rememberUpdatedState(lead)
-    var pickingImage by rememberSaveable { mutableStateOf(false) }
-    var image by remember { mutableStateOf<Uri?>(null) }
-    var imageError by remember { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
-        pickingImage = false
-        image = it
-    }
-    LaunchedEffect(image, composer?.canAttach) {
-        val selected = image ?: return@LaunchedEffect
-        if (composer?.canAttach != true) return@LaunchedEffect
-        try {
-            val (type, bytes) =
-                withContext(Dispatchers.IO) {
-                    val type = resolver.getType(selected).orEmpty()
-                    val stream = resolver.openInputStream(selected) ?: throw IOException()
-                    type to stream.use { it.readImage() }
-                }
-            val current = currentLead
-            val draft = current?.composer
-            if (current != null && draft?.canAttach == true) {
-                dispatch(Event.Lead(LeadEvent.Draft(current.identity, draft.revision, DraftIntent.Attach(type, bytes))))
+    val photo =
+        rememberPhotoAttachment { type, bytes ->
+            if (lead != null && composer?.canAttach == true) {
+                dispatch(Event.Lead(LeadEvent.Draft(lead.identity, composer.revision, DraftIntent.Attach(type, bytes))))
             }
-        } catch (_: IOException) {
-            imageError = true
-        } catch (_: SecurityException) {
-            imageError = true
         }
-        image = null
-    }
-    val readingImage = pickingImage || image != null
-    BrandScaffold(
-        title = stringResource(R.string.new_lead),
-        onBack = close,
-        closeInsteadOfBack = true,
-        actions = {
-            TextButton(
-                enabled = composer?.canSend == true && !readingImage,
-                onClick = {
-                    if (lead != null && composer != null) {
-                        priorStart = composer.started?.toLong()
-                        submitted = true
-                        val nonce = ByteArray(16).also { SecureRandom().nextBytes(it) }.asUByteArray().asList()
-                        dispatch(Event.Lead(LeadEvent.Draft(lead.identity, composer.revision, DraftIntent.Start(nonce))))
-                    }
-                },
-            ) { Text(stringResource(R.string.start_lead)) }
-        },
-    ) { modifier ->
-        if (lead == null || composer == null) {
-            LoadingContent(stringResource(R.string.loading), modifier.padding(BrandTheme.screenGutter))
-        } else {
-            LeadDraft(
-                composer = composer,
-                modifier = modifier,
-                dispatch = dispatch,
-                act = { dispatch(Event.Lead(LeadEvent.Draft(lead.identity, composer.revision, it))) },
-                attachment = {
-                    OutlinedButton(
-                        enabled = composer.canAttach && !readingImage,
-                        onClick = {
-                            imageError = false
-                            pickingImage = true
-                            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                    ) { Text(stringResource(R.string.attach_images)) }
-                    if (imageError) InlineFailure(title = stringResource(R.string.image_read_failed))
-                },
-            )
+    Dialog(
+        onDismissRequest = close,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        BrandScaffold(
+            title = stringResource(R.string.new_lead),
+            onBack = close,
+            closeInsteadOfBack = true,
+            closeLabel = R.string.cancel,
+            actions = {
+                Button(
+                    enabled = composer?.canSend == true && !photo.busy,
+                    onClick = {
+                        if (lead != null && composer != null) {
+                            priorStart = composer.started?.toLong()
+                            submitted = true
+                            val nonce = ByteArray(16).also { SecureRandom().nextBytes(it) }.asUByteArray().asList()
+                            dispatch(Event.Lead(LeadEvent.Draft(lead.identity, composer.revision, DraftIntent.Start(nonce))))
+                        }
+                    },
+                ) { Text(stringResource(R.string.start_lead)) }
+            },
+        ) { modifier ->
+            if (lead == null || composer == null) {
+                LoadingContent(stringResource(R.string.loading), modifier.padding(BrandTheme.screenGutter))
+            } else {
+                LeadDraft(
+                    composer = composer,
+                    modifier = modifier,
+                    dispatch = dispatch,
+                    act = { dispatch(Event.Lead(LeadEvent.Draft(lead.identity, composer.revision, it))) },
+                    attachment = {
+                        OutlinedButton(
+                            enabled = composer.canAttach && !photo.busy,
+                            onClick = photo.pick,
+                        ) {
+                            Icon(painterResource(R.drawable.symbol_attach), contentDescription = null)
+                            Text(stringResource(R.string.attach_images), modifier = Modifier.padding(start = BrandTheme.compactGap))
+                        }
+                        if (photo.failed) InlineFailure(title = stringResource(R.string.image_read_failed))
+                    },
+                )
+            }
         }
     }
 }
@@ -147,6 +123,7 @@ private fun LeadDraft(
     attachment: @Composable () -> Unit,
 ) {
     var picker by remember { mutableStateOf<LeadPicker?>(null) }
+
     fun openPicker(next: LeadPicker) {
         when (next) {
             LeadPicker.REPOSITORY -> act(DraftIntent.BrowseRepositories(""))
@@ -166,7 +143,7 @@ private fun LeadDraft(
                 value = composer.text,
                 onValueChange = { act(DraftIntent.Text(it)) },
                 label = { Text(stringResource(R.string.lead_prompt)) },
-                minLines = 4,
+                minLines = 5,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

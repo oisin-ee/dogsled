@@ -4,16 +4,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import app.Note
 import ee.dogsled.android.R
@@ -28,14 +33,16 @@ internal fun PlanNote(
     delete: () -> Unit,
     images: @Composable () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.contentGap)) {
-        Text(note.quote, style = MaterialTheme.typography.titleMedium)
-        Text(note.comment)
-        images()
-        if (editable) {
-            FlowRow {
-                TextButton(onClick = edit) { Text(stringResource(R.string.edit_note)) }
-                TextButton(onClick = delete) { Text(stringResource(R.string.delete_note)) }
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(BrandTheme.contentGap), verticalArrangement = Arrangement.spacedBy(BrandTheme.contentGap)) {
+            Text(note.quote, style = MaterialTheme.typography.titleMedium)
+            if (note.comment.isNotBlank()) Text(stringResource(R.string.your_note, note.comment))
+            images()
+            if (editable) {
+                FlowRow {
+                    IconButton(onClick = edit) { Icon(painterResource(R.drawable.symbol_note), stringResource(R.string.edit_note)) }
+                    TextButton(onClick = delete) { Text(stringResource(R.string.delete_note)) }
+                }
             }
         }
     }

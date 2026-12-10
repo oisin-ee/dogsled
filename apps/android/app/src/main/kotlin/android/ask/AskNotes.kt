@@ -3,33 +3,14 @@ package ee.dogsled.android.ask
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
-import app.AskBlock
 import app.AskIntent
 import app.AskView
 import app.Editor
 import app.Event
-import app.FieldInput
 import app.Note
 import ee.dogsled.android.R
-import ee.dogsled.android.designsystem.components.SectionHeading
-
-internal fun LazyListScope.askQuestionIndex(
-    blocks: List<AskBlock>,
-    open: (String) -> Unit,
-) {
-    val questions = blocks.filterIsInstance<AskBlock.Question>().filter { it.field.input != FieldInput.Info || it.imageAnswer != null }
-    if (questions.isEmpty()) return
-    item { SectionHeading(stringResource(R.string.ask_question_index)) }
-    items(questions) { question ->
-        val status = stringResource(if (question.answered) R.string.ask_answered else R.string.ask_unanswered)
-        TextButton(onClick = { open(question.field.id) }) {
-            Text(stringResource(R.string.ask_question_state, question.field.question, status))
-        }
-    }
-}
 
 internal fun LazyListScope.askNotes(
     notes: List<Note>,

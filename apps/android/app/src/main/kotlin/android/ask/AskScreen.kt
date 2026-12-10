@@ -3,15 +3,18 @@ package ee.dogsled.android.ask
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -20,12 +23,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.AskBlock
@@ -53,13 +55,13 @@ import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.compactGap
 import ee.dogsled.android.designsystem.theme.contentGap
 import ee.dogsled.android.designsystem.theme.screenGutter
-import ee.dogsled.android.designsystem.theme.waitingSoft
-import ee.dogsled.android.designsystem.theme.waitingText
 import ee.dogsled.android.inbox.DismissNeedFailure
+import ee.dogsled.android.message.NeedsYouLabel
 
 @Composable
 internal fun AskScreen(
     view: AskView,
+    age: String?,
     dispatch: (Event) -> Unit,
 ) {
     // Echo the displayed control. Core ties its generation to the document revision.
@@ -79,24 +81,18 @@ internal fun AskScreen(
         is AskDocument.Ready -> {
             val data = document.data
             val list = rememberLazyListState()
-            var jumpTo by remember(view.control) { mutableStateOf<String?>(null) }
-            LaunchedEffect(view.tab, data.revision, data.outcome, data.dismissed, data.withdrawn) {
-                val field = jumpTo
-                jumpTo = null
-                val block =
-                    if (field == null || view.tab != Tab.PLAN) {
-                        -1
-                    } else {
-                        data.blocks.indexOfFirst {
-                            it is AskBlock.Question && it.field.id == field
-                        }
-                    }
-                list.scrollToItem(block + 1) // The header is the first item.
+            var questions by rememberSaveable(view.control.key.host, view.control.key.id, data.revision.toLong()) { mutableStateOf(false) }
+            val plan = data.path != null
+            LaunchedEffect(view.tab, questions, data.revision, data.outcome, data.dismissed, data.withdrawn) {
+                list.scrollToItem(0)
             }
             LaunchedEffect(view.submission) {
                 if (view.editor == null && view.submission is AskSubmission.Failed) list.scrollToItem(0)
             }
             Column {
+                if (plan) {
+                    AskSegments(view.tab, questions, data, ::act) { questions = it }
+                }
                 LazyColumn(
                     Modifier.weight(1f),
                     state = list,
@@ -105,7 +101,12 @@ internal fun AskScreen(
                 ) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.contentGap)) {
-                            AskHeader(data, view, ::act)
+                            if (!plan) {
+                                QuestionLead(data, view, age)
+                            } else if (view.tab == Tab.PLAN && !questions) {
+                                SectionHeading(data.title)
+                                data.description?.let { Text(it) }
+                            }
                             if (document.refresh != Refresh.Idle) {
                                 RefreshNotice(document.refresh, dispatch)
                                 if (document.refresh is Refresh.Failed) RetryAsk { act(AskIntent.Retry) }
@@ -117,7 +118,19 @@ internal fun AskScreen(
                     }
                     when (view.tab) {
                         Tab.PLAN -> {
-                            askDocument(data, view, ::act, dispatch)
+                            val blocks =
+                                when {
+                                    !plan -> data.blocks
+                                    questions -> data.blocks.filterIsInstance<AskBlock.Question>()
+                                    else -> data.blocks.filterIsInstance<AskBlock.Prose>()
+                                }
+                            if (plan && questions) {
+                                item { Text(stringResource(R.string.answer_count, data.answered.toLong(), data.total.toLong())) }
+                            }
+                            askDocument(blocks, data, view, ::act, dispatch, standalone = !plan)
+                            if (plan && !questions && view.writable) {
+                                item { Text(stringResource(R.string.select_passage), style = MaterialTheme.typography.bodySmall) }
+                            }
                         }
 
                         Tab.CHANGES -> {
@@ -127,14 +140,10 @@ internal fun AskScreen(
                         }
 
                         Tab.NOTES -> {
-                            askQuestionIndex(data.blocks) { field ->
-                                jumpTo = field
-                                act(AskIntent.Tab(Tab.PLAN))
-                            }
                             askNotes(data.notes, view, ::act, dispatch)
                         }
                     }
-                    if (view.writable || data.general.isNotBlank()) item { AskGeneralNote(data, view.writable, ::act) }
+                    if (!plan && (view.writable || data.general.isNotBlank())) item { AskGeneralNote(data, view.writable, ::act) }
                 }
                 AskDecisionBar(data, view, ::act, dispatch)
             }
@@ -146,72 +155,67 @@ internal fun AskScreen(
 }
 
 @Composable
-private fun AskHeader(
+private fun QuestionLead(
     data: AskData,
     view: AskView,
-    act: (AskIntent) -> Unit,
+    age: String?,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap)) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
-            verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
-        ) {
-            view.lead?.let { lead ->
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Image(painterResource(R.drawable.brand_momo_head), contentDescription = null, modifier = Modifier.size(24.dp))
-                    Text(lead, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            if (data.outcome == null && !data.withdrawn && !data.dismissed && (view.writable || view.dismiss != null)) {
-                Surface(shape = MaterialTheme.shapes.small, color = BrandTheme.waitingSoft, contentColor = BrandTheme.waitingText) {
-                    Text(
-                        stringResource(R.string.needs_you),
-                        modifier = Modifier.padding(horizontal = BrandTheme.compactGap, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer) {
+            Image(painterResource(R.drawable.brand_momo_head), contentDescription = null, modifier = Modifier.size(36.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(view.lead ?: data.pane, style = MaterialTheme.typography.titleMedium)
+            val metadata = listOfNotNull(view.repository, age?.let { stringResource(R.string.asked_age, it) })
+            if (metadata.isNotEmpty()) {
+                Text(
+                    metadata.joinToString(stringResource(R.string.thread_summary_separator)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
-        SectionHeading(data.title)
-        val metadata =
-            if (data.path != null) {
-                val open = (data.total.toLong() - data.answered.toLong()).coerceAtLeast(0L)
-                listOfNotNull(
-                    stringResource(R.string.revision_number, data.revision.toLong()),
-                    if (open > 0) pluralStringResource(R.plurals.ask_open_questions, open.toInt(), open) else null,
-                    view.repository,
-                )
-            } else {
-                listOfNotNull(
-                    pluralStringResource(R.plurals.ask_questions, data.total.toInt(), data.total.toLong()),
-                    view.repository,
-                )
-            }
-        Text(metadata.joinToString(" · "), style = MaterialTheme.typography.labelLarge)
-        data.path?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        data.description?.let { Text(it) }
-        if (data.path != null) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap)) {
-                val tabs = if (data.hasPrevious) listOf(Tab.PLAN, Tab.CHANGES, Tab.NOTES) else listOf(Tab.PLAN, Tab.NOTES)
-                for (tab in tabs) {
-                    FilterChip(
-                        selected = view.tab == tab,
-                        onClick = { act(AskIntent.Tab(tab)) },
-                        label = {
-                            Text(
-                                when (tab) {
-                                    Tab.PLAN -> stringResource(R.string.ask_document)
-                                    Tab.CHANGES -> stringResource(R.string.changes)
-                                    Tab.NOTES -> stringResource(R.string.notes_count, data.notes.size)
-                                },
-                            )
-                        },
-                    )
-                }
-            }
+        if (data.outcome == null && !data.withdrawn && !data.dismissed && (view.writable || view.dismiss != null)) NeedsYouLabel()
+    }
+    data.description?.let { Text(it) }
+}
+
+@Composable
+private fun AskSegments(
+    tab: Tab,
+    questions: Boolean,
+    data: AskData,
+    act: (AskIntent) -> Unit,
+    showQuestions: (Boolean) -> Unit,
+) {
+    val labels =
+        listOf(
+            stringResource(R.string.ask_plan),
+            stringResource(R.string.ask_questions_count, data.total.toLong()),
+            stringResource(R.string.notes_count, data.notes.size),
+        )
+    val selected =
+        when (tab) {
+            Tab.PLAN -> if (questions) 1 else 0
+            Tab.NOTES -> 2
+            Tab.CHANGES -> null
+        }
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = BrandTheme.screenGutter)) {
+        for ((index, label) in labels.withIndex()) {
+            SegmentedButton(
+                selected = selected == index,
+                onClick = {
+                    showQuestions(index == 1)
+                    val next = if (index == 2) Tab.NOTES else Tab.PLAN
+                    if (tab != next) act(AskIntent.Tab(next))
+                },
+                shape = SegmentedButtonDefaults.itemShape(index, labels.size),
+                icon = {},
+            ) { Text(label) }
         }
     }
 }

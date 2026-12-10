@@ -1,31 +1,38 @@
 package ee.dogsled.android.message
 
+import android.net.Uri
 import android.text.format.DateUtils
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -36,16 +43,21 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.Fold
 import app.Now
 import app.Record
+import com.mikepenz.markdown.m3.Markdown
+import com.mikepenz.markdown.m3.markdownTypography
 import ee.dogsled.android.R
+import ee.dogsled.android.designsystem.components.OwnerAvatar
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.compactGap
 import ee.dogsled.android.designsystem.theme.contentGap
+import java.util.Date
 
 @Composable
 internal fun ThreadRecord(
@@ -60,9 +72,13 @@ internal fun ThreadRecord(
     Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap)) {
         if (tool == null) {
             if (owner) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap, Alignment.End),
+                    verticalAlignment = Alignment.Top,
+                ) {
                     Surface(
-                        modifier = Modifier.fillMaxWidth(0.86f),
+                        modifier = Modifier.weight(1f, fill = false),
                         shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -71,15 +87,21 @@ internal fun ThreadRecord(
                             Modifier.padding(BrandTheme.contentGap),
                             verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
                         ) {
-                            RecordMeta(record, nowMs)
                             SelectionContainer { Text(record.text, style = MaterialTheme.typography.bodyMedium) }
                         }
                     }
+                    OwnerAvatar()
                 }
             } else {
                 RecordMeta(record, nowMs)
                 record.delivery?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
-                SelectionContainer { Text(record.text, style = MaterialTheme.typography.bodyMedium) }
+                SelectionContainer {
+                    if (record.role == "assistant") {
+                        AgentMarkdown(record.text)
+                    } else {
+                        Text(record.text, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
             }
         } else {
             Disclosure(toolOpen, onClick = { toolOpen = !toolOpen }) {
@@ -118,6 +140,31 @@ internal fun ThreadRecord(
 }
 
 @Composable
+private fun AgentMarkdown(text: String) {
+    val body = MaterialTheme.typography.bodyMedium
+    val platformHandler = LocalUriHandler.current
+    // Agent text is untrusted. Do not send intent:, file:, or custom schemes to the platform.
+    val externalLinks =
+        remember(platformHandler) {
+            object : UriHandler {
+                override fun openUri(uri: String) {
+                    when (Uri.parse(uri).scheme?.lowercase()) {
+                        "http", "https", "mailto" -> platformHandler.openUri(uri)
+                    }
+                }
+            }
+        }
+    CompositionLocalProvider(LocalUriHandler provides externalLinks) {
+        Markdown(
+            content = text,
+            modifier = Modifier.fillMaxWidth(),
+            typography = markdownTypography(text = body, paragraph = body, list = body),
+            error = { Text(text, modifier = it, style = body) },
+        )
+    }
+}
+
+@Composable
 private fun RecordMeta(
     record: Record,
     nowMs: Long,
@@ -127,7 +174,13 @@ private fun RecordMeta(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (record.role == "assistant") {
-            Image(painterResource(R.drawable.brand_momo_head), contentDescription = null, modifier = Modifier.size(24.dp))
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer) {
+                Image(
+                    painterResource(R.drawable.brand_momo_head),
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp).clip(CircleShape),
+                )
+            }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap)) {
             Text(record.author, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
@@ -161,8 +214,15 @@ private fun RecordTime(
             meaning == null -> relative
             else -> stringResource(R.string.thread_time_description, meaning, relative)
         }
+    val context = LocalContext.current
+    val time =
+        timeMs?.let {
+            android.text.format.DateFormat
+                .getTimeFormat(context)
+                .format(Date(it.toLong()))
+        }
     Text(
-        relative ?: stringResource(R.string.unknown),
+        time ?: stringResource(R.string.unknown),
         modifier = Modifier.clearAndSetSemantics { contentDescription = label },
         style = MaterialTheme.typography.labelMedium,
         fontFamily = FontFamily.Monospace,
@@ -236,14 +296,14 @@ private fun Disclosure(
     label: @Composable () -> Unit,
 ) {
     val state = stringResource(if (expanded) R.string.thread_expanded else R.string.thread_collapsed)
-    OutlinedButton(
+    Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().semantics { stateDescription = state },
         shape = MaterialTheme.shapes.medium,
-        contentPadding = PaddingValues(horizontal = BrandTheme.contentGap, vertical = BrandTheme.compactGap),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().padding(BrandTheme.compactGap),
             horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -262,6 +322,7 @@ internal fun LiveThought(text: String) {
     SelectionContainer {
         Text(
             text,
+            fontStyle = FontStyle.Italic,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -279,6 +340,7 @@ internal fun LiveCall(name: String) {
 
 @Composable
 internal fun ThreadNow(now: Now) {
+    // C2: asked age with workers still running and the last-turn duration.
     val separator = stringResource(R.string.thread_summary_separator)
     val title = now.ending ?: now.phase
     val duration = now.seconds?.let { stringResource(R.string.thread_seconds, it.toLong()) }

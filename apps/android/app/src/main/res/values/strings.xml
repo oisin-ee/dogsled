@@ -26,9 +26,9 @@
     <string name="lead_done">Done</string>
     <string name="waiting_on_workers">Waiting on workers</string>
     <string name="todo_total">%1$d to-dos</string>
-    <string name="todo_progress">%1$d/%2$d to-dos</string>
+    <string name="todo_progress">%1$d/%2$d todos</string>
     <string name="thread_chat">Chat</string>
-    <string name="thread_todos">To-dos</string>
+    <string name="thread_todos">Todos</string>
     <string name="thread_team">Team</string>
     <string name="thread_pulls">PRs</string>
     <string name="thread_files">Files</string>
@@ -83,7 +83,7 @@
     <string name="answer_ask">Answer</string>
     <string name="new_lead">New lead</string>
     <string name="start_lead">Start</string>
-    <string name="lead_prompt">What should the team do next?</string>
+    <string name="lead_prompt">What should the team pull next?</string>
     <string name="lead_repository_picker">Repository</string>
     <string name="lead_model">Model</string>
     <string name="lead_effort">Effort</string>
@@ -91,7 +91,7 @@
     <string name="none_selected">None selected</string>
     <string name="picker_default">Default</string>
     <string name="automatic_location">Auto</string>
-    <string name="automatic_location_host">Auto · %1$s</string>
+    <string name="automatic_location_host">Auto · %1$s has the most room</string>
     <string name="location_offline">Offline</string>
     <string name="filter_repositories">Filter repositories</string>
     <string name="filter_models">Filter models</string>
@@ -136,11 +136,11 @@
     <string name="delayed_hosts">Updates delayed: %1$s</string>
     <string name="ask">Ask</string>
     <string name="ask_document">Document</string>
-    <string name="ask_approve">Approve</string>
+    <string name="ask_approve">Approve plan</string>
     <string name="ask_reject">Reject</string>
     <string name="ask_more_actions">More</string>
     <string name="ask_reject_explanation">Rejecting does not approve the ask or send your answers.</string>
-    <string name="ask_general_note">Note for the whole ask</string>
+    <string name="ask_general_note">Add a note (optional)</string>
     <string name="ask_save_answers">Save draft answers</string>
     <string name="ask_answers_sent">Answers sent</string>
     <string name="ask_rejected">Rejected</string>
@@ -209,14 +209,15 @@
     <string name="image">Image</string>
     <string name="revision_number">Revision %1$d</string>
     <string name="changes">Changes</string>
-    <string name="notes_count">Notes (%1$d)</string>
-    <string name="general_note">Note for the whole plan</string>
+    <string name="notes_count">Notes %1$d</string>
+    <string name="your_note">Your note: %1$s</string>
+    <string name="general_note">Add a note for the lead</string>
     <string name="request_changes">Request changes</string>
     <string name="approved">Approved</string>
     <string name="changes_requested">Changes requested</string>
     <string name="waiting_changes">Waiting for changes</string>
     <string name="add_note">Add note to selection</string>
-    <string name="select_passage">Select a passage to add a note.</string>
+    <string name="select_passage">Hold a passage to add a note.</string>
     <string name="edit_note">Edit note</string>
     <string name="delete_note">Delete note</string>
     <string name="save_note">Save note</string>
@@ -224,4 +225,31 @@
     <string name="paste_image">Paste image</string>
     <string name="remove_image">Remove image %1$d</string>
     <string name="image_read_failed">Cannot read the selected image.</string>
+    <string name="search">Search</string>
+    <string name="close_search">Close search</string>
+    <string name="no_matching_asks">No matching inbox items.</string>
+    <string name="inbox_need_you">need you</string>
+    <string name="unread">Unread</string>
+    <string name="by_repository">By repository</string>
+    <string name="by_state">By state</string>
+    <string name="lead_progress_fraction">%1$d/%2$d</string>
+    <string name="asked_age">asked %1$s</string>
+    <string name="plan_review">Plan review</string>
+    <string name="ask_plan">Plan</string>
+    <string name="ask_questions_count">Questions %1$d</string>
+    <string name="recommended">Recommended</string>
+    <string name="dismiss_without_reply">Dismiss without a reply</string>
+    <string name="message_recipient">Message %1$s…</string>
+    <string name="command_choice">/%1$s</string>
+    <string name="loading_commands">Loading commands</string>
+    <string name="host_sampled">sampled %1$s</string>
+    <string name="leftover_branches_count">LEFTOVER BRANCHES · %1$d</string>
+    <plurals name="submit_answers_count">
+        <item quantity="one">Send answer</item>
+        <item quantity="other">Send answers</item>
+    </plurals>
+    <plurals name="todos_left">
+        <item quantity="one">%1$d left</item>
+        <item quantity="other">%1$d left</item>
+    </plurals>
 </resources>

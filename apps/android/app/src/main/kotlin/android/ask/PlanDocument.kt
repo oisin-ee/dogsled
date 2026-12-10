@@ -15,12 +15,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import app.Change
 import app.Diff
 import app.Event
+import app.Note
 import ee.dogsled.android.R
 import ee.dogsled.android.RegionFailure
 import ee.dogsled.android.designsystem.components.LoadingContent
@@ -29,18 +33,35 @@ import ee.dogsled.android.designsystem.components.LoadingContent
 internal fun SelectablePlanText(
     source: String,
     annotate: Boolean,
+    firstLine: ULong,
+    notes: List<Note>,
     note: (String, UInt, UInt) -> Unit,
 ) {
     var selection by remember(source) { mutableStateOf(TextRange.Zero) }
+    val highlight = MaterialTheme.colorScheme.secondaryContainer
+    val text =
+        remember(source, firstLine, notes, highlight) {
+            buildAnnotatedString {
+                append(source)
+                var start = 0
+                source.split('\n').forEachIndexed { index, line ->
+                    val number = firstLine + index.toULong()
+                    val end = start + line.length
+                    if (notes.any { number in it.startLine..it.endLine }) addStyle(SpanStyle(background = highlight), start, end)
+                    if (line.trimStart().startsWith("#")) addStyle(SpanStyle(fontWeight = FontWeight.Bold), start, end)
+                    start = end + 1
+                }
+            }
+        }
     // Only the OS selection handles are local state. The text always comes from this revision.
     BasicTextField(
-        value = TextFieldValue(source, selection),
+        value = TextFieldValue(text, selection),
         onValueChange = { selection = it.selection },
         readOnly = true,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = LocalContentColor.current),
         modifier = Modifier.fillMaxWidth(),
     )
-    if (annotate) {
+    if (annotate && !selection.collapsed) {
         val quote = source.substring(selection.min, selection.max)
         TextButton(enabled = quote.isNotBlank(), onClick = {
             val start = source.take(selection.min).count { it == '\n' }.toUInt() + 1u

@@ -11,6 +11,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -132,7 +133,12 @@ private fun AnswerOption(
             } else {
                 RadioButton(selected = option.selected, onClick = null, enabled = enabled)
             }
-            Text(if (option.recommended) stringResource(R.string.recommended_choice, option.label) else option.label)
+            Text(option.label, modifier = Modifier.weight(1f))
+            if (option.recommended) {
+                Badge(containerColor = scheme.secondaryContainer, contentColor = scheme.onSecondaryContainer) {
+                    Text(stringResource(R.string.recommended))
+                }
+            }
         }
     }
     option.content?.let { Text(it.source) }

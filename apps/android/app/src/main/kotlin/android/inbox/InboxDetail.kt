@@ -30,6 +30,7 @@ import ee.dogsled.android.failures
 internal fun InboxDetail(
     demand: InboxDemand,
     view: ViewModel,
+    askAge: String?,
     dispatch: (Event) -> Unit,
 ) {
     val agent =
@@ -61,11 +62,11 @@ internal fun InboxDetail(
             }
 
             demand is InboxDemand.Ask && ask != null && ask.control.key.id == demand.id -> {
-                AskScreen(ask, dispatch)
+                AskScreen(ask, askAge, dispatch)
             }
 
             demand is InboxDemand.Lead && ask != null -> {
-                AskScreen(ask, dispatch)
+                AskScreen(ask, askAge, dispatch)
             }
 
             demand is InboxDemand.Lead && prompt != null -> {

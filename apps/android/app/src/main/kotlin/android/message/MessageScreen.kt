@@ -7,14 +7,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -29,8 +29,6 @@ import app.Delivery
 import app.Event
 import app.NeedItem
 import app.ThreadError
-import app.ThreadEvent
-import app.ThreadIntent
 import app.ViewModel
 import ee.dogsled.android.InlineErrorNotice
 import ee.dogsled.android.LiveFailure
@@ -41,7 +39,11 @@ import ee.dogsled.android.designsystem.components.LoadingLabel
 import ee.dogsled.android.designsystem.components.SectionHeading
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.compactGap
+import ee.dogsled.android.designsystem.theme.onWaiting
 import ee.dogsled.android.designsystem.theme.screenGutter
+import ee.dogsled.android.designsystem.theme.waiting
+import ee.dogsled.android.designsystem.theme.waitingSoft
+import ee.dogsled.android.designsystem.theme.waitingText
 import ee.dogsled.android.failures
 
 @Composable
@@ -124,18 +126,7 @@ internal fun MessageScreen(
         ) {
             thread?.now?.takeIf { it.running == true }?.let { ThreadNow(it) }
             if (composer != null && draft != null) {
-                OutlinedTextField(
-                    value = draft.text,
-                    onValueChange = { dispatch(Event.Thread(ThreadEvent.Act(draft.generation, ThreadIntent.EditDraft(it)))) },
-                    enabled = composer.writable,
-                    label = { Text(stringResource(R.string.message)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    maxLines = 4,
-                )
-                Button(
-                    enabled = composer.canSend,
-                    onClick = { dispatch(Event.Thread(ThreadEvent.Act(draft.generation, ThreadIntent.Send(draft.revision)))) },
-                ) { Text(stringResource(R.string.send)) }
+                ThreadDraft(composer, draft, thread?.header?.title, dispatch)
             }
         }
     }
@@ -149,12 +140,21 @@ private fun PendingAskCard(
     OutlinedCard(Modifier.fillMaxWidth()) {
         ListItem(
             headlineContent = { Text(need.title, style = MaterialTheme.typography.titleMedium) },
+            // C2: use Question or Plan review once the Inbox projection distinguishes ask kinds.
             overlineContent = { Text(stringResource(R.string.lead_repository, stringResource(R.string.ask), need.age)) },
             leadingContent = { Icon(painterResource(R.drawable.symbol_ask), contentDescription = null) },
+            colors =
+                ListItemDefaults.colors(
+                    containerColor = BrandTheme.waitingSoft,
+                    overlineColor = BrandTheme.waitingText,
+                ),
+            trailingContent = {
+                Button(
+                    onClick = answer,
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandTheme.waiting, contentColor = BrandTheme.onWaiting),
+                ) { Text(stringResource(R.string.answer_ask)) }
+            },
         )
-        TextButton(onClick = answer, modifier = Modifier.padding(horizontal = BrandTheme.compactGap)) {
-            Text(stringResource(R.string.answer_ask))
-        }
     }
 }
 

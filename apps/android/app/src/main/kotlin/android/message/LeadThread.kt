@@ -1,12 +1,14 @@
 package ee.dogsled.android.message
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -27,7 +29,6 @@ import ee.dogsled.android.designsystem.theme.waitingText
 
 private val tabs = listOf(Panel.CHAT, Panel.TODOS, Panel.TEAM, Panel.PULLS, Panel.FILES, Panel.DECISIONS)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LeadThread(
     target: AgentKey,
@@ -42,8 +43,10 @@ internal fun LeadThread(
 ) {
     val header = view.thread?.takeIf { it.target == target }?.header
     Column {
-        PrimaryScrollableTabRow(selectedTabIndex = tabs.indexOf(panel)) {
-            for (tab in tabs) {
+        SingleChoiceSegmentedButtonRow(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = BrandTheme.compactGap),
+        ) {
+            for ((index, tab) in tabs.withIndex()) {
                 val name =
                     stringResource(
                         when (tab) {
@@ -74,7 +77,12 @@ internal fun LeadThread(
 
                         else -> stringResource(R.string.tab_count, name, count.toLong())
                     }
-                Tab(selected = panel == tab, onClick = { selectPanel(tab) }, text = { Text(label) })
+                SegmentedButton(
+                    selected = panel == tab,
+                    onClick = { selectPanel(tab) },
+                    shape = SegmentedButtonDefaults.itemShape(index, tabs.size),
+                    icon = {},
+                ) { Text(label) }
             }
         }
         key(target, panel) {
