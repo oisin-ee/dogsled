@@ -35,7 +35,7 @@ struct AskScreen: View {
                         Button("Try again") { send(.retry, control: ask.control) }
                     }
                 case let .ready(data, refresh):
-                    AskPage(core: core, ask: ask, data: data, refresh: refresh) { intent in
+                    AskPage(core: core, ask: ask, data: data, refresh: refresh, age: age(for: ask, data: data)) { intent in
                         send(intent, control: ask.control)
                     }
                     .id(ask.control.key)
@@ -48,7 +48,16 @@ struct AskScreen: View {
         }
         .navigationTitle("Ask")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(.hidden, for: .tabBar)
         .accessibilityIdentifier("ask-screen")
+    }
+
+    private func age(for ask: AskView, data: AskData) -> String? {
+        let key = ask.control.key
+        return core.view?.home?.list?.needs.lazy.flatMap(\.items).first { item in
+            item.host == key.host && item.id == key.id && item.pane == data.pane
+                && item.revision == UInt64(data.revision)
+        }?.phoneAge
     }
 
     private var selected: AskView? {

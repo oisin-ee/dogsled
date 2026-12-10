@@ -6,14 +6,18 @@ import SwiftUI
 
 extension AskPage {
     var showsDecisionBar: Bool {
-        canDismiss || ask.outcomes.contains { $0.kind != .reject }
+        (data.path != nil && ask.writable) || canDismiss || ask.outcomes.contains { $0.kind != .reject }
     }
 
     var decisionBar: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) { decisionActions }
-                .fixedSize(horizontal: true, vertical: false)
-            VStack(alignment: .leading, spacing: 8) { decisionActions }
+        VStack(spacing: 8) {
+            if data.path != nil, ask.writable { generalNote }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { decisionActions }
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 8) { decisionActions }
+            }
+            if data.path != nil, canDismiss { dismissButton("Dismiss without a reply") }
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
@@ -31,15 +35,17 @@ extension AskPage {
     }
 
     @ViewBuilder private var decisionActions: some View {
-        if canDismiss, let dismiss = ask.dismiss {
-            Button("Dismiss") {
-                guard core.view?.ask?.control == ask.control else { return }
-                core.dispatch(.inbox(.dismiss(item: dismiss.key)))
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("No reply is sent")
-        }
+        if data.path == nil, canDismiss { dismissButton("Dismiss") }
         ForEach(ask.outcomes.filter { $0.kind != .reject }, id: \.kind, content: outcomeButton)
+    }
+
+    private func dismissButton(_ title: LocalizedStringKey) -> some View {
+        Button(title) {
+            guard let dismiss = ask.dismiss, core.view?.ask?.control == ask.control else { return }
+            core.dispatch(.inbox(.dismiss(item: dismiss.key)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("No reply is sent")
     }
 
     @ViewBuilder var answerProgress: some View {
@@ -58,7 +64,16 @@ extension AskPage {
         let button = Button {
             send(.sendOutcome(action.kind))
         } label: {
-            Text(action.kind.label).fixedSize(horizontal: false, vertical: true)
+            Group {
+                if action.kind == .sendAnswers {
+                    Label(data.total == 1 ? "Send answer" : "Send answers", systemImage: "paperplane")
+                } else if action.kind == .approve {
+                    Label("Approve plan", systemImage: "checkmark")
+                } else {
+                    Text("Request changes")
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .disabled(!action.enabled)
         .accessibilityHint(action.hint ?? "")
@@ -110,15 +125,6 @@ private extension AskFailure {
 }
 
 private extension AskOutcomeKind {
-    var label: LocalizedStringKey {
-        switch self {
-        case .approve: "Approve"
-        case .requestChanges: "Request changes"
-        case .sendAnswers: "Send answers"
-        case .reject: "Reject"
-        }
-    }
-
     var result: LocalizedStringKey {
         switch self {
         case .approve: "Approved"

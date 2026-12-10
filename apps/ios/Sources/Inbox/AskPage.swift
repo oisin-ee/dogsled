@@ -16,11 +16,12 @@ struct AskPage: View {
     let ask: AskView
     let data: AskData
     let refresh: Refresh
+    let age: String?
     let send: (AskIntent) -> Void
 
     @State private var rejection: AskControl?
+    @State private var showingQuestions = false
     @State private var questionJump: String?
-    @Environment(\.dynamicTypeSize) private var textSize
 
     @ScaledMetric(relativeTo: .headline) private var avatarSize = 24.0
 
@@ -31,17 +32,18 @@ struct AskPage: View {
                 Form {
                     header.id(AskScrollTarget.heading)
                     switch ask.tab {
-                    case .plan: document
+                    case .plan:
+                        if showingQuestions || data.path == nil { questions }
+                        else { document }
                     case .changes: changes
                     case .notes:
                         notes { field in
                             questionJump = field
+                            showingQuestions = true
                             send(.tab(.plan))
                         }
                     }
-                    if ask.writable {
-                        Section { generalNote }
-                    }
+                    if ask.writable, data.path == nil { Section { generalNote } }
                     if data.total > 0, !ask.outcomes.isEmpty { Section { answerProgress } }
                     if !ask.writable, !data.general.isEmpty {
                         Section(data.path == nil ? "Note for the agent" : "Note for the whole plan") { Text(data.general) }
@@ -51,8 +53,8 @@ struct AskPage: View {
                 .onChange(of: data.outcome) { _, outcome in
                     if outcome != nil { reader.scrollTo(AskScrollTarget.heading, anchor: .top) }
                 }
-                .task(id: ask.tab) {
-                    guard ask.tab == .plan, let questionJump else { return }
+                .task(id: page) {
+                    guard page == .questions, let questionJump else { return }
                     reader.scrollTo(AskScrollTarget.question(questionJump), anchor: .top)
                     self.questionJump = nil
                 }
@@ -78,72 +80,84 @@ struct AskPage: View {
         .onChange(of: ask.control) { _, _ in
             rejection = nil
             questionJump = nil
+            showingQuestions = false
         }
     }
 
     private var tabs: some View {
-        Group {
-            if textSize.isAccessibilitySize { tabPicker.pickerStyle(.menu) }
-            else { tabPicker.pickerStyle(.segmented) }
-        }
-        .accessibilityIdentifier("ask-tabs")
-        .padding(.horizontal)
-        .padding(.vertical, 8)
+        tabPicker.modifier(TrailheadSegments())
+            .accessibilityIdentifier("ask-tabs")
+            .padding(.horizontal)
+            .padding(.vertical, 8)
     }
 
+    private enum Page: Hashable { case plan, questions, notes, changes }
+
     private var tabPicker: some View {
-        Picker("Ask view", selection: Binding(get: { ask.tab }, set: { send(.tab($0)) })) {
-            Text("Document").tag(Tab.plan)
-            if data.hasPrevious { Text("Changes").tag(Tab.changes) }
-            Text("Notes \(data.notes.count)").tag(Tab.notes)
+        Picker("Ask view", selection: Binding(get: { page }, set: { select($0) })) {
+            Text("Plan").tag(Page.plan)
+            Text("Questions \(data.total)").tag(Page.questions)
+            Text("Notes \(data.notes.count)").tag(Page.notes)
+            if ask.tab == .changes { Text("Changes").tag(Page.changes) }
         }
+    }
+
+    private var page: Page {
+        switch ask.tab {
+        case .plan: showingQuestions ? .questions : .plan
+        case .changes: .changes
+        case .notes: .notes
+        }
+    }
+
+    private func select(_ page: Page) {
+        showingQuestions = page == .questions
+        let tab: Tab = switch page {
+        case .plan, .questions: .plan
+        case .changes: .changes
+        case .notes: .notes
+        }
+        if ask.tab != tab { send(.tab(tab)) }
     }
 
     @ViewBuilder private var header: some View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
-                if let lead = ask.lead {
-                    HStack(alignment: .top, spacing: 8) {
-                        Image("momo-head")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: avatarSize)
-                            .accessibilityHidden(true)
-                        Text(lead).font(.headline).foregroundStyle(.primary)
+                if data.path == nil {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top) { questionByline; Spacer(); waitingBadge }
+                        VStack(alignment: .leading, spacing: 8) { questionByline; waitingBadge }
                     }
-                }
-                if hasPendingAsk {
-                    Label("Needs you", systemImage: "bell")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.brandWaitingText)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.brandWaitingSoft, in: .capsule)
-                }
-                Text(data.title).font(.brandDisplay(.title2))
-                    .foregroundStyle(.primary).accessibilityAddTraits(.isHeader)
-                if let path = data.path {
-                    let open = data.total - min(data.total, data.answered)
-                    Text("Revision \(data.revision)")
-                    if open == 1 { Text("1 open question") }
-                    if open > 1 { Text("\(open) open questions") }
-                    Text(path).textSelection(.enabled)
                 } else {
-                    if data.total == 1 { Text("1 question") }
-                    else { Text("\(data.total) questions") }
+                    Text(data.title).font(.brandDisplay(.title2))
+                        .foregroundStyle(.primary).accessibilityAddTraits(.isHeader)
                 }
-                if let repository = ask.repository { Text(repository) }
             }
             .foregroundStyle(.secondary)
-            if let description = data.description { Text(description) }
+            if let description = data.description, data.path != nil || data.total == 0 { Text(description) }
             closure
             readStatus
             writeStatus
         }
     }
 
-    private var generalNote: some View {
-        TextField(data.path == nil ? "Note for the agent" : "Note for the whole plan",
+    private var questionByline: some View {
+        HStack(alignment: .center, spacing: 8) {
+            MomoAvatar(size: avatarSize)
+            VStack(alignment: .leading, spacing: 2) {
+                if let lead = ask.lead { Text(lead).font(.headline).foregroundStyle(.primary) }
+                let metadata = [ask.repository, age.map { $0 == "now" ? "asked just now" : "asked \($0) ago" }].compactMap { $0 }
+                if !metadata.isEmpty { Text(metadata.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+    }
+
+    @ViewBuilder private var waitingBadge: some View {
+        if hasPendingAsk { NeedsYouBadge() }
+    }
+
+    var generalNote: some View {
+        TextField(data.path == nil ? "Add a note (optional)" : "Add a note for the lead",
                   text: Binding(get: { data.general }, set: { send(.editGeneral(text: $0)) }), axis: .vertical)
             .textFieldStyle(.roundedBorder)
             .accessibilityIdentifier("ask-general-note")
@@ -182,9 +196,23 @@ struct AskPage: View {
     }
 
     @ToolbarContentBuilder private var actionsMenu: some ToolbarContent {
-        if ask.writable || ask.outcomes.contains(where: { $0.kind == .reject }) {
+        if data.path == nil {
+            ToolbarItem(placement: .principal) { Text("Question").font(.headline) }
+        }
+        if data.path != nil {
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 2) {
+                    Text(ask.lead ?? data.title).font(.headline)
+                    let subtitle = ["Plan review", "revision \(data.revision)", age]
+                    Text(subtitle.compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        if data.hasPrevious || ask.writable || ask.outcomes.contains(where: { $0.kind == .reject }) {
             ToolbarItem(placement: .primaryAction) {
-                Menu("Ask actions", systemImage: "ellipsis.circle") {
+                Menu("Ask actions", systemImage: "ellipsis") {
+                    if data.hasPrevious { Button("Revision changes") { select(.changes) } }
                     if ask.writable {
                         if data.total > 0 { Button("Save draft answers") { send(.saveAnswers) } }
                         Button("Save draft note") { send(.saveGeneral) }

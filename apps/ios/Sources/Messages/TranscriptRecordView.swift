@@ -64,6 +64,7 @@ struct TranscriptRecordView: View {
     let message: TranscriptMessage
     let pauseFollowing: () -> Void
     let showRest: (() -> Void)?
+    let loadingRest: Bool
     @State private var showsTool = false
     @ScaledMetric(relativeTo: .caption) private var avatarWidth: CGFloat = 20
 
@@ -71,11 +72,13 @@ struct TranscriptRecordView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) { byline }
-                VStack(alignment: .leading, spacing: 4) { byline }
+            if !isOwner {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { byline }
+                    VStack(alignment: .leading, spacing: 4) { byline }
+                }
+                .font(.subheadline)
             }
-            .font(.subheadline)
             if let delivery = message.delivery {
                 Text(delivery).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }
@@ -87,7 +90,8 @@ struct TranscriptRecordView: View {
             if let label = endingLabel {
                 Label(label.title, systemImage: label.symbol).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }
-            if let showRest { Button("Show the rest", action: showRest) }
+            if loadingRest { SledLabel("Loading message") }
+            else if let showRest { Button("Show the rest", action: showRest) }
         }
         .padding(.leading, isOwner ? 28 : 0)
         .frame(maxWidth: .infinity, alignment: isOwner ? .trailing : .leading)
@@ -95,10 +99,7 @@ struct TranscriptRecordView: View {
 
     @ViewBuilder private var byline: some View {
         if message.role == "assistant" {
-            Image("Sled/MomoHead")
-                .resizable().scaledToFit()
-                .frame(width: avatarWidth)
-                .accessibilityHidden(true)
+            MomoAvatar(size: avatarWidth)
         }
         Text(message.author).bold()
         if let milliseconds = message.milliseconds {
@@ -110,21 +111,17 @@ struct TranscriptRecordView: View {
     }
 
     @ViewBuilder private var messageText: some View {
-        // Parse Markdown only after all of the record's slices are present.
-        let markdown: AttributedString? = if showRest == nil {
-            try? AttributedString(markdown: message.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
-        } else {
-            nil
-        }
-        let text = Text(markdown ?? AttributedString(message.text))
-            .italic(message.role == "thinking")
-            .textSelection(.enabled)
+        let text = TranscriptMarkdown(source: message.text, complete: showRest == nil,
+                                      structured: message.role == "assistant" && message.delivery == nil)
         if isOwner {
-            let ink = Color(uiColor: .systemBackground)
-            text.padding(10).foregroundStyle(ink).tint(ink)
-                .background(Color.brandPrimary, in: .rect(cornerRadius: 12))
+            HStack(alignment: .bottom, spacing: 8) {
+                text.padding(10).foregroundStyle(Color.brandOnPrimary).tint(Color.brandOnPrimary)
+                    .background(Color.brandPrimary, in: .rect(cornerRadius: 14))
+                    .accessibilityLabel("\(message.author): \(message.text)")
+                OwnerAvatar()
+            }
         } else if message.role == "thinking" {
-            text.foregroundStyle(.secondary)
+            text.italic().foregroundStyle(.secondary)
         } else {
             text
         }
@@ -167,7 +164,7 @@ struct TranscriptTime: View {
 
     var body: some View {
         let date = Date(timeIntervalSince1970: Double(milliseconds) / 1_000)
-        Text(date, style: .relative)
+        Text(date, style: .time)
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
             .accessibilityLabel("\(meaning ?? "Time"): \(date.formatted(date: .abbreviated, time: .shortened))")

@@ -12,12 +12,15 @@ import SwiftUI
 struct ThreadTranscript<Status: View, Dock: View>: View {
     let history: HistoryPage?
     let liveEdge: LiveEdge?
-    let request: (ThreadIntent) -> HistoryDetail?
+    let historyDetail: HistoryDetail?
+    let request: (ThreadIntent) -> Void
     @ViewBuilder let status: () -> Status
     @ViewBuilder let dock: () -> Dock
 
     @State private var position = ScrollPosition(idType: String.self, edge: .bottom)
-    @State private var expandedWork: WorkWindow? = nil
+    @State private var expandedWork: WorkWindow?
+    @State private var pendingWork: WorkRequest?
+    @State private var continuation: ContinuationRequest?
     @State private var assembled: [String: TranscriptMessage] = [:]
 
     var body: some View {
@@ -52,6 +55,9 @@ struct ThreadTranscript<Status: View, Dock: View>: View {
             }
         }
         .onChange(of: history?.generation) { _, _ in clearDetails() }
+        .onChange(of: matchingDetail) { _, detail in
+            if let detail { apply(detail) }
+        }
     }
 
     @ViewBuilder private func timeline(_ page: HistoryPage) -> some View {
@@ -85,20 +91,25 @@ struct ThreadTranscript<Status: View, Dock: View>: View {
         return TranscriptRecordView(
             message: loaded ?? TranscriptMessage(record),
             pauseFollowing: { pauseFollowing(at: scrollID) },
-            showRest: showRest
+            showRest: showRest,
+            loadingRest: continuation?.id == record.id
         )
     }
 
     private func work(_ fold: Fold) -> some View {
         let page = expandedWork.flatMap { $0.root == fold.expand ? $0.page : nil }
-        return DisclosureGroup(isExpanded: Binding(get: { page != nil }, set: { open in
+        let loading = pendingWork?.root == fold.expand
+        return DisclosureGroup(isExpanded: Binding(get: { page != nil || loading }, set: { open in
             if open {
                 pauseFollowing(at: fold.first)
                 showWork(fold.expand, root: fold.expand)
             } else {
+                if continuation?.inWork == true { continuation = nil }
+                pendingWork = nil
                 expandedWork = nil
             }
         })) {
+            if loading { SledLabel("Loading work") }
             if let page {
                 if let earlier = page.earlier {
                     Button("Earlier work") { showWork(earlier, root: fold.expand) }
@@ -128,8 +139,8 @@ struct ThreadTranscript<Status: View, Dock: View>: View {
     }
 
     private func move(_ intent: ThreadIntent, keeping id: String?) {
-        _ = request(intent)
         clearDetails()
+        request(intent)
         if let id {
             // The core includes the old boundary in both neighboring windows.
             position.scrollTo(id: id, anchor: .top)
@@ -144,34 +155,64 @@ struct ThreadTranscript<Status: View, Dock: View>: View {
 
     private func clearDetails() {
         expandedWork = nil
+        pendingWork = nil
+        continuation = nil
         assembled.removeAll()
     }
 
-    private func detail(at anchor: Anchor) -> HistoryPage? {
-        guard let detail = request(.page(anchor)), detail.anchor == anchor else { return nil }
-        return detail.page
+    private var matchingDetail: HistoryDetail? {
+        guard let historyDetail,
+              historyDetail.anchor == pendingWork?.anchor || historyDetail.anchor == continuation?.anchor else { return nil }
+        return historyDetail
     }
 
     private func showWork(_ anchor: Anchor, root: Anchor) {
-        guard let page = detail(at: anchor) else { return }
-        expandedWork = WorkWindow(root: root, page: page)
+        continuation = nil
+        pendingWork = WorkRequest(root: root, anchor: anchor)
+        request(.page(anchor))
     }
 
     private func showRest(of record: Record, from first: Anchor, scrollID: String, inWork: Bool) {
         pauseFollowing(at: scrollID)
-        // A main-row continuation replaces the core's fold slot. A continuation inside
-        // that fold instead updates its record in place; keep the rest of the open window.
+        pendingWork = nil
+        // Keep the open work page while its record is assembled from detail slices.
         if !inWork { expandedWork = nil }
-        var full = TranscriptMessage(record)
-        var next: Anchor? = first
-        while let anchor = next {
-            guard let page = detail(at: anchor),
-                  let part = page.rows.lazy.compactMap(\.messageRecord).first(where: { $0.id == record.id }),
-                  part.continuation != anchor, full.append(part) else { return }
-            next = part.continuation
-        }
-        assembled[record.id] = full
+        continuation = ContinuationRequest(id: record.id, anchor: first, message: TranscriptMessage(record), inWork: inWork)
+        request(.page(first))
     }
+
+    private func apply(_ detail: HistoryDetail) {
+        if let work = pendingWork, work.anchor == detail.anchor {
+            expandedWork = WorkWindow(root: work.root, page: detail.page)
+            pendingWork = nil
+        } else if var read = continuation, read.anchor == detail.anchor {
+            guard let part = detail.page.rows.lazy.compactMap(\.messageRecord).first(where: { $0.id == read.id }),
+                  part.continuation != read.anchor, read.message.append(part) else {
+                continuation = nil
+                return
+            }
+            if let next = part.continuation {
+                read.anchor = next
+                continuation = read
+                request(.page(next))
+            } else {
+                assembled[read.id] = read.message
+                continuation = nil
+            }
+        }
+    }
+}
+
+private struct WorkRequest {
+    let root: Anchor
+    let anchor: Anchor
+}
+
+private struct ContinuationRequest {
+    let id: String
+    var anchor: Anchor
+    var message: TranscriptMessage
+    let inWork: Bool
 }
 
 private struct WorkWindow {

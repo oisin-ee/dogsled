@@ -24,7 +24,7 @@ extension AskPage {
                     Text(note.comment)
                     AskImages(paths: note.images, label: "Annotation image", ask: ask, recover: core.recover, send: send)
                     if ask.writable {
-                        Button("Edit note") { send(.editNote(id: note.id)) }
+                        Button("Edit note", systemImage: "pencil") { send(.editNote(id: note.id)) }
                         Button("Delete note", role: .destructive) { send(.deleteNote(id: note.id)) }
                     }
                 }
