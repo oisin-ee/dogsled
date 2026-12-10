@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check GitHub's proposed merge in a dedicated Dogsled job, then land the PR."""
+"""Check the PR integrated with main in a dedicated Dogsled job, then land it."""
 
 import argparse
 import json
@@ -135,14 +135,19 @@ def land(args):
     }, "Unexpected origin repository.")
     clean()
     require(pull(args.pr, args.head)["headRefName"] != branch, "Do not use the PR branch as the job worktree.")
-    run("git", "fetch", "--no-tags", "origin", f"refs/pull/{args.pr}/merge")
-    commit, base, head = output("git", "rev-list", "--parents", "-n1", "FETCH_HEAD").split()
-    require(head == args.head and base == output("git", "rev-parse", "HEAD"),
-            "The job base or PR head is stale. Start a fresh landing job.")
+    base = output("git", "rev-parse", "HEAD")
+    require(output("git", "ls-remote", "origin", "refs/heads/main").split()[0] == base,
+            "The job base is stale. Start a fresh landing job.")
+    run("git", "fetch", "--no-tags", "origin", f"refs/pull/{args.pr}/head")
+    head = output("git", "rev-parse", "FETCH_HEAD")
+    require(head == args.head, "The PR head changed. Inspect the new revision.")
+    # The synthetic merge ref can lag a push. Integrate the exact published
+    # inputs instead. A merge conflict aborts before any build or PR change.
+    tree = output("git", "merge-tree", "--write-tree", "--no-messages", base, head)
+    commit = output("git", "commit-tree", tree, "-p", base, "-p", head, "-m", f"Check PR #{args.pr}")
     run("git", "switch", "--no-overwrite-ignore", "--detach", commit)
     try:
         checks(base, commit, args.test)
-        tree = output("git", "rev-parse", "HEAD^{tree}")
         print(f"Checked PR #{args.pr}: base={base} head={head} tree={tree}", flush=True)
         pr = pull(args.pr, head)
         if pr["isDraft"]:

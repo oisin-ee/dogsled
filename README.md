@@ -116,14 +116,15 @@ Use a machine with the toolchain for the change. Use a Mac for iOS. Use a new jo
 
 ```sh
 # From the repository root, with the reviewed PR number and its full head SHA:
-dogsled run --host HOST --branch land/pr-N-ATTEMPT --base BASE_SHA --cwd "$PWD" -- \
+dogsled run --branch land/pr-N-ATTEMPT --base BASE_SHA --cwd "$PWD" -- \
   proto run python -- scripts/land-pr.py N HEAD_SHA
 ```
 
 Use the current `origin/main` commit for `BASE_SHA`. To check a specific Pi or brand test on the candidate, append `--test path/to/file.test.ts`.
-Inspect the job result with `dogsled read JOB`. Close the finished job with `dogsled close JOB`.
+Inspect the job result with `dogsled read JOB`. For iOS, add `--host` with the Mac host label.
+Use `dogsled prune worktrees --path PATH --yes` on the execution host to remove an eligible, finished job checkout.
 
-The job checks GitHub's proposed merge against the supplied head and job base. It runs the affected Moon compile, lint, and type checks.
+The job merges the published PR head with the exact main commit in the job checkout. It runs the affected Moon compile, lint, and type checks.
 If those checks and the selected tests pass, it marks the PR ready and requests a normal squash merge.
 It checks the resulting tree on main against the tested tree. A stale input, conflicting merge, or failed check is not a successful landing.
 If main changes during GitHub's final merge request, the job reports any unverified merged revision explicitly.
