@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -242,7 +243,12 @@ private fun HostCard(
                 Text(meter.label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 if (reading != null) {
                     Text(
-                        stringResource(R.string.cpu_cores, reading.value.substringBefore('/'), reading.cores.toLong()),
+                        pluralStringResource(
+                            R.plurals.cpu_cores,
+                            reading.cores.toInt(),
+                            reading.value.substringBefore('/'),
+                            reading.cores.toLong(),
+                        ),
                         style = MaterialTheme.typography.titleLarge,
                     )
                 }

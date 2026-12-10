@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -207,7 +208,7 @@ internal fun PortalScreen(
         when {
             total == null -> null
             completed == null -> stringResource(R.string.todo_total, total.toLong())
-            else -> stringResource(R.string.todo_progress, completed.toLong(), total.toLong())
+            else -> pluralStringResource(R.plurals.todo_progress, total.toInt(), completed.toLong(), total.toLong())
         }
     val subtitle =
         when {

@@ -16,18 +16,19 @@
     <string name="bridge_unavailable">The Dogsled core is unavailable.</string>
     <string name="needs_you">Needs you</string>
     <string name="inbox">Inbox</string>
-    <string name="inbox_count">Inbox · %1$s</string>
     <string name="needs_you_count">Needs you: %1$s</string>
     <string name="badge_overflow">99+</string>
     <string name="leads">Leads</string>
     <string name="no_leads">No leads are running.</string>
-    <string name="filter_leads">Filter lead titles</string>
     <string name="no_matching_leads">No matching leads.</string>
     <string name="no_unread_leads">No unread leads.</string>
     <string name="lead_done">Done</string>
     <string name="waiting_on_workers">Waiting on workers</string>
     <string name="todo_total">%1$d to-dos</string>
-    <string name="todo_progress">%1$d/%2$d todos</string>
+    <plurals name="todo_progress">
+        <item quantity="one">%1$d/%2$d todo</item>
+        <item quantity="other">%1$d/%2$d todos</item>
+    </plurals>
     <string name="thread_chat">Chat</string>
     <string name="thread_todos">Todos</string>
     <string name="thread_team">Team</string>
@@ -136,7 +137,6 @@
     <string name="delayed">Updates delayed</string>
     <string name="delayed_hosts">Updates delayed: %1$s</string>
     <string name="ask">Ask</string>
-    <string name="ask_document">Document</string>
     <string name="ask_approve">Approve plan</string>
     <string name="ask_reject">Reject</string>
     <string name="ask_more_actions">More</string>
@@ -148,10 +148,7 @@
     <string name="ask_decided_autonomously">Decided in autonomous mode</string>
     <string name="ask_dismissed">Dismissed</string>
     <string name="ask_withdrawn">Withdrawn</string>
-    <string name="ask_question_index">Questions</string>
-    <string name="ask_question_state">%1$s · %2$s</string>
     <string name="ask_answered">Answered</string>
-    <string name="ask_unanswered">Unanswered</string>
     <string name="ask_question_number">Open question %1$d of %2$d</string>
     <string name="ask_settled_revision">Settled in revision %1$d</string>
     <string name="ask_no_answer">No answer recorded.</string>
@@ -160,19 +157,16 @@
         <item quantity="one">%1$d question</item>
         <item quantity="other">%1$d questions</item>
     </plurals>
-    <plurals name="ask_open_questions">
-        <item quantity="one">%1$d open question</item>
-        <item quantity="other">%1$d open questions</item>
-    </plurals>
     <string name="blocked">Blocked</string>
     <string name="prompt">Prompt</string>
     <string name="idle">Idle</string>
     <string name="lead_repository">%1$s · %2$s</string>
     <string name="no_hosts">No hosts on the board.</string>
     <string name="cpu_unknown">CPU load unknown</string>
-    <string name="cpu_cores">%1$s of %2$d cores</string>
-    <string name="show_host_details">Show host details</string>
-    <string name="hide_host_details">Hide host details</string>
+    <plurals name="cpu_cores">
+        <item quantity="one">%1$s of %2$d core</item>
+        <item quantity="other">%1$s of %2$d cores</item>
+    </plurals>
     <string name="fleet_autonomous">Autonomous for the fleet</string>
     <string name="autonomy_unsupported">Autonomy unavailable on %1$s</string>
     <string name="applying_autonomy">Applying</string>
@@ -181,7 +175,6 @@
     <string name="drop_branch">Drop leftover branch?</string>
     <string name="drop">Drop</string>
     <string name="dropping_branch">Dropping branch</string>
-    <string name="last_update">Last update: %1$s</string>
     <string name="next_check">Next check: %1$s</string>
     <string name="requesting">Requesting</string>
     <string name="check_now">Check now</string>
@@ -202,9 +195,7 @@
     <string name="not_sent">Not sent</string>
     <string name="loading">Loading</string>
     <string name="answer_count">%1$d of %2$d answered</string>
-    <string name="recommended_choice">%1$s (recommended)</string>
     <string name="reject_reason">Reason for rejecting (optional)</string>
-    <string name="submit_answers">Send answers</string>
     <string name="answer">Your answer</string>
     <string name="prompt_reply">Reply to the prompt</string>
     <string name="no_pending_detail">This item is no longer open.</string>
