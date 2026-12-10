@@ -210,7 +210,7 @@ pub fn SettingsMenu(#[props(default)] phone: bool) -> Element {
 
 #[component]
 pub(crate) fn OwnerAvatar() -> Element {
-    let owner = use_screen().regions.owner.read();
+    let owner = (use_screen().regions.owner)();
     rsx! { Avatar { class: "frame-owner-avatar", aria_hidden: "true", title: owner.as_ref().map(|o| o.name.clone()),
         AvatarFallback {
             if let Some(owner) = owner.as_ref().filter(|o| !o.initials.is_empty()) { "{owner.initials}" }

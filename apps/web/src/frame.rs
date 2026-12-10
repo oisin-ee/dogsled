@@ -538,7 +538,7 @@ pub fn ForgetDevice() -> Element {
     let Some(device) = try_use_context::<LocalDevice>() else {
         return rsx! {};
     };
-    let metadata = use_screen().regions.device.read();
+    let metadata = (use_screen().regions.device)();
     rsx! {
         if (device.stored)() {
             Card { class: "frame-fleet-card-body frame-device",
@@ -546,7 +546,7 @@ pub fn ForgetDevice() -> Element {
                 div { class: "frame-device-browser",
                     Smartphone { size: 18, "aria-hidden": "true" }
                     div { strong { "This browser" }
-                        if let Some(meta) = metadata.as_ref() { p { class: "frame-device-label", "{meta.label}" } }
+                        if let Some(meta) = &metadata { p { class: "frame-device-label", "{meta.label}" } }
                     }
                 }
                 p { "Forgetting removes the pairing from this browser. It does not revoke the device on the host. Run dogsled pair to add another device." }
