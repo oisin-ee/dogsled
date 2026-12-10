@@ -14,6 +14,7 @@ struct NewLeadScreen: View {
     @State private var modelSearch = ""
     @State private var readingImage = false
     @State private var nonceFailed = false
+    @ScaledMetric(relativeTo: .body) private var promptDepth = 100.0
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -51,6 +52,15 @@ struct NewLeadScreen: View {
 
     private enum Choice: String, Hashable {
         case repository = "Repository", model = "Model", effort = "Effort", location = "Location"
+
+        var symbol: String {
+            switch self {
+            case .repository: "folder"
+            case .model: "sparkles"
+            case .effort: "gauge.with.dots.needle.67percent"
+            case .location: "server.rack"
+            }
+        }
     }
 
     @ViewBuilder private func composer(_ draft: LeadComposer, identity: UInt64) -> some View {
@@ -58,13 +68,14 @@ struct NewLeadScreen: View {
             TextField("What should the team pull next?", text: Binding(get: { draft.text }, set: { text in
                 send(.text(text), identity: identity)
             }), axis: .vertical)
+            .frame(minHeight: promptDepth, alignment: .topLeading)
         }
         Section {
             choiceLink(.repository, value: draft.repository ?? "Select a repository")
             choiceLink(.model, value: draft.picker.label)
                 .disabled(!draft.picker.hasOptions && draft.picker.model == nil)
             choiceLink(.effort, value: draft.picker.effort ?? "Pi default").disabled(draft.picker.levels.isEmpty)
-            choiceLink(.location, value: draft.location ?? draft.likelyHost.map { "Auto · \($0)" } ?? "Auto")
+            choiceLink(.location, value: draft.location ?? autoLocation(draft))
         }
         Section {
             ImageImport(title: "Attach images", reading: $readingImage) { bytes, contentType in
@@ -86,6 +97,14 @@ struct NewLeadScreen: View {
                 .buttonStyle(.borderless)
             }
         }
+        if let repository = draft.repository, !draft.running.isEmpty {
+            Section("Already running in \(repository) · \(draft.running.count)") {
+                ForEach(draft.running.indices, id: \.self) { index in
+                    let lead = draft.running[index]
+                    LabeledContent(lead.title, value: lead.state)
+                }
+            }
+        }
         repositoryNotice(draft)
         if draft.modelsLoading { SledLabel("Loading models") }
         if draft.modelWarning { InlineErrorView(title: "Could not refresh the model list.") { EmptyView() } }
@@ -95,8 +114,24 @@ struct NewLeadScreen: View {
         if nonceFailed { InlineErrorView(title: "Could not generate a unique lead request key.") { EmptyView() } }
     }
 
+    private func autoLocation(_ draft: LeadComposer) -> String {
+        draft.likelyHost.map { "Auto · \($0) has the most room" } ?? "Auto"
+    }
+
     private func choiceLink(_ choice: Choice, value: String) -> some View {
-        NavigationLink(value: choice) { LabeledContent(choice.rawValue, value: value) }
+        NavigationLink(value: choice) {
+            Label {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(choice.rawValue).font(.headline)
+                    Text(value).font(.caption).foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: choice.symbol)
+                    .padding(8)
+                    .background(Color(uiColor: .tertiarySystemFill), in: .rect(cornerRadius: 7))
+            }
+            .accessibilityElement(children: .combine)
+        }
     }
 
     @ViewBuilder private func choicePage(_ choice: Choice) -> some View {
@@ -179,7 +214,7 @@ struct NewLeadScreen: View {
 
     private func locationPicker(_ draft: LeadComposer, select: @escaping (DraftIntent) -> Void) -> some View {
         Picker("Location", selection: Binding(get: { draft.location }, set: { select(.location($0)) })) {
-            Text(draft.likelyHost.map { "Auto · \($0)" } ?? "Auto").tag(nil as String?)
+            Text(autoLocation(draft)).tag(nil as String?)
             ForEach(draft.locations, id: \.label) { location in
                 LabeledContent(location.label, value: location.load ?? "")
                     .tag(Optional(location.label))

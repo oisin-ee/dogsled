@@ -17,7 +17,7 @@ struct HomeStack: View {
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        TabView(selection: $tab) {
+        TabView(selection: tabSelection) {
             Tab("Inbox", systemImage: "tray", value: .inbox) {
                 listStack(path: $inboxPath) { NeedsYouScreen(core: core) }
             }
@@ -30,12 +30,19 @@ struct HomeStack: View {
             Tab("Fleet", systemImage: "server.rack", value: .fleet) {
                 NavigationStack { HostLoadScreen(core: core, detailHost: $detailHost) }
             }
+            // Move to the prominent role when the deployment target reaches iOS 27.
+            Tab(value: Destination.newLead, role: .search) {
+                Color.clear.accessibilityHidden(true)
+            } label: {
+                Label("New lead", systemImage: "plus").accessibilityLabel("New lead")
+            }
         }
         .sheet(isPresented: $newLead) {
             NewLeadScreen(core: core) { handle in
                 opening = handle
                 newLead = false
             }
+            .presentationDragIndicator(.visible)
         }
         .onChange(of: demand, initial: true) { _, visible in observe(visible) }
         .onDisappear { observe(.hidden) }
@@ -64,12 +71,19 @@ struct HomeStack: View {
         }
     }
 
+    private var tabSelection: Binding<Destination> {
+        Binding(get: { tab }, set: { selection in
+            if selection == .newLead { newLead = true }
+            else { tab = selection }
+        })
+    }
+
     private enum Destination: Hashable {
-        case inbox, leads, fleet
+        case inbox, leads, fleet, newLead
     }
 
     private enum Demand: Equatable {
-        case inbox, leads(opening: UInt64?, composer: Bool), hosts(String?)
+        case home(opening: UInt64?, composer: Bool), hosts(String?)
         case thread(AgentKey, Panel), detail(HomeDestination), hidden
     }
 
@@ -88,31 +102,33 @@ struct HomeStack: View {
 
     private var demand: Demand {
         if phase == .background { return .hidden }
+        if newLead { return .home(opening: nil, composer: true) }
         let route: HomeDestination?
         switch tab {
         case .inbox: route = inboxPath.last
         case .leads: route = leadsPath.last
         case .fleet: return .hosts(detailHost)
+        case .newLead: return .hidden
         }
         if let route {
             if case let .message(target) = route { return .thread(target, panels[target, default: .chat]) }
             return .detail(route)
         }
-        if tab == .inbox { return .inbox }
+        if tab == .inbox { return .home(opening: nil, composer: false) }
         let visibleOpening = opening.flatMap { handle in
             core.view?.home?.list?.repos.contains { $0.starts.contains { $0.handle == handle } } == true
                 ? handle : nil
         }
-        return .leads(opening: visibleOpening, composer: newLead)
+        return .home(opening: visibleOpening, composer: false)
     }
 
     private var showsClock: Bool {
         switch demand {
-        case .inbox: core.view?.home?.list?.needs.isEmpty == false
         case let .hosts(id): id != nil
         case let .thread(_, panel):
             panel == .chat || panel == .team || panel == .pulls || core.view?.home?.list?.needs.isEmpty == false
-        case .hidden, .detail, .leads: false
+        case .detail, .home: core.view?.home?.list?.needs.isEmpty == false
+        case .hidden: false
         }
     }
 
@@ -124,8 +140,7 @@ struct HomeStack: View {
         var thread: AgentKey?
         var panel: Panel = .chat
         switch demand {
-        case .inbox: listVisible = true
-        case let .leads(opening, composer):
+        case let .home(opening, composer):
             listVisible = true
             lead.opening = opening
             lead.composer = composer
@@ -137,7 +152,10 @@ struct HomeStack: View {
             panel = visiblePanel
             // The thread renders the repository and pending items from the Home projection.
             listVisible = true
-        case let .detail(destination): route = destination
+        case let .detail(destination):
+            route = destination
+            // Ask displays its matching Inbox preview age.
+            listVisible = true
         case .hidden: break
         }
         let selection = thread ?? route?.target
@@ -147,7 +165,7 @@ struct HomeStack: View {
         var regions: [ThreadRegion] = []
         if thread != nil {
             regions.append(.header)
-            if panel == .chat { regions += [.history, .now, .composer] }
+            if panel == .chat { regions += [.history, .composer] }
         }
         core.dispatch(.thread(.observe(target: thread, regions: regions)))
         core.dispatch(.team(.observe(region: thread.map { .detail(target: $0, panel: panel) } ?? .hidden)))

@@ -51,13 +51,21 @@ struct LeadThreadPanels: View {
     }
 
     private func memberRow(_ member: MemberRow) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label(member.name, systemImage: memberSymbol(member)).font(.headline)
-                .foregroundStyle(memberTint(member))
-            Text(member.kind)
-            if let seconds = member.seconds { Text("\(seconds)s").monospacedDigit() }
-            if let branch = member.branch { Text(branch).monospaced() }
-            if let activity = member.activity { Text(activity).foregroundStyle(.secondary) }
+        HStack(alignment: .top, spacing: 8) {
+            // C2: Use typed Writer and Reviewer roles to choose Momo or Kaya.
+            Image(systemName: memberSymbol(member)).foregroundStyle(memberTint(member))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(member.name).font(.headline)
+                Text(member.kind).font(.caption).foregroundStyle(.secondary)
+                if let seconds = member.seconds { Text("\(seconds)s").monospacedDigit() }
+                if let branch = member.branch { Text(branch).monospaced() }
+                if let activity = member.activity { Text(activity).foregroundStyle(.secondary) }
+            }
+            Spacer(minLength: 4)
+            if member.pip == .running {
+                Text("Working").font(.caption.weight(.semibold)).foregroundStyle(Color.brandRunning)
+                    .padding(6).background(Color(uiColor: .tertiarySystemFill), in: .capsule)
+            }
         }
     }
 
@@ -123,6 +131,9 @@ struct LeadThreadPanels: View {
     }
 
     @ViewBuilder private func todos(_ view: TodoSections) -> some View {
+        if let done = view.completed, let total = view.total, done <= total {
+            Text("\(total - done) left").font(.brandDisplay(.title3))
+        }
         if let notice = view.notice { Text(notice).foregroundStyle(.secondary) }
         ForEach(view.sections.indices, id: \.self) { index in
             let section = view.sections[index]
@@ -139,7 +150,7 @@ struct LeadThreadPanels: View {
 
     private func todoLine(_ line: TodoLine) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(line.text).font(.headline)
+            Label(line.text, systemImage: line.status == "Completed" ? "checkmark.square.fill" : "square").font(.headline)
             Text(line.status).foregroundStyle(.secondary)
             if let worker = line.worker { Text(worker) }
             if let description = line.description { Text(description) }

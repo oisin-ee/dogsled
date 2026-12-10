@@ -12,6 +12,7 @@ struct QuestionField<HostImage: View, Answer: View>: View {
     let field: FieldView
     var editable = true
     let total: UInt32
+    var context: String? = nil
     let edit: (QuestionFieldEdit) -> Void
     @ViewBuilder let hostImage: (String, String, String) -> HostImage
     @ViewBuilder let answer: () -> Answer
@@ -23,7 +24,8 @@ struct QuestionField<HostImage: View, Answer: View>: View {
             case .minor: Text("Minor").font(.subheadline)
             case .normal: EmptyView()
             }
-            if let context = field.context { Text(context) }
+            if let context, context != field.context { Text(context).foregroundStyle(.secondary) }
+            if let fieldContext = field.context { Text(fieldContext).foregroundStyle(.secondary) }
             if let content = field.content { Text(verbatim: content.source).textSelection(.enabled) }
             if field.mediaPlacement == .above, let media = field.media { QuestionMedia(media: media, hostImage: hostImage) }
             input.disabled(!editable)
@@ -33,10 +35,11 @@ struct QuestionField<HostImage: View, Answer: View>: View {
             VStack(alignment: .leading, spacing: 4) {
                 // A section header bases its hierarchical styles on the secondary label
                 // color, so `.primary` would draw the question gray. Name the colors.
-                Text("Open question \(field.number) of \(total)")
-                    .font(.caption).foregroundStyle(Color.secondary)
+                if total > 1 {
+                    Text("Question \(field.number) of \(total)").font(.caption).foregroundStyle(Color.secondary)
+                }
                 Text(field.question)
-                    .font(.headline).foregroundStyle(Color.primary)
+                    .font(.brandDisplay(.title2)).foregroundStyle(Color.primary)
                     .accessibilityAddTraits(.isHeader)
             }
             .textCase(nil)
@@ -65,13 +68,17 @@ struct QuestionField<HostImage: View, Answer: View>: View {
                 Label {
                     VStack(alignment: .leading) {
                         Text(option.label)
-                        if option.recommended { Text("Recommended").font(.caption).foregroundStyle(.secondary) }
+                        if option.recommended {
+                            Label("Recommended", systemImage: "sparkles").font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.brandPrimary)
+                        }
                     }
                 } icon: {
                     Image(systemName: option.selected ? selected : empty)
                 }
             }
             .accessibilityAddTraits(option.selected ? .isSelected : [])
+            .listRowBackground(option.selected ? Color.brandPrimarySoft : Color(uiColor: .secondarySystemGroupedBackground))
             if let content = option.content { Text(verbatim: content.source) }
             if let note = option.note {
                 TextField(note.label, text: Binding(get: { note.text }, set: {

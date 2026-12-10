@@ -11,7 +11,7 @@ struct ImageImport: View {
     @State private var selectedFile: URL?
 
     var body: some View {
-        Button(title) {
+        Button(title, systemImage: "paperclip") {
             readFailed = false
             choosing = true
         }

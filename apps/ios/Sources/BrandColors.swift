@@ -6,6 +6,8 @@ import UIKit
 /// measures them against the system surfaces in both contrast modes.
 extension Color {
     static let brandPrimary = adaptive(light: BrandLight.primary, dark: BrandDark.primary)
+    static let brandOnPrimary = adaptive(light: BrandLight.onPrimary, dark: BrandDark.onPrimary)
+    static let brandPrimarySoft = adaptive(light: BrandLight.primarySoft, dark: BrandDark.primarySoft)
     static let brandWaiting = adaptive(light: BrandLight.waiting, dark: BrandDark.waiting)
     static let brandOnWaiting = adaptive(light: BrandLight.onWaiting, dark: BrandDark.onWaiting)
     static let brandWaitingSoft = adaptive(light: BrandLight.waitingSoft, dark: BrandDark.waitingSoft)

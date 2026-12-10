@@ -21,22 +21,26 @@ struct NeedRow: View {
                     .accessibilityLabel(item.kind.label)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title).font(.headline).foregroundStyle(.primary)
-                    Group {
-                        Text(lead).font(.subheadline)
-                        if let repository { Text(repository).font(.subheadline) }
-                        Text(item.age).font(.caption.monospacedDigit())
-                    }
-                    .foregroundStyle(.secondary)
+                    // C2: Typed plan preview, question count, and inline Review plan/Dismiss actions.
+                    Text(secondary).font(.caption).foregroundStyle(.secondary)
                     if case .pending? = dismiss?.state {
                         SledLabel("Dismissing…")
                     }
                 }
+                Spacer(minLength: 4)
+                Text(item.phoneAge).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
             .accessibilityElement(children: .combine)
         }
+        .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
         .swipeActions(allowsFullSwipe: false) {
             if let dismiss, dismiss.allowed {
-                Button("Dismiss") { core.dispatch(.inbox(.dismiss(item: dismiss.key))) }
+                Button("Dismiss", systemImage: "tray") { core.dispatch(.inbox(.dismiss(item: dismiss.key))) }
                     .accessibilityHint("No reply is sent")
             }
         }
@@ -44,9 +48,16 @@ struct NeedRow: View {
             RequestErrorView(error: error, presentation: .inline, recover: core.recover)
         }
     }
+    private var secondary: String {
+        var parts = [lead]
+        if let repository, repository != lead { parts.append(repository) }
+        return parts.joined(separator: " · ")
+    }
 }
 
 extension NeedItem {
+    var phoneAge: String { age.replacingOccurrences(of: " ", with: "") }
+
     var itemKey: ItemKey { ItemKey(host: host, pane: pane, id: id, revision: revision) }
 }
 

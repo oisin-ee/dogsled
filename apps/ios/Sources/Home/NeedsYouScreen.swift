@@ -5,12 +5,15 @@ import SwiftUI
 
 struct NeedsYouScreen: View {
     let core: CoreRuntime
+    @State private var search = ""
 
     var body: some View {
         List {
             if let view = core.view, let home = view.home {
                 InboxCounts(needCount: home.bar.needCount, working: home.bar.working, idle: home.bar.idle)
-                liveStatus(home.bar.live)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(.init())
+                if home.bar.live != .live { liveStatus(home.bar.live) }
                 switch view.board {
                 case let .ready(_, refresh): RefreshNotice(refresh: refresh, recover: core.recover)
                 case let .failed(error): RequestErrorView(error: error, recover: core.recover)
@@ -23,6 +26,9 @@ struct NeedsYouScreen: View {
                 }
             }
         }
+        .searchable(text: $search, prompt: "Search asks")
+        .searchToolbarBehavior(.minimize)
+        .toolbar { SearchAndOwnerToolbar() }
         .accessibilityIdentifier("needs-you")
         .navigationTitle("Inbox")
         .navigationBarTitleDisplayMode(.large)
@@ -56,17 +62,11 @@ struct NeedsYouScreen: View {
             ForEach(list.needs, id: \.owner) { card in
                 let repo = list.repos.first { $0.repository != nil && $0.rows.contains { $0.key == card.owner } }
                 ForEach(card.items, id: \.itemKey) { item in
-                    NeedRow(lead: card.title, repository: repo?.label, item: item, core: core)
+                    if search.isEmpty || [item.title, card.title, repo?.label].compactMap({ $0 })
+                        .contains(where: { $0.localizedStandardContains(search) }) {
+                        NeedRow(lead: card.title, repository: repo?.label, item: item, core: core)
+                    }
                 }
-            }
-        } header: {
-            switch list.needsBadge {
-            case .hidden:
-                if let count { Text("Inbox · \(count)") } else { Text("Inbox") }
-            case .unknown: Text("Inbox · —")
-            case let .exact(count): Text("Inbox · \(count)")
-            case .partial(nil): Text("Inbox · Partial")
-            case let .partial(.some(count)): Text("Inbox · \(count) known · partial")
             }
         }
     }

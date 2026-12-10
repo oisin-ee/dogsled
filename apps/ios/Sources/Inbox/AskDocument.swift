@@ -2,26 +2,39 @@ import struct App.FieldView
 import SwiftUI
 
 extension AskPage {
-    var document: some View {
+    @ViewBuilder var document: some View {
+        ForEach(data.blocks.indices, id: \.self) { index in
+            if case let .prose(start, _, prose) = data.blocks[index] { proseBlock(prose, start: start) }
+        }
+        if canAnnotate {
+            Text("Hold a passage to add a note.").font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    var questions: some View {
         ForEach(data.blocks.indices, id: \.self) { index in
             switch data.blocks[index] {
             case let .prose(start, _, prose):
-                Section {
-                    AskProse(source: prose, start: start, annotate: canAnnotate ? { line in
-                        send(.beginNote(startLine: line, endLine: line))
-                    } : nil)
-                }
+                if data.path == nil { proseBlock(prose, start: start) }
             case let .question(field, _, images):
-                askQuestion(field, images: images)
-                    .id(AskScrollTarget.question(field.id))
+                askQuestion(field, images: images).id(AskScrollTarget.question(field.id))
             }
+        }
+    }
+
+    private func proseBlock(_ prose: String, start: UInt64) -> some View {
+        Section {
+            AskProse(source: prose, start: start,
+                     marks: data.notes.map { $0.startLine...max($0.startLine, $0.endLine) },
+                     annotate: canAnnotate ? { line in send(.beginNote(startLine: line, endLine: line)) } : nil)
         }
     }
 
     private var canAnnotate: Bool { ask.writable && data.path != nil && ask.editor == nil }
 
     private func askQuestion(_ field: FieldView, images: [String]?) -> some View {
-        QuestionField(field: field, editable: ask.writable, total: data.total) { edit in
+        QuestionField(field: field, editable: ask.writable, total: data.total,
+                      context: data.path == nil && field.number == 1 ? data.description : nil) { edit in
             switch edit {
             case let .text(value): send(.editText(field: field.id, text: value))
             case let .choose(label): send(.choose(field: field.id, label: label))
@@ -64,6 +77,7 @@ extension AskPage {
 private struct AskProse: View {
     let source: String
     let start: UInt64
+    let marks: [ClosedRange<UInt64>]
     let annotate: ((UInt32) -> Void)?
 
     var body: some View {
@@ -72,18 +86,21 @@ private struct AskProse: View {
             ForEach(lines.indices, id: \.self) { index in
                 let line = lines[index]
                 if !line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    if let annotate, let number = UInt32(exactly: start + UInt64(index)) {
-                        Button { annotate(number) } label: { passage(line) }
-                            .buttonStyle(.plain)
-                            .accessibilityHint("Add a note to this line")
-                    } else { passage(line).textSelection(.enabled) }
+                    let number = start + UInt64(index)
+                    let marked = marks.contains { $0.contains(number) }
+                    if let annotate, let target = UInt32(exactly: number) {
+                        passage(line, marked: marked)
+                            .contentShape(.rect)
+                            .contextMenu { Button("Add a passage note", systemImage: "pencil") { annotate(target) } }
+                            .accessibilityAction(named: Text("Add a passage note")) { annotate(target) }
+                    } else { passage(line, marked: marked).textSelection(.enabled) }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func passage(_ source: String) -> some View {
+    private func passage(_ source: String, marked: Bool) -> some View {
         let heading = source.prefix(while: { $0 == "#" }).count
         let body = source.dropFirst(heading)
         let isHeading = (1...6).contains(heading) && body.first == " "
@@ -94,6 +111,7 @@ private struct AskProse: View {
         for run in Array(markdown.runs) where run.link != nil { markdown[run.range].link = nil }
         return Text(markdown)
             .font(isHeading ? .headline : .body)
+            .background(marked ? Color.brandWaitingSoft : .clear, in: .rect(cornerRadius: 4))
             .accessibilityAddTraits(isHeading ? .isHeader : [])
     }
 }
