@@ -1178,15 +1178,7 @@ fn local_with(
         intent.validity = delivery.validity;
         crate::preparation_store::receipts::put(ledger, id, &intent)?;
         let repository = request.0.clone();
-        let settle = Settle {
-            shell,
-            ledger,
-            id,
-            request: &request,
-            validity: delivery.validity,
-            branch,
-            base,
-        };
+        let settle = Settle::new(ledger, id, &request, delivery.validity, branch, base);
         let mut captured = Capture::default();
         let mut entered = false;
         let made = worktree::with_lifecycle(shell, ledger, &repository, |guard| {
@@ -1223,7 +1215,14 @@ fn local_with(
             // uncertain, and the original cause is still the accurate report.
             Err(error) if !entered => {
                 let error = error.correlate(Some(id));
-                let _ = retain_failure(ledger, id, &request, delivery.validity, None, &error);
+                let _ = retain_failure(
+                    &settle.ledger,
+                    id,
+                    &request,
+                    delivery.validity,
+                    None,
+                    &error,
+                );
                 return Err(error);
             }
             Err(error) => return Err(error),
@@ -1234,6 +1233,8 @@ fn local_with(
         // goes on. This request's receipt gate stays held. Its claim and the agent's Git lock
         // keep cleanup and other preparations away from the worktree meanwhile.
         let passed = unset.setup(shell);
+        // What follows settles the outcome, so it has the settling limits, not the command's.
+        let (shell, ledger) = (&settle.shell, &settle.ledger);
         let mut resumed = false;
         let finished = worktree::with_lifecycle(shell, ledger, &repository, |guard| {
             resumed = true;
@@ -1249,10 +1250,14 @@ fn local_with(
     })
 }
 
-/// Records the final outcome of one preparation request.
+/// Records the final outcome of one preparation request. Its steps have the default limits
+/// of each lock wait and command, never the command's deadline, as close failure recording
+/// does. Setup can outlast the caller's deadline. The new worktree is then still removed or
+/// opened, and the outcome is recorded. Otherwise an intent-only receipt and its claim stay,
+/// and no lookup or release can settle them.
 struct Settle<'a> {
-    shell: &'a dyn Shell,
-    ledger: &'a crate::ledger::Ledger,
+    shell: crate::shell::System,
+    ledger: crate::ledger::Ledger,
     id: &'a str,
     request: &'a (PathBuf, String, Option<String>),
     validity: Option<crate::jobs::Validity>,
@@ -1260,7 +1265,28 @@ struct Settle<'a> {
     base: Option<&'a str>,
 }
 
-impl Settle<'_> {
+impl<'a> Settle<'a> {
+    fn new(
+        ledger: &crate::ledger::Ledger,
+        id: &'a str,
+        request: &'a (PathBuf, String, Option<String>),
+        validity: Option<crate::jobs::Validity>,
+        branch: &'a str,
+        base: Option<&'a str>,
+    ) -> Self {
+        let mut ledger = ledger.clone();
+        ledger.budget = crate::budget::Budget::default();
+        Self {
+            shell: crate::shell::System::default(),
+            ledger,
+            id,
+            request,
+            validity,
+            branch,
+            base,
+        }
+    }
+
     /// Record the outcome. With the lifecycle lock, a failed preparation's checkout is
     /// settled now. Without it, the claim stays for the release to settle.
     fn outcome(
@@ -1270,8 +1296,8 @@ impl Settle<'_> {
         result: Result<Prepared>,
     ) -> Result<Prepared> {
         let Self {
-            shell,
-            ledger,
+            ref shell,
+            ref ledger,
             id,
             request,
             validity,
