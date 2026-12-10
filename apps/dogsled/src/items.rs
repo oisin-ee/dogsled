@@ -222,11 +222,20 @@ pub fn set_reply_with(ledger: &Ledger, id: &str, reply: Reply, native_done: bool
 }
 
 /// Preserve stopped-orphan output without assigning result or native-done provenance.
+/// Every sweep round recaptures the output until the orphan closes. The same output keeps
+/// its first capture and whether its owner was told.
 pub fn orphan_reply(ledger: &Ledger, id: &str, reply: Reply) -> Result<()> {
-    change(ledger, |items| {
-        if let Some(item) = items.iter_mut().find(|item| item.id == id) {
-            item.orphan_reply = Some(reply);
+    update(ledger, |items| {
+        let Some(item) = items.iter_mut().find(|item| item.id == id) else {
+            return Ok(((), false));
+        };
+        if item.orphan_reply.as_ref().is_some_and(|saved| {
+            (saved.seq, &saved.result_id, &saved.text) == (reply.seq, &reply.result_id, &reply.text)
+        }) {
+            return Ok(((), false));
         }
+        item.orphan_reply = Some(reply);
+        Ok(((), true))
     })
 }
 
@@ -1214,6 +1223,44 @@ mod tests {
             &[host(serde_json::Value::Null, serde_json::Value::Null)],
         );
         assert_eq!(item.branch.unwrap().ahead, 9);
+    }
+
+    #[test]
+    fn recapturing_the_same_orphan_output_changes_nothing() -> Result<()> {
+        use std::os::unix::net::UnixDatagram;
+        let ledger = Ledger::temporary();
+        record(
+            &ledger,
+            Item {
+                id: "orphan".into(),
+                kind: "agent".into(),
+                host: "local".into(),
+                pane: "w1:p2".into(),
+                created_ms: 1,
+                ..Item::default()
+            },
+        )?;
+        let reply = |captured_ms| Reply {
+            seq: 7,
+            text: "last output".into(),
+            captured_ms,
+            ..Reply::default()
+        };
+        orphan_reply(&ledger, "orphan", reply(10))?;
+        let wakes = UnixDatagram::bind(ledger.dir.join("observation-wake.sock")).unwrap();
+        wakes.set_nonblocking(true).unwrap();
+        orphan_reply(&ledger, "orphan", reply(20))?;
+        assert_eq!(
+            wakes.recv(&mut [0; 16]).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        assert_eq!(
+            list(&ledger)?[0].orphan_reply.as_ref().unwrap().captured_ms,
+            10
+        );
+        drop(wakes);
+        std::fs::remove_dir_all(ledger.dir).unwrap();
+        Ok(())
     }
 
     #[test]

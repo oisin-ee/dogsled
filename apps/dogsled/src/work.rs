@@ -1359,6 +1359,7 @@ fn repair_cancellation(
     {
         return Ok(unchanged);
     }
+    let before = serde_json::to_value(&saved)?;
     saved.held = None;
     if let Err(error) = release_cancelled(fleet, &mut saved) {
         saved.error = Some(error.to_string());
@@ -1376,7 +1377,13 @@ fn repair_cancellation(
             Some(saved.ticket.created_ms),
         )?;
     }
-    crate::job_store::put_cancellation(fleet.ledger, &saved)?;
+    // An attempt that learned nothing still moves the record to the back of the batch
+    // order. That bookkeeping write is not an observation.
+    if serde_json::to_value(&saved)? == before {
+        crate::store::observing(|| crate::job_store::put_cancellation(fleet.ledger, &saved))?;
+    } else {
+        crate::job_store::put_cancellation(fleet.ledger, &saved)?;
+    }
     project_attempt(fleet.ledger, &saved)?;
     project_ticket(tickets, &saved)?;
     Ok(Repair::Attempted(Box::new(saved)))

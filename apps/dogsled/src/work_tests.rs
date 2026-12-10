@@ -1146,6 +1146,52 @@ fn identityless_cancellation(ledger: &Ledger, id: &str) -> serde_json::Value {
     ticket
 }
 
+/// A saved preparation query keeps the release pending without a hold, so every pass
+/// attempts it again and learns the same answer.
+#[test]
+fn a_release_attempt_that_learns_nothing_wakes_no_observation() {
+    use std::os::unix::net::UnixDatagram;
+    let ledger = Ledger::temporary();
+    let _service = service(&ledger);
+    let ticket = identityless_cancellation(&ledger, "stuck");
+    let mut saved = cancellation_value(&ledger, "stuck");
+    saved["preparation"] = json!({
+        "version": crate::prepare::disposition::VERSION,
+        "request": saved["ticket"]["request"], "host": Host::local(), "binding": null,
+        "preparation": {
+            "version": crate::prepare::ENVELOPE_VERSION, "request_id": "stuck",
+            "repo": "/repo", "branch": "feat/held", "base": null,
+        },
+    });
+    put_cancellation(&ledger, &saved);
+    crate::store::put_tickets(&ledger, &[ticket]).unwrap();
+    crate::host_store::put_snapshot(&ledger, &snapshot(100)).unwrap();
+    let shell = Fake::new();
+    let policy = Policy::default();
+    let fleet = Fleet::cold(&shell, &ledger, &policy, "/".into(), vec![Host::local()]);
+    let tick = || {
+        work::tick(
+            &actions(&fleet, 100),
+            &crate::launch::ReleaseRetries::default(),
+            100,
+        )
+        .unwrap();
+    };
+    tick();
+    let attempted = crate::job_store::cancellation_revision(&ledger, "stuck").unwrap();
+    let wakes = UnixDatagram::bind(ledger.dir.join("observation-wake.sock")).unwrap();
+    wakes.set_nonblocking(true).unwrap();
+    tick();
+    assert!(crate::job_store::cancellation_revision(&ledger, "stuck").unwrap() > attempted);
+    assert_eq!(cancellation_value(&ledger, "stuck")["release"], "pending");
+    assert_eq!(
+        wakes.recv(&mut [0; 16]).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    drop(wakes);
+    std::fs::remove_dir_all(ledger.dir).unwrap();
+}
+
 fn service(ledger: &Ledger) -> std::fs::File {
     std::fs::create_dir_all(&ledger.dir).unwrap();
     let lock = std::fs::OpenOptions::new()
