@@ -31,7 +31,6 @@ body {
   overflow: hidden;
 }
 body {
-  min-width: 800px;
   font: 13px/1.5 var(--console-ui);
   font-variant-numeric: tabular-nums;
   background: var(--background);
@@ -74,26 +73,16 @@ textarea {
 }
 .console-provider[data-slot="sidebar-wrapper"] {
   display: block;
-  min-width: 800px;
   height: 100dvh;
   min-height: 0;
 }
 .console-provider .console-shell {
   display: grid;
-  grid-template-columns: 292px minmax(0, 1fr);
-  grid-template-rows: 48px minmax(0, 1fr);
+  grid-template-columns: 76px var(--frame-list-width, 384px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   width: 100%;
-  height: 100dvh;
-  gap: 0;
+  height: 100%;
   isolation: isolate;
-}
-.console-provider .console-shell .console-topbar {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 0 18px;
-  border-bottom: 1px solid var(--line);
 }
 .console-provider .console-shell .console-tally {
   display: flex;
@@ -112,42 +101,6 @@ textarea {
 .console-provider .console-shell .console-tally .tally-working b {
   color: var(--running);
 }
-.console-provider .console-shell .console-tally .tally-waiting {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 24px;
-  padding: 0 9px 0 4px;
-  border-radius: 12px;
-  background: var(--waiting-soft);
-  color: var(--waiting-text);
-}
-.console-provider .console-shell .console-tally .tally-waiting b {
-  padding: 0 6px;
-  border-radius: 9px;
-  background: var(--waiting);
-  color: var(--on-waiting);
-  font-size: 12px;
-}
-.console-provider .console-shell .console-topbar > [role="status"] {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.console-provider .console-shell .console-brand {
-  display: flex;
-  flex-shrink: 0;
-  gap: 8px;
-  align-items: center;
-}
-.console-provider .console-shell .console-brand > a {
-  flex-shrink: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: inherit;
-  text-decoration: none;
-}
 .console-provider .console-shell .console-hosts {
   display: flex;
   gap: 18px;
@@ -158,12 +111,6 @@ textarea {
   overflow-x: auto;
   color: var(--text-muted);
   font-size: 12px;
-}
-.console-provider .console-shell .console-actions {
-  display: flex;
-  flex-shrink: 0;
-  gap: 6px;
-  align-items: center;
 }
 .console-provider .console-shell .autonomy-switch {
   display: inline-flex;
@@ -264,10 +211,11 @@ textarea {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.console-provider .console-shell .console-agents[data-slot="sidebar"] {
-  grid-column: 1;
-  grid-row: 2;
-  width: auto;
+.console-provider .console-shell .console-agents {
+  display: grid;
+  grid-column: 2;
+  grid-row: 1;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   min-height: 0;
   min-width: 0;
   border-right: 1px solid var(--line);
@@ -594,8 +542,8 @@ dogsled-read-edge { display: block; height: 1px; }
   text-overflow: ellipsis;
 }
 .console-provider .console-shell .console-main {
-  grid-column: 2;
-  grid-row: 2;
+  grid-column: 3;
+  grid-row: 1;
   min-width: 0;
   min-height: 0;
 }
@@ -625,7 +573,7 @@ dogsled-read-edge { display: block; height: 1px; }
   height: 100%;
   min-width: 0;
   min-height: 0;
-  grid-template-columns: minmax(0, 1fr) 400px;
+  grid-template-columns: minmax(0, 1fr) 348px;
   grid-template-rows: minmax(64px, auto) auto minmax(0, 1fr);
 }
 .console-provider .console-shell .lead-header {
@@ -1649,36 +1597,18 @@ dogsled-read-edge { display: block; height: 1px; }
   display: none;
 }
 
-@media (max-width: 1399px) {
-  .console-provider .console-shell .lead-panel {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .console-provider .console-shell .lead-tabs {
-    display: block;
-  }
-  .console-provider .console-shell .todos-tab .todo-panel > .console-column-header {
-    display: none;
-  }
+.console-provider .console-shell[data-wide="false"] .lead-panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+.console-provider .console-shell[data-wide="false"] .lead-tabs {
+  display: block;
+}
+.console-provider .console-shell[data-wide="false"] .todos-tab .todo-panel > .console-column-header {
+  display: none;
 }
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
-}
-.console-provider .console-shell .console-new {
-  flex-shrink: 0;
-  height: 30px;
-  gap: 6px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--primary);
-  color: var(--on-primary);
-  font-size: 13px;
-  font-weight: 500;
-}
-.console-provider .console-shell .console-new:not(:disabled):hover {
-  background: var(--primary);
-  color: var(--on-primary);
 }
 .console-provider .console-shell .new-lead {
   display: flex;

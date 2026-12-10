@@ -12,7 +12,7 @@ use dogsled_core::{
     region::Submission,
 };
 
-use super::{Alert, AutoBadge, EndGlyph, UnreadDot, use_screen};
+use super::{Alert, AutoBadge, EndGlyph, Status, UnreadDot, use_screen};
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::sidebar::{
@@ -86,6 +86,7 @@ pub fn NeedsYou(
     #[props(default)] link_error: Option<String>,
     #[props(default)] current: Option<Route>,
     #[props(default)] on_open: EventHandler<Route>,
+    #[props(default = true)] show_heading: bool,
 ) -> Element {
     let label = match (badge_label(badge), &link_error) {
         (Some(label), _) => label,
@@ -95,9 +96,14 @@ pub fn NeedsYou(
     let waiting = !cards.is_empty();
     rsx! {
         SidebarGroup { class: "needs-you", aria_label: "Needs you",
-            SidebarGroupLabel {
-                span { "Needs you" }
-                Badge { "data-part": "inbox-count", variant: BadgeVariant::Secondary, "data-waiting": waiting, "{label}" }
+            if show_heading {
+                SidebarGroupLabel {
+                    span { "Needs you" }
+                    Badge { "data-part": "inbox-count", variant: BadgeVariant::Secondary, "data-waiting": waiting, "{label}" }
+                }
+            }
+            if !show_heading && cards.is_empty() && badge == NeedsBadge::Exact(0) {
+                Status { "Nothing needs you" }
             }
             if let Some(message) = link_error { Alert { "{message}" } }
             for notice in notices {

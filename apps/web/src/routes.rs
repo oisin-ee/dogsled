@@ -12,7 +12,9 @@ use dogsled_core::app::{
     home::{Event as HomeEvent, LegacyLink, LegacyLookup, LegacyResolution},
 };
 
-use crate::frame::{Frame, HomeView, LeadView, MetricsView, MissingView};
+use crate::frame::{
+    ConsoleWidth, FleetView, Frame, HomeView, LeadView, MetricsView, MissingView, PHONE,
+};
 use crate::home::use_screen;
 use crate::team::repository::StartView;
 
@@ -29,6 +31,10 @@ pub enum Route {
         /// A lead that the owner started and that has no pane yet.
         #[route("/starts/:id")]
         Start { id: String },
+        #[route("/leads")]
+        Leads {},
+        #[route("/fleet")]
+        Fleet {},
         /// A lead's conversation.
         #[route("/leads/:host/:pane", LeadView)]
         Lead { host: String, pane: String },
@@ -276,10 +282,26 @@ fn Home(query: LegacyQuery) -> Element {
         screen.send(AppEvent::Home(HomeEvent::LookupLegacy(None)));
         crate::home::set(&mut link_error, None);
     });
-    if query.route().is_some() {
+    let width = use_context::<ConsoleWidth>().0;
+    if width() < PHONE || query.route().is_some() {
         return rsx! {};
     }
     rsx! { HomeView {} }
+}
+
+#[component]
+fn Leads() -> Element {
+    rsx! {
+        div { class: "console-empty",
+            h1 { "No lead selected" }
+            p { "Select a lead to see its conversation." }
+        }
+    }
+}
+
+#[component]
+fn Fleet() -> Element {
+    rsx! { FleetView {} }
 }
 
 /// Home with the composer in focus.

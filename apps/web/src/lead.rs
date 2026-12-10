@@ -65,21 +65,16 @@ impl LeadRegions {
     }
 }
 
-fn visible(
-    route: &Route,
-    phone: bool,
-    overlay: Option<Overlay>,
-    controls: Option<AgentKey>,
-) -> Demand {
+fn visible(route: &Route, phone: bool, controls: Option<AgentKey>) -> Demand {
     Demand {
         composer: matches!(route, Route::New {})
-            || matches!(route, Route::Home { query } if query.route().is_none()),
+            || !phone && matches!(route, Route::Home { query } if query.route().is_none()),
         opening: match route {
             Route::Start { id } => id.parse().ok(),
             _ => None,
         },
         agent: controls,
-        fleet: !phone || overlay == Some(Overlay::BarMenu),
+        fleet: matches!(route, Route::Fleet {}),
         metrics: matches!(route, Route::Metrics {}),
     }
 }
@@ -87,9 +82,7 @@ fn visible(
 pub(crate) fn use_visibility(route: Route, phone: bool, overlays: Overlays) {
     let screen = use_screen();
     let demand = use_memo(use_reactive!(|route, phone| {
-        let overlay = [Overlay::BarMenu, Overlay::ThreadMenu, Overlay::Hosts]
-            .into_iter()
-            .find(|o| overlays.is_open(*o));
+        let menu = overlays.is_open(Overlay::ThreadMenu);
         let agent = (|| {
             let (host, pane, tab) = match &route {
                 Route::Lead { host, pane } => (host, pane, LeadTab::Chat),
@@ -114,12 +107,9 @@ pub(crate) fn use_visibility(route: Route, phone: bool, overlays: Overlays) {
                     .read()
                     .as_ref()
                     .is_some_and(|h| matches!(h.harness.as_deref(), Some("claude" | "codex")));
-            (!phone
-                || overlay == Some(Overlay::ThreadMenu)
-                || (dock || recorded) && overlay.is_none())
-            .then(|| target.clone())
+            (!phone || menu || dock || recorded).then(|| target.clone())
         })();
-        visible(&route, phone, overlay, agent)
+        visible(&route, phone, agent)
     }));
     use_effect(move || screen.send(Event::Lead(lead::Event::Observe(demand()))));
 }

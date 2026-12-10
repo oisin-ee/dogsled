@@ -1,17 +1,16 @@
-//! The phone overlays of the frame: the Hosts sheet, the bar menu and the thread
-//! menu. One overlay is open at a time. Escape and a click outside close it through
-//! the dialog and popover primitives, which also return focus to the opener. Browser
-//! Back closes it too: opening an overlay adds one history entry for the same address.
+//! The frame's Settings dropdown and the phone lead's action sheet. Opening the
+//! sheet adds a history entry for the same address so browser Back closes it.
 use dioxus::prelude::*;
-use dioxus_icons::lucide::{Ellipsis, Menu, Square, X};
-use dioxus_primitives::ContentAlign;
+use dioxus_icons::lucide::{Ellipsis, Settings, Square, X};
 use dogsled_core::app::thread::{Action, Header};
 
 use crate::components::button::{Button, ButtonVariant};
-use crate::components::popover::{PopoverContent, PopoverRoot, PopoverTrigger};
+use crate::components::dropdown_menu::{
+    DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+};
 use crate::components::separator::Separator;
 use crate::components::sheet::{Sheet, SheetContentClose, SheetHeader, SheetTitle};
-use crate::home::{hosts::SheetHosts, use_screen};
+use crate::home::{Version, use_screen};
 use crate::inbox::show_conversation;
 use crate::lead::switches::Autonomy;
 use crate::routes::Route;
@@ -19,10 +18,6 @@ use crate::routes::Route;
 /// An overlay of the phone frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Overlay {
-    /// The host meters, as a bottom sheet that stops above the footer.
-    Hosts,
-    /// Metrics and the fleet switch, dropped from the bar's menu button.
-    BarMenu,
     /// The selected lead's actions, as a bottom sheet.
     ThreadMenu,
 }
@@ -144,9 +139,8 @@ pub fn use_overlays() -> Overlays {
     use_context()
 }
 
-/// Keep the dock above the visible keyboard. ResizeObserver also catches draft,
-/// preview and error changes while Hosts covers the thread.
-fn use_footer_measurement() {
+/// Keep the phone viewport and action sheet clear of the soft keyboard and dock.
+pub fn use_viewport_measurement() {
     let eval = use_hook(|| {
         document::eval(
             r#"
@@ -188,91 +182,26 @@ fn use_footer_measurement() {
     });
 }
 
-/// The phone bar's need count, Hosts button and menu, in the order of the wireframe.
-/// The count shows only when the core calls it complete.
+/// Settings keeps the serving version and the old bar's destinations in one place.
 #[component]
-pub fn BarControls() -> Element {
-    let overlays = use_overlays();
-    let screen = use_screen();
-    let hosts_open = overlays.is_open(Overlay::Hosts);
-    let need = screen
-        .regions
-        .bar
-        .read()
-        .as_ref()
-        .and_then(|bar| bar.need_count);
-    rsx! {
-        div { class: "frame-bar-controls",
-            if let Some(count) = need {
-                span { class: "frame-need-count", aria_label: "{count} need you", title: "{count} need you",
-                    b { "{count}" }
-                }
-            }
-            Button { class: "frame-hosts-button", variant: ButtonVariant::Ghost, r#type: "button",
-                aria_haspopup: "dialog", aria_expanded: hosts_open,
-                onclick: move |_| {
-                    overlays.open(Overlay::Hosts);
-                },
-                "Hosts"
-            }
-            BarMenu {}
-        }
-    }
-}
-
-/// The bar menu: Metrics and the published fleet switch.
-#[component]
-pub fn BarMenu() -> Element {
-    let overlays = use_overlays();
+pub fn SettingsMenu(#[props(default)] phone: bool) -> Element {
     let navigator = use_navigator();
-    let open = overlays.is_open(Overlay::BarMenu);
     rsx! {
-        PopoverRoot { class: "frame-bar-menu", open: Some(open),
-            on_open_change: move |open| overlays.set(Overlay::BarMenu, open),
-            PopoverTrigger { class: "icon-button frame-menu-button", aria_label: "Menu", title: "Menu",
-                aria_expanded: open,
-                Menu { size: 18, "aria-hidden": "true" }
+        DropdownMenu { class: "frame-settings", "data-phone-menu": phone,
+            DropdownMenuTrigger { class: "frame-settings-trigger", aria_label: "Settings", title: "Settings",
+                Settings { size: 20, "aria-hidden": "true" }
+                if !phone { "Settings" }
             }
-            PopoverContent { class: "frame-menu", align: ContentAlign::End, aria_label: "Menu",
-                Button { class: "frame-menu-item", variant: ButtonVariant::Ghost, r#type: "button",
-                    // Replace the menu's history entry, so Back returns to the screen.
-                    onclick: move |_| {
-                        overlays.dismiss();
-                        navigator.replace(Route::Metrics {});
-                    },
+            DropdownMenuContent { class: "frame-settings-menu",
+                DropdownMenuItem::<Route> { class: "frame-settings-item", value: Route::Fleet {}, index: 0usize,
+                    on_select: move |route: Route| { navigator.push(route); },
+                    "Fleet and host controls"
+                }
+                DropdownMenuItem::<Route> { class: "frame-settings-item", value: Route::Metrics {}, index: 1usize,
+                    on_select: move |route: Route| { navigator.push(route); },
                     "Metrics"
                 }
-                Separator { decorative: true }
-                if open { Autonomy { id: "fleet-autonomy-menu" } }
-            }
-        }
-    }
-}
-
-/// The Hosts sheet: one meter per host, and the selected host's details.
-#[component]
-pub fn HostsSheet() -> Element {
-    use_footer_measurement();
-    let overlays = use_overlays();
-    let mut open_host = use_screen().open_host;
-    let open = overlays.is_open(Overlay::Hosts);
-    // Closing the sheet, by any way, closes the details that it showed.
-    let was_open = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
-    use_effect(use_reactive!(|open| {
-        if was_open.replace(open) && !open && open_host.peek().is_some() {
-            open_host.set(None);
-        }
-    }));
-    rsx! {
-        Sheet { class: "frame-sheet frame-hosts", "data-side": "bottom",
-            open,
-            on_open_change: move |open| overlays.set(Overlay::Hosts, open),
-            SheetHeader {
-                SheetTitle { "Hosts" }
-                SheetContentClose { aria_label: "Close hosts", title: "Close hosts" }
-            }
-            div { class: "frame-sheet-body", aria_label: "Host load",
-                SheetHosts {}
+                Version {}
             }
         }
     }

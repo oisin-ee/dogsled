@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 
 use dogsled_core::app::{
     AgentKey,
-    home::{LeadRow, ListState, Notice, RepoSection},
+    home::{LeadRow, ListState, Notice, RepoSection, Unread},
 };
 
 use super::{Alert, AutoBadge, EndGlyph, Status, TeamPips, UnreadDot};
@@ -16,6 +16,12 @@ use crate::components::skeleton::Skeleton;
 use crate::home::{Screen, use_screen};
 use crate::routes::Route;
 
+pub(crate) fn row_has_unread(row: &LeadRow) -> bool {
+    row.reply
+        .as_ref()
+        .is_some_and(|reply| reply.unread == Unread::Unread)
+}
+
 #[component]
 pub fn Leads(
     count: Option<u32>,
@@ -24,16 +30,19 @@ pub fn Leads(
     repos: Vec<RepoSection>,
     #[props(default)] current: Option<Route>,
     #[props(default)] on_open: EventHandler<Route>,
+    #[props(default)] unread_only: bool,
+    #[props(default = true)] show_heading: bool,
 ) -> Element {
     let selected = selected_row(use_screen(), current.as_ref(), &repos);
     let count = count.map_or_else(|| "—".to_owned(), |count| count.to_string());
     rsx! {
-        h2 { class: "sidebar-section", "Leads" span { "{count}" } }
+        if show_heading { h2 { class: "sidebar-section", "Leads" span { "{count}" } } }
         for notice in notices {
             Alert { key: "{notice.text}", "{notice.text}" }
         }
         match state {
             ListState::Loading => rsx! { Skeleton { role: "status", aria_label: "Loading agents" } },
+            ListState::Empty | ListState::Populated if unread_only && repos.is_empty() => rsx! { Status { "No unread replies" } },
             ListState::Empty => rsx! { Status { "No agents are running" } },
             ListState::Populated | ListState::Unavailable => rsx! {
                 for repo in repos {

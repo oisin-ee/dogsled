@@ -1,13 +1,15 @@
-//! The frame of the web shell: the bar, the list, the main region and the lead's
-//! panels. `assets/frame.css` adds the phone layout and the sheets.
+//! The Trailhead rail, list column, main pane and phone navigation.
 //!
-//! The bar, the list and Home draw the core's `HomeView` (`crate::home`). A lead's open
+//! The navigation and list draw the core's `HomeView` (`crate::home`). A lead's open
 //! ask takes the thread's place (`crate::ask`), and its terminal prompt takes Chat's place
 //! (`crate::inbox`). The visible detail tab draws its projection from `crate::team`.
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::HashSet, rc::Rc};
 
 use dioxus::prelude::*;
-use dioxus_icons::lucide::{ChevronLeft, Plus, Square, X};
+use dioxus_icons::lucide::{
+    ChartNoAxesColumnIncreasing, ChevronLeft, Inbox as InboxIcon, Plus, Server, Square, UsersRound,
+    X,
+};
 use dioxus_primitives::scroll_area::ScrollDirection;
 
 use dogsled_core::app::{
@@ -19,14 +21,23 @@ use dogsled_core::app::{
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::scroll_area::ScrollArea;
 use crate::components::sidebar::{Sidebar, SidebarCollapsible, SidebarProvider};
+use crate::components::skeleton::Skeleton;
 use crate::components::tabs::{TabContent, TabList, TabTrigger, Tabs};
+use crate::components::toast::ToastProvider;
+use crate::components::toggle_group::{ToggleGroup, ToggleItem};
 use crate::home::{
-    FleetTally, LiveNotice, Version, hosts::HostMeters, leads::Leads, leftovers::Leftovers,
-    needs::NeedsYou, use_screen,
+    Alert, FleetCard, LiveNotice, Status,
+    hosts::{HostMeters, SheetHosts},
+    leads::{Leads, row_has_unread},
+    leftovers::Leftovers,
+    needs::{NeedsYou, badge_label},
+    use_screen,
 };
 use crate::inbox::{self, show_conversation};
 use crate::lead::switches::Autonomy;
-use crate::menus::{BarControls, HostsSheet, ThreadMenu, ThreadMenuButton, use_overlays_provider};
+use crate::menus::{
+    SettingsMenu, ThreadMenu, ThreadMenuButton, use_overlays_provider, use_viewport_measurement,
+};
 use crate::routes::{LeadTab, Route};
 
 /// The new rules of the phone layout and the sheets.
@@ -40,7 +51,9 @@ pub fn FrameStyles() -> Element {
 }
 
 /// From this width the lead shows Chat in the centre and its other tabs on the right.
-const WIDE: u32 = 1400;
+const WIDE: u32 = 1280;
+/// Below this width the desktop list column takes its compact width.
+const COMPACT: u32 = 1100;
 /// Below this width the frame takes the phone layout (`assets/frame.css`).
 pub const PHONE: u32 = 800;
 
@@ -80,7 +93,10 @@ fn use_console_width_provider() -> Signal<u32> {
 /// What the route shows, for the frame's layout attributes and tabs.
 fn shown(route: &Route) -> (&'static str, LeadTab, Option<(String, String)>) {
     match route {
-        Route::Home { .. } | Route::New {} => ("home", LeadTab::Chat, None),
+        Route::Home { .. } => ("home", LeadTab::Chat, None),
+        Route::New {} => ("new", LeadTab::Chat, None),
+        Route::Leads {} => ("leads", LeadTab::Chat, None),
+        Route::Fleet {} => ("fleet", LeadTab::Chat, None),
         Route::Start { .. } => ("start", LeadTab::Chat, None),
         Route::Lead { host, pane } => ("lead", LeadTab::Chat, Some((host.clone(), pane.clone()))),
         Route::LeadPanel { host, pane, tab } => ("lead", *tab, Some((host.clone(), pane.clone()))),
@@ -99,29 +115,35 @@ pub fn Frame() -> Element {
     let navigator = use_navigator();
     let screen = use_screen();
     let mut open_host = screen.open_host;
-    // The route's inbox detail and selection, reported while the frame stays mounted.
-    inbox::use_detail(route.clone(), width() < WIDE);
+    let phone = width() < PHONE;
+    let wide = width() >= WIDE;
+    // Size and observation use the same cuts as the rendered panels.
+    inbox::use_detail(route.clone(), !wide);
     crate::thread::use_closed_route();
-    crate::thread::use_visibility(route.clone(), width() >= WIDE);
-    crate::team::use_visibility(route.clone(), width() >= WIDE);
+    crate::thread::use_visibility(route.clone(), wide);
+    crate::team::use_visibility(route.clone(), wide);
     // An overlay belongs to the screen that opened it.
     use_effect(use_reactive!(|route| {
         let _ = &route;
         overlays.dismiss();
+    }));
+    use_effect(use_reactive!(|route, phone| {
+        let _ = (&route, phone);
         if open_host.peek().is_some() {
             open_host.set(None);
         }
     }));
-    use_effect(move || {
-        if width() >= PHONE {
+    use_effect(use_reactive!(|phone| {
+        if !phone {
             overlays.close_any();
         }
-    });
+    }));
     let (view, tab, lead) = shown(&route);
-    let phone = width() < PHONE;
-    // A wide window shows the list beside every screen; a phone shows it on Home only.
+    let destination = Destination::of(&route);
+    let list_root = matches!(route, Route::Home { .. } | Route::Leads {});
+    let tabs_visible = phone && (list_root || matches!(route, Route::Fleet {}));
+    let list_visible = !phone || list_root;
     crate::lead::use_visibility(route.clone(), phone, overlays);
-    let list_visible = !phone || view == "home";
     use_effect(use_reactive!(|list_visible| {
         let detail_host = open_host();
         screen.send(Event::Home(HomeEvent::Observe {
@@ -129,68 +151,158 @@ pub fn Frame() -> Element {
             detail_host,
         }));
     }));
-    let new = matches!(route, Route::New {});
-    let metrics = matches!(route, Route::Metrics {});
+    use_viewport_measurement();
     rsx! {
-        SidebarProvider { class: "console-provider",
+        SidebarProvider { class: "console-provider", "data-phone": phone,
         Tabs { class: "console-shell", "data-view": view, "data-panel": tab.value(), horizontal: true,
+            "data-wide": wide, "data-compact": width() < COMPACT,
+            "data-list-root": list_root, "data-phone-tabs": tabs_visible,
             value: Some(tab.value().to_owned()),
             on_value_change: move |value: String| {
                 if let (Some((host, pane)), Ok(next)) = (lead.clone(), value.parse::<LeadTab>()) {
                     navigator.replace(Route::lead(host, pane, next));
                 }
             },
-            header { class: "console-topbar",
-                div { class: "console-brand",
-                    Link { to: Route::home(), aria_label: "Homepage", "Dogsled" }
-                    Version {}
-                }
-                div { class: "console-actions",
-                    Button { class: "console-new", variant: ButtonVariant::Secondary, r#type: "button", aria_pressed: new,
-                        onclick: move |_| {
-                            if new { document::eval("document.getElementById('launch-message')?.focus()"); }
-                            else { navigator.push(Route::New {}); }
-                        },
-                        Plus { size: 16, "aria-hidden": "true" }
-                        "New"
-                    }
-                    Button { class: "console-metrics", variant: ButtonVariant::Secondary, r#type: "button", aria_pressed: metrics,
-                        onclick: move |_| { navigator.push(Route::Metrics {}); },
-                        "Metrics"
-                    }
-                    if !phone { Autonomy { id: "fleet-autonomy" } }
-                }
-                FleetTally {}
-                LiveNotice {}
-                HostMeters {}
-                Leftovers {}
-                BarControls {}
-            }
-            Sidebar { class: "console-agents", collapsible: SidebarCollapsible::None, aria_label: "Repositories and agents",
-                ScrollArea { class: "console-scroll", direction: ScrollDirection::Vertical,
-                    HomeListView {}
-                    ForgetDevice {}
+            if !phone {
+                Sidebar { class: "frame-rail", collapsible: SidebarCollapsible::None,
+                    Link { class: "frame-brand", to: Route::home(), aria_label: "Homepage", "Dogsled" }
+                    Navigation { destination, phone }
+                    SettingsMenu {}
                 }
             }
+            ListColumn { route, leads: destination == Destination::Leads, visible: list_visible }
             main { class: "console-main", Outlet::<Route> {} }
-            HostsSheet {}
-            dioxus_primitives::toast::ToastProvider { class: "launch-toasts", crate::lead::opening::ReadyToasts {} }
+            if tabs_visible { Navigation { destination, phone } }
+            ToastProvider { class: "launch-toasts", crate::lead::opening::ReadyToasts {} }
         }
         }
     }
 }
 
-/// The list: Needs you above the leads. It stays mounted while the route changes, so Back
-/// finds it as it was. While a phone hides it the core sends no list, and it keeps the
-/// last one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Destination {
+    Inbox,
+    Leads,
+    Metrics,
+    Fleet,
+}
+
+impl Destination {
+    fn of(route: &Route) -> Self {
+        match route {
+            Route::Leads {}
+            | Route::Lead { .. }
+            | Route::LeadPanel { .. }
+            | Route::Start { .. } => Self::Leads,
+            Route::Metrics {} => Self::Metrics,
+            Route::Fleet {} => Self::Fleet,
+            _ => Self::Inbox,
+        }
+    }
+
+    fn route(self) -> Route {
+        match self {
+            Self::Inbox => Route::home(),
+            Self::Leads => Route::Leads {},
+            Self::Metrics => Route::Metrics {},
+            Self::Fleet => Route::Fleet {},
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Inbox => "Inbox",
+            Self::Leads => "Leads",
+            Self::Metrics => "Metrics",
+            Self::Fleet => "Fleet",
+        }
+    }
+}
+
 #[component]
-fn HomeListView() -> Element {
+fn Navigation(destination: Destination, phone: bool) -> Element {
+    use Destination::{Fleet, Inbox, Leads, Metrics};
     let screen = use_screen();
-    let route = use_route::<Route>();
+    let list = screen.regions.list.read();
+    let bar = screen.regions.bar.read();
+    let badge = list.as_ref().map_or_else(
+        || {
+            bar.as_ref()
+                .and_then(|bar| bar.need_count)
+                .map_or(NeedsBadge::Hidden, NeedsBadge::Exact)
+        },
+        |list| list.needs_badge,
+    );
+    let leftovers = bar
+        .as_ref()
+        .and_then(|bar| bar.leftovers.as_ref())
+        .is_some_and(|leftovers| !leftovers.rows.is_empty());
+    rsx! {
+        nav { class: if phone { "frame-tabs" } else { "frame-destinations" }, aria_label: "Main navigation",
+            for item in [Inbox, Leads, Metrics, Fleet] {
+                if !phone || item != Metrics {
+                    Link { key: "{item.label()}", class: "frame-destination", to: item.route(),
+                        aria_current: (destination == item).then_some("true"),
+                        span { class: "frame-destination-icon",
+                            match item {
+                                Inbox => rsx! { InboxIcon { size: 20, "aria-hidden": "true" } },
+                                Leads => rsx! { UsersRound { size: 20, "aria-hidden": "true" } },
+                                Fleet => rsx! { Server { size: 20, "aria-hidden": "true" } },
+                                Metrics => rsx! { ChartNoAxesColumnIncreasing { size: 20, "aria-hidden": "true" } },
+                            }
+                            if item == Inbox && let Some(label) = badge_label(badge) {
+                                span { class: "frame-nav-count", title: "Needs you: {label}",
+                                    aria_label: "Needs you: {label}",
+                                    match badge {
+                                        NeedsBadge::Partial(Some(count)) => rsx! { "{count}+" },
+                                        NeedsBadge::Partial(None) => rsx! { "—" },
+                                        _ => rsx! { "{label}" },
+                                    }
+                                }
+                            }
+                            if item == Fleet && leftovers {
+                                span { class: "frame-fleet-mark", role: "img", aria_label: "Leftover branches", title: "Leftover branches" }
+                            }
+                        }
+                        "{item.label()}"
+                    }
+                }
+            }
+            if phone { NewLeadLink { round: true } }
+        }
+    }
+}
+
+#[component]
+fn NewLeadLink(round: bool) -> Element {
+    rsx! {
+        Link { class: "frame-new", "data-round": round, to: Route::New {}, aria_label: "New lead",
+            Plus { size: 18, "aria-hidden": "true" }
+            if !round { "New lead" }
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum InboxFilter {
+    #[default]
+    NeedsYou,
+    Unread,
+    AllLeads,
+}
+
+impl InboxFilter {
+    const ALL: [Self; 3] = [Self::NeedsYou, Self::Unread, Self::AllLeads];
+}
+
+/// Keep the filter and last projection when a phone detail hides the list.
+#[component]
+fn ListColumn(route: Route, leads: bool, visible: bool) -> Element {
+    let screen = use_screen();
     let navigator = use_navigator();
+    let mut filter = use_signal(InboxFilter::default);
     let kept = use_hook(|| Rc::new(RefCell::new(None::<HomeList>)));
-    let shown = screen.regions.list.read().clone();
-    let list = match shown {
+    let list = match (screen.regions.list)() {
         Some(list) => {
             kept.replace(Some(list.clone()));
             Some(list)
@@ -201,21 +313,78 @@ fn HomeListView() -> Element {
     let on_open = move |route: Route| {
         navigator.push(route);
     };
-    let Some(list) = list else {
-        return rsx! {
-            NeedsYou { badge: NeedsBadge::Hidden, notices: Vec::new(), cards: Vec::new(), link_error, on_open }
-            Leads { count: None, state: ListState::Loading, notices: Vec::new(), repos: Vec::new(), on_open }
-        };
-    };
-    let (inbox, lanes): (Vec<_>, Vec<_>) = list
-        .notices
-        .into_iter()
-        .partition(|notice| matches!(notice.kind, NoticeKind::Inbox | NoticeKind::InboxHosts));
+    let title = if leads { "Leads" } else { "Inbox" };
+    let choice = filter();
+    let (state, badge, count) = list
+        .as_ref()
+        .map_or((ListState::Loading, NeedsBadge::Hidden, None), |list| {
+            (list.state, list.needs_badge, list.lead_count)
+        });
+    let (notices, cards, mut repos) = list.map_or_else(Default::default, |list| {
+        (list.notices, list.needs, list.repos)
+    });
+    let unread = repos
+        .iter()
+        .flat_map(|repo| &repo.rows)
+        .filter(|row| row_has_unread(row))
+        .count();
+    let needs_label = badge_label(badge).map_or_else(
+        || "Needs you".to_owned(),
+        |label| format!("Needs you {label}"),
+    );
+    let unread_label = count.map_or_else(|| "—".to_owned(), |_| unread.to_string());
+    let all_label = count.map_or_else(|| "—".to_owned(), |n| n.to_string());
+    let unread_only = !leads && choice == InboxFilter::Unread;
+    if unread_only {
+        repos.retain_mut(|repo| {
+            repo.starts.clear();
+            repo.rows.retain(row_has_unread);
+            !repo.rows.is_empty()
+        });
+    }
     rsx! {
-        NeedsYou { badge: list.needs_badge, notices: inbox, cards: list.needs, link_error,
-            current: Some(route.clone()), on_open }
-        Leads { count: list.lead_count, state: list.state, notices: lanes, repos: list.repos,
-            current: Some(route), on_open }
+        if visible {
+            aside { class: "console-agents", aria_label: title,
+                header { class: "frame-list-header",
+                    h1 { class: "frame-title", "{title}" }
+                    NewLeadLink { round: leads }
+                }
+                if !leads {
+                    ToggleGroup { "data-part": "inbox-filters", aria_label: "Inbox filter", horizontal: true, roving_loop: true,
+                        pressed: Some(HashSet::from([choice as usize])),
+                        on_pressed_change: move |pressed: HashSet<usize>| {
+                            if let Some(next) = InboxFilter::ALL.iter().copied().find(|f| pressed.contains(&(*f as usize))) {
+                                filter.set(next);
+                            }
+                        },
+                        ToggleItem { index: 0usize, "{needs_label}" }
+                        ToggleItem { index: 1usize, "Unread {unread_label}" }
+                        ToggleItem { index: 2usize, "All leads {all_label}" }
+                    }
+                }
+                ScrollArea { class: "console-scroll", direction: ScrollDirection::Vertical,
+                    LiveNotice {}
+                    if let Some(message) = link_error { Alert { "{message}" } }
+                    for notice in notices {
+                        if !leads || !matches!(notice.kind, NoticeKind::Inbox | NoticeKind::InboxHosts) {
+                            Alert { key: "{notice.text}", "{notice.text}" }
+                        }
+                    }
+                    if !leads && choice == InboxFilter::NeedsYou {
+                        if state == ListState::Loading && cards.is_empty() {
+                            Skeleton { role: "status", aria_label: "Loading Inbox" }
+                        } else if badge == NeedsBadge::Hidden && state != ListState::Unavailable {
+                            Status { "No items to show" }
+                        } else {
+                            NeedsYou { badge, notices: Vec::new(), cards, current: Some(route), on_open, show_heading: false }
+                        }
+                    } else {
+                        Leads { count, state, notices: Vec::new(), repos, current: Some(route), on_open, unread_only, show_heading: false }
+                    }
+                }
+                FleetCard {}
+            }
+        }
     }
 }
 
@@ -233,7 +402,8 @@ pub fn ForgetDevice() -> Element {
     };
     rsx! {
         if (device.stored)() {
-            div { class: "grid gap-2",
+            section { class: "frame-device",
+                h2 { "This device" }
                 p { class: "text-text-muted", "Forgetting removes the pairing from this browser. It does not revoke the device on the host." }
                 Button { variant: ButtonVariant::Secondary, r#type: "button", onclick: move |_| device.forget.call(()), "Forget this device" }
             }
@@ -251,15 +421,14 @@ pub(crate) fn BackLink(to: Route, label: &'static str) -> Element {
     }
 }
 
-/// Home: the composer of a new conversation. On a phone the list above it is Home. `/new`
-/// focuses the composer.
+/// The composer of a new conversation. `/new` focuses it on either layout.
 #[component]
 pub fn HomeView(#[props(default)] focus: bool) -> Element {
-    let width = use_context::<ConsoleWidth>().0;
-    let phone = width() < PHONE;
+    let phone = use_context::<ConsoleWidth>().0() < PHONE;
     rsx! {
         section { class: "new-lead", aria_label: "New conversation",
             div { class: "new-lead-center",
+                if phone { BackLink { to: Route::home(), label: "Back to Inbox" } }
                 h1 { class: "new-lead-title", "New conversation" }
                 p { class: "new-lead-lede", "Describe the task. Choose a host or let Dogsled pick one." }
                 div { class: "new-lead-composer", "data-frame-footer": "true",
@@ -312,7 +481,7 @@ fn LeadHeader(host: String, pane: String, tabs: bool, aside: Option<AgentKey>) -
     rsx! {
         header { class: "lead-header",
             if let Some(to) = back.clone() { BackLink { to, label: "Back to lead" } }
-            else { BackLink { to: Route::home(), label: "Back to Home" } }
+            else { BackLink { to: Route::Leads {}, label: "Back to Leads" } }
             div { class: "lead-heading",
                 h1 { title: "{title}", "{title}" }
                 p { class: "lead-meta",
@@ -398,7 +567,7 @@ fn ChatSlot(target: AgentKey, pending: bool) -> Element {
 }
 
 /// A lead's thread. A wide window shows Chat in the centre and Now with the other
-/// tabs in a 400 px column; a narrower one puts all six tabs in the header. A pending
+/// tabs in a 348 px column; a narrower one puts all six tabs in the header. A pending
 /// prompt takes Chat's place. An open ask replaces the entire thread.
 #[component]
 pub fn LeadView(host: String, pane: String, #[props(default)] tab: LeadTab) -> Element {
@@ -493,7 +662,36 @@ pub fn LeadView(host: String, pane: String, #[props(default)] tab: LeadTab) -> E
 /// The Metrics screen uses only the core's report for the visible query.
 #[component]
 pub fn MetricsView() -> Element {
-    rsx! { crate::lead::metrics::Metrics {} }
+    rsx! {
+        div { class: "frame-metrics",
+            BackLink { to: Route::home(), label: "Back to Inbox" }
+            crate::lead::metrics::Metrics {}
+        }
+    }
+}
+
+#[component]
+pub fn FleetView() -> Element {
+    let phone = use_context::<ConsoleWidth>().0() < PHONE;
+    rsx! {
+        section { class: "frame-fleet", aria_label: "Fleet",
+            header { class: "frame-fleet-header",
+                h1 { class: "frame-title", "Fleet" }
+                if phone { SettingsMenu { phone: true } }
+            }
+            div { class: "frame-fleet-scroll",
+                if phone { LiveNotice {} }
+                div { class: "frame-fleet-controls",
+                    Autonomy { id: "fleet-autonomy" }
+                    Leftovers {}
+                }
+                if phone {
+                    section { class: "frame-fleet-hosts", aria_label: "Host load", SheetHosts {} }
+                } else { HostMeters {} }
+                ForgetDevice {}
+            }
+        }
+    }
 }
 
 /// An address that no route has.
