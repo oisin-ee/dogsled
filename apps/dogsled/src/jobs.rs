@@ -1124,6 +1124,9 @@ fn capture(
                 };
                 if reason.is_some() {
                     stop_group(&mut child)?;
+                    // Stopping can reap the leader. Its exit watch then has no child to
+                    // watch, so the status comes from the reap.
+                    status = child.try_wait()?;
                 }
             }
             match recv.recv_timeout(Duration::from_millis(10)) {
