@@ -2,8 +2,8 @@ package ee.dogsled.android.home
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,9 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -121,19 +121,29 @@ internal fun LeadsScreen(
                             LeadGrouping.STATE to grouping.stateLabel,
                             LeadGrouping.UNREAD to grouping.unreadLabel,
                         )
-                    // At the largest text sizes the labels keep their words and the row scrolls.
-                    val large = BrandTheme.largeText
-                    SingleChoiceSegmentedButtonRow(
-                        if (large) Modifier.horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth(),
-                    ) {
-                        for ((index, choice) in choices.withIndex()) {
-                            val (mode, label) = choice
-                            SegmentedButton(
-                                selected = grouping.selected == mode,
-                                onClick = { dispatch(Event.Home(HomeEvent.SetGrouping(mode))) },
-                                shape = SegmentedButtonDefaults.itemShape(index, choices.size),
-                                icon = {},
-                            ) { Text(label, maxLines = 1, softWrap = false) }
+                    val select = { mode: LeadGrouping -> dispatch(Event.Home(HomeEvent.SetGrouping(mode))) }
+                    if (BrandTheme.largeText) {
+                        // At the largest text sizes the choices wrap as chips, so each label stays whole.
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap)) {
+                            for ((mode, label) in choices) {
+                                FilterChip(
+                                    selected = grouping.selected == mode,
+                                    onClick = { select(mode) },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                    } else {
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            for ((index, choice) in choices.withIndex()) {
+                                val (mode, label) = choice
+                                SegmentedButton(
+                                    selected = grouping.selected == mode,
+                                    onClick = { select(mode) },
+                                    shape = SegmentedButtonDefaults.itemShape(index, choices.size),
+                                    icon = {},
+                                ) { Text(label) }
+                            }
                         }
                     }
                 }
