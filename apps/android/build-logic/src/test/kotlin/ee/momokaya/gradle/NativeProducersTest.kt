@@ -96,6 +96,7 @@ class NativeProducersTest {
                         moonTarget.set('brand:tokens')
                         sourceDirectory.set(layout.projectDirectory.dir('produced/brand'))
                         resourceSubdirectory.set('res')
+                        resourceIncludes.set(['**/*.xml', 'raw/*.txt'])
                     }
                 }
                 packs {
@@ -172,6 +173,8 @@ class NativeProducersTest {
         val fixtureAar = File(root, "build/outputs/aar").listFiles()!!.single { it.name != "fixture-debug.aar" }
         assertTrue(aarClassEntries(fixtureAar.name).contains("fixtures/board.json"))
         assertTrue(File(root, "build/generated/momokaya/generators/brand/res/values/brand.xml").isFile)
+        assertTrue(File(root, "build/generated/momokaya/generators/brand/res/raw/brand_sample.txt").isFile)
+        assertFalse(File(root, "build/generated/momokaya/generators/brand/res/raw/excluded.bin").exists())
     }
 
     @Test

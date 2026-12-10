@@ -40,7 +40,7 @@ momokayaNative {
 }
 ```
 
-Generator registrations can select Kotlin files, fixtures, Android resource XML, or a combination. Empty `kotlinIncludes` and `fixtureIncludes` disable those outputs. `resourceSubdirectory` has no default. Each registration must declare at least one output selection.
+Generator registrations can select Kotlin files, fixtures, Android resources, or a combination. Empty `kotlinIncludes` and `fixtureIncludes` disable those outputs. `resourceSubdirectory` has no default. `resourceIncludes` selects the files under it and defaults to `**/*.xml`; add patterns such as `font/*.ttf` or `drawable-nodpi/*.webp` to stage fonts or images. Each registration must declare at least one output selection.
 
 `FixtureDestination.HOST_TEST` is the default. Fixtures enter enabled host tests through generated resource providers. `FixtureDestination.TEST_FIXTURES` requires Android test fixtures to be enabled. Fixtures never enter production resources. Include patterns preserve paths relative to `sourceDirectory`.
 
