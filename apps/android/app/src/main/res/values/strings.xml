@@ -15,7 +15,16 @@
     <string name="origin_unavailable">This app has no valid Dogsled host configured.</string>
     <string name="bridge_unavailable">The Dogsled core is unavailable.</string>
     <string name="needs_you">Needs you</string>
-    <string name="needs_count">Needs you · %1$s</string>
+    <string name="inbox">Inbox</string>
+    <string name="inbox_count">Inbox · %1$s</string>
+    <string name="needs_you_count">Needs you: %1$s</string>
+    <string name="badge_overflow">99+</string>
+    <string name="leads">Leads</string>
+    <string name="no_leads">No leads are running.</string>
+    <string name="fleet">Fleet</string>
+    <string name="this_device">This device</string>
+    <string name="forget_device">Forget this device</string>
+    <string name="working">Working</string>
     <string name="dismiss_need">Dismiss</string>
     <string name="dismissing_need">Dismissing…</string>
     <string name="unknown">—</string>
@@ -59,8 +68,7 @@
     <string name="blocked">Blocked</string>
     <string name="prompt">Prompt</string>
     <string name="idle">Idle</string>
-    <string name="kind_age">%1$s · %2$s</string>
-    <string name="lead_host">%1$s · %2$s</string>
+    <string name="lead_repository">%1$s · %2$s</string>
     <string name="host_load">Host load</string>
     <string name="no_hosts">No hosts on the board.</string>
     <string name="cpu_unknown">CPU load unknown</string>

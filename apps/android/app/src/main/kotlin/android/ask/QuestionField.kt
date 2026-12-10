@@ -1,21 +1,28 @@
 package ee.dogsled.android.ask
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import app.FieldInput
 import app.FieldView
 import app.MediaPlacement
@@ -23,6 +30,7 @@ import app.MediaView
 import app.OptionView
 import ee.dogsled.android.R
 import ee.dogsled.android.designsystem.theme.BrandTheme
+import ee.dogsled.android.designsystem.theme.compactGap
 import ee.dogsled.android.designsystem.theme.contentGap
 
 @Composable
@@ -37,7 +45,7 @@ internal fun QuestionField(
     answerContent: @Composable () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.contentGap)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(title, style = MaterialTheme.typography.headlineSmall)
         field.context?.let { Text(it) }
         field.content?.let { Text(it.source) }
         val media = field.media
@@ -45,15 +53,21 @@ internal fun QuestionField(
         if (media != null && above) mediaContent(media)
         when (val input = field.input) {
             is FieldInput.Single, is FieldInput.Multi -> {
+                val multi = input is FieldInput.Multi
                 val options = if (input is FieldInput.Single) input.value else (input as FieldInput.Multi).value
-                for (option in options) {
-                    AnswerOption(
-                        option = option,
-                        multi = input is FieldInput.Multi,
-                        enabled = writable,
-                        choose = { choose(option.label) },
-                        editNote = { editNote(option.label, it) },
-                    )
+                Column(
+                    modifier = if (multi) Modifier else Modifier.selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
+                ) {
+                    for (option in options) {
+                        AnswerOption(
+                            option = option,
+                            multi = multi,
+                            enabled = writable,
+                            choose = { choose(option.label) },
+                            editNote = { editNote(option.label, it) },
+                        )
+                    }
                 }
             }
 
@@ -97,17 +111,29 @@ private fun AnswerOption(
                 onClick = choose,
             )
         }
-    Row(
-        Modifier.fillMaxWidth().then(select),
-        horizontalArrangement = Arrangement.spacedBy(BrandTheme.contentGap),
-        verticalAlignment = Alignment.CenterVertically,
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (option.selected) scheme.secondaryContainer else scheme.surface,
+        contentColor = scheme.onSurface,
+        border = BorderStroke(1.dp, if (option.selected) scheme.primary else scheme.outline),
     ) {
-        if (multi) {
-            Checkbox(checked = option.selected, onCheckedChange = null, enabled = enabled)
-        } else {
-            RadioButton(selected = option.selected, onClick = null, enabled = enabled)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .then(select)
+                .heightIn(min = 48.dp)
+                .padding(BrandTheme.compactGap),
+            horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (multi) {
+                Checkbox(checked = option.selected, onCheckedChange = null, enabled = enabled)
+            } else {
+                RadioButton(selected = option.selected, onClick = null, enabled = enabled)
+            }
+            Text(if (option.recommended) stringResource(R.string.recommended_choice, option.label) else option.label)
         }
-        Text(if (option.recommended) stringResource(R.string.recommended_choice, option.label) else option.label)
     }
     option.content?.let { Text(it.source) }
     option.note?.let { note ->

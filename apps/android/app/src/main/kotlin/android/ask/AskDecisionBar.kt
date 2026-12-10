@@ -28,6 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import app.AskAction
 import app.AskData
 import app.AskIntent
@@ -54,7 +55,7 @@ internal fun AskDecisionBar(
     if (view.editor != null || data.outcome != null || data.withdrawn || data.dismissed) return
     var rejecting by remember(view.control) { mutableStateOf(false) }
     val reject = view.outcomes.firstOrNull { it.kind == AskOutcomeKind.REJECT }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth(), shadowElevation = 2.dp) {
         Column(
             Modifier.padding(horizontal = BrandTheme.screenGutter, vertical = BrandTheme.compactGap),
             verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
@@ -72,6 +73,7 @@ internal fun AskDecisionBar(
                 LoadingLabel(stringResource(R.string.loading))
             } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap)) {
+                    view.dismiss?.let { DismissNeedButton(it, dispatch) }
                     view.outcomes.firstOrNull { it.kind == AskOutcomeKind.REQUESTCHANGES }?.let { AskActionButton(it, act) }
                     if (data.path == null && reject != null) {
                         OutlinedButton(
@@ -79,11 +81,10 @@ internal fun AskDecisionBar(
                             enabled = reject.enabled,
                         ) { Text(stringResource(R.string.ask_reject)) }
                     }
+                    if (data.path != null && reject != null) AskPlanMenu(reject.enabled) { rejecting = true }
                     view.outcomes
                         .firstOrNull { it.kind == AskOutcomeKind.APPROVE || it.kind == AskOutcomeKind.SENDANSWERS }
                         ?.let { AskActionButton(it, act) }
-                    if (data.path != null && reject != null) AskPlanMenu(reject.enabled) { rejecting = true }
-                    view.dismiss?.let { DismissNeedButton(it, dispatch) }
                 }
             }
         }

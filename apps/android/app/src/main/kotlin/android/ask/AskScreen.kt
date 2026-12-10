@@ -1,14 +1,18 @@
 package ee.dogsled.android.ask
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -18,9 +22,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import app.AskBlock
 import app.AskData
 import app.AskDocument
@@ -46,6 +53,8 @@ import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.compactGap
 import ee.dogsled.android.designsystem.theme.contentGap
 import ee.dogsled.android.designsystem.theme.screenGutter
+import ee.dogsled.android.designsystem.theme.waitingSoft
+import ee.dogsled.android.designsystem.theme.waitingText
 import ee.dogsled.android.inbox.DismissNeedFailure
 
 @Composable
@@ -143,6 +152,29 @@ private fun AskHeader(
     act: (AskIntent) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
+            verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
+        ) {
+            view.lead?.let { lead ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(painterResource(R.drawable.brand_momo_head), contentDescription = null, modifier = Modifier.size(24.dp))
+                    Text(lead, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (data.outcome == null && !data.withdrawn && !data.dismissed && (view.writable || view.dismiss != null)) {
+                Surface(shape = MaterialTheme.shapes.small, color = BrandTheme.waitingSoft, contentColor = BrandTheme.waitingText) {
+                    Text(
+                        stringResource(R.string.needs_you),
+                        modifier = Modifier.padding(horizontal = BrandTheme.compactGap, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
         SectionHeading(data.title)
         val metadata =
             if (data.path != null) {
@@ -150,12 +182,11 @@ private fun AskHeader(
                 listOfNotNull(
                     stringResource(R.string.revision_number, data.revision.toLong()),
                     if (open > 0) pluralStringResource(R.plurals.ask_open_questions, open.toInt(), open) else null,
-                    view.lead,
+                    view.repository,
                 )
             } else {
                 listOfNotNull(
                     pluralStringResource(R.plurals.ask_questions, data.total.toInt(), data.total.toLong()),
-                    view.lead,
                     view.repository,
                 )
             }
