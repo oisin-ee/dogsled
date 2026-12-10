@@ -722,8 +722,11 @@ pub fn list(ledger: &Ledger) -> Result<Vec<Job>> {
     crate::job_store::all(ledger)
 }
 
-pub fn stop(ledger: &Ledger, id: &str) -> Result<()> {
+/// Stop a job. A started job whose processes this host proves gone ends at once, because no
+/// wrapper remains to act on the request.
+pub fn stop(ledger: &Ledger, shell: &dyn Shell, id: &str) -> Result<()> {
     validate_id(id)?;
+    let boot = boot_ms(shell);
     store(ledger).with_lock(id, || {
         let job = get(ledger, id)?;
         if job.ended_ms.is_none() {
@@ -745,8 +748,111 @@ pub fn stop(ledger: &Ledger, id: &str) -> Result<()> {
                 save(ledger, &unstarted)?;
             }
             crate::job_store::request_stop(ledger, id, true)?;
+            settle(ledger, id, boot, running)?;
         }
         Ok(())
+    })
+}
+
+/// The processes of a started job: the `dogsled` wrapper in its pane, and the process group
+/// that the job's command leads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Processes {
+    pub wrapper: u32,
+    pub group: u32,
+}
+
+pub(crate) const LOST_RESTART: &str = "lost: the host restarted after the job started";
+pub(crate) const LOST_EXIT: &str = "lost: its wrapper and command ended without recording an exit";
+
+/// How long before this host's last start a job must have started to belong to an earlier
+/// boot. The margin absorbs a clock step during startup.
+const BOOT_MARGIN_MS: u64 = 5 * 60_000;
+
+/// Why a started job that recorded no end can no longer run. Only two facts prove it: the
+/// host restarted after the job started, or neither the job's wrapper nor any process of its
+/// command's group exists. A missing process record, a live or reused process ID, and an
+/// unreadable boot time all keep the job running.
+pub(crate) fn lost(
+    job: &Job,
+    processes: Option<Processes>,
+    boot_ms: Option<u64>,
+    running: impl Fn(Processes) -> bool,
+) -> Option<&'static str> {
+    let started = job.started_ms.filter(|_| job.ended_ms.is_none())?;
+    if boot_ms.is_some_and(|boot| started.saturating_add(BOOT_MARGIN_MS) < boot) {
+        return Some(LOST_RESTART);
+    }
+    processes
+        .filter(|processes| !running(*processes))
+        .map(|_| LOST_EXIT)
+}
+
+/// Whether a process of the job may still run. Only `ESRCH` proves a process or a group
+/// gone. Any other answer, such as a process of another user that reuses the ID, keeps it.
+fn running(processes: Processes) -> bool {
+    use nix::errno::Errno;
+    use nix::sys::signal::{kill, killpg};
+    use nix::unistd::Pid;
+    let (Ok(wrapper), Ok(group)) = (
+        i32::try_from(processes.wrapper),
+        i32::try_from(processes.group),
+    ) else {
+        return true;
+    };
+    kill(Pid::from_raw(wrapper), None) != Err(Errno::ESRCH)
+        || killpg(Pid::from_raw(group), None) != Err(Errno::ESRCH)
+}
+
+/// End every started job on this host that [`lost`] proves can no longer run. Its wrapper
+/// never recorded the end, so the job ends `blocked` with that reason and no exit status.
+pub fn settle_lost(ledger: &Ledger, shell: &dyn Shell) -> Result<()> {
+    let boot = boot_ms(shell);
+    for job in list(ledger)? {
+        if job.started_ms.is_some() && job.ended_ms.is_none() {
+            store(ledger).with_lock(&job.id, || settle(ledger, &job.id, boot, running))?;
+        }
+    }
+    Ok(())
+}
+
+/// This host's last start. A start after now means the clocks disagree, so it proves nothing.
+fn boot_ms(shell: &dyn Shell) -> Option<u64> {
+    crate::probe::boot_ms(shell)
+        .ok()
+        .filter(|boot| *boot <= now_ms())
+}
+
+/// The caller holds the job's record lock, as `stop` does.
+fn settle(
+    ledger: &Ledger,
+    id: &str,
+    boot_ms: Option<u64>,
+    running: impl Fn(Processes) -> bool,
+) -> Result<()> {
+    let found = crate::store::read(ledger, |tx| {
+        let Some(job) = crate::job_store::load(tx, id)? else {
+            return Ok(None);
+        };
+        let processes = crate::job_store::processes(tx, id)?;
+        Ok(lost(&job, processes, boot_ms, &running).map(|reason| (job, reason)))
+    })?;
+    let Some((expected, reason)) = found else {
+        return Ok(());
+    };
+    let mut ended = None;
+    finish_once(ledger, &mut ended, expected.validity.map(|v| v.created_ms))?;
+    let ended = ended.ok_or_else(|| Error::Invalid("lost job completion missing".into()))?;
+    crate::store::write(ledger, |tx| {
+        // A record that changed since the proof is the wrapper's own evidence.
+        if crate::job_store::load(tx, id)?.as_ref() != Some(&expected) {
+            return Ok(());
+        }
+        let mut job = expected.clone();
+        job.state = "blocked".into();
+        job.reason = Some(reason.into());
+        job.ended_ms = Some(ended);
+        crate::job_store::save(tx, &job)
     })
 }
 
@@ -1058,6 +1164,15 @@ fn spawn(ledger: &Ledger, job: &Job) -> Result<Capture> {
         .stderr(Stdio::piped())
         .process_group(0)
         .spawn()?;
+    // The command leads its own process group. Without this record the service can never
+    // prove the job gone, so a failed write only costs that proof.
+    let processes = Processes {
+        wrapper: std::process::id(),
+        group: child.id(),
+    };
+    if let Err(error) = crate::job_store::put_processes(ledger, &job.id, processes) {
+        eprintln!("dogsled job processes: {error}");
+    }
     Ok(Capture {
         signals,
         log,

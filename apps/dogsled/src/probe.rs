@@ -583,6 +583,35 @@ pub fn load1(shell: &dyn Shell) -> Result<f64> {
     parse_loadavg(&text).ok_or_else(|| parse_error("load average", &text))
 }
 
+/// When this host last started, in Unix milliseconds: `btime` in `/proc/stat` on Linux and
+/// `kern.boottime` on macOS. Both have a resolution of one second.
+pub fn boot_ms(shell: &dyn Shell) -> Result<u64> {
+    // Debug binaries only, as `now_ms`: deterministic CLI integration tests.
+    #[cfg(debug_assertions)]
+    if let Ok(value) = std::env::var("DOGSLED_TEST_BOOT_MS")
+        && let Ok(boot) = value.parse()
+    {
+        return Ok(boot);
+    }
+    if let Ok(text) = shell.read_file("/proc/stat") {
+        return text
+            .lines()
+            .find_map(|line| line.strip_prefix("btime "))
+            .and_then(|secs| secs.trim().parse::<u64>().ok())
+            .and_then(|secs| secs.checked_mul(1_000))
+            .ok_or_else(|| parse_error("/proc/stat btime", &text));
+    }
+    let text = shell
+        .run_ok("sysctl", &["-n".into(), "kern.boottime".into()])?
+        .stdout;
+    // `{ sec = 1796718580, usec = 573645 } Tue Dec  8 10:29:40 2026`
+    text.split_once("sec = ")
+        .and_then(|(_, rest)| rest.split(',').next())
+        .and_then(|secs| secs.trim().parse::<u64>().ok())
+        .and_then(|secs| secs.checked_mul(1_000))
+        .ok_or_else(|| parse_error("kern.boottime", &text))
+}
+
 pub fn parse_loadavg(text: &str) -> Option<f64> {
     text.split(|c: char| c.is_whitespace() || c == '{' || c == '}')
         .find(|s| !s.is_empty())

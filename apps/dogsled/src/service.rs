@@ -249,6 +249,8 @@ fn actions(
     }
     if lane == Lane::Retention {
         // Retention owns its synchronization too; no other service lane is required.
+        // A lost job comes first: it needs no other host, and it holds its checkout.
+        crate::jobs::settle_lost(ledger, &shell)?;
         crate::launch::release_owned(&fleet, release_retries, now_ms())?;
         branch_probes
             .lock()

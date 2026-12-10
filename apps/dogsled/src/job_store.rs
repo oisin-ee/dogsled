@@ -338,6 +338,41 @@ fn job_row(tx: &Transaction<'_>, row: &Row<'_>) -> Result<Job> {
     })
 }
 
+/// The processes of a started job, which its wrapper records after the command starts.
+/// Revision 24 added the table, so a job that started under an older release has no row.
+pub(crate) const PROCESSES_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS job_processes (
+    job TEXT PRIMARY KEY REFERENCES jobs (id) ON DELETE CASCADE,
+    wrapper INTEGER NOT NULL CHECK (wrapper BETWEEN 1 AND 2147483647),
+    process_group INTEGER NOT NULL CHECK (process_group BETWEEN 1 AND 2147483647)
+) STRICT;
+";
+
+pub(crate) fn put_processes(
+    ledger: &Ledger,
+    id: &str,
+    processes: crate::jobs::Processes,
+) -> Result<()> {
+    store::write(ledger, |tx| {
+        tx.execute(
+            "INSERT INTO job_processes (job, wrapper, process_group) VALUES (?1, ?2, ?3)",
+            rusqlite::params![id, processes.wrapper, processes.group],
+        )?;
+        Ok(())
+    })
+}
+
+pub(crate) fn processes(tx: &Transaction<'_>, id: &str) -> Result<Option<crate::jobs::Processes>> {
+    Ok(tx
+        .prepare_cached("SELECT wrapper, process_group FROM job_processes WHERE job = ?1")?
+        .query_row([id], |row| {
+            Ok(crate::jobs::Processes {
+                wrapper: row.get(0)?,
+                group: row.get(1)?,
+            })
+        })
+        .optional()?)
+}
+
 pub(crate) fn stop_requested(ledger: &Ledger, id: &str) -> Result<bool> {
     store::read(ledger, |tx| {
         Ok(tx

@@ -19,7 +19,7 @@ const BASE_REVISION: i64 = 10;
 
 /// Additive revisions leave `user_version` alone. Before version 19, a store with
 /// no recorded revision starts at `BASE_REVISION`. Never lower a newer revision.
-const REVISION: i64 = 23;
+const REVISION: i64 = 24;
 const CLOSE_STAGE_TIMES: &str = "CREATE TABLE IF NOT EXISTS close_stage_times (
     operation TEXT NOT NULL REFERENCES host_operations_entries(row_key) ON DELETE CASCADE,
     stage TEXT NOT NULL,
@@ -52,6 +52,7 @@ pub(crate) fn schema() -> String {
         crate::pairing::SCHEMA,
         crate::web::REPLY_RECEIPTS_SCHEMA,
         crate::job_store::SCHEMA,
+        crate::job_store::PROCESSES_SCHEMA,
         crate::preparation_store::SCHEMA,
         crate::host_store::SCHEMA,
         crate::host_store::PEER_SCHEMA,
@@ -169,6 +170,9 @@ fn revise(tx: &Transaction<'_>, from: i64) -> Result<()> {
                 "ALTER TABLE host_snapshot_probe_agent_panes ADD COLUMN current_branch TEXT;",
             )?;
         }
+    }
+    if from < 24 {
+        tx.execute_batch(crate::job_store::PROCESSES_SCHEMA)?;
     }
     tx.execute_batch(REVISION_SCHEMA)?;
     tx.execute(

@@ -1778,6 +1778,76 @@ fn a_running_job_never_expires() {
     assert_eq!(log_of(&rig, "running").as_deref(), Some("the output\n"));
 }
 
+/// A started job whose wrapper died without recording an end can never run again. The
+/// service ends it when the host restarted after it started, or when neither its wrapper
+/// nor its command's process group exists, and `stop` ends such a job at once. A live
+/// process, or no process record after the host's last start, keeps the job running.
+#[test]
+fn a_started_job_whose_processes_are_gone_ends_as_lost() {
+    let rig = Rig::new("lost-jobs");
+    let now = now();
+    set_clock(&rig, now);
+    fs::write(rig.dir.join("boot"), (now - 60_000).to_string()).unwrap();
+    let mut exited = Command::new("true").spawn().unwrap();
+    let gone = exited.id();
+    exited.wait().unwrap();
+    let mut live = Command::new("sleep").arg("60").spawn().unwrap();
+    let processes = [
+        ("before-boot", now - 3_600_000, None),
+        ("exited", now - 1_000, Some((gone, gone))),
+        ("stopped", now - 1_000, Some((gone, gone))),
+        ("live", now - 1_000, Some((std::process::id(), live.id()))),
+        ("unrecorded", now - 1_000, None),
+    ];
+    for (id, started, recorded) in processes {
+        let mut job = complete(id);
+        job["started_ms"] = json!(started);
+        job["ended_ms"] = Value::Null;
+        job["exit"] = Value::Null;
+        job["state"] = json!("working");
+        put_job(&rig, id, &job, "the output");
+        if let Some((wrapper, group)) = recorded {
+            rig.database()
+                .execute(
+                    "INSERT INTO job_processes (job, wrapper, process_group) VALUES (?1, ?2, ?3)",
+                    rusqlite::params![id, wrapper, group],
+                )
+                .unwrap();
+        }
+    }
+    let output = rig.run(&["stop", "stopped"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(rig.job("stopped")["state"], "blocked");
+    serve(&rig);
+    for (id, reason) in [
+        (
+            "before-boot",
+            "lost: the host restarted after the job started",
+        ),
+        (
+            "exited",
+            "lost: its wrapper and command ended without recording an exit",
+        ),
+        (
+            "stopped",
+            "lost: its wrapper and command ended without recording an exit",
+        ),
+    ] {
+        let job = rig.job(id);
+        assert_eq!(job["state"], "blocked", "{id}: {job}");
+        assert_eq!(job["reason"], reason, "{id}: {job}");
+        assert!(job["exit"].is_null(), "{id}: {job}");
+        assert!(job["ended_ms"].as_u64().is_some(), "{id}: {job}");
+    }
+    for id in ["live", "unrecorded"] {
+        let job = rig.job(id);
+        assert_eq!(job["state"], "working", "{id}: {job}");
+        assert!(job["ended_ms"].is_null(), "{id}: {job}");
+    }
+    live.kill().unwrap();
+    live.wait().unwrap();
+}
+
 /// An uncertain job never expires. Its age changes nothing.
 #[test]
 fn an_uncertain_job_never_expires() {
