@@ -414,7 +414,9 @@ fn failed_branch_observation_retains_success_and_measurement_time() {
 
     git.answer(128);
     fixture.sample(7_200_100);
-    let gaps = branches.observe(&node, &[checked], 7_200_100).unwrap();
+    let gaps = branches
+        .observe(&node, std::slice::from_ref(&checked), 7_200_100)
+        .unwrap();
     assert_eq!(gaps.len(), 1);
     assert_eq!(gaps[0].availability, Availability::Failed);
     assert_eq!(branches.results(), successful);
@@ -433,6 +435,18 @@ fn failed_branch_observation_retains_success_and_measurement_time() {
         1,
         "cold branch failures must be exported without a successful branches domain"
     );
+
+    drop(git); // Removes the checkout. The previous failure no longer applies.
+    let shell = crate::shell::System::default();
+    let node = Node::new(&shell, &fixture.ledger, &fixture.policy, "/home");
+    fixture.sample(10_800_100);
+    assert!(
+        branches
+            .observe(&node, &[checked], 10_800_100)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(branches.results().is_empty(), "no proof of origin absence");
 }
 
 #[test]
