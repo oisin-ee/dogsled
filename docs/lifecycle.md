@@ -394,6 +394,9 @@ A local branch or commit does not trigger a fetch.
 The host records the preparation intent before it waits for the repository lifecycle lock.
 If the lock wait fails, or the request is refused before setup, that failure is the recorded outcome.
 If the lock wait after setup fails, that failure is the recorded outcome, and the worktree's claim stays until release settles it.
+The command's deadline stops setup, but not the steps after it.
+Those steps and every outcome record use only the limit of each lock wait and command.
+So a request whose deadline passes during setup still removes or opens its worktree and records the outcome.
 A later call for the same request replays the failure. It does not prepare the branch again.
 A receipt with only its intent shows that the host stopped before it recorded an outcome.
 

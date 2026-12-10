@@ -323,6 +323,7 @@ The sidebar shows `working`, then `idle` for success or `blocked` for failure, w
 `--max` sets one deadline from command startup, including discovery, placement, admission, and job completion. It defaults to 30 minutes.
 Operations use the remaining command budget, capped at 30 seconds for routine calls and locks, or 10 minutes for setup.
 Setup includes worktree creation and removal, `setup` and `teardown` commands, repository clones, mise trust checks, and agent startup, locally and through SSH.
+A preparation whose deadline passes during `setup` still removes its new worktree and records the failure, with only the limit of each step.
 A non-waiting action reports the operation that exceeded its deadline.
 `logs --follow` can continue indefinitely, but each remote read has a 30-second limit.
 Run long waits through the harness's background-task facility.

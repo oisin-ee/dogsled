@@ -1105,6 +1105,40 @@ fn a_preparation_refused_the_repository_lock_records_its_failure() {
     assert_eq!(rig.preparations(), json!([]));
 }
 
+/// The caller's deadline stops a setup that outlasts it. The preparation still removes the new
+/// worktree and records its failure, so neither an intent-only receipt nor its claim stays.
+#[test]
+fn a_setup_past_the_deadline_still_settles_its_preparation() {
+    let (rig, repo) = place::place_rig_with(
+        "setup-past-deadline",
+        "[worktree]\nsetup = [': > \"$RIG/setup-started\"; sleep 60']\n",
+    );
+    let (code, error) = rig.json(&[
+        "--budget-ms",
+        "4000",
+        "host",
+        "prepare",
+        "--preparation-protocol",
+        "1",
+        "--repo",
+        repo.to_str().unwrap(),
+        "--branch",
+        "late",
+        "--base",
+        "main",
+        "--request-id",
+        "late",
+    ]);
+    assert_ne!(code, 0, "{error}");
+    assert!(rig.dir.join("setup-started").exists(), "{error}");
+    let receipt = rig.preparation_record("state", "receipt", "late").read();
+    assert!(receipt["prepared"].is_null(), "{receipt}");
+    assert_eq!(receipt["failure"]["request_id"], "late", "{receipt}");
+    assert_eq!(rig.preparations(), json!([]));
+    assert!(!repo.join(".worktrees/late").exists());
+    assert_eq!(close::git(&repo, &["branch", "--list", "late"]), "");
+}
+
 /// Setup runs without the repository lifecycle lock. While one branch's setup runs, another
 /// branch of the same repository is prepared, and no other request reuses the worktree
 /// whose setup has not finished.
