@@ -55,6 +55,7 @@ pub(super) fn CompactSelect<T: Clone + PartialEq + 'static>(
     display: String,
     selected: ReadSignal<Option<T>>,
     disabled: bool,
+    #[props(default)] labelled: bool,
     on_change: EventHandler<T>,
     children: Element,
 ) -> Element {
@@ -63,7 +64,11 @@ pub(super) fn CompactSelect<T: Clone + PartialEq + 'static>(
         SelectTrigger { class: "model-trigger", aria_label: "{label}: {display}", title: "{label}: {display}",
             if label == "Effort" { span { class: "effort-ring", "data-level": display.clone(), aria_hidden: "true" } }
             else { dioxus_icons::lucide::Server { size: 14, "aria-hidden": "true" } }
-            span { "{display}" } dioxus_icons::lucide::ChevronDown { size: 12, "aria-hidden": "true" }
+            span { class: "model-trigger-value",
+                if labelled { strong { class: "new-lead-picker-label", "{label}" } }
+                "{display}"
+            }
+            dioxus_icons::lucide::ChevronDown { size: 12, "aria-hidden": "true" }
         }
         SelectList { class: "composer-select-menu", aria_label: label, {children} }
     } }
@@ -106,6 +111,7 @@ pub(super) fn ModelPicker(
     busy: bool,
     browse: EventHandler<Option<PickerWindow>>,
     default_model: Option<EventHandler<()>>,
+    #[props(default)] labelled: bool,
     change: EventHandler<Selection>,
 ) -> Element {
     let mut open = use_signal(|| false);
@@ -184,7 +190,14 @@ pub(super) fn ModelPicker(
     rsx! {
         PopoverRoot { class: "model-picker", open: Some(open()), on_open_change: reset,
             PopoverTrigger { class: "model-trigger", disabled: busy || (!picker.has_options && default_model.is_none()),
-                title: "Model: {picker.label}", aria_label: "Model: {picker.label}", aria_haspopup: "dialog", aria_expanded: open(), span { "{picker.label}" } }
+                title: "Model: {picker.label}", aria_label: "Model: {picker.label}", aria_haspopup: "dialog", aria_expanded: open(),
+                if labelled { dioxus_icons::lucide::Sparkles { size: 14, "aria-hidden": "true" } }
+                span { class: "model-trigger-value",
+                    if labelled { strong { class: "new-lead-picker-label", "Model" } }
+                    "{picker.label}"
+                }
+                dioxus_icons::lucide::ChevronDown { size: 12, "aria-hidden": "true" }
+            }
             PopoverContent { class: "model-menu", side, align: ContentAlign::Start,
                 Input { class: "repo-search", role: "combobox", name: "model", autocomplete: "off", "spellcheck": "false",
                     aria_label: "Search models", placeholder: "Search models…", aria_expanded: "true", aria_autocomplete: "list",
@@ -217,7 +230,7 @@ pub(super) fn ModelPicker(
                 }
             }
         }
-        CompactSelect::<String> { label: "Effort", display: picker.effort.unwrap_or_else(|| "Pi default".into()), selected: effort, disabled: busy || picker.levels.is_empty(), on_change: move |level| change.call(Selection::Effort(level)),
+        CompactSelect::<String> { label: "Effort", display: picker.effort.unwrap_or_else(|| "Pi default".into()), selected: effort, disabled: busy || picker.levels.is_empty(), labelled, on_change: move |level| change.call(Selection::Effort(level)),
             for (index, level) in picker.levels.into_iter().enumerate() { SelectOption::<String> { key: "{level}", index, value: level.clone(), text_value: level.clone(), "{level}" } }
         }
     }

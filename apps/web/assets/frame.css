@@ -289,7 +289,7 @@
   > * {
   visibility: hidden;
 }
-.console-provider .console-shell :is(.frame-fleet, .frame-metrics) {
+.console-provider .console-shell .frame-metrics {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
@@ -304,9 +304,6 @@
   > .frame-back {
   display: none;
 }
-.console-provider .console-shell .frame-fleet-header {
-  border-bottom: 1px solid var(--line);
-}
 .console-provider .console-shell .frame-fleet-scroll {
   display: grid;
   align-content: start;
@@ -316,33 +313,18 @@
   overscroll-behavior: contain;
   padding: 16px;
 }
-.console-provider .console-shell .frame-fleet-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
 .console-provider .console-shell .frame-fleet-controls .autonomy-switch {
   flex: 0 1 auto;
   flex-wrap: wrap;
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.console-provider .console-shell .frame-fleet .console-hosts {
-  flex-wrap: wrap;
-  margin: 0;
-  padding: 4px;
-}
 .console-provider .console-shell .frame-device {
   display: grid;
   justify-items: start;
-  gap: 8px;
-  padding-block: 12px;
-  border-top: 1px solid var(--line);
 }
-.console-provider .console-shell .frame-device h2 {
-  font: 800 16px/1.2 var(--console-display);
+.console-provider .console-shell .frame-device p {
+  color: var(--text-muted);
 }
 
 /* Most Back links and the lead's action sheet opener are phone-only. */
@@ -385,12 +367,6 @@
 }
 .console-provider .console-shell .new-lead-body:empty {
   display: none;
-}
-.console-provider .console-shell .model-menu[data-side="bottom"] {
-  top: calc(100% + 6px);
-  bottom: auto;
-  max-height: min(320px, 40dvh);
-  margin-top: 0;
 }
 .console-provider .console-shell .lead-catch-up li {
   display: block;
@@ -509,77 +485,6 @@
   margin-block: 4px;
 }
 
-/* The Fleet dropdown for branches with commits and no lead. */
-.console-provider .console-shell .frame-leftovers {
-  position: relative;
-  flex: none;
-}
-.console-provider .console-shell .frame-leftovers-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--error);
-  font-size: 12.5px;
-  cursor: pointer;
-}
-.console-provider .console-shell .frame-leftovers-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  left: auto;
-  z-index: 1000;
-  display: grid;
-  gap: 8px;
-  width: min(380px, calc(100vw - 16px));
-  /* The popover's own limit is relative to the small trigger. */
-  max-width: none;
-  max-height: min(480px, calc(100dvh - 72px));
-  margin: 0;
-  padding: 12px;
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--raised);
-  color: var(--text);
-  text-align: left;
-  transform: none;
-  overflow-wrap: anywhere;
-}
-.console-provider .console-shell .frame-leftovers-menu :is(p, ul) {
-  margin: 0;
-}
-.console-provider .console-shell .frame-leftovers-title {
-  font-weight: 600;
-}
-.console-provider .console-shell .frame-leftovers-menu ul {
-  display: grid;
-  gap: 8px;
-  padding: 0;
-  list-style: none;
-}
-.console-provider .console-shell .frame-leftovers-menu li {
-  display: grid;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-}
-.console-provider .console-shell .frame-leftovers-menu li > button {
-  justify-self: start;
-}
-.console-provider .console-shell .frame-leftover-facts {
-  display: grid;
-  gap: 2px;
-}
-.console-provider .console-shell .frame-leftover-facts span {
-  color: var(--text-muted);
-  font-size: 12.5px;
-}
-
 /* Keep a stopped stream and its recovery visible in the list or Fleet. */
 .console-provider .console-shell .frame-live-notice {
   display: flex;
@@ -599,38 +504,6 @@
   height: 26px;
   padding: 0 10px;
   font-size: 12px;
-}
-
-/* Phone Fleet puts the open host’s details beneath its meter. */
-.console-provider .console-shell .frame-host {
-  display: flex;
-  flex-direction: column;
-}
-.console-provider .console-shell .frame-host > .console-host {
-  grid-template-columns: minmax(0, 1fr) 96px 48px;
-  min-height: 44px;
-  font-size: 14px;
-}
-.console-provider
-  .console-shell
-  .frame-host
-  > .console-host
-  [role="progressbar"] {
-  width: 96px;
-  min-width: 96px;
-}
-.console-provider .console-shell .frame-host > .console-host .host-label {
-  text-align: start;
-}
-.console-provider .console-shell .frame-host > .console-host .host-value {
-  text-align: end;
-}
-.console-provider .console-shell .host-details.frame-host-details {
-  position: static;
-  width: auto;
-  max-height: none;
-  margin: 0 0 8px;
-  box-shadow: none;
 }
 
 .console-provider[data-phone="true"][data-slot="sidebar-wrapper"] {
@@ -676,11 +549,6 @@
 .console-provider[data-phone="true"] .console-shell .frame-settings-trigger {
   min-height: 44px;
   min-width: 44px;
-}
-.console-provider[data-phone="true"] .console-shell .frame-leftovers-menu {
-  position: fixed;
-  inset: auto 8px auto 8px;
-  width: auto;
 }
 
 /* Give the heading the spare width; wrap whole controls when the row is too narrow. */
@@ -741,12 +609,6 @@
   flex: none;
   max-width: 100%;
 }
-.console-provider[data-phone="true"]
-  .console-shell
-  .new-lead-composer
-  .new-lead-repo {
-  flex: 1 1 9rem;
-}
 .console-provider[data-phone="true"] .console-shell .composer-actions {
   display: flex;
   flex: none;
@@ -758,13 +620,13 @@
 .console-provider[data-phone="true"]
   .console-shell
   .composer-toolbar
-  :is(.model-picker, .new-lead-repo)[data-state="open"] {
+  .model-picker[data-state="open"] {
   flex: 1 0 100%;
 }
 .console-provider[data-phone="true"]
   .console-shell
   .composer-toolbar
-  :is(.model-menu, .composer-select-menu, .repo-options[role="listbox"]) {
+  :is(.model-menu, .composer-select-menu) {
   position: static;
   width: 100%;
   min-width: 0;
@@ -783,16 +645,6 @@
   .composer-commands {
   position: static;
   max-height: min(36dvh, 18rem);
-}
-.console-provider[data-phone="true"] .console-shell .new-lead-fact {
-  padding-block: 4px;
-  overflow-wrap: anywhere;
-}
-.console-provider[data-phone="true"] .console-shell .new-lead-fact > div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 6px;
 }
 .console-provider[data-phone="true"] .console-shell .metrics-scroll {
   padding: 12px;
@@ -873,4 +725,583 @@
   display: inline-flex;
   grid-column: 3;
   grid-row: 1;
+}
+
+/* /new keeps the desktop Inbox mounted behind its modal. */
+.console-provider .console-shell .new-lead-empty {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  min-height: 0;
+  padding: 24px;
+  overflow: auto;
+}
+.console-provider .console-shell .new-lead-empty-content {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  max-width: 100%;
+}
+.console-provider .console-shell .new-lead-empty h1 {
+  font: 800 24px/1.2 var(--console-display);
+}
+.console-provider .console-shell .new-lead-empty p {
+  color: var(--text-muted);
+}
+.console-provider .console-shell .new-lead {
+  gap: 12px;
+  background: var(--raised);
+  color: var(--text);
+  font-family: var(--console-ui);
+  text-align: start;
+}
+.console-provider .console-shell :has(> .new-lead-dialog) {
+  background: color-mix(
+    in srgb,
+    light-dark(var(--text), var(--background)) 30%,
+    transparent
+  );
+}
+.console-provider .console-shell .new-lead-dialog {
+  width: min(680px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px
+    color-mix(
+      in srgb,
+      light-dark(var(--text), var(--background)) 16%,
+      transparent
+    );
+}
+.console-provider .console-shell .new-lead-dialog > :is(h2, .new-lead-lede) {
+  padding-inline-end: 40px;
+}
+.console-provider .console-shell .new-lead-close {
+  position: absolute;
+  inset-block-start: 16px;
+  inset-inline-end: 16px;
+}
+.console-provider .console-shell .new-lead .console-composer {
+  gap: 12px;
+  border-radius: 14px;
+}
+.console-provider .console-shell .new-lead textarea[data-slot="textarea"] {
+  min-height: calc(4lh + 8px);
+  font-size: 16px;
+}
+.console-provider .console-shell .new-lead textarea::placeholder {
+  color: var(--text-muted);
+}
+.console-provider .console-shell .new-lead .composer-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(
+      0,
+      1fr
+    ) minmax(0, 1fr) auto;
+  margin: 0;
+}
+.console-provider .console-shell .new-lead .composer-actions {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+}
+.console-provider .console-shell .new-lead .model-trigger {
+  width: 100%;
+  min-height: 36px;
+  border: 1px solid var(--border);
+}
+.console-provider .console-shell .new-lead .model-trigger > svg {
+  flex: none;
+}
+.console-provider .console-shell .new-lead .model-trigger-value {
+  flex: 1 1 auto;
+  text-align: start;
+}
+.console-provider
+  .console-shell
+  .new-lead
+  :is(.new-lead-send, .new-lead-attach, .new-lead-close) {
+  min-height: 36px;
+  min-width: 36px;
+  padding: 0 8px;
+}
+.console-provider
+  .console-shell
+  .new-lead
+  :is(.new-lead-send, .new-lead-start):not(:disabled) {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.console-provider .console-shell .new-lead .new-lead-send {
+  border-radius: 50%;
+}
+.console-provider .console-shell .new-lead .new-lead-repo > div:first-child {
+  width: 100%;
+}
+.console-provider
+  .console-shell
+  .new-lead
+  .new-lead-repo
+  input[role="combobox"] {
+  border: 1px solid var(--border);
+  background: var(--sunken);
+  box-shadow: none;
+  color: var(--text);
+  font: inherit;
+}
+.console-provider
+  .console-shell
+  .new-lead
+  .new-lead-repo
+  input[role="combobox"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.console-provider
+  .console-shell
+  .new-lead
+  .new-lead-repo
+  [role="option"][data-highlighted="true"] {
+  background: var(--selected);
+  color: var(--text);
+}
+.console-provider
+  .console-shell
+  .new-lead
+  .composer-toolbar
+  > :is(
+    .new-lead-repository:has(.new-lead-repo[data-state="open"]),
+    .model-picker[data-state="open"],
+    .model-picker:has(.model-menu[data-state="open"])
+  ) {
+  grid-column: 1 / -1;
+}
+/* An open picker takes a row inside the scrollable overlay. */
+.console-provider
+  .console-shell
+  .new-lead
+  :is(.model-menu, .composer-select-menu, .new-lead-repo [role="listbox"]) {
+  position: static;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  max-height: min(32dvh, 18rem);
+  margin: 4px 0 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: none;
+  transform: none;
+}
+.console-provider .console-shell .new-lead .model-menu .model-options {
+  min-height: 64px;
+}
+.console-provider .console-shell .new-lead .new-lead-repo-option {
+  min-width: 0;
+}
+.console-provider .console-shell .new-lead-running h2 {
+  font: 800 13px/1.25 var(--console-display);
+  text-transform: uppercase;
+}
+.console-provider .console-shell .new-lead-running .running-title,
+.console-provider .console-shell .new-lead-running .running-state {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.console-provider .console-shell .new-lead-sheet[data-side="bottom"] {
+  top: var(--frame-visible-top, 0px);
+  bottom: auto;
+  height: var(--frame-visible-height, 100dvh);
+  gap: 0;
+  padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right))
+    env(safe-area-inset-bottom) max(16px, env(safe-area-inset-left));
+  border: 0;
+  box-shadow: none;
+}
+.console-provider .console-shell .new-lead-sheet .new-lead-header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.console-provider
+  .console-shell
+  .new-lead-sheet
+  .new-lead-header
+  .new-lead-title {
+  font-size: 18px;
+  text-align: center;
+}
+.console-provider .console-shell .new-lead-sheet .new-lead-cancel {
+  justify-self: start;
+  min-height: 36px;
+  padding-inline: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  font: inherit;
+}
+.console-provider .console-shell .new-lead-sheet .new-lead-start {
+  justify-self: end;
+}
+.console-provider .console-shell .new-lead-sheet .new-lead-composer {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px 2px;
+}
+.console-provider
+  .console-shell
+  .new-lead-sheet
+  .console-composer:not([data-drop-target="true"]) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.console-provider
+  .console-shell
+  .new-lead-sheet
+  textarea[data-slot="textarea"] {
+  min-height: calc(6lh + 24px);
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.console-provider .console-shell .new-lead-sheet textarea:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.console-provider .console-shell .new-lead-sheet .composer-toolbar {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 8px;
+}
+.console-provider
+  .console-shell
+  .new-lead-sheet
+  .composer-toolbar
+  > .model-picker {
+  max-width: none;
+}
+.console-provider
+  .console-shell
+  .new-lead-sheet
+  :is(.new-lead-repository, .model-trigger) {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.console-provider .console-shell .new-lead-sheet .model-trigger {
+  height: auto;
+  min-height: 48px;
+}
+.console-provider
+  .console-shell
+  .new-lead-sheet
+  .model-trigger
+  > .model-trigger-value {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+}
+.console-provider .console-shell .new-lead-picker-label {
+  display: block;
+  color: var(--text);
+  font-weight: 650;
+}
+
+/* Fleet fills the workspace beside the rail. Host details expand in their own card. */
+.console-provider[data-phone="false"]
+  .console-shell[data-view="fleet"]
+  > .console-agents {
+  display: none;
+}
+.console-provider[data-phone="false"]
+  .console-shell[data-view="fleet"]
+  > .console-main {
+  grid-column: 2 / -1;
+}
+.console-provider .console-shell .frame-fleet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+.console-provider .console-shell .frame-fleet-header {
+  display: grid;
+  justify-content: stretch;
+  padding-block-end: 0;
+}
+.console-provider .console-shell .frame-fleet-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.console-provider .console-shell .frame-fleet-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.console-provider .console-shell .frame-fleet-controls {
+  align-self: start;
+  max-width: min(45vw, 36ch);
+  padding: 16px 16px 0 0;
+}
+.console-provider .console-shell .frame-fleet-scroll {
+  grid-column: 1 / -1;
+}
+.console-provider .console-shell :is(.frame-fleet-hosts, .frame-fleet-lower) {
+  display: grid;
+  gap: 12px;
+  align-items: start;
+}
+.console-provider .console-shell .frame-fleet-hosts {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.console-provider .console-shell .frame-fleet-lower {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: stretch;
+}
+.console-provider .console-shell .frame-fleet-lower > :only-child {
+  grid-column: 1 / -1;
+}
+.console-provider .console-shell .frame-fleet-card-body[data-slot="card"] {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: none;
+  overflow-wrap: anywhere;
+}
+.console-provider .console-shell .frame-fleet-card-body h2 {
+  font: 800 17px/1.25 var(--console-display);
+}
+.console-provider .console-shell .frame-host :is(h2, .host-heading) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.console-provider .console-shell .frame-host .host-heading {
+  flex-direction: column;
+  align-items: start;
+}
+.console-provider .console-shell .frame-host .host-value {
+  font: 800 23px/1.2 var(--console-display);
+}
+.console-provider .console-shell .frame-host > button {
+  justify-self: start;
+}
+.console-provider .console-shell .frame-host [role="progressbar"] {
+  width: 100%;
+  min-width: 0;
+  background: var(--sunken);
+}
+.console-provider .console-shell .frame-host [role="progressbar"] > * {
+  background: var(--primary);
+}
+.console-provider
+  .console-shell
+  .frame-host[data-stale="true"]
+  [role="progressbar"] {
+  background: repeating-linear-gradient(
+    120deg,
+    var(--line) 0 2px,
+    var(--sunken) 2px 6px
+  );
+}
+.console-provider
+  .console-shell
+  .frame-host[data-stale="true"]
+  [role="progressbar"]
+  > * {
+  background: repeating-linear-gradient(
+    120deg,
+    var(--text-muted) 0 2px,
+    var(--border) 2px 6px
+  );
+  transition: none;
+}
+.console-provider
+  .console-shell
+  .frame-host
+  [role="progressbar"][data-state="indeterminate"]
+  > * {
+  visibility: hidden;
+  animation: none;
+}
+.console-provider
+  .console-shell
+  :is(
+    .frame-host .host-state,
+    .frame-host-details,
+    .frame-leftovers-description,
+    .frame-leftover-facts > span
+  ) {
+  color: var(--text-muted);
+}
+.console-provider .console-shell .frame-host-details {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding-block-start: 8px;
+  border-top: 1px solid var(--line);
+}
+.console-provider .console-shell .frame-host-details dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+}
+.console-provider .console-shell .frame-host-details dd {
+  margin: 0;
+  font-family: var(--console-mono);
+}
+.console-provider .console-shell .frame-leftovers-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.console-provider .console-shell .frame-leftovers ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.console-provider .console-shell .frame-leftovers li {
+  display: grid;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.console-provider .console-shell .frame-leftover-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.console-provider
+  .console-shell
+  :is(.frame-leftover-summary, .frame-leftover-link) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.console-provider .console-shell .frame-leftover-link {
+  grid-column: 1 / -1;
+  justify-content: start;
+  min-height: 44px;
+  height: auto;
+  padding: 8px 0;
+  text-align: start;
+  white-space: normal;
+}
+.console-provider
+  .console-shell
+  :is(.frame-leftover-link, .frame-leftover-summary)
+  svg {
+  flex: none;
+}
+.console-provider .console-shell .frame-leftover-facts {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.console-provider .console-shell .frame-leftover-facts code {
+  font-family: var(--console-mono);
+}
+.console-provider .console-shell [data-part="leftover-confirm"] {
+  background: color-mix(
+    in srgb,
+    light-dark(var(--text), var(--background)) 30%,
+    transparent
+  );
+}
+.console-provider
+  .console-shell
+  [data-part="leftover-confirm"]
+  [role="alertdialog"] {
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--raised);
+  box-shadow: 0 8px 24px
+    color-mix(
+      in srgb,
+      light-dark(var(--text), var(--background)) 16%,
+      transparent
+    );
+  color: var(--text);
+  font-family: var(--console-ui);
+}
+.console-provider .console-shell [data-part="leftover-confirm"] h2 {
+  color: var(--text);
+  font: 800 20px/1.2 var(--console-display);
+}
+.console-provider .console-shell [data-part="leftover-confirm"] p {
+  color: var(--text-muted);
+}
+.console-provider .console-shell [data-part="leftover-confirm"] button {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+.console-provider
+  .console-shell
+  [data-part="leftover-confirm"]
+  button[data-part="leftover-drop"] {
+  border-color: var(--error);
+  background: var(--error);
+  color: var(--on-primary);
+}
+@media (800px <= width < 1100px) {
+  .console-provider .console-shell .frame-fleet-hosts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.console-provider[data-phone="true"] .console-shell .frame-fleet {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.console-provider[data-phone="true"] .console-shell .frame-fleet-controls {
+  max-width: none;
+  margin: 0 16px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.console-provider[data-phone="true"]
+  .console-shell
+  :is(.frame-fleet-hosts, .frame-fleet-lower) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.console-provider[data-phone="true"] .console-shell .frame-host .host-heading {
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.console-provider[data-phone="true"] .console-shell .frame-host .host-value {
+  font-size: 16px;
 }

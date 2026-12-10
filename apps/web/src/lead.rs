@@ -65,10 +65,9 @@ impl LeadRegions {
     }
 }
 
-fn visible(route: &Route, phone: bool, controls: Option<AgentKey>) -> Demand {
+fn visible(route: &Route, controls: Option<AgentKey>) -> Demand {
     Demand {
-        composer: matches!(route, Route::New {})
-            || !phone && matches!(route, Route::Home { query } if query.route().is_none()),
+        composer: matches!(route, Route::New {}),
         opening: match route {
             Route::Start { id } => id.parse().ok(),
             _ => None,
@@ -109,7 +108,7 @@ pub(crate) fn use_visibility(route: Route, phone: bool, overlays: Overlays) {
                     .is_some_and(|h| matches!(h.harness.as_deref(), Some("claude" | "codex")));
             (!phone || menu || dock || recorded).then(|| target.clone())
         })();
-        visible(&route, phone, agent)
+        visible(&route, agent)
     }));
     use_effect(move || screen.send(Event::Lead(lead::Event::Observe(demand()))));
 }

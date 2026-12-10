@@ -20,6 +20,7 @@ use dogsled_core::app::{
 
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonVariant};
+use crate::components::card::Card;
 use crate::components::scroll_area::ScrollArea;
 use crate::components::sidebar::{Sidebar, SidebarCollapsible, SidebarProvider};
 use crate::components::skeleton::Skeleton;
@@ -28,7 +29,7 @@ use crate::components::toast::ToastProvider;
 use crate::components::toggle_group::{ToggleGroup, ToggleItem};
 use crate::home::{
     Alert, FleetCard, LiveNotice, Status,
-    hosts::{HostMeters, SheetHosts},
+    hosts::HostCards,
     leads::{Leads, row_has_unread},
     leftovers::Leftovers,
     needs::{NeedsYou, badge_label},
@@ -407,10 +408,10 @@ pub fn ForgetDevice() -> Element {
     };
     rsx! {
         if (device.stored)() {
-            section { class: "frame-device",
+            Card { class: "frame-fleet-card-body frame-device",
                 h2 { "This device" }
-                p { class: "text-text-muted", "Forgetting removes the pairing from this browser. It does not revoke the device on the host." }
-                Button { variant: ButtonVariant::Secondary, r#type: "button", onclick: move |_| device.forget.call(()), "Forget this device" }
+                p { "Forgetting removes the pairing from this browser. It does not revoke the device on the host." }
+                Button { variant: ButtonVariant::Outline, r#type: "button", onclick: move |_| device.forget.call(()), "Forget this device" }
             }
         }
     }
@@ -426,22 +427,17 @@ pub(crate) fn BackLink(to: Route, label: &'static str) -> Element {
     }
 }
 
-/// The composer of a new conversation. `/new` focuses it on either layout.
+/// The empty pane beside the Inbox on desktop.
 #[component]
-pub fn HomeView(#[props(default)] focus: bool) -> Element {
-    let phone = use_context::<ConsoleWidth>().0() < PHONE;
+pub fn HomeView() -> Element {
+    let navigator = use_navigator();
     rsx! {
-        section { class: "new-lead", aria_label: "New conversation",
-            div { class: "new-lead-center",
-                if phone { BackLink { to: Route::home(), label: "Back to Inbox" } }
-                h1 { class: "new-lead-title", "New conversation" }
-                p { class: "new-lead-lede", "Describe the task. Choose a host or let Dogsled pick one." }
-                div { class: "new-lead-composer", "data-frame-footer": "true",
-                    crate::lead::composer::Launch { focus, phone }
-                }
-                if !phone {
-                    crate::lead::composer::CatchUp {}
-                }
+        section { class: "new-lead-empty",
+            div { class: "new-lead-empty-content",
+                h1 { "No conversation selected" }
+                p { "Choose a lead from the Inbox or start a new one." }
+                Button { r#type: "button", onclick: move |_| { navigator.push(Route::New {}); }, "New lead" }
+                crate::lead::composer::CatchUp {}
             }
         }
     }
@@ -665,22 +661,35 @@ pub fn MetricsView() -> Element {
 #[component]
 pub fn FleetView() -> Element {
     let phone = use_context::<ConsoleWidth>().0() < PHONE;
+    let bar = (use_screen().regions.bar)();
     rsx! {
         section { class: "frame-fleet", aria_label: "Fleet",
             header { class: "frame-fleet-header",
-                h1 { class: "frame-title", "Fleet" }
-                if phone { SettingsMenu { phone: true } }
+                div { class: "frame-fleet-heading",
+                    h1 { class: "frame-title", "Fleet" }
+                    if phone { SettingsMenu { phone: true } }
+                }
+                if let Some(bar) = bar {
+                    div { class: "frame-fleet-counts",
+                        if let Some(working) = bar.working {
+                            Badge { variant: BadgeVariant::Outline, "{working} working" }
+                        }
+                        if let Some(idle) = bar.idle {
+                            Badge { variant: BadgeVariant::Outline, "{idle} idle" }
+                        }
+                    }
+                }
+            }
+            div { class: "frame-fleet-controls",
+                Autonomy { id: "fleet-autonomy" }
             }
             div { class: "frame-fleet-scroll",
-                if phone { LiveNotice {} }
-                div { class: "frame-fleet-controls",
-                    Autonomy { id: "fleet-autonomy" }
-                    Leftovers {}
+                LiveNotice {}
+                HostCards {}
+                div { class: "frame-fleet-lower",
+                    Leftovers { phone }
+                    ForgetDevice {}
                 }
-                if phone {
-                    section { class: "frame-fleet-hosts", aria_label: "Host load", SheetHosts {} }
-                } else { HostMeters {} }
-                ForgetDevice {}
             }
         }
     }
