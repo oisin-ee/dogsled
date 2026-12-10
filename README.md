@@ -130,6 +130,8 @@ Its `DOGSLED_APPROVED_ORIGIN` environment secret holds the approved origin (`htt
    ```
 
 2. Confirm that the run SHA matches the release PR head.
+   Release-please rebuilds the release PR on every push to `main` (`always-update`), so its head always contains `main`.
+   The check refuses a head that does not.
 3. If the head changes, dispatch a new run for the new head.
 4. Merge the release PR only after both native jobs pass for its current head.
 
