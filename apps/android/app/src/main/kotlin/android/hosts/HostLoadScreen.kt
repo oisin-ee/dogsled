@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,12 +37,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import app.AgentKey
 import app.CheckState
+import app.DeviceEntrance
 import app.DropFailure
 import app.Event
 import app.Freshness
 import app.HomeEvent
 import app.HomeView
+import app.HostCheck
 import app.HostDetails
 import app.HostMeter
 import app.HostStatus
@@ -66,6 +70,8 @@ import ee.dogsled.android.designsystem.theme.contentGap
 import ee.dogsled.android.designsystem.theme.screenGutter
 import ee.dogsled.android.failures
 import ee.dogsled.android.lead.LeadFailure
+import ee.dogsled.android.lead.StartStatus
+import java.security.SecureRandom
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,19 +81,28 @@ internal fun HostLoadScreen(
     lead: View?,
     host: HostMeter?,
     observeHost: (String?) -> Unit,
+    select: (AgentKey) -> Unit,
     dispatch: (Event) -> Unit,
     forget: () -> Unit,
 ) {
     var openBranch by rememberSaveable { mutableStateOf<Long?>(null) }
     var showDevice by rememberSaveable { mutableStateOf(false) }
     val hostDetails = home.hostDetails?.takeIf { it.id == host?.id }
-    // C2: Fleet core totals and per-host lead, worker, memory and disk figures.
+    val device = home.device?.takeIf { it.entrance == DeviceEntrance.DIRECT }
     val leftovers = home.bar.leftovers
     val branch = leftovers?.rows?.find { it.instance.toLong() == openBranch }
     LazyColumn(
         contentPadding = PaddingValues(BrandTheme.screenGutter),
         verticalArrangement = Arrangement.spacedBy(BrandTheme.contentGap),
     ) {
+        val capacity = home.bar.capacity
+        if (capacity != null) {
+            item {
+                Badge(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
+                    Text(capacity.label, modifier = Modifier.padding(horizontal = BrandTheme.compactGap))
+                }
+            }
+        }
         item { FleetAutonomy(lead, home, dispatch) }
         val errors = live.failures(live.portal, live.board)
         items(errors) { LiveFailure(it, home.hosts.isNotEmpty(), dispatch) }
@@ -101,7 +116,7 @@ internal fun HostLoadScreen(
             }
         }
         items(home.hosts, key = { "host:${it.id}" }) { meter ->
-            HostCard(meter) { observeHost(meter.id) }
+            HostCard(meter, dispatch) { observeHost(meter.id) }
         }
         if (leftovers != null) {
             if (leftovers.rows.isNotEmpty()) {
@@ -120,15 +135,18 @@ internal fun HostLoadScreen(
                 )
             }
         }
-        item {
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.this_device)) },
-                // C2: pairing date.
-                supportingContent = { Text(stringResource(R.string.forget_device)) },
-                leadingContent = { Icon(painterResource(R.drawable.symbol_device), contentDescription = null) },
-                trailingContent = { Icon(painterResource(R.drawable.symbol_chevron), contentDescription = null) },
-                modifier = Modifier.clickable { showDevice = true },
-            )
+        if (device != null) {
+            item {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.this_device)) },
+                    supportingContent = {
+                        Text(stringResource(R.string.lead_repository, device.label, stringResource(R.string.forget_device)))
+                    },
+                    leadingContent = { Icon(painterResource(R.drawable.symbol_device), contentDescription = null) },
+                    trailingContent = { Icon(painterResource(R.drawable.symbol_chevron), contentDescription = null) },
+                    modifier = Modifier.clickable { showDevice = true },
+                )
+            }
         }
     }
     if (host != null) {
@@ -144,9 +162,9 @@ internal fun HostLoadScreen(
         }
     }
     if (branch != null) {
-        BranchSheet(branch, { openBranch = null }, dispatch)
+        BranchSheet(branch, { openBranch = null }, select, dispatch)
     }
-    if (showDevice) {
+    if (showDevice && device != null) {
         AlertDialog(
             onDismissRequest = { showDevice = false },
             title = { Text(stringResource(R.string.this_device)) },
@@ -210,6 +228,7 @@ private fun FleetAutonomy(
 @Composable
 private fun HostCard(
     meter: HostMeter,
+    dispatch: (Event) -> Unit,
     open: () -> Unit,
 ) {
     val reading = meter.reading
@@ -235,8 +254,18 @@ private fun HostCard(
             } else {
                 LinearProgressIndicator(progress = { (reading.percent / 100).toFloat() }, modifier = Modifier.fillMaxWidth())
             }
-            // C2: sampled age and Check now control in each card. HostDetails only projects them for the open host.
-            if (meter.status != HostStatus.LIVE) Text(stringResource(statusLabel(meter.status)))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    meter.facts?.countsLabel?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    meter.facts?.resourcesLabel?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    if (meter.status != HostStatus.LIVE) Text(stringResource(statusLabel(meter.status)))
+                }
+                meter.check?.let { HostCheckButton(meter.id, it, dispatch) }
+            }
+            meter.check?.let { HostCheckStatus(it.state, dispatch) }
         }
     }
 }
@@ -251,27 +280,45 @@ private fun HostDetail(
     info.nextCheck?.let { Text(stringResource(R.string.next_check, it)) }
     info.staleWarning?.let { Text(it) }
     info.details.forEach { Text(it) }
-    info.check?.let { check ->
-        Button(enabled = check.enabled, onClick = { dispatch(Event.Home(HomeEvent.CheckHost(info.id))) }) {
-            if (check.state == CheckState.Requesting) {
-                LoadingLabel(stringResource(R.string.requesting))
-            } else {
-                Text(stringResource(R.string.check_now))
-            }
-        }
-        when (val state = check.state) {
-            CheckState.Idle, CheckState.Requesting -> Unit
-            CheckState.Requested -> Text(stringResource(R.string.check_requested))
-            is CheckState.Failed -> RequestErrorNotice(state.value, dispatch)
+    info.check?.let {
+        HostCheckButton(info.id, it, dispatch)
+        HostCheckStatus(it.state, dispatch)
+    }
+}
+
+@Composable
+private fun HostCheckButton(
+    id: String,
+    check: HostCheck,
+    dispatch: (Event) -> Unit,
+) {
+    TextButton(enabled = check.enabled, onClick = { dispatch(Event.Home(HomeEvent.CheckHost(id))) }) {
+        if (check.state == CheckState.Requesting) {
+            LoadingLabel(stringResource(R.string.requesting))
+        } else {
+            Text(stringResource(R.string.check_now))
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HostCheckStatus(
+    state: CheckState,
+    dispatch: (Event) -> Unit,
+) {
+    when (state) {
+        CheckState.Idle, CheckState.Requesting -> Unit
+        CheckState.Requested -> Text(stringResource(R.string.check_requested))
+        is CheckState.Failed -> RequestErrorNotice(state.value, dispatch)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalUnsignedTypes::class)
 @Composable
 private fun BranchSheet(
     row: Leftover,
     close: () -> Unit,
+    select: (AgentKey) -> Unit,
     dispatch: (Event) -> Unit,
 ) {
     var confirmDrop by rememberSaveable(row.instance.toLong()) { mutableStateOf(false) }
@@ -288,7 +335,16 @@ private fun BranchSheet(
                 is DropFailure.Conflict -> InlineErrorNotice(failure.value, dispatch)
                 null -> Unit
             }
-            // C2: Have a lead land it.
+            row.land.start?.let { start ->
+                StartStatus(start, select, dispatch)
+            }
+            Button(
+                enabled = row.land.enabled,
+                onClick = {
+                    val nonce = ByteArray(16).also { SecureRandom().nextBytes(it) }.asUByteArray().asList()
+                    dispatch(Event.Team(TeamEvent.LandLeftover(row.instance, nonce)))
+                },
+            ) { Text(row.land.label) }
             TextButton(
                 enabled = row.canDrop && !row.dropping,
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),

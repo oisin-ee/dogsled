@@ -45,6 +45,7 @@ import ee.dogsled.android.designsystem.theme.waiting
 import ee.dogsled.android.designsystem.theme.waitingSoft
 import ee.dogsled.android.designsystem.theme.waitingText
 import ee.dogsled.android.failures
+import ee.dogsled.android.home.presentation
 
 @Composable
 internal fun MessageScreen(
@@ -63,6 +64,7 @@ internal fun MessageScreen(
     Column(Modifier.fillMaxSize()) {
         ThreadTimeline(
             thread = thread,
+            homeIdentity = view.home?.identity,
             modifier = Modifier.weight(1f),
             dispatch = dispatch,
             footer = {
@@ -125,7 +127,7 @@ internal fun MessageScreen(
             verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
         ) {
             if (composer != null && draft != null) {
-                ThreadDraft(composer, draft, thread?.header?.title, dispatch)
+                ThreadDraft(composer, draft, thread?.header?.title, view.identity, dispatch)
             }
         }
     }
@@ -136,12 +138,12 @@ private fun PendingAskCard(
     need: NeedItem,
     answer: () -> Unit,
 ) {
+    val (icon, label) = need.presentation()
     OutlinedCard(Modifier.fillMaxWidth()) {
         ListItem(
             headlineContent = { Text(need.title, style = MaterialTheme.typography.titleMedium) },
-            // C2: use Question or Plan review once the Inbox projection distinguishes ask kinds.
-            overlineContent = { Text(stringResource(R.string.lead_repository, stringResource(R.string.ask), need.age)) },
-            leadingContent = { Icon(painterResource(R.drawable.symbol_ask), contentDescription = null) },
+            overlineContent = { Text(stringResource(R.string.lead_repository, stringResource(label), need.age)) },
+            leadingContent = { Icon(painterResource(icon), contentDescription = null) },
             colors =
                 ListItemDefaults.colors(
                     containerColor = BrandTheme.waitingSoft,
@@ -151,7 +153,7 @@ private fun PendingAskCard(
                 Button(
                     onClick = answer,
                     colors = ButtonDefaults.buttonColors(containerColor = BrandTheme.waiting, contentColor = BrandTheme.onWaiting),
-                ) { Text(stringResource(R.string.answer_ask)) }
+                ) { Text(need.preview?.primaryAction ?: stringResource(R.string.answer_ask)) }
             },
         )
     }

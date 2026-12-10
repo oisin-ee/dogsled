@@ -17,16 +17,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import app.AgentKey
 import app.Anchor
 import app.Event
 import app.HistoryPage
 import app.HistoryRow
+import app.HomeEvent
 import app.Record
 import app.ThreadEvent
 import app.ThreadIntent
@@ -36,10 +40,12 @@ import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.contentGap
 import ee.dogsled.android.designsystem.theme.screenGutter
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun ThreadTimeline(
     thread: ThreadView?,
+    homeIdentity: ULong?,
     modifier: Modifier,
     dispatch: (Event) -> Unit,
     footer: LazyListScope.() -> Unit,
@@ -62,6 +68,25 @@ internal fun ThreadTimeline(
     var work by remember(page?.generation, requestedWork?.id) { mutableStateOf<HistoryPage?>(null) }
     var loadingRecord by remember(page?.generation, page?.earlier, page?.newer) { mutableStateOf<Record?>(null) }
     val bodies = remember(page?.generation, page?.earlier, page?.newer) { mutableStateMapOf<String, Record>() }
+    val receipt =
+        page?.rows?.firstNotNullOfOrNull { row ->
+            val record = (row as? HistoryRow.Message)?.value ?: return@firstNotNullOfOrNull null
+            (bodies[record.id] ?: record).readEdge
+        }
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(homeIdentity, receipt, focused, owner) {
+        if (homeIdentity == null || receipt == null || !focused) return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            snapshotFlow {
+                val layout = state.layoutInfo
+                layout.visibleItemsInfo.any { item ->
+                    val visible = item.offset < layout.viewportEndOffset && item.offset + item.size > layout.viewportStartOffset
+                    item.key == "history:${receipt.id}" && visible
+                }
+            }.first { it }
+            dispatch(Event.Home(HomeEvent.VisibleReply(homeIdentity, AgentKey(receipt.host, receipt.pane), receipt.session, receipt.id)))
+        }
+    }
 
     fun act(intent: ThreadIntent) {
         thread?.let { dispatch(Event.Thread(ThreadEvent.Act(it.generation, intent))) }
@@ -231,6 +256,7 @@ private fun Record.appendPart(part: Record): Record? {
         source = source + part.source,
         text = text + part.text,
         tool = joinedTool,
+        readEdge = part.readEdge,
         continuation = part.continuation,
     )
 }

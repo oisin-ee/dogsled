@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -27,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -42,6 +44,7 @@ import app.LiveStatus
 import app.LiveView
 import app.NeedItem
 import app.NeedKind
+import app.NeedPreviewKind
 import app.NeedsBadge
 import ee.dogsled.android.LiveFailure
 import ee.dogsled.android.R
@@ -206,7 +209,8 @@ private fun NeedCardContent(
     dispatch: (Event) -> Unit,
 ) {
     val dismiss = need.dismiss
-    val (icon, label) = kindPresentation(need.kind)
+    val preview = need.preview
+    val (icon, label) = need.presentation()
     val dismissLabel = stringResource(R.string.dismiss_need)
     val dismissAction =
         if (dismiss?.allowed == true) {
@@ -232,15 +236,41 @@ private fun NeedCardContent(
             },
             headlineContent = { Text(need.title, style = MaterialTheme.typography.titleMedium) },
             supportingContent = {
-                // C2: Inbox ask kind (question or plan), display revision and question count.
-                Text(lead, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val metadata =
+                    listOfNotNull(
+                        preview?.lead ?: lead,
+                        stringResource(label),
+                        if (preview?.kind == NeedPreviewKind.PLANREVIEW) {
+                            stringResource(R.string.revision_number, need.revision.toLong())
+                        } else {
+                            null
+                        },
+                        preview?.questions?.takeIf { it > 0uL }?.let {
+                            pluralStringResource(R.plurals.ask_questions, it.coerceAtMost(Int.MAX_VALUE.toULong()).toInt(), it.toLong())
+                        },
+                    )
+                Text(
+                    metadata.joinToString(stringResource(R.string.thread_summary_separator)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             },
             trailingContent = { Text(need.age, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace) },
         )
-        // C2: show Dismiss and Review plan side by side for the projected inline plan action.
-        if (dismiss != null) {
+        if (preview?.inlineOnPhone == true || dismiss != null) {
             Column(Modifier.padding(horizontal = BrandTheme.contentGap)) {
-                if (need.kind != NeedKind.ASK) DismissNeedButton(dismiss, dispatch)
+                if (preview?.inlineOnPhone == true) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (dismiss != null) DismissNeedButton(dismiss, dispatch)
+                        Button(onClick = open, modifier = Modifier.weight(1f, fill = false)) { Text(preview.primaryAction) }
+                    }
+                } else if (dismiss != null && need.kind != NeedKind.ASK) {
+                    DismissNeedButton(dismiss, dispatch)
+                }
                 DismissNeedFailure(dismiss, dispatch)
             }
         }
@@ -290,9 +320,14 @@ private fun exactBadge(value: UInt): InboxBadge {
     return InboxBadge(if (value > 99u) stringResource(R.string.badge_overflow) else count, count, positive = value > 0u)
 }
 
-private fun kindPresentation(kind: NeedKind): Pair<Int, Int> =
+internal fun NeedItem.presentation(): Pair<Int, Int> =
     when (kind) {
-        NeedKind.ASK -> R.drawable.symbol_ask to R.string.ask
+        NeedKind.ASK ->
+            when (preview?.kind) {
+                NeedPreviewKind.PLANREVIEW -> R.drawable.symbol_note to R.string.plan_review
+                NeedPreviewKind.QUESTIONS -> R.drawable.symbol_ask to R.string.thread_question
+                else -> R.drawable.symbol_ask to R.string.ask
+            }
         NeedKind.BLOCKED -> R.drawable.symbol_blocked to R.string.blocked
         NeedKind.PROMPT -> R.drawable.symbol_prompt to R.string.prompt
         NeedKind.IDLE -> R.drawable.symbol_idle to R.string.idle
