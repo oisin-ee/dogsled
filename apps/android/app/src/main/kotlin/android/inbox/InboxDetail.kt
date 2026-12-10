@@ -35,21 +35,28 @@ internal fun InboxDetail(
     val agent =
         when (demand) {
             is InboxDemand.Lead -> demand.value
-            is InboxDemand.Ask -> AgentKey(demand.host, requireNotNull(demand.pane))
+            is InboxDemand.Ask -> demand.pane?.let { AgentKey(demand.host, it) }
             else -> return // Only Needs you item routes reach this screen.
         }
     val selected by rememberUpdatedState(view.selection)
     LifecycleStartEffect(demand) {
-        if (selected != agent) dispatch(Event.Select(agent))
+        if (agent != null && selected != agent) dispatch(Event.Select(agent))
         dispatch(Event.Inbox(InboxEvent.Observe(demand)))
         onStopOrDispose { dispatch(Event.Inbox(InboxEvent.Observe(InboxDemand.None))) }
     }
     val inbox = view.inbox
     val prompt = inbox?.prompt?.takeIf { it.target == agent }
-    val ask = view.ask?.takeIf { it.control.key.host == agent.host && it.pane == agent.pane }
+    val ask =
+        view.ask?.takeIf { ask ->
+            when (demand) {
+                is InboxDemand.Ask -> ask.control.key.host == demand.host && (agent == null || ask.pane == agent.pane)
+                is InboxDemand.Lead -> ask.control.key.host == agent?.host && ask.pane == agent?.pane
+                else -> false
+            }
+        }
     key(demand) {
         when {
-            inbox == null || view.selection != agent -> {
+            inbox == null || (agent != null && view.selection != agent) -> {
                 LoadingContent(stringResource(R.string.loading))
             }
 

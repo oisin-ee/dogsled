@@ -2,6 +2,7 @@ package ee.dogsled.android.shell
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,7 +14,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
@@ -44,6 +48,9 @@ fun BrandScaffold(
     largeTitle: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
     destinations: (NavigationSuiteScope.() -> Unit)? = null,
+    subtitle: String? = null,
+    closeInsteadOfBack: Boolean = false,
+    snackbar: SnackbarHostState? = null,
     content: @Composable (Modifier) -> Unit,
 ) {
     BackHandler(enabled = onBack != null) { onBack?.invoke() }
@@ -60,17 +67,33 @@ fun BrandScaffold(
         ) {
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
+                snackbarHost = { snackbar?.let { SnackbarHost(it) } },
                 topBar = {
                     val colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
                     if (largeTitle) {
                         LargeTopAppBar(title = { Text(title) }, actions = actions, colors = colors)
                     } else {
                         TopAppBar(
-                            title = { Text(title) },
+                            title = {
+                                Column {
+                                    Text(title)
+                                    subtitle?.let {
+                                        Text(
+                                            it,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            },
                             navigationIcon = {
                                 if (onBack != null) {
-                                    IconButton(onClick = onBack) {
-                                        Icon(painterResource(R.drawable.symbol_back), stringResource(R.string.back))
+                                    if (closeInsteadOfBack) {
+                                        TextButton(onClick = onBack) { Text(stringResource(R.string.close)) }
+                                    } else {
+                                        IconButton(onClick = onBack) {
+                                            Icon(painterResource(R.drawable.symbol_back), stringResource(R.string.back))
+                                        }
                                     }
                                 }
                             },
