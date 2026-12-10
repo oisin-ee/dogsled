@@ -133,7 +133,9 @@ describe("missing checkout origin", () => {
     { timeout: 10_000 },
     async () => {
       expect.hasAssertions();
-      const { call, runner, session } = await caller({ origin: async () => undefined }),
+      const { call, runner, session } = await caller({
+          origin: vi.fn<NonNullable<TodoOptions["origin"]>>().mockResolvedValue(undefined),
+        }),
         context = runner.createToolContext("todo", new AbortController().signal),
         implicit = Object.assign(contract(), {
           scope: { generates: [], owns: ["src/"], reads: [] },

@@ -38,7 +38,8 @@ interface TodoParts {
   readonly work: TodoWork;
 }
 
-const registerTodoTool = (
+const success = 0,
+  registerTodoTool = (
     pi: Readonly<Pick<TodoAPI, "registerTool" | "exec">>,
     provider: Readonly<TaskProvider>,
     work: Readonly<TodoWork>,
@@ -49,7 +50,7 @@ const registerTodoTool = (
       options.origin ??
       (async (cwd) => {
         const remote = await pi.exec("git", ["remote", "get-url", "origin"], { cwd });
-        return remote.code === 0 ? remote.stdout : undefined;
+        return remote.code === success ? remote.stdout : undefined;
       });
     pi.registerTool({
       description: "Track work by ID.",

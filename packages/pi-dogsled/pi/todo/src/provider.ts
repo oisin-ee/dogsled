@@ -141,7 +141,7 @@ class TaskProvider {
     );
   }
 
-  /** Next startable local unit on the current Pi branch, or undefined. */
+  /** @returns {Result<string | undefined>} Next startable local unit on this branch, if any. */
   public readySelf(): Result<string | undefined> {
     return result(() => readySelf(branchSnapshot(this.#session().branch())));
   }

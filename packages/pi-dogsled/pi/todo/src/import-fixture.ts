@@ -13,13 +13,13 @@ const repository = async (cwd: string): Promise<void> => {
       command: "git init && git remote add origin git@github.com:oisin-ee/oisinpi.git",
     });
   },
-  /** Makes a local checkout with an origin but makes no network requests. */
+  /** @returns {Promise<object>} Owned checkout with an origin and its cleanup, without network I/O. */
   checkoutFixture = async (): Promise<{ cwd: string; close: () => Promise<void> }> => {
     const cwd = await mkdtemp(`${tmpdir()}/todo-checkout-`),
       close = async (): Promise<void> => rm(cwd, { force: true, recursive: true });
     try {
       await repository(cwd);
-      return { cwd, close };
+      return { close, cwd };
     } catch (error: unknown) {
       await close();
       throw error;
