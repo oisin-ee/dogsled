@@ -1,14 +1,14 @@
 //! The owner’s document and questions share one core-controlled review surface.
 use dioxus::prelude::*;
-use dioxus_icons::lucide::{ChevronLeft, X};
+use dioxus_icons::lucide::{ChevronLeft, Ellipsis, X};
 use dogsled_core::{
     app::{
         AgentKey, Event,
         ask::{
-            AskAction, AskData, AskDocument, AskFailure, AskOutcomeKind, AskSubmission, AskView,
-            Event as AskEvent, Intent, Tab,
+            AskAction, AskBlock, AskData, AskDocument, AskFailure, AskOutcomeKind, AskSubmission,
+            AskView, Event as AskEvent, Intent, Tab,
         },
-        inbox::PendingRef,
+        inbox::{DismissControl, PendingRef},
     },
     region::{Refresh, ViewError},
 };
@@ -17,13 +17,14 @@ use crate::{
     components::{
         button::{Button, ButtonVariant},
         dialog::{Dialog, DialogDescription, DialogTitle},
+        dropdown_menu::{DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger},
         label::Label,
         tabs::{TabContent, TabList, TabTrigger, Tabs},
         textarea::Textarea,
     },
     frame::ConsoleWidth,
     home::{Alert, Status, error_view, failure_text, use_screen},
-    inbox::open_chat,
+    inbox::{DismissButton, open_chat},
     routes::Route,
     sled::{SledRun, Sledding},
 };
@@ -111,8 +112,8 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
         }))
     });
     use_context_provider(|| media::AskMedia(send));
-    use_context_provider(|| document::QuestionJump(Signal::new(None)));
-    let width = use_context::<ConsoleWidth>().0;
+    let width = (use_context::<ConsoleWidth>().0)();
+    let mut rejecting = use_signal(|| false);
     let (data, refresh) = match view.document {
         AskDocument::Loading => {
             return rsx! {
@@ -128,64 +129,107 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
         }
         AskDocument::Ready { data, refresh } => (*data, refresh),
     };
-    let narrow = width() < 1100;
+    let narrow = width < 1100;
     let plan = data.path.is_some();
-    // Notes only occupies the document slot at narrow widths.
+    let phone_plan = plan && width < 800;
+    let questions = !data.settled.is_empty()
+        || data
+            .blocks
+            .iter()
+            .any(|block| matches!(block, AskBlock::Question { .. }));
+    let split = !narrow && plan && questions;
+    // The core has no Questions tab. At narrow widths the Plan tab includes the cards.
     let tab = match view.tab {
         Tab::Notes if narrow && plan => "notes",
         Tab::Changes => "changes",
-        _ => "document",
+        _ => "plan",
     };
     let show_tabs = data.has_previous || (plan && narrow);
     let notes_index = usize::from(data.has_previous) + 1;
-    let meta = metadata(&data, view.lead.as_deref(), view.repository.as_deref());
+    let meta = [view.lead.as_deref(), view.repository.as_deref()]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let kind = if plan {
+        format!("Plan review · revision {}", data.revision)
+    } else {
+        "Question".to_owned()
+    };
     let editable = view.writable;
+    let open = data.outcome.is_none() && !data.withdrawn && !data.dismissed;
+    let reject = view
+        .outcomes
+        .iter()
+        .any(|action| action.kind == AskOutcomeKind::Reject && action.enabled);
     let draft_note = view
         .editor
         .as_ref()
         .filter(|editor| editor.note.id.is_empty())
         .map(|editor| editor.note.clone());
+    let document = rsx! {
+        div { class: "ask-measure",
+            document::Document { data: data.clone(), editable, draft_note, send }
+            if questions && !split { document::Questions { data: data.clone(), editable, send } }
+            if plan && !narrow && editable && data.notes.is_empty() {
+                p { class: "review-empty", "Select plan text to add a note." }
+            }
+        }
+    };
     rsx! {
         Tabs { class: "ask-editor", horizontal: true, value: Some(tab.to_owned()), on_value_change: move |value: String| {
-            let next = match value.as_str() { "document" => Tab::Plan, "changes" => Tab::Changes, "notes" => Tab::Notes, _ => return }; send.call(Intent::Tab(next));
+            let next = match value.as_str() { "plan" => Tab::Plan, "changes" => Tab::Changes, "notes" => Tab::Notes, _ => return }; send.call(Intent::Tab(next));
         },
             header { class: "ask-header", Back { close }
-                div { class: "ask-heading", h1 { "{data.title}" } p { "{meta}" } }
-                if show_tabs {
-                    TabList { class: "ask-tabs", aria_label: "Ask view",
-                        TabTrigger { value: "document", index: 0usize, "Document" }
-                        if data.has_previous { TabTrigger { value: "changes", index: 1usize, "Changes" } }
-                        if narrow && plan { TabTrigger { value: "notes", index: notes_index, "Notes {data.notes.len()}" } }
+                div { class: "ask-heading",
+                    h1 { "{data.title}" }
+                    if !meta.is_empty() { p { class: "ask-meta", "{meta}" } }
+                    div { class: "ask-kinds",
+                        span { class: "ask-kind", "{kind}" }
+                        if view.dismiss.is_some() && open { span { class: "ask-waiting", "Needs you" } }
+                        if let Some(path) = &data.path { code { "{path}" } }
                     }
                 }
-                Close { close }
+                div { class: "ask-header-actions",
+                    if open {
+                        More { editable, has_questions: data.total > 0, reject, send, on_reject: move |()| rejecting.set(true) }
+                    }
+                    Close { close }
+                }
             }
-            div { class: "ask-body", "data-margin": !narrow,
+            if show_tabs {
+                TabList { class: "ask-tabs", aria_label: "Ask view",
+                    TabTrigger { value: "plan", index: 0usize, "Plan" }
+                    if data.has_previous { TabTrigger { value: "changes", index: 1usize, "Changes" } }
+                    if narrow && plan { TabTrigger { value: "notes", index: notes_index, "Notes {data.notes.len()}" } }
+                }
+            }
+            div { class: "ask-body", "data-split": split,
                 if show_tabs {
-                    TabContent { class: "ask-scroll console-scroll", value: "document", index: 0usize,
-                        document::Document { data: data.clone(), editable, draft_note, send }
-                    }
+                    TabContent { class: "ask-scroll console-scroll", value: "plan", index: 0usize, {document} }
                 } else {
-                    div { class: "ask-scroll console-scroll", tabindex: "0", aria_label: "Document",
-                        document::Document { data: data.clone(), editable, draft_note, send }
-                    }
+                    div { class: "ask-scroll console-scroll", tabindex: "0", aria_label: if plan { "Plan" } else { "Questions" }, {document} }
                 }
                 if data.has_previous {
                     TabContent { class: "ask-scroll console-scroll", value: "changes", index: 1usize,
-                        if let Some(diff) = view.diff { document::Changes { diff, send } }
+                        div { class: "ask-measure",
+                            if let Some(diff) = view.diff { document::Changes { diff, send } }
+                            if !narrow { notes::Notes { notes: data.notes.clone(), editable, send } }
+                        }
                     }
                 }
                 if narrow && plan {
                     TabContent { class: "ask-scroll console-scroll", value: "notes", index: notes_index,
-                        document::Margin { data: data.clone(), editable, send }
+                        div { class: "ask-measure", notes::Notes { notes: data.notes.clone(), editable, send } }
                     }
-                } else if !narrow {
-                    aside { class: "ask-margin console-scroll", aria_label: "Open questions and notes",
-                        document::Margin { data: data.clone(), editable, send }
+                }
+                if split {
+                    aside { class: "ask-side console-scroll", tabindex: "0", aria_label: "Questions",
+                        document::Questions { data: data.clone(), editable, send }
                     }
                 }
             }
-            footer { class: "ask-footer", "data-frame-footer": "true",
+            footer { class: "decision-bar", "data-frame-footer": "true",
                 if let Refresh::Failed(error) = refresh {
                     div { class: "ask-feedback", Alert { "{error_view(&error).title}" } Retry { send } }
                 }
@@ -197,7 +241,21 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
                     AskSubmission::Pending => rsx! { Sledding { "Saving ask" } },
                     AskSubmission::Idle => rsx! {},
                 }
-                Decision { data, outcomes: view.outcomes, editable, send }
+                Decision { data: data.clone(), outcomes: view.outcomes, dismiss: view.dismiss, phone_plan, editable, send }
+            }
+        }
+        if rejecting() && open {
+            Dialog { class: "review-dialog", open: true, aria_label: "Reject ask", on_open_change: move |open: bool| rejecting.set(open),
+                div { class: "review-dialog-content",
+                    DialogTitle { "Reject ask" }
+                    DialogDescription { "Rejection is not approval. The agent receives your reason if you give one." }
+                    Label { html_for: "ask-reason", "Reason (optional)" }
+                    Textarea { id: "ask-reason", rows: "3", value: data.reason, oninput: move |event: FormEvent| send.call(Intent::EditReason { reason: event.value() }) }
+                    div { class: "ask-actions",
+                        Button { variant: ButtonVariant::Outline, onclick: move |_| rejecting.set(false), "Cancel" }
+                        Button { variant: ButtonVariant::Destructive, disabled: !reject, onclick: move |_| { rejecting.set(false); send.call(Intent::SendOutcome(AskOutcomeKind::Reject)); }, "Reject ask" }
+                    }
+                }
             }
         }
         if let Some(editor) = view.editor {
@@ -206,28 +264,32 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
     }
 }
 
-fn metadata(data: &AskData, lead: Option<&str>, repository: Option<&str>) -> String {
-    let open = data.path.is_some();
-    let count = if open {
-        data.total.saturating_sub(data.answered)
-    } else {
-        data.total
-    };
-    let noun = if count == 1 { "question" } else { "questions" };
-    let mut parts = Vec::new();
-    if let Some(path) = &data.path {
-        parts.push(format!("Revision {}", data.revision));
-        if count > 0 {
-            parts.push(format!("{count} open {noun}"));
+#[component]
+fn More(
+    editable: bool,
+    has_questions: bool,
+    reject: bool,
+    send: Callback<Intent>,
+    on_reject: Callback<()>,
+) -> Element {
+    rsx! {
+        DropdownMenu {
+            DropdownMenuTrigger { class: "ask-more-trigger", aria_label: "More ask actions",
+                Ellipsis { size: 18, "aria-hidden": "true" }
+            }
+            DropdownMenuContent { class: "ask-more-menu",
+                DropdownMenuItem::<String> { value: "answers".to_owned(), index: 0usize, disabled: !editable || !has_questions,
+                    on_select: move |_| send.call(Intent::SaveAnswers), "Save draft answers"
+                }
+                DropdownMenuItem::<String> { value: "note".to_owned(), index: 1usize, disabled: !editable,
+                    on_select: move |_| send.call(Intent::SaveGeneral), "Save draft note"
+                }
+                DropdownMenuItem::<String> { value: "reject".to_owned(), index: 2usize, disabled: !reject,
+                    on_select: move |_| on_reject.call(()), "Reject"
+                }
+            }
         }
-        parts.extend(lead.map(str::to_owned));
-        parts.push(path.clone());
-    } else {
-        parts.push(format!("{count} {noun}"));
-        parts.extend(lead.map(str::to_owned));
-        parts.extend(repository.map(str::to_owned));
     }
-    parts.join(" · ")
 }
 
 #[component]
@@ -244,23 +306,26 @@ fn Failure(failure: AskFailure) -> Element {
     rsx! { Alert { "{message.title}" if let Some(description) = &message.description { " {description}" } } }
 }
 
-fn outcome_label(kind: AskOutcomeKind) -> &'static str {
+fn outcome_label(kind: AskOutcomeKind, total: u32) -> &'static str {
     match kind {
-        AskOutcomeKind::Approve => "Approve",
+        AskOutcomeKind::Approve => "Approve plan",
         AskOutcomeKind::RequestChanges => "Request changes",
+        AskOutcomeKind::SendAnswers if total == 1 => "Send answer",
         AskOutcomeKind::SendAnswers => "Send answers",
         AskOutcomeKind::Reject => "Reject",
     }
 }
 
+/// Dismiss first, then Request changes, then the affirmative action. Reject stays in More.
 #[component]
 fn Decision(
     data: AskData,
     outcomes: Vec<AskAction>,
+    dismiss: Option<DismissControl>,
+    phone_plan: bool,
     editable: bool,
     send: Callback<Intent>,
 ) -> Element {
-    let mut rejecting = use_signal(|| false);
     if let Some(outcome) = data.outcome {
         let result = match outcome.kind {
             AskOutcomeKind::Approve => "Approved",
@@ -279,60 +344,36 @@ fn Decision(
     if data.withdrawn || data.dismissed {
         return rsx! { Status { if data.dismissed { "Ask dismissed. No reply was sent." } else { "This ask was withdrawn." } } };
     }
-    let plan = data.path.is_some();
-    let label = if plan {
-        "Note for the whole plan"
-    } else {
-        "Note for the agent"
-    };
-    let hint = outcomes.iter().find_map(|action| action.hint.clone());
-    let primary = if plan {
-        vec![AskOutcomeKind::RequestChanges, AskOutcomeKind::Approve]
-    } else {
-        vec![AskOutcomeKind::SendAnswers]
-    };
-    let reject = outcomes
-        .iter()
-        .any(|a| a.kind == AskOutcomeKind::Reject && a.enabled);
+    let dismiss = dismiss.map(|control| rsx! { DismissButton { control, phone_plan } });
+    let hint = outcomes.iter().find_map(|action| action.hint.as_deref());
+    let actions = [
+        AskOutcomeKind::RequestChanges,
+        AskOutcomeKind::Approve,
+        AskOutcomeKind::SendAnswers,
+    ];
     rsx! {
-        div { class: "ask-decision",
-            Textarea { name: "ask-general", aria_label: label, placeholder: label, rows: "2", value: data.general, disabled: !editable,
+        div { class: "decision-bar-row ask-decision",
+            Textarea { class: "decision-field", name: "ask-general", aria_label: "Add a note for the lead", placeholder: "Add a note for the lead",
+                rows: "2", value: data.general, disabled: !editable,
                 oninput: move |event: FormEvent| send.call(Intent::EditGeneral { text: event.value() }),
             }
-            p { class: "ask-count", role: "status", "Answered {data.answered} of {data.total}."
-                if let Some(hint) = hint { span { "{hint}" } }
-            }
-            div { class: "ask-actions",
-                details { class: "ask-more",
-                    summary { aria_label: "More ask actions", "⋯" }
-                    div { class: "ask-more-menu",
-                        Button { variant: ButtonVariant::Ghost, disabled: !editable || data.total == 0, onclick: move |_| send.call(Intent::SaveAnswers), "Save draft answers" }
-                        Button { variant: ButtonVariant::Ghost, disabled: !editable, onclick: move |_| send.call(Intent::SaveGeneral), "Save draft note" }
-                        Button { class: "ask-overflow-reject", variant: ButtonVariant::Ghost, disabled: !reject, onclick: move |_| rejecting.set(true), "Reject" }
-                    }
-                }
-                Button { class: "ask-reject", variant: ButtonVariant::Ghost, disabled: !reject, onclick: move |_| rejecting.set(true), "Reject" }
-                for kind in primary {
-                    Button { key: "{kind:?}", class: if kind == AskOutcomeKind::RequestChanges { "" } else { "send-button" },
-                        variant: if kind == AskOutcomeKind::RequestChanges { ButtonVariant::Outline } else { ButtonVariant::Primary },
-                        disabled: !outcomes.iter().any(|a| a.kind == kind && a.enabled),
-                        onclick: move |_| send.call(Intent::SendOutcome(kind)), "{outcome_label(kind)}"
-                    }
+            if data.total > 0 || hint.is_some() {
+                p { class: "ask-count", role: "status", "{data.answered} of {data.total} answered"
+                    if let Some(hint) = hint { span { "{hint}" } }
                 }
             }
-        }
-        if rejecting() {
-            Dialog { class: "review-dialog", open: true, aria_label: "Reject ask", on_open_change: move |open: bool| rejecting.set(open),
-                div { class: "review-dialog-content",
-                    DialogTitle { "Reject ask" }
-                    DialogDescription { "Rejection is not approval. The agent receives your reason if you give one." }
-                    Label { html_for: "ask-reason", "Reason (optional)" }
-                    Textarea { id: "ask-reason", rows: "3", value: data.reason, oninput: move |event: FormEvent| send.call(Intent::EditReason { reason: event.value() }) }
-                    div { class: "ask-actions",
-                        Button { variant: ButtonVariant::Outline, onclick: move |_| rejecting.set(false), "Cancel" }
-                        Button { variant: ButtonVariant::Destructive, disabled: !reject, onclick: move |_| { rejecting.set(false); send.call(Intent::SendOutcome(AskOutcomeKind::Reject)); }, "Reject ask" }
+            div { class: "ask-actions decision-actions",
+                if !phone_plan { {dismiss.clone()} }
+                for kind in actions {
+                    if let Some(action) = outcomes.iter().find(|action| action.kind == kind) {
+                        Button { key: "{kind:?}", class: if kind == AskOutcomeKind::RequestChanges { "" } else { "send-button" },
+                            variant: if kind == AskOutcomeKind::RequestChanges { ButtonVariant::Outline } else { ButtonVariant::Primary },
+                            disabled: !action.enabled,
+                            onclick: move |_| send.call(Intent::SendOutcome(kind)), "{outcome_label(kind, data.total)}"
+                        }
                     }
                 }
+                if phone_plan { {dismiss} }
             }
         }
     }

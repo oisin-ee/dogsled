@@ -150,11 +150,8 @@ fn a_prompt_shows_its_screen_its_keys_and_a_reply_dock() {
     let docks = tree.with_class(0, "prompt-composer");
     assert_eq!(tree.attribute(docks[0], "data-frame-footer"), Some("true"));
     // A blank reply cannot be sent.
-    let send = tree
-        .tagged(docks[0], "button")
-        .into_iter()
-        .find(|button| tree.attribute(*button, "aria-label") == Some("Send reply"))
-        .expect("Send reply");
+    let send = button(&tree, "Send reply");
+    assert!(tree.tagged(docks[0], "button").contains(&send));
     assert!(disabled(&tree, send));
 }
 
