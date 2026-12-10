@@ -47,11 +47,13 @@ You can keep one unit for yourself with a `self` assignment.
 
 ## 2. Pick the profile
 
-Use only these two worker profiles:
+Choose an installed profile that matches the unit. Use `dogsled profiles` to check the available names.
 
 | The unit is | Profile |
 | --- | --- |
-| Read-only investigation, diagnosis, design analysis, or an explicitly requested separate review | `research` |
+| Read-only investigation of a bounded question | `scout` |
+| A separate review explicitly requested by the user | `reviewer` |
+| Read-only architecture analysis | `architect` |
 | A specified change: you know what to edit and why | `writer` |
 
 Investigate ordinary questions in the lead session.
@@ -69,7 +71,7 @@ Before you write your first brief in a session, read `references/brief.md`.
 
 Start each worker from its unit.
 For a writer, use `spawn {unit: {id}, branch, base: "origin/main"}`.
-For research, use `spawn {unit: {id}}` without a branch or base.
+For a read-only unit, use `spawn {unit: {id}}` without a branch or base.
 A bare `spawn` with a name does not link the unit, so the unit can never close.
 Start independent units in the same turn.
 Start a dependent unit only after its prerequisite is accepted and any prerequisite code changes are merged.
