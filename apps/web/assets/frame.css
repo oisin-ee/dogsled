@@ -689,11 +689,19 @@
   > .lead-header {
   flex-wrap: wrap;
 }
+/* The heading keeps room for the lead's name. In a narrow detail pane the controls wrap
+   below it, right-aligned, as the ask header does. */
 .console-provider[data-phone="false"]
   .console-shell
   .lead-header
   > .lead-heading {
-  flex-basis: 20ch;
+  flex-basis: 24rem;
+}
+.console-provider[data-phone="false"]
+  .console-shell
+  .lead-header
+  > .autonomy-switch {
+  margin-inline-start: auto;
 }
 .console-provider[data-phone="false"] .console-shell .lead-heading h1[title] {
   overflow: hidden;
