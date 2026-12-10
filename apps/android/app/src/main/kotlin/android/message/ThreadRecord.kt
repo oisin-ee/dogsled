@@ -1,6 +1,5 @@
 package ee.dogsled.android.message
 
-import android.net.Uri
 import android.text.format.DateUtils
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -44,6 +43,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import app.Fold
 import app.Record
 import com.mikepenz.markdown.m3.Markdown
@@ -142,7 +142,7 @@ private fun AgentMarkdown(text: String) {
         remember(platformHandler) {
             object : UriHandler {
                 override fun openUri(uri: String) {
-                    when (Uri.parse(uri).scheme?.lowercase()) {
+                    when (uri.toUri().scheme?.lowercase()) {
                         "http", "https", "mailto" -> platformHandler.openUri(uri)
                     }
                 }
