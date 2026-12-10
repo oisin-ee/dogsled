@@ -25,7 +25,7 @@ import { createTodo } from "./index.ts";
 type Session = Awaited<ReturnType<typeof createAgentSession>>["session"];
 interface Startup {
   readonly cwd: string;
-  readonly seedPath: string;
+  readonly seedPath?: string;
 }
 /** One selectable model in the runtime catalog. */
 interface Selection {
@@ -35,7 +35,9 @@ interface Selection {
 }
 interface RuntimeFixture {
   readonly session: Readonly<Pick<Session, "dispose" | "abort" | "messages">> & {
-    readonly extensionRunner: Readonly<Pick<Session["extensionRunner"], "emitToolResult" | "emit">>;
+    readonly extensionRunner: Readonly<
+      Pick<Session["extensionRunner"], "emitToolCall" | "emitToolResult" | "emit">
+    >;
   };
   readonly manager: SessionManager;
   readonly provider: () => TaskProviderV1;

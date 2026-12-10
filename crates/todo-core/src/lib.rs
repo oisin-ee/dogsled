@@ -40,7 +40,7 @@ pub use import::{ImportReceipt, ImportedUnit, Seal, Seed, import_unit, imported,
 pub use operations::{Change, DraftItem, Item, LeafItem, Operation, Request, apply};
 pub use provider::{
     ActiveUnit, ClaimChange, ClaimInput, ClaimResult, SettlementChange, SettlementResult, active,
-    claim, inspect, parse_claim, parse_settlement, protect, renew, settle,
+    claim, inspect, parse_claim, parse_settlement, protect, ready_self, renew, settle,
 };
 pub use release::{
     ReleaseDisposition, ReleaseMarker, acknowledge_release, adopt_release, releasable,

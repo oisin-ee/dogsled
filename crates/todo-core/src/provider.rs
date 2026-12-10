@@ -168,6 +168,30 @@ pub fn active(list: &TodoList, session_id: &str) -> Result<Option<ActiveUnit>, T
     }))
 }
 
+/// First local leaf that can start now. An executing leaf is not itself a reason
+/// to refuse a wait: it can depend on an external result, and a second activation is illegal.
+///
+/// # Errors
+/// Rejects invalid branch snapshots rather than interpreting them as idle.
+pub fn ready_self(list: &TodoList) -> Result<Option<&str>, TodoError> {
+    validate(list)?;
+    let entries = units(list);
+    if entries
+        .iter()
+        .any(|(unit, _, _)| unit.local_session_id.is_some())
+    {
+        return Ok(None);
+    }
+    Ok(entries.iter().copied().find_map(|(unit, status, leaf)| {
+        (leaf
+            && status.is_open()
+            && unit.draft.is_local()
+            && unit.binding.is_none()
+            && crate::validation::prerequisites_met(&entries, unit))
+        .then_some(unit.reference.unit_id.as_str())
+    }))
+}
+
 fn matching_origin(unit: &Unit, expected: &UnitRef, session_id: &str) -> Result<(), TodoError> {
     if unit.reference != *expected
         || expected.session_id != session_id

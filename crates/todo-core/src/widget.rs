@@ -313,6 +313,7 @@ mod tests {
         let context = MutationContext {
             session_id: "s".to_owned(),
             mutation_id: "m".to_owned(),
+            repository_id: None,
         };
         let unit = |index| Unit::new(&context, index, ContractDraft::default());
         let mut list = list();

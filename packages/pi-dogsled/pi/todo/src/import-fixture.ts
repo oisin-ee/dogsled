@@ -13,6 +13,18 @@ const repository = async (cwd: string): Promise<void> => {
       command: "git init && git remote add origin git@github.com:oisin-ee/oisinpi.git",
     });
   },
+  /** Makes a local checkout with an origin but makes no network requests. */
+  checkoutFixture = async (): Promise<{ cwd: string; close: () => Promise<void> }> => {
+    const cwd = await mkdtemp(`${tmpdir()}/todo-checkout-`),
+      close = async (): Promise<void> => rm(cwd, { force: true, recursive: true });
+    try {
+      await repository(cwd);
+      return { cwd, close };
+    } catch (error: unknown) {
+      await close();
+      throw error;
+    }
+  },
   /**
    * Makes an owned repository and a seed from the real provider, without network I/O.
    * @param {string} repositoryId Logical identity authored by the lead.
@@ -27,11 +39,13 @@ const repository = async (cwd: string): Promise<void> => {
     removeSeed: () => Promise<void>;
     close: () => Promise<void>;
   }> => {
-    const cwd = await mkdtemp(`${tmpdir()}/todo-import-`),
-      seedPath = `${cwd}/seed.json`,
-      origin = await worker(repositoryId);
+    const checkout = await checkoutFixture(),
+      { cwd } = checkout,
+      seedPath = `${cwd}/seed.json`;
+    let claimed: Awaited<ReturnType<typeof worker>> | undefined = undefined;
     try {
-      await repository(cwd);
+      const origin = await worker(repositoryId);
+      claimed = origin;
       await writeFile(
         seedPath,
         JSON.stringify({
@@ -44,7 +58,7 @@ const repository = async (cwd: string): Promise<void> => {
       return {
         close: async (): Promise<void> => {
           origin.test.session.dispose();
-          await rm(cwd, { force: true, recursive: true });
+          await checkout.close();
         },
         cwd,
         origin,
@@ -54,10 +68,10 @@ const repository = async (cwd: string): Promise<void> => {
         seedPath,
       };
     } catch (error: unknown) {
-      origin.test.session.dispose();
-      await rm(cwd, { force: true, recursive: true });
+      claimed?.test.session.dispose();
+      await checkout.close();
       throw error;
     }
   };
 
-export { importFixture };
+export { checkoutFixture, importFixture };

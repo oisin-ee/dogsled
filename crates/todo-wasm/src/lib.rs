@@ -89,6 +89,15 @@ pub fn active(
         .transpose()
 }
 
+/// Next local unit that can start on this branch.
+///
+/// # Errors
+/// Rejects invalid branch snapshots.
+#[wasm_bindgen]
+pub fn ready_self(list: &Ts<TodoList>) -> Result<Option<String>, JsError> {
+    Ok(todo_core::ready_self(&list.to_rust()?)?.map(str::to_owned))
+}
+
 /// Validates and atomically freezes a worker contract.
 ///
 /// # Errors

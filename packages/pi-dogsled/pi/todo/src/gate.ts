@@ -64,11 +64,26 @@ const planningSelections = new Set(["plan-claude", "plan-gpt"]),
     pi: Readonly<Pick<ExtensionAPI, "on" | "getAllTools">>,
     provider: Readonly<TaskProvider>,
   ): void => {
-    pi.on("tool_call", (event: Readonly<{ toolName: string; toolCallId: string }>, ctx) => {
+    pi.on("tool_call", (event, ctx) => {
       if (!ownsTodo(pi)) {
         return { block: false };
       }
       provider.context(ctx);
+      if (
+        (event.toolName === "end_turn" || event.toolName === "mcp__dogsled__end_turn") &&
+        event.input["kind"] === "waiting"
+      ) {
+        const ready = provider.readySelf();
+        if (!ready.ok) {
+          return { block: true, reason: ready.error.message };
+        }
+        if (ready.value !== undefined) {
+          return {
+            block: true,
+            reason: `READY_SELF: start todo unit ${ready.value} before waiting.`,
+          };
+        }
+      }
       if (controls.has(event.toolName) || isPlanning(ctx.model)) {
         return { block: false };
       }
@@ -77,7 +92,7 @@ const planningSelections = new Set(["plan-claude", "plan-gpt"]),
         return {
           block: true,
           reason: active.ok
-            ? "Start a complete self-assigned leaf with todo before shell, code, mutation, or unknown tools."
+            ? "Start a local leaf with todo before shell, code, mutation, or unknown tools."
             : active.error.message,
         };
       }

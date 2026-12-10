@@ -8,6 +8,7 @@ fn context() -> MutationContext {
     MutationContext {
         session_id: "session".to_owned(),
         mutation_id: "mutation".to_owned(),
+        repository_id: None,
     }
 }
 fn request(op: Operation) -> Request {

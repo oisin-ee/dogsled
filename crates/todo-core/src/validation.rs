@@ -132,21 +132,24 @@ fn cycle<'a>(
     Ok(())
 }
 
+pub(crate) fn prerequisites_met(entries: &[(&Unit, Status, bool)], unit: &Unit) -> bool {
+    // The import validates its own frozen prerequisite evidence.
+    unit.imported.is_some()
+        || unit.draft.depends_on.iter().all(|id| {
+            entries.iter().any(|(other, status, _)| {
+                other.reference.unit_id == *id && *status == Status::Completed
+            })
+        })
+}
+
 pub(crate) fn prerequisites(list: &TodoList, unit: &Unit) -> Result<(), TodoError> {
-    if unit.imported.is_some() {
-        return Ok(()); // Frozen prerequisite evidence is validated with the import.
+    if prerequisites_met(&units(list), unit) {
+        Ok(())
+    } else {
+        Err(error(
+            "DEPENDENCY_OPEN: prerequisite must be completed, not dropped",
+        ))
     }
-    let entries = units(list);
-    for id in &unit.draft.depends_on {
-        if !entries.iter().any(|(other, status, _)| {
-            other.reference.unit_id == *id && *status == Status::Completed
-        }) {
-            return Err(error(
-                "DEPENDENCY_OPEN: prerequisite must be completed, not dropped",
-            ));
-        }
-    }
-    Ok(())
 }
 
 fn held_binding(unit: &Unit, status: Status, leaf: bool) -> Result<(), TodoError> {
@@ -190,13 +193,12 @@ pub(crate) fn unit_fields(unit: &Unit, status: Status, leaf: bool) -> Result<(),
         nonempty(session)?;
         if status != Status::InProgress
             || !leaf
-            || (unit.draft.assignment != Some(Assignment::Self_) && unit.imported.is_none())
+            || (!unit.draft.is_local() && unit.imported.is_none())
         {
             return Err(error(
                 "INVALID_ACTIVATION: local work must be an active self-assigned leaf",
             ));
         }
-        unit.contract("validation")?;
     }
     Ok(())
 }
