@@ -3,35 +3,50 @@ import UniformTypeIdentifiers
 
 /// The picker grants access to a local file, not to the paired server. Only core can upload it.
 struct ImageImport: View {
-    let upload: ([UInt8]) -> Void
+    var title: LocalizedStringKey = "Add image"
+    var reading: Binding<Bool> = .constant(false)
+    let upload: ([UInt8], String) -> Void
     @State private var choosing = false
     @State private var readFailed = false
+    @State private var selectedFile: URL?
 
     var body: some View {
-        Button("Add image") {
+        Button(title) {
             readFailed = false
             choosing = true
         }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.png, .jpeg, .webP]) { result in
-            Task { @MainActor in
-                do {
-                    let url = try result.get()
-                    let bytes = try await Self.imageBytes(at: url)
-                    upload(bytes)
-                } catch { readFailed = true }
+            switch result {
+            case let .success(url):
+                reading.wrappedValue = true
+                selectedFile = url
+            case .failure: readFailed = true
             }
+        }
+        .task(id: selectedFile) {
+            guard let url = selectedFile else { return }
+            defer {
+                selectedFile = nil
+                reading.wrappedValue = false
+            }
+            do {
+                let (bytes, contentType) = try await Self.imageFile(at: url)
+                if !Task.isCancelled { upload(bytes, contentType) }
+            } catch { if !Task.isCancelled { readFailed = true } }
         }
         if readFailed {
             InlineErrorView(title: "Could not read the selected image") { EmptyView() }
         }
     }
 
-    private nonisolated static func imageBytes(at url: URL) async throws -> [UInt8] {
+    private nonisolated static func imageFile(at url: URL) async throws -> ([UInt8], String) {
         guard url.startAccessingSecurityScopedResource() else { throw CocoaError(.fileReadNoPermission) }
         defer { url.stopAccessingSecurityScopedResource() }
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         // Read at most one byte past the core limit so the reducer can refuse an oversized file.
-        return Array(try file.read(upToCount: 10 * 1024 * 1024 + 1) ?? Data())
+        let bytes = Array(try file.read(upToCount: 10 * 1024 * 1024 + 1) ?? Data())
+        let type = try? url.resourceValues(forKeys: [.contentTypeKey]).contentType
+        return (bytes, type?.preferredMIMEType ?? "application/octet-stream")
     }
 }

@@ -34,7 +34,7 @@ extension AskPage {
                 AskImages(paths: images, label: "Answer image", ask: ask, recover: core.recover, send: send,
                           remove: ask.writable ? { send(.removeAnswerImage(field: field.id, index: $0)) } : nil)
                 if ask.writable {
-                    ImageImport { send(.uploadAnswerImages(field: field.id, files: [$0])) }
+                    ImageImport { bytes, _ in send(.uploadAnswerImages(field: field.id, files: [bytes])) }
                         .id(ask.control)
                 }
             }

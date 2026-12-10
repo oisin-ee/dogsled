@@ -44,7 +44,7 @@ extension AskPage {
             AskImages(paths: note.images, label: "Annotation image", ask: ask, recover: core.recover, send: send,
                       remove: ask.writable ? { send(.removeNoteImage(editor: instance, index: $0)) } : nil)
             if ask.writable {
-                ImageImport { send(.uploadNoteImages(editor: instance, files: [$0])) }
+                ImageImport { bytes, _ in send(.uploadNoteImages(editor: instance, files: [bytes])) }
                     .id(ask.control)
             }
             writeStatus
