@@ -99,6 +99,7 @@ pub enum TeamMemberKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "facet", derive(facet::Facet))]
+#[repr(C)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkerProfileRole {
     Writer,
