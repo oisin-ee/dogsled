@@ -304,11 +304,15 @@ fn Fleet() -> Element {
     rsx! { FleetView {} }
 }
 
-/// The new lead dialog or sheet over the frame.
+/// The new lead dialog or sheet over the frame. On desktop the dialog sits over the
+/// Inbox's empty state, which closing it returns to.
 #[component]
 fn New() -> Element {
     let phone = use_context::<ConsoleWidth>().0() < PHONE;
-    rsx! { crate::lead::composer::Launch { phone } }
+    rsx! {
+        if !phone { HomeView {} }
+        crate::lead::composer::Launch { phone }
+    }
 }
 
 #[component]

@@ -90,7 +90,7 @@ fn Row(row: Leftover, phone: bool) -> Element {
             if let Some(view) = failure { RequestAlert { view } }
             AlertDialog { "data-part": "leftover-confirm", open: Some(confirm()), on_open_change: move |open| confirm.set(open),
                 AlertDialogTitle { "Drop {row.branch}?" }
-                AlertDialogDescription { "Drop this leftover branch and its recorded worktree." }
+                AlertDialogDescription { "{row.label} · {row.repository}. Dropping deletes this branch and the commits on it. You cannot undo this." }
                 AlertDialogActions {
                     AlertDialogCancel { "Cancel" }
                     if can_drop {
