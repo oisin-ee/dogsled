@@ -1,7 +1,7 @@
 //! `dogsled mcp`: the dogsled commands as MCP tools on stdio, for Pi, Claude Code, and Codex.
 //!
 //! Tools share the CLI action code. `spawn` returns a durable ticket without waiting for
-//! startup; `run` and `place` return `placed` or `queued`. The caller is the
+//! startup; `run` and `place` return `placed`, after any worktree setup, or `queued`. The caller is the
 //! pane in `HERDR_PANE_ID`, which the harness passes to this server. Tokio stays in this file;
 //! each call runs the synchronous code on a blocking thread.
 
@@ -22,8 +22,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 /// The default tool budget, below the harnesses' default 60 s request timeout.
-/// Close, lead, and `repo_open` use the setup budget; the bundled Pi and Codex configs wait
-/// 660 s for it. Started blocking work also survives client disconnects.
+/// Close, lead, `repo_open`, `place`, and `run` use the setup budget, because they can clone,
+/// set up, or tear down a worktree; the bundled Pi and Codex configs wait 660 s for it. Started blocking work also survives client disconnects.
 const CALL_BUDGET: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// What a call needs to build a fleet, kept for the server's life.
@@ -606,7 +606,7 @@ impl Server {
         Returns its request ID as id, plus a ticket when queued. Use read for its state or output."
     )]
     async fn run(&self, Parameters(args): Parameters<RunArgs>) -> Result<String, String> {
-        self.call(move |fleet| {
+        self.call_bounded(crate::budget::SETUP_LIMIT, move |fleet| {
             if args.cmd.is_empty() {
                 return Err(Error::Invalid("cmd is empty".into()));
             }
@@ -1028,10 +1028,10 @@ impl Server {
 
     #[tool(
         description = "Reserve the host with the most room and make a Herdr tab there, with a \
-        worktree when a branch is given. Returns at once, or `queued`."
+        worktree when a branch is given. Returns after the worktree's setup, or `queued`."
     )]
     async fn place(&self, Parameters(args): Parameters<PlaceArgs>) -> Result<String, String> {
-        self.call(move |fleet| {
+        self.call_bounded(crate::budget::SETUP_LIMIT, move |fleet| {
             let id = args.resume.clone().unwrap_or_else(crate::ledger::new_id);
             let outcome = (|| {
                 let request = if args.resume.is_some() {
