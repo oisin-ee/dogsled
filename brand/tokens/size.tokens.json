@@ -1,27 +1,4 @@
 {
-  "portal-radius": {
-    "$type": "dimension",
-    "$description": "The Dogsled console corner radii of DESIGN.md: 4, 6, 7, 8, 9, 10 and 12px at the 16px root. Rem, because the native builds read a dimension as rem.",
-    "xs": { "$value": { "value": 0.25, "unit": "rem" } },
-    "sm": { "$value": { "value": 0.375, "unit": "rem" } },
-    "track": { "$value": { "value": 0.4375, "unit": "rem" } },
-    "md": { "$value": { "value": 0.5, "unit": "rem" } },
-    "pill": { "$value": { "value": 0.5625, "unit": "rem" } },
-    "lg": { "$value": { "value": 0.625, "unit": "rem" } },
-    "xl": { "$value": { "value": 0.75, "unit": "rem" } }
-  },
-  "portal-spacing": {
-    "$type": "dimension",
-    "$description": "The Dogsled console spacing steps of DESIGN.md: 4, 6, 8, 12, 16, 20, 24 and 28px at the 16px root. 20 and 28 are in its prose and in console.css but have no DESIGN.md name.",
-    "xxs": { "$value": { "value": 0.25, "unit": "rem" } },
-    "xs": { "$value": { "value": 0.375, "unit": "rem" } },
-    "sm": { "$value": { "value": 0.5, "unit": "rem" } },
-    "md": { "$value": { "value": 0.75, "unit": "rem" } },
-    "lg": { "$value": { "value": 1, "unit": "rem" } },
-    "20": { "$value": { "value": 1.25, "unit": "rem" } },
-    "xl": { "$value": { "value": 1.5, "unit": "rem" } },
-    "28": { "$value": { "value": 1.75, "unit": "rem" } }
-  },
   "radius": {
     "$type": "dimension",
     "$description": "The corner radius of fields and buttons.",

@@ -12,8 +12,7 @@
 }
 .console-provider .console-shell .metrics-header h1 {
   flex: 1;
-  font-size: 14px;
-  font-weight: 600;
+  font: 800 16px/1.25 var(--console-display);
 }
 .console-provider .console-shell .metrics-window {
   display: flex;
