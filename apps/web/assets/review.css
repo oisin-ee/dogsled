@@ -78,6 +78,7 @@
 }
 .console-provider .console-shell .question-option-row {
   display: flex;
+  flex: 1 1 100%;
   align-items: flex-start;
   gap: 10px;
   min-width: 0;
