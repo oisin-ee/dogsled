@@ -318,7 +318,7 @@ fn LaunchForm(identity: u64, c: Composer, phone: bool) -> Element {
                 Repository { selected: c.repository.clone(), query: c.repository_query, choices: c.repositories, phone, edit }
                 ModelPicker { id: "launch-model-list", side: ContentSide::Bottom, picker: c.picker, busy: false, default_model, labelled: phone,
                     browse: move |w| edit(DraftIntent::BrowseModels(w)), change: move |s| edit(DraftIntent::Select(s)) }
-                CompactSelect::<Option<String>> { label: "Location", display: location_display, selected, disabled: false, labelled: true,
+                CompactSelect::<Option<String>> { label: "Location", display: location_display, selected, disabled: false, labelled: phone,
                     on_change: move |value| edit(DraftIntent::Location(value)),
                     SelectOption::<Option<String>> { index: 0usize, value: None, text_value: "Auto", "Auto · most room"
                         if let Some(host) = likely_host { " ({host})" }
@@ -401,7 +401,10 @@ fn Repository(
     // The core filters both the slug and description. Keep all projected choices visible.
     rsx! {
         div { class: "new-lead-repository",
-            if phone { span { class: "new-lead-picker-label", Folder { size: 17, "aria-hidden": "true" } "Repository" } }
+            if phone {
+                span { class: "new-lead-picker-icon", Folder { size: 18, "aria-hidden": "true" } }
+                strong { class: "new-lead-picker-label", "Repository" }
+            }
             Combobox::<String> { class: "new-lead-repo", value: Some(ReadSignal::from(chosen)), query, open: Some(open),
                 aria_label: "GitHub repository", list_aria_label: "GitHub repositories", placeholder: "GitHub repository",
                 filter: |_| true,

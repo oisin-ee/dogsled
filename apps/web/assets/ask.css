@@ -101,22 +101,44 @@
   background: var(--surface);
 }
 .ask-lead-tabs > * {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 8px 4px;
   color: var(--text-muted);
+  text-decoration: none;
 }
 .ask-lead-tabs [aria-current="page"] {
   border-bottom: 2px solid var(--primary);
   color: var(--text);
   font-weight: 650;
 }
-.ask-document-title {
-  width: min(100% - 32px, 72ch);
-  margin: 12px auto;
+/* Scoped to beat the console's heading margin reset. The title shares the document
+   column (.ask-measure), so it lines up with the prose and the questions. */
+.console-provider .console-shell .ask-document-title {
+  width: calc(100% - 32px);
+  max-width: 680px;
+  margin: 20px auto 0;
   font: 800 25px/1.2 var(--console-display);
 }
 .ask-lead-summary {
+  flex-wrap: nowrap;
   justify-content: flex-start;
   padding: 10px 16px;
+}
+/* The approved phone ask: avatar, the lead and its repository, then Needs you, in one row. */
+.ask-lead-summary > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ask-lead-summary strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.ask-lead-summary > :is(:first-child, .ask-waiting) {
+  flex: none;
 }
 .ask-lead-summary > .ask-waiting {
   margin-inline-start: auto;
@@ -134,7 +156,8 @@
 .ask-question-number {
   display: flex;
 }
-.ask-dashes {
+/* One dash per question in a row; scoped to beat the decision bar's block spans. */
+.ask-count .ask-dashes {
   display: flex;
   gap: 3px;
   max-width: min(17ch, 28vw);
@@ -146,7 +169,7 @@
   background: var(--line);
 }
 .ask-dashes > [data-answered="true"] {
-  background: var(--primary);
+  background: var(--running);
 }
 .ask-note-copy .frame-owner-avatar {
   width: 22px;
@@ -568,4 +591,190 @@
   .ask-question .question-option-row {
     flex-wrap: wrap;
   }
+}
+
+/* The approved desktop ask header: the lead's name on one line, with the kind and
+   Needs you beside it, as in the lead header. */
+/* A grid, not a wrapping flex row: a long name truncates instead of pushing the kind
+   to a second line. */
+.console-provider[data-phone="false"] .console-shell .ask-heading {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 10px;
+}
+.console-provider[data-phone="false"] .console-shell .ask-heading > .ask-meta {
+  grid-column: 1 / -1;
+}
+.console-provider[data-phone="false"] .console-shell .ask-heading > h1 {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.console-provider[data-phone="false"] .console-shell .ask-heading > .ask-kinds {
+  flex-wrap: nowrap;
+}
+/* A narrow detail pane (800 to 1099px) wraps the actions below the heading, as the lead
+   header does, so the heading keeps its width. */
+.console-provider[data-phone="false"] .console-shell .ask-header {
+  display: flex;
+  flex-wrap: wrap;
+}
+.console-provider[data-phone="false"]
+  .console-shell
+  .ask-header
+  > .ask-heading {
+  flex: 1 1 16rem;
+}
+.console-provider[data-phone="false"]
+  .console-shell
+  .ask-header
+  > .ask-header-actions {
+  flex-wrap: wrap;
+  margin-inline-start: auto;
+}
+/* The kind pill takes the waiting colours while the ask waits on the owner. */
+.console-provider .console-shell .ask-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.console-provider .console-shell .ask-kind[data-waiting="true"] {
+  background: var(--waiting-soft);
+  color: var(--waiting-text);
+}
+/* A narrow detail pane scrolls the lead tabs in one row instead of wrapping them. */
+.console-provider[data-phone="false"] .console-shell .ask-lead-tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.console-provider[data-phone="false"] .console-shell .ask-lead-tabs > * {
+  flex: none;
+  white-space: nowrap;
+}
+/* The approved question header: a numbered disc, the question beside it, and the answered
+   check at the end of the row. */
+.console-provider .console-shell .ask-question [data-slot="card-header"] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 8px;
+}
+.console-provider .console-shell .ask-question .ask-question-number {
+  display: contents;
+}
+.console-provider .console-shell .ask-question .ask-question-number > span {
+  display: inline-grid;
+  grid-row: 1;
+  grid-column: 1;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-block-start: 1px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 11px;
+  font-weight: 700;
+}
+.console-provider
+  .console-shell
+  .ask-question[data-answered="true"]
+  .ask-question-number::after {
+  display: inline-grid;
+  grid-row: 1;
+  grid-column: 3;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  border: 1.5px solid currentColor;
+  border-radius: 999px;
+  color: var(--running);
+  font-size: 10px;
+  font-weight: 700;
+}
+.console-provider .console-shell .ask-question [data-slot="card-title"] {
+  grid-row: 1;
+  grid-column: 2;
+}
+.console-provider .console-shell .ask-question [data-slot="card-description"] {
+  grid-column: 2 / -1;
+}
+/* The selected radio is a primary ring around a primary dot, as in the approved form. */
+.console-provider
+  .console-shell
+  .question-option
+  [role="radio"][data-state="checked"]::before {
+  border: 3px solid var(--surface);
+  background: var(--primary);
+  box-shadow: 0 0 0 1.5px var(--primary);
+}
+.console-provider .console-shell .ask-questions-heading .ask-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.console-provider
+  .console-shell
+  .ask-questions-heading
+  .ask-count[data-complete="true"] {
+  background: var(--running-soft);
+  color: var(--running);
+}
+/* The approved bar shows the dashes; the count stays for assistive technology. */
+.console-provider .console-shell .decision-bar .ask-count-value {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* The approved note field: one line in the bar, a pencil before the placeholder. */
+.console-provider .console-shell .decision-note {
+  position: relative;
+  display: flex;
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.console-provider .console-shell .decision-note > svg {
+  position: absolute;
+  inset-block-start: 13px;
+  inset-inline-start: 12px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.console-provider .console-shell .decision-note > .decision-field {
+  flex: 1 1 auto;
+  min-height: 40px;
+  padding-inline-start: 32px;
+}
+.console-provider
+  .console-shell
+  .decision-bar
+  .decision-note
+  > textarea.decision-field {
+  resize: none;
+}
+.console-provider .console-shell .ask-measure .decision-note > .decision-field {
+  min-height: 5rem;
+}
+.console-provider .console-shell .decision-actions > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+@media (max-width: 799px) {
+  .ask-decision > .decision-note {
+    flex: 1 1 100%;
+  }
+}
+.console-provider .console-shell .ask-waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
 }

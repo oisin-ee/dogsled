@@ -46,6 +46,11 @@ fn record_time_preserves_the_meaning_of_unformattable_timestamps() {
         let mut dom = VirtualDom::new_with_props(|record| rsx! { Message { record } }, record);
         let mut tree = Tree::new();
         dom.rebuild(&mut tree);
+        if role == "user" {
+            // The approved owner bubble shows no time.
+            assert!(tree.with_class(0, "conversation-time").is_empty());
+            continue;
+        }
         let [stamp] = tree.with_class(0, "conversation-time")[..] else {
             panic!("expected one timestamp for {source} {role}");
         };

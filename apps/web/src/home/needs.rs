@@ -3,20 +3,20 @@
 //! item's typed destination. Each later item is its own link.
 use dioxus::html::point_interaction::InteractionLocation;
 use dioxus::prelude::*;
-use dioxus_icons::lucide::{CirclePause, FileText, Terminal};
+use dioxus_icons::lucide::{
+    CirclePause, ClipboardCheck, FileText, MessageCircleQuestionMark, Terminal, TriangleAlert,
+};
 
 use dogsled_core::{
     app::{
         AgentKey, Event,
-        home::{
-            Ending, NeedCard, NeedItem, NeedKind, NeedPreviewKind, NeedsBadge, Notice, PromptKey,
-        },
+        home::{NeedCard, NeedItem, NeedKind, NeedPreviewKind, NeedsBadge, Notice, PromptKey},
         inbox::{Event as InboxEvent, ItemKey},
     },
     region::Submission,
 };
 
-use super::{Alert, AutoBadge, EndGlyph, Status, UnreadDot, use_screen};
+use super::{Alert, AutoBadge, Status, UnreadDot, use_screen};
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::sidebar::{
@@ -60,15 +60,6 @@ pub fn kind_label(kind: NeedKind) -> &'static str {
         NeedKind::Prompt => "Prompt",
         NeedKind::Idle => "Idle",
         NeedKind::Blocked => "Blocked",
-    }
-}
-
-/// The glyph of a card: the agent's ending.
-fn glyph(kind: NeedKind) -> Option<Ending> {
-    match kind {
-        NeedKind::Ask => Some(Ending::Ask),
-        NeedKind::Blocked => Some(Ending::Blocked),
-        NeedKind::Prompt | NeedKind::Idle => None,
     }
 }
 
@@ -215,10 +206,14 @@ fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route
     });
     let body = rsx! {
         span { class: "inbox-tile", "data-idle": kind == NeedKind::Idle,
-            if plan { FileText { size: 15, "aria-hidden": "true" } }
-            else if let Some(kind) = glyph(kind) { EndGlyph { kind } }
-            else if kind == NeedKind::Prompt { Terminal { size: 15, "aria-hidden": "true" } }
-            else { CirclePause { size: 15, "aria-hidden": "true" } }
+            // The approved tiles: a clipboard for a plan, a question bubble for questions.
+            match kind {
+                _ if plan => rsx! { ClipboardCheck { size: 16, "aria-hidden": "true" } },
+                NeedKind::Ask => rsx! { MessageCircleQuestionMark { size: 16, "aria-hidden": "true" } },
+                NeedKind::Blocked => rsx! { TriangleAlert { size: 16, "aria-hidden": "true" } },
+                NeedKind::Prompt => rsx! { Terminal { size: 16, "aria-hidden": "true" } },
+                NeedKind::Idle => rsx! { CirclePause { size: 16, "aria-hidden": "true" } },
+            }
         }
         span { class: "inbox-card-copy",
             span { class: "inbox-title", "{item.title}" }

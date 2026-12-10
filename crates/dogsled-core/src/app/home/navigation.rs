@@ -611,7 +611,12 @@ impl<'a> Context<'a> {
     }
 }
 
+/// The ask's own title, as in the approved Inbox mocks. The count stays in the preview
+/// line, so it names the ask only when the agent gave no title.
 fn ask_title(item: &InboxItem) -> String {
+    if !item.title.trim().is_empty() {
+        return item.title.clone();
+    }
     match (item.plan, item.questions) {
         (true, 0) => "Plan".to_owned(),
         (true, 1) => "Plan · 1 open question".to_owned(),
@@ -829,7 +834,8 @@ pub(in crate::app) fn repository_name(repository: &str) -> &str {
     repository.rsplit('/').next().unwrap_or(repository)
 }
 
-fn readable(text: Option<&str>) -> Option<&str> {
+/// Text that names something to a reader: not empty, and not a name Dogsled made from an ID.
+pub(in crate::app) fn readable(text: Option<&str>) -> Option<&str> {
     text.map(str::trim)
         .filter(|text| !text.is_empty() && !generated(text))
 }

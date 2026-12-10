@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -142,11 +143,17 @@ private fun InboxCounts(
     empty: Boolean,
 ) {
     val unknown = stringResource(R.string.unknown)
-    Row(horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap)) {
+    // Three equal tiles; a tile whose label cannot fit at a large text size moves to a new row
+    // instead of breaking the word.
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
+        verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
+        maxItemsInEachRow = 3,
+    ) {
         val count = badge?.full ?: if (empty) "0" else unknown
         CountTile(count, stringResource(R.string.inbox_need_you), Modifier.weight(1f), waiting = badge?.positive == true)
-        CountTile(home.bar.working?.toString() ?: unknown, stringResource(R.string.working), Modifier.weight(1f))
-        CountTile(home.bar.idle?.toString() ?: unknown, stringResource(R.string.idle), Modifier.weight(1f))
+        CountTile(home.bar.working?.toString() ?: unknown, stringResource(R.string.inbox_working), Modifier.weight(1f))
+        CountTile(home.bar.idle?.toString() ?: unknown, stringResource(R.string.inbox_idle), Modifier.weight(1f))
     }
 }
 
@@ -256,7 +263,14 @@ private fun NeedCardContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },
-            trailingContent = { Text(need.age, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace) },
+            // The approved age is compact ("4m"), as on the web.
+            trailingContent = {
+                Text(
+                    need.age.filterNot { it.isWhitespace() },
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                )
+            },
         )
         if (preview?.inlineOnPhone == true || dismiss != null) {
             Column(Modifier.padding(horizontal = BrandTheme.contentGap)) {

@@ -34,7 +34,8 @@ struct NeedsYouScreen: View {
         }
         .accessibilityIdentifier("needs-you")
         .navigationTitle("Inbox")
-        .navigationBarTitleDisplayMode(.large)
+        // The approved header keeps the large title on the row of its actions.
+        .toolbarTitleDisplayMode(.inlineLarge)
     }
 
     private func needs(_ list: HomeList, live: LiveView, count: UInt32?) -> some View {

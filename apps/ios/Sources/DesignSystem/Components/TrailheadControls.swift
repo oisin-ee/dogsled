@@ -51,12 +51,17 @@ struct SledAvatar: View {
 
 struct NeedsYouBadge: View {
     var body: some View {
-        Label("Needs you", systemImage: "bell")
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(Color.brandWaitingText)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Color.brandWaitingSoft, in: .capsule)
+        // Not a Label: a toolbar shows only a label's icon, and the badge always reads "Needs you".
+        HStack(spacing: 4) {
+            Image(systemName: "bell")
+            Text("Needs you")
+        }
+        .accessibilityElement(children: .combine)
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(Color.brandWaitingText)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Color.brandWaitingSoft, in: .capsule)
     }
 }
 

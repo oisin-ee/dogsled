@@ -257,14 +257,29 @@ pub(in crate::app) fn view(model: &Model) -> Option<AskView> {
         None if reads::readable(model, &target.key.host) => Diff::Loading,
         None => Diff::Waiting,
     });
+    // The lead's own title, as its Leads row and thread header name it; a generated
+    // agent name such as `lead-r-…` is only the last resort.
+    let lead = pane
+        .as_ref()
+        .and_then(|pane| {
+            crate::app::AgentKey {
+                host: target.key.host.clone(),
+                pane: pane.clone(),
+            }
+            .title(model, None)
+        })
+        .or_else(|| item.and_then(|item| item.agent_title.clone()));
     Some(AskView {
         control: AskControl {
             key: target.key.clone(),
             generation: state.generation,
         },
         pane,
-        lead: item.and_then(|item| item.agent_title.clone()),
-        repository: item.and_then(|item| item.repository.clone()),
+        lead,
+        // "dogsled", not "github.com/oisin-ee/dogsled", as in the approved ask mocks.
+        repository: item
+            .and_then(|item| item.repository.as_deref())
+            .map(|repository| crate::app::home::navigation::repository_name(repository).to_owned()),
         age: item.and_then(|item| crate::app::thread::asked(model, item.age_ms)),
         document,
         tab: state.tab,

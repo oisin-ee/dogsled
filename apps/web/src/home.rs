@@ -3,7 +3,7 @@
 //! These components draw the core's `HomeView`. The core decides every count, label
 //! and state. Unknown is `—`, never 0.
 use dioxus::prelude::*;
-use dioxus_icons::lucide::Check;
+use dioxus_icons::lucide::{Check, LoaderCircle};
 
 use dogsled_core::{
     app::{
@@ -221,8 +221,8 @@ pub fn Tally(bar: Option<Bar>) -> Element {
     let idle = known(bar.as_ref().and_then(|bar| bar.idle));
     rsx! {
         p { class: "console-tally", aria_label: "Fleet",
-            span { class: "tally-working", b { "{working}" } " working" }
-            span { b { "{idle}" } " idle" }
+            span { class: "tally-working", LoaderCircle { size: 12, "aria-hidden": "true" } b { "{working}" } " working" }
+            span { class: "tally-idle", b { "{idle}" } " idle" }
         }
     }
 }

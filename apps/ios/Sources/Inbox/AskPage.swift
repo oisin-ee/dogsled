@@ -133,6 +133,10 @@ struct AskPage: View {
                 }
             }
             .foregroundStyle(.secondary)
+            // A form of several questions keeps its title above them, as on the web.
+            if data.path == nil, data.total > 1 {
+                Text(data.title).font(.brandDisplay(.title2)).accessibilityAddTraits(.isHeader)
+            }
             if let description = data.description, data.path != nil || data.total == 0 { Text(description) }
             closure
             readStatus

@@ -23,7 +23,8 @@ struct LeadsScreen: View {
         .searchable(text: $search, prompt: "Search leads")
         .searchToolbarBehavior(.minimize)
         .navigationTitle("Leads")
-        .navigationBarTitleDisplayMode(.large)
+        // The approved header keeps the large title on the row of its actions.
+        .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar {
             let owner = core.view?.home?.owner
             SearchAndOwnerToolbar(ownerName: owner?.name, ownerInitials: owner?.initials)
@@ -170,7 +171,7 @@ private enum RowState {
 
     var symbol: String {
         switch self {
-        case .needsYou: "questionmark.circle"
+        case .needsYou: "bell"
         case .working: "circle.dotted"
         case .idle: "pause.circle"
         case .waiting: "circle.dotted.circle"

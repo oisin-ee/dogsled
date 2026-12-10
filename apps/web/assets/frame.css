@@ -269,6 +269,7 @@
   text-align: end;
 }
 .console-provider .console-shell .frame-fleet-meter [role="progressbar"] {
+  min-width: 0;
   height: 5px;
   background: var(--line);
 }
@@ -933,10 +934,14 @@
 }
 .console-provider .console-shell .new-lead .composer-toolbar {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(
+  /* Repository, model, effort, location, then attach and send. The three settings keep their
+     whole labels first; the repository takes the rest of the row. */
+  grid-template-columns:
+    minmax(8em, 1fr) minmax(0, max-content) minmax(0, max-content) minmax(
       0,
-      1fr
-    ) minmax(0, 1fr) auto;
+      max-content
+    )
+    auto;
   margin: 0;
 }
 .console-provider .console-shell .new-lead .composer-actions {
@@ -1139,8 +1144,43 @@
   background: var(--surface);
 }
 .console-provider .console-shell .new-lead-sheet .model-trigger {
+  gap: 12px;
   height: auto;
-  min-height: 48px;
+  min-height: 56px;
+}
+/* The phone rows of the approved mocks: an icon tile, the name over its value, a chevron. */
+.console-provider .console-shell .new-lead-picker-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+}
+.console-provider .console-shell .new-lead-sheet .new-lead-repository {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 12px;
+}
+.console-provider
+  .console-shell
+  .new-lead-sheet
+  .new-lead-repository
+  > .new-lead-picker-icon {
+  grid-row: span 2;
+}
+.console-provider
+  .console-shell
+  .new-lead-sheet
+  .new-lead-repository
+  > :last-child {
+  grid-column: 2;
+}
+.console-provider .console-shell .new-lead-picker-value {
+  display: block;
 }
 .console-provider
   .console-shell
@@ -1155,6 +1195,13 @@
   display: block;
   color: var(--text);
   font-weight: 650;
+}
+.console-provider
+  .console-shell
+  .new-lead-sheet
+  .model-trigger
+  > svg:last-child {
+  color: var(--text-muted);
 }
 
 /* Fleet fills the workspace beside the rail. Host details expand in their own card. */

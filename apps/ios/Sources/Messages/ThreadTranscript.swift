@@ -28,22 +28,14 @@ struct ThreadTranscript<Status: View, Dock: View>: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                if let history { timeline(history) }
-                if history?.newer == nil, let liveEdge {
-                    if let reasoning = liveEdge.reasoning {
-                        Text(reasoning).italic().foregroundStyle(.secondary).textSelection(.enabled)
-                    }
-                    ForEach(liveEdge.calls, id: \.id) { call in
-                        Label("Running · \(call.name)", systemImage: "wrench")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                status()
-                dock()
+                // Each row carries the side margins and the full width. A margin on the stack
+                // made the scroll targets narrower than the window, and positioning the scroll
+                // view by those targets shifted the transcript 16pt past the leading edge.
+                Group { rows() }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
             }
             .scrollTargetLayout()
-            .padding(.horizontal, 16)
             .padding(.vertical, 8)
         }
         .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -60,6 +52,22 @@ struct ThreadTranscript<Status: View, Dock: View>: View {
         .onChange(of: matchingDetail) { _, detail in
             if let detail { apply(detail) }
         }
+    }
+
+    @ViewBuilder private func rows() -> some View {
+        if let history { timeline(history) }
+        if history?.newer == nil, let liveEdge {
+            if let reasoning = liveEdge.reasoning {
+                Text(reasoning).italic().foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            ForEach(liveEdge.calls, id: \.id) { call in
+                Label("Running · \(call.name)", systemImage: "wrench")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        status()
+        dock()
     }
 
     @ViewBuilder private func timeline(_ page: HistoryPage) -> some View {
@@ -131,11 +139,9 @@ struct ThreadTranscript<Status: View, Dock: View>: View {
                 }
             }
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                workSummary(fold).foregroundStyle(.primary)
-                if let time = fold.firstMs { TranscriptTime(milliseconds: time, meaning: nil) }
-            }
-            .font(.subheadline)
+            // The approved work row is the summary alone, with no time under it.
+            workSummary(fold).foregroundStyle(.primary)
+                .font(.subheadline)
         }
         .padding(12)
         .background(.regularMaterial, in: .rect(cornerRadius: 12))

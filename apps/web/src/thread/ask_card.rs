@@ -83,7 +83,8 @@ pub(crate) fn AskCard(target: AgentKey) -> Element {
                 strong { "{data.title}" }
             }
             div { class: "lead-ask-actions",
-                if let Some(control) = &view.dismiss { DismissButton { control: control.clone(), compact: true } }
+                // The phone card of the approved mocks has only Answer; Dismiss stays on the ask page.
+                if !phone && let Some(control) = &view.dismiss { DismissButton { control: control.clone(), compact: true } }
                 Link { class: "lead-ask-answer", to: route,
                     "{action}"
                     ArrowRight { size: 14, "aria-hidden": "true" }

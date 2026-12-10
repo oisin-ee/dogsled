@@ -18,9 +18,11 @@ struct NeedRow: View {
                 }
                 .modifier(NeedCardStyle())
             } else {
+                // The approved Inbox cards carry no disclosure chevron beside the card.
                 NavigationLink(value: HomeDestination(item)) {
                     summary.modifier(NeedCardStyle())
                 }
+                .navigationLinkIndicatorVisibility(.hidden)
             }
         }
         .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
@@ -84,7 +86,8 @@ struct NeedRow: View {
 
     private func reviewLink(_ title: String) -> some View {
         NavigationLink(value: HomeDestination(item)) { Label(title, systemImage: "doc.text") }
-            .buttonStyle(.bordered)
+            .buttonStyle(.borderedProminent)
+            .foregroundStyle(Color.brandOnPrimary)
     }
 
     private func dismissItem(_ key: DismissKey) { core.dispatch(.inbox(.dismiss(item: key))) }

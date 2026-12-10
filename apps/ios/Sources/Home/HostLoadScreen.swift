@@ -63,7 +63,8 @@ struct HostLoadScreen: View {
         }
         .accessibilityIdentifier("host-load")
         .navigationTitle("Fleet")
-        .navigationBarTitleDisplayMode(.large)
+        // The approved header keeps the large title on the row of its actions.
+        .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 let owner = core.view?.home?.owner

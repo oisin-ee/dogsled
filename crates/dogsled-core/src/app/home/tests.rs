@@ -366,7 +366,11 @@ fn a_worker_request_rolls_up_under_its_lead_and_the_lead_keeps_its_row() {
     assert_eq!(card.owner, key("local", "lead"));
     assert!(card.worker, "the newest item targets the worker");
     let titles: Vec<&str> = card.items.iter().map(|item| item.title.as_str()).collect();
-    assert_eq!(titles, ["Questions", "Plan"], "increasing age");
+    assert_eq!(
+        titles,
+        ["ask q1", "ask r1"],
+        "the asks' own titles, increasing age"
+    );
     assert_eq!(
         card.items
             .iter()

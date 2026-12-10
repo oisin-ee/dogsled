@@ -5,7 +5,7 @@ use crate::components::{
     select::SelectOption,
 };
 use dioxus::{html::geometry::PixelsVector2D, prelude::*};
-use dioxus_icons::lucide::{Gauge, Server, Sparkles};
+use dioxus_icons::lucide::{ChevronDown, ChevronRight, Gauge, Server, Sparkles};
 use dioxus_primitives::{
     ContentAlign, ContentSide,
     select::{Select, SelectList, SelectTrigger},
@@ -62,22 +62,43 @@ pub(super) fn CompactSelect<T: Clone + PartialEq + 'static>(
     on_change: EventHandler<T>,
     children: Element,
 ) -> Element {
+    // The desktop chips of the approved mocks read "Location: Auto" and, before a choice, "Effort".
+    let chip = if label == "Location" {
+        format!("{label}: {display}")
+    } else if selected.read().is_none() {
+        label.to_owned()
+    } else {
+        display.clone()
+    };
     rsx! { Select::<T> { class: "model-picker", value: Some(selected), disabled,
         on_value_change: move |value| if let Some(value) = value { on_change.call(value) },
         SelectTrigger { class: "model-trigger", aria_label: "{label}: {display}", title: "{label}: {display}",
-            if label == "Effort" { span { class: "effort-ring", "data-level": display.clone(), aria_hidden: "true" } }
-            else { dioxus_icons::lucide::Server { size: 14, "aria-hidden": "true" } }
-            span { class: "model-trigger-value",
-                if labelled { strong { class: "new-lead-picker-label",
-                    if label == "Location" { Server { size: 17, "aria-hidden": "true" } } else if label == "Effort" { Gauge { size: 17, "aria-hidden": "true" } }
-                    "{label}"
-                } }
-                "{display}"
+            if labelled {
+                PickerRow { label, value: display.clone(),
+                    if label == "Effort" { Gauge { size: 18, "aria-hidden": "true" } } else { Server { size: 18, "aria-hidden": "true" } }
+                }
+            } else {
+                if label == "Effort" { span { class: "effort-ring", "data-level": display.clone(), aria_hidden: "true" } }
+                else { Server { size: 14, "aria-hidden": "true" } }
+                span { class: "model-trigger-value", "{chip}" }
+                ChevronDown { size: 12, "aria-hidden": "true" }
             }
-            dioxus_icons::lucide::ChevronDown { size: 12, "aria-hidden": "true" }
         }
         SelectList { class: "composer-select-menu", aria_label: label, {children} }
     } }
+}
+
+/// A phone New lead row of the approved mocks: an icon tile, the name over its value, and a chevron.
+#[component]
+pub(super) fn PickerRow(label: &'static str, value: String, children: Element) -> Element {
+    rsx! {
+        span { class: "new-lead-picker-icon", {children} }
+        span { class: "model-trigger-value",
+            strong { class: "new-lead-picker-label", "{label}" }
+            span { class: "new-lead-picker-value", "{value}" }
+        }
+        ChevronRight { size: 16, "aria-hidden": "true" }
+    }
 }
 
 #[derive(PartialEq, Debug)]
@@ -197,12 +218,12 @@ pub(super) fn ModelPicker(
         PopoverRoot { class: "model-picker", open: Some(open()), on_open_change: reset,
             PopoverTrigger { class: "model-trigger", disabled: busy || (!picker.has_options && default_model.is_none()),
                 title: "Model: {picker.label}", aria_label: "Model: {picker.label}", aria_haspopup: "dialog", aria_expanded: open(),
-                if labelled { dioxus_icons::lucide::Sparkles { size: 14, "aria-hidden": "true" } }
-                span { class: "model-trigger-value",
-                    if labelled { strong { class: "new-lead-picker-label", Sparkles { size: 17, "aria-hidden": "true" } "Model" } }
-                    "{picker.label}"
+                if labelled {
+                    PickerRow { label: "Model", value: picker.label.clone(), Sparkles { size: 18, "aria-hidden": "true" } }
+                } else {
+                    span { class: "model-trigger-value", "{picker.label}" }
+                    ChevronDown { size: 12, "aria-hidden": "true" }
                 }
-                dioxus_icons::lucide::ChevronDown { size: 12, "aria-hidden": "true" }
             }
             PopoverContent { class: "model-menu", side, align: ContentAlign::Start,
                 Input { class: "repo-search", role: "combobox", name: "model", autocomplete: "off", "spellcheck": "false",

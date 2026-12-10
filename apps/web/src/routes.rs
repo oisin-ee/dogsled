@@ -95,6 +95,12 @@ impl LeadTab {
         Self::Decisions,
     ];
 
+    /// Whether the phone tab row shows the tab, as in the approved phone thread mock:
+    /// Chat, Todos, Team and PRs. The ··· sheet opens Files and Decisions.
+    pub const fn on_phone_row(self) -> bool {
+        !matches!(self, Self::Files | Self::Decisions)
+    }
+
     /// The tab's value, which is also its path segment.
     pub fn value(self) -> &'static str {
         match self {

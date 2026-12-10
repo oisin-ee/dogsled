@@ -2,14 +2,16 @@
 //! A row opens the lead's conversation.
 use crate::components::progress::Progress;
 use dioxus::prelude::*;
-use dioxus_icons::lucide::Folder;
+use dioxus_icons::lucide::{
+    BellRing, CircleCheck, CirclePause, Folder, LoaderCircle, TriangleAlert, Users,
+};
 
 use dogsled_core::app::{
     AgentKey,
-    home::{LeadRow, ListState, Notice, RepoSection, Unread},
+    home::{Ending, LeadRow, ListState, Notice, RepoSection, Unread},
 };
 
-use super::{Alert, AutoBadge, EndGlyph, Status, TeamPips, UnreadDot};
+use super::{Alert, AutoBadge, Status, TeamPips, UnreadDot};
 use crate::components::sidebar::{
     SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuButton,
     SidebarMenuButtonSize, SidebarMenuItem,
@@ -119,6 +121,30 @@ fn RepoGroup(
     }
 }
 
+/// The approved row tile: one icon per state, with the state as its label.
+fn state_icon(ending: Option<Ending>, running: bool) -> Element {
+    let (kind, label) = match ending {
+        Some(Ending::Ask) => ("ask", "Needs you"),
+        Some(Ending::Blocked) => ("blocked", "Blocked"),
+        Some(Ending::Waiting) => ("waiting", "Waiting on its workers"),
+        Some(Ending::Done) => ("done", "Done"),
+        None if running => ("running", "Working"),
+        None => ("idle", "Idle"),
+    };
+    rsx! {
+        span { class: "lead-row-icon", "data-kind": kind, role: "img", aria_label: label, title: label,
+            match ending {
+                Some(Ending::Ask) => rsx! { BellRing { size: 16, "aria-hidden": "true" } },
+                Some(Ending::Blocked) => rsx! { TriangleAlert { size: 16, "aria-hidden": "true" } },
+                Some(Ending::Waiting) => rsx! { Users { size: 16, "aria-hidden": "true" } },
+                Some(Ending::Done) => rsx! { CircleCheck { size: 16, "aria-hidden": "true" } },
+                None if running => rsx! { LoaderCircle { size: 16, "aria-hidden": "true" } },
+                None => rsx! { CirclePause { size: 16, "aria-hidden": "true" } },
+            }
+        }
+    }
+}
+
 #[component]
 fn LeadRowButton(row: LeadRow, is_selected: bool, on_open: EventHandler<Route>) -> Element {
     let status = if row.running { "running" } else { "muted" };
@@ -127,10 +153,7 @@ fn LeadRowButton(row: LeadRow, is_selected: bool, on_open: EventHandler<Route>) 
         pane: row.key.pane.clone(),
     };
     let body = rsx! {
-        span { class: "lead-row-tile", "data-status": status,
-            if let Some(kind) = row.ending { EndGlyph { kind } }
-            else { span { class: "agent-dot", "data-status": status, aria_hidden: "true" } }
-        }
+        span { class: "lead-row-tile", "data-status": status, {state_icon(row.ending, row.running)} }
         span { class: "lead-row-copy",
             span { class: "agent-label",
                 span { class: "agent-title", "{row.title}" }
@@ -142,9 +165,8 @@ fn LeadRowButton(row: LeadRow, is_selected: bool, on_open: EventHandler<Route>) 
         if row_has_unread(&row) { UnreadDot { reply: row.reply.clone() } }
         else if let Some(progress) = row.progress.filter(|progress| progress.total > 0) {
             span { class: "lead-row-progress", title: "{progress.done}/{progress.total} todos",
-                Progress { class: "lead-progress-ring", value: Some(f64::from(progress.done)), max: f64::from(progress.total),
+                Progress { value: Some(f64::from(progress.done)), max: f64::from(progress.total),
                     aria_label: "{progress.done} of {progress.total} todos", style: "--todo-fraction: {f64::from(progress.done.min(progress.total)) / f64::from(progress.total)}turn" }
-                small { "{progress.done}/{progress.total}" }
             }
         }
     };

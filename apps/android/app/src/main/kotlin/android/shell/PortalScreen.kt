@@ -236,6 +236,7 @@ internal fun PortalScreen(
         onBack = onBack,
         largeTitle = !detailOpen,
         subtitle = subtitle,
+        subtitleIcon = R.drawable.symbol_folder.takeIf { thread != null && askData == null && repo != null },
         snackbar = snackbar,
         actions = {
             if (needsYou) NeedsYouLabel()
