@@ -126,7 +126,7 @@ class NativeProducersPlugin
                         prefix + "Resources",
                         producer,
                         generator.sourceDirectory.map { it.dir(relativePath(subdirectory)) },
-                        listOf("**/*.xml"),
+                        generator.resourceIncludes.get(),
                         "generators/${generator.name}/res",
                     )
                 }
