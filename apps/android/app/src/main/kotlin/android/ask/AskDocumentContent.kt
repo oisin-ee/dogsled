@@ -26,6 +26,7 @@ import ee.dogsled.android.R
 import ee.dogsled.android.designsystem.components.SectionHeading
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.compactGap
+import ee.dogsled.android.designsystem.theme.contentGap
 
 internal fun LazyListScope.askDocument(
     blocks: List<AskBlock>,
