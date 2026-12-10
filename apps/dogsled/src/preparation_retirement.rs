@@ -58,7 +58,12 @@ fn audit(intent: &Intent) -> Result<&Audit> {
         || intent.disposition.version != disposition::VERSION
         || intent.disposition.outcome != Outcome::Unknown
         || audit.request_id != intent.disposition.binding.request_id
-        || audit.request_id != intent.disposition.binding.claim.request_id
+        || intent
+            .disposition
+            .binding
+            .claim
+            .as_ref()
+            .is_some_and(|claim| claim.request_id != audit.request_id)
     {
         return Err(conflict("unsupported or mismatched retirement intent"));
     }

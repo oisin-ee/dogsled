@@ -267,7 +267,10 @@ fn validate_prepared(request: &Request, prepared: &PreparedPlacement) -> Result<
                     }
                 })
                 || binding.request_id != request.id
-                || binding.claim.request_id != request.id
+                || binding
+                    .claim
+                    .as_ref()
+                    .is_none_or(|claim| claim.request_id != request.id)
                 || binding.request.1 != envelope.branch
                 || binding.request.2 != envelope.base
                 || binding.prepared.as_ref().is_none_or(|p| {
@@ -530,8 +533,11 @@ fn finish_failure(fleet: &Fleet, request: &Request, mut attempt: Attempt) -> Res
     if let Some(intent) = &failed.disposition {
         if intent.version != disposition::VERSION
             || intent.binding.request_id != request.id
-            || intent.binding.claim.request_id != request.id
-            || intent.binding.claim.tree.identity.is_none()
+            || intent
+                .binding
+                .claim
+                .as_ref()
+                .is_none_or(|claim| claim.request_id != request.id || claim.tree.identity.is_none())
             || intent.binding.prepared.is_some()
             || intent.binding.request.1 != envelope.branch
             || intent.binding.request.2 != envelope.base

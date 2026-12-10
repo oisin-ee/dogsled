@@ -1544,7 +1544,11 @@ fn acknowledge_cancellation(fleet: &Fleet, host: &Host, saved: &mut Cancellation
         .as_ref()
         .ok_or_else(|| crate::unit_transport::conflict("missing cancellation disposition"))?;
     if intent.binding.request_id != request.id
-        || intent.binding.claim.request_id != request.id
+        || intent
+            .binding
+            .claim
+            .as_ref()
+            .is_none_or(|claim| claim.request_id != request.id)
         || request.branch.as_ref() != Some(&intent.binding.request.1)
         || request.base != intent.binding.request.2
         || saved

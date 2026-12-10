@@ -96,6 +96,9 @@ const RULES: &[Rule] = &[
             "dogsled",
             "retire-preparation",
             "{id}",
+            // A request cancelled before launch has no owner item, so only explicit
+            // operator authority can retire it.
+            "--cleanup",
             "--reason",
             "release held cancellation preparation",
         ],

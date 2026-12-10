@@ -604,6 +604,30 @@ fn identified_legacy_metadata_retires_without_discovering_identity() {
 }
 
 #[test]
+fn a_preparation_interrupted_before_its_claim_retires() {
+    let (rig, _) = prepared("retire-interrupted", "a");
+    // The preparation saved its intent and stopped before it claimed a checkout.
+    let file = rig.preparation_record("state", "receipt", "a");
+    let mut intent = file.read();
+    intent["prepared"] = Value::Null;
+    intent.as_object_mut().unwrap().remove("binding");
+    file.put(&intent);
+    rig.preparation_record("state", "claims", "")
+        .put(&json!([]));
+    let intent = file.read();
+    let (code, result) = retire(&rig, "a");
+    assert_eq!(code, 0, "{result}");
+    retired(&result);
+    let fence = rig.preparation_record("state", "disposition", "a").read();
+    assert!(fence["request"]["binding"]["claim"].is_null(), "{fence}");
+    // The finished receipt can now expire with its fence.
+    let mut expected = intent;
+    expected["finished_ms"] = fence["finished_ms"].clone();
+    assert_eq!(file.read(), expected);
+    assert_eq!(retire(&rig, "a"), (0, result));
+}
+
+#[test]
 fn unknown_and_duplicate_claims_refuse() {
     let (rig, _) = prepared("retire-refusals", "a");
     let original = rig.preparations();

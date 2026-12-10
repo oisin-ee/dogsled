@@ -1250,8 +1250,8 @@ fn a_release_the_host_cannot_progress_is_held_until_its_preparation_is_retired()
         .find(|h| h.code == "cancellation_held")
         .unwrap();
     assert_eq!(
-        hold.command_argv[..3],
-        ["dogsled", "retire-preparation", "stuck"]
+        hold.command_argv[..4],
+        ["dogsled", "retire-preparation", "stuck", "--cleanup"]
     );
     assert!(hold.reason.contains("do not match"));
 
