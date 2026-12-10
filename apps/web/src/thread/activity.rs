@@ -38,6 +38,11 @@ pub(crate) fn Activity(target: AgentKey, #[props(default)] card: bool) -> Elemen
         .read()
         .as_ref()
         .and_then(|h| h.completed.zip(h.todos));
+    let track = totals.filter(|(_, all)| *all > 0).map(|(done, all)| {
+        #[expect(clippy::cast_precision_loss, reason = "todo counts are small")]
+        let (done, all) = (done.min(all) as f64, all as f64);
+        (done, all)
+    });
     let phase = now.phase.as_deref().unwrap_or("—");
     let ended = now.ending.as_deref().and_then(ending);
     let waiting = now.detail == "Needs you" || matches!(ended, Some(Ending::Ask | Ending::Blocked));
@@ -76,11 +81,11 @@ pub(crate) fn Activity(target: AgentKey, #[props(default)] card: bool) -> Elemen
                 }
             }
             TeamPips { pips: now.pips }
-            if let Some((done, all)) = totals.filter(|(_, all)| *all > 0) {
+            if let Some((done, all)) = track {
                 div { class: "activity-progress",
-                    Progress { value: Some(done as f64), max: all as f64, aria_label: "{done} of {all} todos" }
+                    Progress { value: Some(done), max: all, aria_label: "{done} of {all} todos" }
                     if card {
-                        div { class: "activity-sled", aria_hidden: "true", style: "--todo-position: {100.0 * done.min(all) as f64 / all as f64}%", SledDuo {} }
+                        div { class: "activity-sled", aria_hidden: "true", style: "--todo-position: {100.0 * done / all}%", SledDuo {} }
                         Flag { size: 14, "aria-hidden": "true" }
                     }
                 }

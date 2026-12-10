@@ -326,7 +326,12 @@ fn ListColumn(route: Route, leads: bool, visible: bool) -> Element {
         navigator.push(route);
     });
     let title = if leads { "Leads" } else { "Inbox" };
-    let choice = filter();
+    // The phone Inbox frame has no filter picker: it lists what needs you.
+    let choice = if phone {
+        InboxFilter::NeedsYou
+    } else {
+        filter()
+    };
     let (state, badge, count) = list
         .as_ref()
         .map_or((ListState::Loading, NeedsBadge::Hidden, None), |list| {
@@ -422,7 +427,7 @@ fn ListColumn(route: Route, leads: bool, visible: bool) -> Element {
                         ToggleItem { index: 1usize, disabled: true, "By state" }
                         ToggleItem { index: 2usize, "Unread {unread_label}" }
                     }
-                } else {
+                } else if !phone {
                     ToggleGroup { "data-part": "inbox-filters", aria_label: "Inbox filter", horizontal: true, roving_loop: true,
                         pressed: Some(HashSet::from([choice as usize])),
                         on_pressed_change: move |pressed: HashSet<usize>| {
@@ -471,8 +476,9 @@ fn use_search_shortcut() {
         let target = doc.clone();
         let callback = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(
             move |event: web_sys::KeyboardEvent| {
-                if !(event.meta_key() || event.ctrl_key()) || !event.key().eq_ignore_ascii_case("k")
-                {
+                let shortcut =
+                    (event.meta_key() || event.ctrl_key()) && event.key().eq_ignore_ascii_case("k");
+                if !shortcut {
                     return;
                 }
                 if let Some(input) = target
