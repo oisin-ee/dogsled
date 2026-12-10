@@ -157,11 +157,15 @@ fn draft_item(
     runtime: &MutationContext,
     index: usize,
     keys: &mut HashMap<String, String>,
+    leaf: bool,
 ) -> Result<Subtask, TodoError> {
-    let (content, description, draft, key) = match item {
+    let (content, description, mut draft, key) = match item {
         LeafItem::Text(content) => (content, None, ContractDraft::default(), None),
         LeafItem::Draft(item) => (item.content, item.description, item.contract, item.key),
     };
+    if leaf {
+        draft.resolve_local(runtime.repository_id.as_deref());
+    }
     let unit = Unit::new(runtime, index, draft);
     if let Some(key) = key {
         nonempty(&key)?;
@@ -221,11 +225,11 @@ fn create(
                 (LeafItem::Draft(Box::new(root)), subtasks)
             }
         };
-        let root = draft_item(item, runtime, index, &mut keys)?;
+        let root = draft_item(item, runtime, index, &mut keys, subtasks.is_empty())?;
         index += 1;
         let mut children = Vec::new();
         for child in subtasks {
-            children.push(draft_item(child, runtime, index, &mut keys)?);
+            children.push(draft_item(child, runtime, index, &mut keys, true)?);
             index += 1;
         }
         tasks.push(Task {
@@ -308,11 +312,7 @@ fn start(
     context: &MutationContext,
 ) -> Result<(), TodoError> {
     let Selected {
-        content: title,
-        status,
-        unit,
-        leaf,
-        ..
+        status, unit, leaf, ..
     } = selected(list, request)?;
     if !leaf {
         return Err(error("NOT_EXECUTABLE: a parent is not a work unit"));
@@ -323,11 +323,20 @@ fn start(
     let unit = unit
         .as_mut()
         .ok_or_else(|| error("CONTRACT_INCOMPLETE: update legacy work before start"))?;
-    let contract = unit.contract(title)?;
-    if contract.assignment != Assignment::Self_ {
+    if matches!(unit.draft.assignment, Some(Assignment::Worker { .. })) {
         return Err(error(
             "WRONG_ASSIGNMENT: start requires self; workers use the external executor",
         ));
+    }
+    if !unit.draft.is_local() {
+        let mut draft = unit.draft.clone();
+        draft.resolve_local(context.repository_id.as_deref());
+        if !draft.is_local() {
+            return Err(error(
+                "CONTRACT_INCOMPLETE: local work needs a checkout origin or an explicit repository scope",
+            ));
+        }
+        revise(unit, Some(draft), false)?;
     }
     unit.local_session_id = Some(context.session_id.clone());
     *status = Status::InProgress;
@@ -344,11 +353,16 @@ fn start(
     validate(list)
 }
 
-fn update(list: &mut TodoList, request: &Request) -> Result<(), TodoError> {
+fn update(
+    list: &mut TodoList,
+    request: &Request,
+    context: &MutationContext,
+) -> Result<(), TodoError> {
     let Selected {
         status,
         unit,
         description,
+        leaf,
         ..
     } = selected(list, request)?;
     let unit = unit
@@ -362,13 +376,16 @@ fn update(list: &mut TodoList, request: &Request) -> Result<(), TodoError> {
     if request.description.is_some() {
         *description = clean(request.description.clone());
     }
-    let Some(draft) = request.contract.clone() else {
+    let Some(mut draft) = request.contract.clone() else {
         return Ok(());
     };
     if unit.local_session_id.is_some() {
         return Err(error(
             "UNIT_FROZEN: only pending or non-executing legacy contracts can change",
         ));
+    }
+    if leaf {
+        draft.resolve_local(context.repository_id.as_deref());
     }
     revise(unit, Some(draft), false)?;
     Ok(())
@@ -477,7 +494,9 @@ fn completion(list: &mut TodoList, request: &Request) -> Result<(), TodoError> {
     let unit = unit
         .as_ref()
         .ok_or_else(|| error("CONTRACT_INCOMPLETE: update legacy work before completion"))?;
-    unit.contract(title)?;
+    if !unit.draft.is_local() {
+        unit.contract(title)?;
+    }
     let unit = unit.clone();
     crate::validation::prerequisites(list, &unit)
 }
@@ -569,7 +588,7 @@ pub fn apply(
     let keys = match request.op {
         Operation::Init | Operation::Append => add(&mut list, &request, context)?,
         Operation::Update => {
-            update(&mut list, &request)?;
+            update(&mut list, &request, context)?;
             HashMap::new()
         }
         Operation::Start => {

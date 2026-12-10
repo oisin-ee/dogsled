@@ -5,6 +5,7 @@ pub(crate) fn context() -> MutationContext {
     MutationContext {
         session_id: "session".to_owned(),
         mutation_id: "mutation".to_owned(),
+        repository_id: None,
     }
 }
 pub(crate) fn request(op: Operation, id: &str) -> Request {
@@ -491,6 +492,7 @@ fn held_child_blocks_parent_cascade_and_keeps_explicit_parent_review() {
         &MutationContext {
             session_id: "session".to_owned(),
             mutation_id: "review".to_owned(),
+            repository_id: None,
         },
     )
     .unwrap()

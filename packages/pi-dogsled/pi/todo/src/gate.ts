@@ -2,6 +2,12 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { TaskProvider } from "./provider.ts";
 import { ownsTodo } from "./lifecycle.ts";
 
+interface GateCall {
+  readonly toolName: string;
+  readonly toolCallId: string;
+  readonly input: Readonly<Record<string, unknown>>;
+}
+
 /** Planning selections that skip the activation check, exact provider and model IDs. */
 const planningSelections = new Set(["plan-claude", "plan-gpt"]),
   /**
@@ -56,6 +62,19 @@ const planningSelections = new Set(["plan-claude", "plan-gpt"]),
     "mcp__dogsled__inbox",
   ]),
   /**
+   * @param {Readonly<TaskProvider>} provider Branch-backed task state.
+   * @returns {object} A refusal for ready work, or permission to continue to Dogsled.
+   */
+  waitDecision = (provider: Readonly<TaskProvider>): { block: boolean; reason?: string } => {
+    const ready = provider.readySelf();
+    if (!ready.ok) {
+      return { block: true, reason: ready.error.message };
+    }
+    return ready.value === undefined
+      ? { block: false }
+      : { block: true, reason: `READY_SELF: start todo unit ${ready.value} before waiting.` };
+  },
+  /**
    * Checks actual calls and leases execution-bearing calls.
    * @param {Readonly<ExtensionAPI>} pi Runtime hooks and metadata.
    * @param {Readonly<TaskProvider>} provider Task state and leases.
@@ -64,20 +83,23 @@ const planningSelections = new Set(["plan-claude", "plan-gpt"]),
     pi: Readonly<Pick<ExtensionAPI, "on" | "getAllTools">>,
     provider: Readonly<TaskProvider>,
   ): void => {
-    pi.on("tool_call", (event: Readonly<{ toolName: string; toolCallId: string }>, ctx) => {
+    pi.on("tool_call", (event: GateCall, ctx) => {
       if (!ownsTodo(pi)) {
         return { block: false };
       }
       provider.context(ctx);
       if (controls.has(event.toolName) || isPlanning(ctx.model)) {
-        return { block: false };
+        return (event.toolName === "end_turn" || event.toolName === "mcp__dogsled__end_turn") &&
+          event.input["kind"] === "waiting"
+          ? waitDecision(provider)
+          : { block: false };
       }
       const active = provider.capability().active();
       if (!active.ok || active.value === null) {
         return {
           block: true,
           reason: active.ok
-            ? "Start a complete self-assigned leaf with todo before shell, code, mutation, or unknown tools."
+            ? "Start a local leaf with todo before shell, code, mutation, or unknown tools."
             : active.error.message,
         };
       }

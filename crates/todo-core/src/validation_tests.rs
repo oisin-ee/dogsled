@@ -14,6 +14,7 @@ fn task() -> Task {
             &MutationContext {
                 session_id: "session".to_owned(),
                 mutation_id: "task-validation".to_owned(),
+                repository_id: None,
             },
             0,
             ContractDraft::default(),
@@ -115,6 +116,7 @@ fn invalid_operation_arguments_name_the_refused_field() {
     let context = MutationContext {
         session_id: "session".to_owned(),
         mutation_id: "request-validation".to_owned(),
+        repository_id: None,
     };
     for (request, expected) in [
         (
@@ -166,6 +168,7 @@ fn appending_an_outcome_under_a_parent_reports_the_children_refusal() {
     let context = MutationContext {
         session_id: "session".to_owned(),
         mutation_id: "nested-outcome".to_owned(),
+        repository_id: None,
     };
     let list = apply(
         TodoList::default(),

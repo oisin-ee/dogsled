@@ -83,7 +83,7 @@ describe("missing activation", () => {
         expect(results(test).at(last)).toMatchObject({ isError: false });
         await test.call("bash", { command: "printf should-not-run" });
         expect(JSON.stringify(results(test).at(last))).toContain(
-          "Start a complete self-assigned leaf with todo before shell, code, mutation, or unknown tools.",
+          "Start a local leaf with todo before shell, code, mutation, or unknown tools.",
         );
       } finally {
         test.session.dispose();
@@ -100,7 +100,7 @@ describe("missing activation", () => {
       await test.call("codemode", {
         code: 'return await tools.bash({command:"printf should-not-run"})',
       });
-      expect(JSON.stringify(results(test))).toContain("Start a complete self-assigned leaf");
+      expect(JSON.stringify(results(test))).toContain("Start a local leaf");
       expect(test.provider().imported()).toStrictEqual({ ok: true, value: null });
     } finally {
       test.session.dispose();
@@ -179,7 +179,7 @@ describe("planning selections", () => {
         await test.call("codemode", {
           code: 'return await tools.bash({command:"printf planner"})',
         });
-        expect(JSON.stringify(results(test))).not.toContain("Start a complete self-assigned leaf");
+        expect(JSON.stringify(results(test))).not.toContain("Start a local leaf");
         expect(results(test).at(last)).toMatchObject({ isError: false });
       } finally {
         test.session.dispose();
@@ -209,9 +209,7 @@ describe("planning near matches", () => {
     try {
       await test.select(selection.provider, selection.id);
       await test.call("bash", { command: "printf gated" });
-      expect(JSON.stringify(results(test).at(last))).toContain(
-        "Start a complete self-assigned leaf",
-      );
+      expect(JSON.stringify(results(test).at(last))).toContain("Start a local leaf");
       expect(results(test).at(last)).toMatchObject({ isError: true });
     } finally {
       test.session.dispose();
@@ -231,9 +229,7 @@ describe("planning selection changes", () => {
       expect(results(test).at(last)).toMatchObject({ isError: false });
       await test.select("faux", "faux-1");
       await test.call("bash", { command: "printf writer" });
-      expect(JSON.stringify(results(test).at(last))).toContain(
-        "Start a complete self-assigned leaf",
-      );
+      expect(JSON.stringify(results(test).at(last))).toContain("Start a local leaf");
     } finally {
       test.session.dispose();
     }

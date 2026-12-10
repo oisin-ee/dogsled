@@ -133,7 +133,11 @@ describe("missing checkout origin", () => {
     { timeout: 10_000 },
     async () => {
       expect.hasAssertions();
-      const { call, runner, session } = await caller(),
+      const { call, runner, session } = await caller({
+          origin: async (): Promise<undefined> => {
+            // No remote URL in this checkout.
+          },
+        }),
         context = runner.createToolContext("todo", new AbortController().signal),
         implicit = Object.assign(contract(), {
           scope: { generates: [], owns: ["src/"], reads: [] },

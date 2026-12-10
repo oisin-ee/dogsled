@@ -28,14 +28,17 @@ interface TodoResult {
  * the result failed, and nothing is stored.
  * @param {TodoParams} params The validated tool arguments.
  * @param {TodoSession} session The branch to read and the entry writer.
+ * @param {string | undefined} repositoryId Checkout identity for local work.
  * @returns {TodoResult} The result for the model and the renderer.
  */
-const runTodo = (params: TodoParams, session: TodoSession): TodoResult => {
+const runTodo = (params: TodoParams, session: TodoSession, repositoryId?: string): TodoResult => {
   const current = branchSnapshot(session.branch()),
-    { list, persist } = apply(current, params, {
-      mutationId: crypto.randomUUID(),
-      sessionId: session.sessionId,
-    });
+    context = { mutationId: crypto.randomUUID(), sessionId: session.sessionId },
+    { list, persist } = apply(
+      current,
+      params,
+      repositoryId === undefined ? context : Object.assign(context, { repositoryId }),
+    );
   if (persist) {
     saveState(current, list, session);
   }

@@ -11,19 +11,24 @@ To install it with the other packages, use [`@oisin-ee/oisinpi`](https://www.npm
 
 ## The tool
 
-The model calls `todo` with one `op`. Tasks are addressed by their exact content.
+The model calls `todo` with one `op`. Use the returned unit ID after creation. Within a creation request, `start` can name a local key.
 
-| `op`     | Effect                                                          |
-| -------- | --------------------------------------------------------------- |
-| `init`   | Replaces the list with `items`.                                 |
-| `append` | Adds `items` to the end.                                        |
-| `start`  | Explicitly activates `task` without demoting other active work. |
-| `done`   | Completes `task`. Without `task`, completes every open task.    |
-| `drop`   | Abandons `task`. Without `task`, abandons every open task.      |
-| `view`   | Returns the list. It does not change it.                        |
+| `op`     | Effect                                                     |
+| -------- | ---------------------------------------------------------- |
+| `init`   | Replaces the list with `items`.                            |
+| `append` | Adds `items` to the end.                                   |
+| `start`  | Activates one local leaf after its prerequisites complete. |
+| `done`   | Completes the named unit with an evidence note.            |
+| `drop`   | Abandons `task`. Without `task`, abandons every open task. |
+| `view`   | Returns the list. It does not change it.                   |
 
-Creation and append leave tasks pending. Nothing starts automatically. This replaces the previous single-active, automatic-start behavior.
-Use `start` to activate or reopen work explicitly. Starting a child also opens its parent. Starting a parent does not start its children.
+`init` and `append` leave tasks pending unless you supply `start`. To start local work in a checkout with an origin:
+
+```json
+{ "op": "init", "items": [{ "key": "fix", "content": "Fix the parser" }], "start": "fix" }
+```
+
+The local leaf uses the checkout repository and a `self` assignment. It needs no dispatch contract. `done` still needs the ID and evidence. A worker claim still requires its profile, deliverable, scope, acceptance and completed prerequisites.
 
 Keep `content` a short headline: aim under 60 characters, imperative, no trailing detail. Put context, approach, or acceptance detail in the optional `description` (one or two sentences). Outcomes and subtask drafts accept `description`; a plain string item has none. A blank description counts as none. `update` with `description` sets it on an open task or subtask, and a blank value clears it. It never changes `content` or how a task is selected. `view` prints a description on the line under its headline; the Pi widget shows headlines only.
 
@@ -42,10 +47,10 @@ Keep `content` a short headline: aim under 60 characters, imperative, no trailin
 }
 ```
 
-To target a child, supply its exact `task` content and its exact root `parent` content:
+To start a child after creation, use its returned ID:
 
 ```json
-{ "op": "start", "parent": "Password reset", "task": "Implement tokens and behavior tests" }
+{ "op": "start", "task": "<returned child ID>" }
 ```
 
 To add children, use `append` with `parent` and string `items`. Only two levels are permitted.
@@ -60,8 +65,8 @@ Do not delegate an oversized parent as one assignment.
 A parent stays open after its children close and shows **Ready for review**.
 Complete the parent explicitly after integration review. Completing a parent with open children fails, including bulk completion.
 Dropping a parent abandons open children but preserves completed and abandoned children.
-Untargeted `done` and `drop` affect open work only. A parent without `task` is not a bulk-child selector.
-Appending children to a closed parent reopens it as pending. An active parent stays active.
+`done` requires a unit ID. Untargeted `drop` affects open work only.
+Append new work to an open parent, not a closed one. An active parent stays active.
 Outcome and subtask progress remain separate. Abandoned work never counts as completed.
 
 ## Activation gate
@@ -71,6 +76,8 @@ The gate checks the selected model at each call. The planner selections `tier/pl
 Every other selection needs an active unit, including a tier with another name and a physical model that only looks like a planner.
 The exemption is a workflow prerequisite, not a permission. It does not grant write access, and other policies such as guardrails still apply.
 An active unit stays required for the sessions that implement code.
+
+When Pi receives a `waiting` request, it checks the current branch for a self-assigned leaf that can start now. If one is ready, Pi returns its ID without ending the turn. An active leaf can await a child; another local leaf cannot start until it closes. When no leaf can start, Dogsled still checks ownership of the outstanding work.
 
 ## State
 

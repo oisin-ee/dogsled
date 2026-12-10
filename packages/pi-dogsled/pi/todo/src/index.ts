@@ -38,17 +38,33 @@ interface TodoParts {
   readonly work: TodoWork;
 }
 
-const registerTodoTool = (
-    pi: Readonly<Pick<TodoAPI, "registerTool">>,
+const success = 0,
+  registerTodoTool = (
+    pi: Readonly<Pick<TodoAPI, "registerTool" | "exec">>,
     provider: Readonly<TaskProvider>,
     work: Readonly<TodoWork>,
     presentation: Readonly<TodoPresentation>,
     options: TodoOptions,
   ): void => {
+    const origin: Origin =
+      options.origin ??
+      (async (cwd) => {
+        const remote = await pi.exec("git", ["remote", "get-url", "origin"], { cwd });
+        return remote.code === success ? remote.stdout : undefined;
+      });
     pi.registerTool({
       description: "Track work by ID.",
       async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-        const result = provider.run(await withRepository(params, options.origin, ctx.cwd), ctx);
+        const session = ctx.sessionManager.getSessionId(),
+          leaf = ctx.sessionManager.getLeafId(),
+          request = await withRepository(params, origin, ctx.cwd);
+        if (
+          ctx.sessionManager.getSessionId() !== session ||
+          ctx.sessionManager.getLeafId() !== leaf
+        ) {
+          throw new Error("STALE_ORIGIN: branch changed while reading checkout identity");
+        }
+        const result = provider.run(request.params, ctx, request.repositoryId);
         work.publish(ctx);
         presentation.refresh(ctx);
         if (params.op === "done" || params.op === "drop") {

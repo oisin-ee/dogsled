@@ -12,6 +12,7 @@ import {
   inspect,
   parse,
   protect,
+  readySelf,
   releasable,
   renew,
   settle,
@@ -119,11 +120,12 @@ class TaskProvider {
    * Serializes normal todo operations with extension mutations.
    * @param {TodoParams} params Model-authored request.
    * @param {ExtensionContext} ctx Current context.
+   * @param {string | undefined} repositoryId Checkout identity resolved by the executor.
    * @returns {TodoResult} Persisted result.
    */
-  public run(params: TodoParams, ctx: ExtensionContext): TodoResult {
+  public run(params: TodoParams, ctx: ExtensionContext, repositoryId?: string): TodoResult {
     this.context(ctx);
-    return this.#mutation(() => runTodo(params, this.#session()));
+    return this.#mutation(() => runTodo(params, this.#session(), repositoryId));
   }
 
   /**
@@ -137,6 +139,11 @@ class TaskProvider {
     this.#save((before, sessionId) =>
       importUnit(before, source, sessionId, repositoryIdentity(origin)),
     );
+  }
+
+  /** @returns {Result<string | undefined>} Next startable local unit on this branch, if any. */
+  public readySelf(): Result<string | undefined> {
+    return result(() => readySelf(branchSnapshot(this.#session().branch())));
   }
 
   /**

@@ -1,7 +1,7 @@
 import type { Static } from "typebox";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
-import { repositoryIdentity } from "./repository.ts";
+import { checkoutIdentity } from "./repository.ts";
 
 // $defs keys are wire names: each reference repeats one, and the declaration budget is 2000 chars.
 const contractKey = "c",
@@ -88,65 +88,91 @@ const contractKey = "c",
     ),
   );
 
+interface RepositoryRequest {
+  readonly params: TodoParams;
+  readonly repositoryId: string | undefined;
+}
+
 type Origin = (cwd: string) => Promise<string | undefined>;
 type TodoParams = Static<typeof parameters>;
 type Contract = NonNullable<TodoParams["contract"]>;
 type Item = NonNullable<TodoParams["items"]>[number];
 type Leaf = Exclude<Item, { readonly subtasks: unknown }>;
 
-/**
- * Supplies the repository for authored scopes before core validation.
- * @param {TodoParams} params Validated tool arguments.
- * @param {Origin | undefined} origin Checkout origin lookup supplied by the executor.
- * @param {string} cwd Current checkout.
- * @returns {Promise<TodoParams>} Arguments with complete repository IDs.
- */
-const withRepository = async (
-  params: TodoParams,
-  origin: Origin | undefined,
-  cwd: string,
-): Promise<TodoParams> => {
-  let identity: Promise<string> | undefined = undefined;
-  const readIdentity = async (): Promise<string> => {
-      const remote = await origin?.(cwd);
-      if (remote === undefined) {
-        throw new Error(
-          "CONTRACT_INCOMPLETE: scope.repositoryId is required outside a checkout with an origin remote",
-        );
+type Identity = () => Promise<string | undefined>;
+
+const completeContract = async (authored: Contract, identity: Identity): Promise<Contract> => {
+    if (authored.scope === undefined) {
+      if (authored.assignment?.kind !== "worker") {
+        await identity();
       }
-      return repositoryIdentity(remote);
-    },
-    complete = async (authored: Contract): Promise<Contract> => {
-      const { scope: paths } = authored;
-      if (paths === undefined || paths.repositoryId !== undefined) {
-        return authored;
-      }
-      identity ??= readIdentity();
-      const resolved = Object.assign({}, paths, { repositoryId: await identity });
-      return Object.assign({}, authored, { scope: resolved });
-    },
-    fillLeaf = async (entry: Leaf): Promise<Leaf> => {
+      return authored;
+    }
+    if (authored.scope.repositoryId !== undefined) {
+      return authored;
+    }
+    const id = await identity();
+    if (id === undefined) {
+      throw new Error(
+        "CONTRACT_INCOMPLETE: scope.repositoryId is required outside a checkout with an origin remote",
+      );
+    }
+    return Object.assign({}, authored, {
+      scope: Object.assign({}, authored.scope, { repositoryId: id }),
+    });
+  },
+  fillItems = async (entries: readonly Item[], identity: Identity): Promise<readonly Item[]> => {
+    const fillLeaf = async (entry: Leaf): Promise<Leaf> => {
       if (typeof entry === "string" || entry.contract === undefined) {
+        await identity();
         return entry;
       }
-      return Object.assign({}, entry, { contract: await complete(entry.contract) });
-    },
-    fillItem = async (entry: Item): Promise<Item> => {
-      if (typeof entry !== "string" && "subtasks" in entry) {
-        return Object.assign({}, entry, {
-          subtasks: await Promise.all(entry.subtasks.map(fillLeaf)),
-        });
-      }
-      return fillLeaf(entry);
+      return Object.assign({}, entry, {
+        contract: await completeContract(entry.contract, identity),
+      });
     };
-  if ((params.op === "init" || params.op === "append") && params.items !== undefined) {
-    return Object.assign({}, params, { items: await Promise.all(params.items.map(fillItem)) });
-  }
-  if (params.op === "update" && params.contract !== undefined) {
-    return Object.assign({}, params, { contract: await complete(params.contract) });
-  }
-  return params;
-};
+    return Promise.all(
+      entries.map(async (entry: Item): Promise<Item> => {
+        if (typeof entry !== "string" && "subtasks" in entry) {
+          return Object.assign({}, entry, {
+            subtasks: await Promise.all(entry.subtasks.map(fillLeaf)),
+          });
+        }
+        return fillLeaf(entry);
+      }),
+    );
+  },
+  /**
+   * Resolves the current checkout once, only when this operation needs it.
+   * @param {TodoParams} params Validated tool arguments.
+   * @param {Origin} origin Checkout origin lookup.
+   * @param {string} cwd Current checkout.
+   * @returns {Promise<RepositoryRequest>} Resolved arguments and trusted identity for solo leaves.
+   */
+  withRepository = async (
+    params: TodoParams,
+    origin: Origin,
+    cwd: string,
+  ): Promise<RepositoryRequest> => {
+    const cache: { lookup?: Promise<string | undefined> } = {},
+      read = async (): Promise<string | undefined> => {
+        const remote = await origin(cwd);
+        return remote === undefined ? undefined : checkoutIdentity(remote);
+      },
+      identity: Identity = async () => (cache.lookup ??= read());
+    let resolved = params;
+    if ((params.op === "init" || params.op === "append") && params.items !== undefined) {
+      resolved = Object.assign({}, params, { items: await fillItems(params.items, identity) });
+    } else if (params.op === "update" && params.contract !== undefined) {
+      resolved = Object.assign({}, params, {
+        contract: await completeContract(params.contract, identity),
+      });
+    }
+    if (params.op === "start" || (params.op !== "init" && params.start !== undefined)) {
+      await identity();
+    }
+    return { params: resolved, repositoryId: await cache.lookup };
+  };
 
 export { parameters, withRepository };
 export type { Origin };

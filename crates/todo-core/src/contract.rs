@@ -150,6 +150,34 @@ pub struct Unit {
 pub struct MutationContext {
     pub session_id: String,
     pub mutation_id: String,
+    /// Checkout identity if this mutation can infer a local assignment.
+    #[serde(default)]
+    #[cfg_attr(feature = "wasm", tsify(optional))]
+    pub repository_id: Option<String>,
+}
+
+impl ContractDraft {
+    /// Infer only local identity. Never supply dispatch fields for a worker.
+    pub(crate) fn resolve_local(&mut self, repository: Option<&str>) {
+        if matches!(self.assignment, Some(Assignment::Worker { .. })) {
+            return;
+        }
+        if self.scope.is_none() {
+            self.scope = repository.map(|id| Scope {
+                repository_id: id.to_owned(),
+                owns: vec![],
+                reads: vec![],
+                generates: vec![],
+            });
+        }
+        if self.scope.is_some() {
+            self.assignment = Some(Assignment::Self_);
+        }
+    }
+
+    pub(crate) fn is_local(&self) -> bool {
+        self.assignment == Some(Assignment::Self_) && self.scope.is_some()
+    }
 }
 
 impl Unit {
@@ -164,6 +192,13 @@ impl Unit {
         let scope = self.draft.scope.as_ref().map_or_else(
             || "scope missing".to_owned(),
             |scope| {
+                if self.draft.is_local()
+                    && scope.owns.is_empty()
+                    && scope.reads.is_empty()
+                    && scope.generates.is_empty()
+                {
+                    return scope.repository_id.clone();
+                }
                 format!(
                     "{}: {}",
                     scope.repository_id,

@@ -5,6 +5,7 @@ fn context(session: &str) -> MutationContext {
     MutationContext {
         session_id: session.into(),
         mutation_id: "mutation".into(),
+        repository_id: None,
     }
 }
 
