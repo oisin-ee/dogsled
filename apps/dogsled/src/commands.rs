@@ -8,6 +8,9 @@ use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Status {
+    /// The status view leaves the host reports to the hosts view, and
+    /// `observation::read::status` joins them again.
+    #[serde(default)]
     pub hosts: Vec<HostReport>,
     pub items: Vec<crate::items::Item>,
     pub queue: Vec<crate::work::Ticket>,

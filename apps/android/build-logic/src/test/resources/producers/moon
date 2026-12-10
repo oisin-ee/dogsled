@@ -27,6 +27,8 @@ if target.endswith('generate-kotlin'):
             put('core/Stale.kt', 'package sample\nobject Stale\n')
 elif target == 'brand:tokens':
     put('brand/res/values/brand.xml', '<resources><color name="brand">#123456</color></resources>')
+    put('brand/res/raw/brand_sample.txt', 'brand')
+    put('brand/res/raw/excluded.bin', 'excluded')
 elif target.startswith('core:pack-android-'):
     mode = target.removeprefix('core:pack-android-')
     if (root / ('omit-' + mode)).exists():

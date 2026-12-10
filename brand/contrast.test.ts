@@ -19,54 +19,47 @@ const pairs = [
   { foreground: "on-primary", background: "primary", minimum: text },
   { foreground: "primary", background: "background", minimum: text },
   { foreground: "primary", background: "surface", minimum: text },
-  { foreground: "error", background: "background", minimum: text },
-  { foreground: "error", background: "surface", minimum: text },
   { foreground: "focus", background: "background", minimum: nonText },
   { foreground: "focus", background: "surface", minimum: nonText },
   { foreground: "border", background: "background", minimum: nonText },
   { foreground: "border", background: "surface", minimum: nonText },
-] as const;
-
-// The pairs that the Dogsled console uses (web/assets/console.css, DESIGN.md).
-// Its roles have one value in both themes. Text roles need 4.5:1, and the
-// indigo focus ring 3:1. Three uses do not reach their minimum, so they are
-// not here: dim text (times, faint metadata) reaches 3.0 to 3.76, and the
-// hairline and strong hairline that edge the fields reach 1.04 to 1.53.
-const consolePairs = [
-  ...["portal-text", "portal-muted"].flatMap((foreground) =>
-    ["portal-bg", "portal-panel", "portal-raised", "portal-selected"].map(
-      (background) => ({ foreground, background, minimum: text })
-    )
-  ),
-  ...["portal-accent", "portal-waiting"].flatMap((foreground) =>
-    ["portal-bg", "portal-panel", "portal-raised"].map((background) => ({
+  ...["text-dim", "error"].flatMap((foreground) =>
+    ["background", "surface", "sunken", "raised"].map((background) => ({
       foreground,
       background,
       minimum: text,
     }))
   ),
-  { foreground: "portal-running", background: "portal-bg", minimum: text },
-  { foreground: "portal-running", background: "portal-panel", minimum: text },
-  {
-    foreground: "portal-on-accent",
-    background: "portal-accent",
+  // Every text role except `text-dim` can sit on the selected tone.
+  // `text-dim` reaches 4.39 (light) and 4.08 (dark) there, so a selected
+  // surface uses `text-muted` for its faint text (apps/web/assets/console.css).
+  ...(
+    [
+      "text",
+      "text-muted",
+      "primary",
+      "waiting-text",
+      "running",
+      "error",
+    ] as const
+  ).map((foreground) => ({
+    foreground,
+    background: "selected",
     minimum: text,
-  },
-  {
-    foreground: "portal-on-waiting",
-    background: "portal-waiting",
-    minimum: text,
-  },
-  // A waiting count badge: ground-colored text on yellow.
-  { foreground: "portal-bg", background: "portal-waiting", minimum: text },
-  // The focus ring is indigo on every console surface.
-  ...["portal-bg", "portal-panel", "portal-raised", "portal-selected"].map(
-    (background) => ({
-      foreground: "portal-accent",
-      background,
-      minimum: nonText,
-    })
-  ),
+  })),
+  { foreground: "primary", background: "sunken", minimum: text },
+  { foreground: "on-waiting", background: "waiting", minimum: text },
+  { foreground: "running", background: "surface", minimum: text },
+  { foreground: "on-running", background: "running", minimum: text },
+  { foreground: "on-primary", background: "error", minimum: text },
+  { foreground: "border", background: "sunken", minimum: nonText },
+  { foreground: "border", background: "raised", minimum: nonText },
+] as const;
+
+const softPairs = [
+  { foreground: "primary", fill: "primary-soft" },
+  { foreground: "running", fill: "running-soft" },
+  { foreground: "waiting-text", fill: "waiting-soft" },
 ];
 
 const variables = (file: string): Map<string, string> => {
@@ -136,17 +129,29 @@ describe.each([
   );
 });
 
-// The console is dark in both appearances, so each theme file must carry it.
 describe.each([
-  { name: "light", theme: light },
-  { name: "dark", theme: dark },
-])("the console in the $name theme", ({ theme }) => {
-  it.each(consolePairs)(
-    "$foreground on $background is at least $minimum:1",
-    ({ foreground, background, minimum }) => {
+  { name: "light", theme: light, pairs: softPairs },
+  { name: "dark", theme: dark, pairs: softPairs },
+])("soft fills on the $name surface", ({ theme, pairs: fills }) => {
+  it.each(fills)(
+    "$foreground on $fill is at least 4.5:1",
+    ({ foreground, fill }) => {
+      // Composite the soft fill onto the opaque surface in sRGB.
+      const tint = color(theme, fill);
+      const opacity = tint.alpha;
+      tint.alpha = 1;
+      const background = color(theme, "surface").mix(tint, opacity, {
+        space: "srgb",
+      });
       expect(
-        color(theme, foreground).contrast(color(theme, background), "WCAG21")
-      ).toBeGreaterThanOrEqual(minimum);
+        color(theme, foreground).contrast(background, "WCAG21")
+      ).toBeGreaterThanOrEqual(text);
     }
   );
+});
+
+it("dark waiting on raised is at least 4.5:1", () => {
+  expect(
+    color(dark, "waiting").contrast(color(dark, "raised"), "WCAG21")
+  ).toBeGreaterThanOrEqual(text);
 });

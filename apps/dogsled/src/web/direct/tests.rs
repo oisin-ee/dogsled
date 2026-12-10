@@ -1,0 +1,158 @@
+use super::*;
+use crate::web::{guard, live, router, test_support};
+use axum::body::Body;
+use axum::http::Request;
+use futures_util::{SinkExt as _, StreamExt as _};
+use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tower::ServiceExt as _;
+
+fn state(address: SocketAddrV4) -> AppState {
+    let ledger = Ledger::temporary();
+    let (_, portal) = watch::channel(test_support::empty(&ledger));
+    let mut state = AppState::new(
+        portal,
+        address.port(),
+        None,
+        guard::Token::new("portal".into()),
+        ledger,
+    );
+    state.entrance = Entrance::Direct(Arc::new(Direct::new(address)));
+    state
+}
+
+fn request(method: Method, path: &str, tokens: &[&str]) -> Request<Body> {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::HOST, "127.0.0.1:17467");
+    for token in tokens {
+        request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    request.body(Body::empty()).unwrap()
+}
+
+#[tokio::test]
+async fn only_paired_owner_methods_reach_the_router() {
+    let state = state("127.0.0.1:17467".parse().unwrap());
+    let token = pairing::mint(&state.web, "phone").unwrap();
+    let app = router(state);
+    for (method, path, status) in [
+        (Method::GET, "/api/board", StatusCode::OK),
+        (Method::HEAD, "/api/board", StatusCode::METHOD_NOT_ALLOWED),
+        (
+            Method::PUT,
+            "/api/agents/local/pane/activity",
+            StatusCode::METHOD_NOT_ALLOWED,
+        ),
+        (
+            Method::GET,
+            "/api/sessions/id/decisions",
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            Method::GET,
+            "/api/hosts/local/reviews/id%2fdiff",
+            StatusCode::NOT_FOUND,
+        ),
+    ] {
+        let reply = app
+            .clone()
+            .oneshot(request(method, path, &[&token]))
+            .await
+            .unwrap();
+        assert_eq!(reply.status(), status, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn guard_requires_one_device_bearer_but_not_for_assets() {
+    let state = state("127.0.0.1:17467".parse().unwrap());
+    let token = pairing::mint(&state.web, "tablet").unwrap();
+    let app = router(state);
+    for tokens in [&[][..], &["portal"], &[token.as_str(), token.as_str()]] {
+        let denied = app
+            .clone()
+            .oneshot(request(Method::GET, "/api/board", tokens))
+            .await
+            .unwrap();
+        assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(denied.headers()[header::CACHE_CONTROL], "no-store");
+    }
+    let asset = app
+        .clone()
+        .oneshot(request(Method::GET, "/index.html", &[]))
+        .await
+        .unwrap();
+    assert_eq!(asset.status(), StatusCode::OK);
+    for path in ["/api/x", "/auth/callback", "/_health"] {
+        let miss = app
+            .clone()
+            .oneshot(request(Method::GET, path, &[&token]))
+            .await
+            .unwrap();
+        assert_eq!(miss.status(), StatusCode::NOT_FOUND);
+    }
+    let mut write = request(Method::POST, "/api/questions/id/reject", &[&token]);
+    write
+        .headers_mut()
+        .insert(header::ORIGIN, "null".parse().unwrap());
+    assert_eq!(
+        app.oneshot(write).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+}
+
+async fn authenticate(socket: &mut live::tests::Socket, token: &str) {
+    let frame = dogsled_contract::live::ClientFrame::Authenticate {
+        token: token.into(),
+    };
+    socket
+        .send(Message::Text(serde_json::to_string(&frame).unwrap().into()))
+        .await
+        .unwrap();
+}
+
+async fn refused(socket: &mut live::tests::Socket) {
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while let Some(frame) = socket.next().await {
+            if let Message::Close(Some(close)) = frame.unwrap() {
+                assert_eq!(u16::from(close.code), CLOSE_UNAUTHENTICATED);
+                return;
+            }
+        }
+        panic!("socket ended without close code");
+    })
+    .await
+    .expect("revocation deadline");
+}
+
+#[tokio::test]
+async fn live_authenticates_before_publishing_and_closes_an_idle_revoked_socket() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let std::net::SocketAddr::V4(address) = listener.local_addr().unwrap() else {
+        unreachable!()
+    };
+    let state = state(address);
+    let token = pairing::mint(&state.web, "phone").unwrap();
+    let id = pairing::verify(&state.web, &token).unwrap().unwrap();
+    let server = tokio::spawn(serve(listener, state.clone(), address, 64));
+    let url = format!("ws://{address}/api/live");
+    let (mut socket, _) = connect_async(&url).await.unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), socket.next())
+            .await
+            .is_err()
+    );
+    authenticate(&mut socket, "wrong").await;
+    refused(&mut socket).await;
+    let (mut socket, _) = connect_async(&url).await.unwrap();
+    authenticate(&mut socket, &token).await;
+    live::tests::next(&mut socket, |f| {
+        matches!(f, dogsled_contract::live::ServerFrame::Portal { .. }).then_some(())
+    })
+    .await;
+    assert!(pairing::revoke(&state.web, &id).unwrap());
+    refused(&mut socket).await;
+    state.stop.cancel();
+    server.await.unwrap().unwrap();
+}

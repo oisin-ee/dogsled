@@ -1,6 +1,7 @@
 //! Durable owner-side evidence for a lead's team, independent of live items.
 
 use rusqlite::{OptionalExtension, Row, Transaction, params};
+use serde::Serialize;
 
 use crate::error::Result;
 use crate::items::Item;
@@ -35,7 +36,7 @@ CREATE INDEX lead_members_team ON lead_members (lead_id, created_ms, item_id, ki
 
 const KEEP_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct Member {
     pub item_id: String,
     pub kind: String,
@@ -100,10 +101,55 @@ fn load(row: &Row<'_>) -> Result<Member> {
     })
 }
 
-fn by_item(tx: &Transaction<'_>, item: &Item) -> Result<Option<Member>> {
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum HistoryScope<'a> {
+    All,
+    Team(Option<&'a str>),
+}
+
+pub(crate) fn history_members(
+    tx: &Transaction<'_>,
+    scope: HistoryScope<'_>,
+    after: Option<(u64, &str, &str)>,
+    limit: i64,
+    visit: impl FnMut(Member, bool) -> Result<bool>,
+) -> Result<()> {
+    use HistoryScope::{All, Team};
+    let mut statement = tx.prepare_cached(match (scope, after) {
+        (All, None) => "SELECT * FROM lead_members ORDER BY item_id, kind LIMIT ?1",
+        (All, Some(_)) => {
+            "SELECT * FROM lead_members
+            WHERE (item_id, kind) > (?1, ?2) ORDER BY item_id, kind LIMIT ?3"
+        }
+        (Team(_), None) => {
+            "SELECT * FROM lead_members WHERE lead_id IS ?1
+            ORDER BY created_ms, item_id, kind LIMIT ?2"
+        }
+        (Team(_), Some(_)) => {
+            "SELECT * FROM lead_members WHERE lead_id IS ?1
+            AND (created_ms, item_id, kind) > (?2, ?3, ?4)
+            ORDER BY created_ms, item_id, kind LIMIT ?5"
+        }
+    })?;
+    let rows = match (scope, after) {
+        (All, None) => statement.query([limit])?,
+        (All, Some((_, id, kind))) => statement.query(params![id, kind, limit])?,
+        (Team(lead), None) => statement.query(params![lead, limit])?,
+        (Team(lead), Some((created, id, kind))) => {
+            statement.query(params![lead, integer(created)?, id, kind, limit])?
+        }
+    };
+    store::history_rows(rows, load, visit)
+}
+
+pub(crate) fn member(tx: &Transaction<'_>, id: &str, kind: &str) -> Result<Option<Member>> {
     let mut query = tx.prepare_cached("SELECT * FROM lead_members WHERE item_id=?1 AND kind=?2")?;
-    let mut rows = query.query(params![item.id, item.kind])?;
+    let mut rows = query.query(params![id, kind])?;
     rows.next()?.map(load).transpose()
+}
+
+fn by_item(tx: &Transaction<'_>, item: &Item) -> Result<Option<Member>> {
+    member(tx, &item.id, &item.kind)
 }
 
 /// The validated local checkout, not branch-integration or GitHub evidence.

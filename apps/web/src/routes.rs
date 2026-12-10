@@ -5,8 +5,18 @@ use std::fmt;
 use std::str::FromStr;
 
 use dioxus::prelude::*;
+use dioxus::router::{RouterContext, router};
 
-use crate::frame::{Frame, HomeView, LeadView, MetricsView, MissingView, ReviewView, StartView};
+use dogsled_core::app::{
+    Event as AppEvent,
+    home::{Event as HomeEvent, LegacyLink, LegacyLookup, LegacyResolution},
+};
+
+use crate::frame::{
+    ConsoleWidth, FleetView, Frame, HomeView, LeadView, MetricsView, MissingView, PHONE,
+};
+use crate::home::use_screen;
+use crate::team::repository::StartView;
 
 #[derive(Clone, Debug, PartialEq, Routable)]
 #[rustfmt::skip]
@@ -21,21 +31,23 @@ pub enum Route {
         /// A lead that the owner started and that has no pane yet.
         #[route("/starts/:id")]
         Start { id: String },
+        #[route("/leads")]
+        Leads {},
+        #[route("/fleet")]
+        Fleet {},
         /// A lead's conversation.
-        #[route("/leads/:host/:pane")]
+        #[route("/leads/:host/:pane", LeadView)]
         Lead { host: String, pane: String },
         /// A lead with one of its panel tabs.
-        #[route("/leads/:host/:pane/:tab")]
+        #[route("/leads/:host/:pane/:tab", LeadView)]
         LeadPanel { host: String, pane: String, tab: LeadTab },
-        /// A question form. The pane is known when the link names it.
-        #[route("/questions/:host/:id?:pane")]
-        Question { host: String, id: String, pane: String },
-        /// A plan review. The pane is known when the link names it.
-        #[route("/reviews/:host/:id?:pane")]
-        Review { host: String, id: String, pane: String },
-        /// A review that the decision log recorded.
-        #[route("/recorded-reviews/:host/:id")]
-        RecordedReview { host: String, id: String },
+        /// An ask, with a plan, questions, or both. The pane is known when the link names it.
+        #[route("/asks/:host/:id?:pane")]
+        Ask { host: String, id: String, pane: String },
+        // Questions and plan reviews of earlier releases became asks with the same IDs.
+        #[redirect("/questions/:host/:id?:pane", |host: String, id: String, pane: String| Route::Ask { host, id, pane })]
+        #[redirect("/reviews/:host/:id?:pane", |host: String, id: String, pane: String| Route::Ask { host, id, pane })]
+        #[redirect("/recorded-reviews/:host/:id", |host: String, id: String| Route::Ask { host, id, pane: String::new() })]
         #[route("/metrics")]
         Metrics {},
         #[route("/:..segments")]
@@ -136,7 +148,8 @@ impl FromStr for LeadTab {
 }
 
 /// The query of a Home address, kept as the address gave it. The old portal linked
-/// to `/?host=&pane=`, `question=`, `review=` and `recorded_review=`.
+/// to `/?host=&pane=`, `question=`, `review=` and `recorded_review=`. The ask
+/// command also links to this entry point with `ask=`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LegacyQuery(String);
 
@@ -152,18 +165,28 @@ impl fmt::Display for LegacyQuery {
     }
 }
 
+enum Bookmark {
+    Direct(Route),
+    Pending(LegacyLink),
+}
+
 impl LegacyQuery {
-    /// The typed route that the old link names, when it names one without data.
-    ///
-    /// The old portal used `local` for a missing host on a pane or a recorded review,
-    /// and found the host of a review or question in the inbox. Without the inbox, a
-    /// review or question link with no host stays on Home with its query intact.
+    /// The route supplied by the URL alone, without consulting the inbox.
     pub fn route(&self) -> Option<Route> {
+        match self.bookmark()? {
+            Bookmark::Direct(route) => Some(route),
+            Bookmark::Pending(_) => None,
+        }
+    }
+
+    /// Only a pending item without a host needs the inbox to supply its destination.
+    fn bookmark(&self) -> Option<Bookmark> {
         let mut host = None;
         let mut pane = None;
         let mut review = None;
         let mut recorded = None;
         let mut question = None;
+        let mut ask = None;
         for (name, value) in form_urlencoded::parse(self.0.as_bytes()) {
             if value.is_empty() {
                 continue;
@@ -175,51 +198,121 @@ impl LegacyQuery {
                 "review" => review = value,
                 "recorded_review" => recorded = value,
                 "question" => question = value,
+                "ask" => ask = value,
                 _ => {}
             }
         }
         let local = || "local".to_owned();
         if let Some(id) = recorded {
-            return Some(Route::RecordedReview {
+            return Some(Bookmark::Direct(Route::Ask {
                 host: host.unwrap_or_else(local),
                 id,
+                pane: String::new(),
+            }));
+        }
+        if let Some(link) = ask
+            .map(LegacyLink::Ask)
+            .or_else(|| review.map(LegacyLink::Review))
+            .or_else(|| question.map(LegacyLink::Question))
+        {
+            return Some(match host {
+                Some(host) => Bookmark::Direct(item_route(link, host, pane.unwrap_or_default())),
+                None => Bookmark::Pending(link),
             });
         }
-        if review.is_some() || question.is_some() {
-            let host = host?;
-            let pane = pane.unwrap_or_default();
-            return Some(match (review, question) {
-                (Some(id), _) => Route::Review { host, id, pane },
-                (None, Some(id)) => Route::Question { host, id, pane },
-                (None, None) => return None,
-            });
-        }
-        pane.map(|pane| Route::Lead {
-            host: host.unwrap_or_else(local),
-            pane,
+        pane.map(|pane| {
+            Bookmark::Direct(Route::Lead {
+                host: host.unwrap_or_else(local),
+                pane,
+            })
         })
     }
 }
 
+/// Questions and plan reviews of earlier releases are asks with the same IDs.
+fn item_route(link: LegacyLink, host: String, pane: String) -> Route {
+    let (LegacyLink::Question(id) | LegacyLink::Review(id) | LegacyLink::Ask(id)) = link;
+    Route::Ask { host, id, pane }
+}
+
+/// Re-read the current URL before applying a result: the owner may have navigated away
+/// or opened a different bookmark since the core projected it.
+fn follow_bookmark(router: RouterContext, lookup: Option<&LegacyLookup>) -> Option<&'static str> {
+    let Route::Home { query } = router.current::<Route>() else {
+        return None;
+    };
+    let route = match query.bookmark()? {
+        Bookmark::Direct(route) => route,
+        Bookmark::Pending(link) => match &lookup.filter(|lookup| lookup.link == link)?.resolution {
+            LegacyResolution::Open(target) => {
+                item_route(link, target.host.clone(), target.pane.clone())
+            }
+            LegacyResolution::Wait => return None,
+            LegacyResolution::Missing => return Some("This ask is no longer pending."),
+            LegacyResolution::Ambiguous => {
+                return Some(
+                    "This item id exists on more than one host. Select the item from its host's inbox instead.",
+                );
+            }
+        },
+    };
+    // Back must not return to the bookmark that led here.
+    router.replace(route);
+    None
+}
+
 #[component]
 fn Home(query: LegacyQuery) -> Element {
-    let navigator = use_navigator();
-    // Replace an old link with its typed route, so Back does not return to it.
-    let target = use_memo(use_reactive!(|query| query.route()));
+    let router = router();
+    let screen = use_screen();
+    let mut link_error = screen.link_error;
+    use_effect(use_reactive!(|query| {
+        let link = match query.bookmark() {
+            Some(Bookmark::Pending(link)) => Some(link),
+            _ => None,
+        };
+        screen.send(AppEvent::Home(HomeEvent::LookupLegacy(link)));
+    }));
     use_effect(move || {
-        if let Some(target) = target() {
-            navigator.replace(target);
-        }
+        let lookup = (screen.regions.legacy_lookup)();
+        let message = follow_bookmark(router, lookup.as_ref()).map(str::to_owned);
+        crate::home::set(&mut link_error, message);
     });
-    if target.read().is_some() {
+    use_drop(move || {
+        screen.send(AppEvent::Home(HomeEvent::LookupLegacy(None)));
+        crate::home::set(&mut link_error, None);
+    });
+    let width = use_context::<ConsoleWidth>().0;
+    if width() < PHONE || query.route().is_some() {
         return rsx! {};
     }
     rsx! { HomeView {} }
 }
 
 #[component]
+fn Leads() -> Element {
+    rsx! {
+        div { class: "console-empty",
+            h1 { "No lead selected" }
+            p { "Select a lead to see its conversation." }
+        }
+    }
+}
+
+#[component]
+fn Fleet() -> Element {
+    rsx! { FleetView {} }
+}
+
+/// The new lead dialog or sheet over the frame. On desktop the dialog sits over the
+/// Inbox's empty state, which closing it returns to.
+#[component]
 fn New() -> Element {
-    rsx! { HomeView {} }
+    let phone = use_context::<ConsoleWidth>().0() < PHONE;
+    rsx! {
+        if !phone { HomeView {} }
+        crate::lead::composer::Launch { phone }
+    }
 }
 
 #[component]
@@ -228,28 +321,8 @@ fn Start(id: String) -> Element {
 }
 
 #[component]
-fn Lead(host: String, pane: String) -> Element {
-    rsx! { LeadView { host, pane, tab: LeadTab::Chat, question: None } }
-}
-
-#[component]
-fn LeadPanel(host: String, pane: String, tab: LeadTab) -> Element {
-    rsx! { LeadView { host, pane, tab, question: None } }
-}
-
-#[component]
-fn Question(host: String, id: String, pane: String) -> Element {
-    rsx! { LeadView { host, pane, tab: LeadTab::Chat, question: Some(id) } }
-}
-
-#[component]
-fn Review(host: String, id: String, pane: String) -> Element {
-    rsx! { ReviewView { host, id, pane, recorded: false } }
-}
-
-#[component]
-fn RecordedReview(host: String, id: String) -> Element {
-    rsx! { ReviewView { host, id, pane: String::new(), recorded: true } }
+fn Ask(host: String, id: String, pane: String) -> Element {
+    rsx! { crate::ask::AskScreen { host, id, pane } }
 }
 
 #[component]
@@ -283,29 +356,41 @@ mod tests {
     }
 
     #[test]
-    fn an_old_item_link_with_a_host_opens_its_route() {
+    fn legacy_link_opens_the_ask_with_the_review_or_question_id() {
+        let ask = |host: &str, id: &str, pane: &str| {
+            Some(Route::Ask {
+                host: host.to_owned(),
+                id: id.to_owned(),
+                pane: pane.to_owned(),
+            })
+        };
         assert_eq!(
-            route("review=r1&pane=p&host=local"),
-            Some(Route::Review {
-                host: "local".to_owned(),
-                id: "r1".to_owned(),
-                pane: "p".to_owned(),
+            route("review=r1&question=q1&pane=w1%3Ap2&host=netcup"),
+            ask("netcup", "r1", "w1:p2")
+        );
+        assert_eq!(route("host=netcup&question=q1"), ask("netcup", "q1", ""));
+        assert_eq!(route("recorded_review=r2"), ask("local", "r2", ""));
+        for (path, host, id, pane) in [
+            ("/questions/netcup/q1?pane=w1%3Ap2", "netcup", "q1", "w1:p2"),
+            ("/reviews/local/r1", "local", "r1", ""),
+            ("/recorded-reviews/local/r2", "local", "r2", ""),
+        ] {
+            assert_eq!(path.parse::<Route>().ok(), ask(host, id, pane), "{path}");
+        }
+    }
+
+    #[test]
+    fn legacy_link_opens_a_qualified_ask_and_resolves_unqualified_asks_by_kind() {
+        assert_eq!(
+            route("ask=a1&pane=w1%3Ap2&host=netcup"),
+            Some(Route::Ask {
+                host: "netcup".into(),
+                id: "a1".into(),
+                pane: "w1:p2".into(),
             })
         );
-        assert_eq!(
-            route("host=netcup&question=q1"),
-            Some(Route::Question {
-                host: "netcup".to_owned(),
-                id: "q1".to_owned(),
-                pane: String::new(),
-            })
-        );
-        assert_eq!(
-            route("recorded_review=r2"),
-            Some(Route::RecordedReview {
-                host: "local".to_owned(),
-                id: "r2".to_owned(),
-            })
+        assert!(
+            matches!(LegacyQuery::from("ask=a1").bookmark(), Some(Bookmark::Pending(LegacyLink::Ask(id))) if id == "a1")
         );
     }
 
@@ -318,11 +403,60 @@ mod tests {
     }
 
     #[test]
+    fn legacy_link_replaces_history_and_ignores_a_late_result_after_leaving() {
+        // Exercise the real router and its in-memory history without mounting the browser UI.
+        let mut dom = VirtualDom::new(|| {
+            let _outlet = Router::<Route>(Default::default());
+            VNode::empty()
+        });
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::APP, || {
+            let router = router();
+            let bookmark = Route::Home {
+                query: "question=q1".into(),
+            };
+            let lookup = LegacyLookup {
+                link: LegacyLink::Question("q1".into()),
+                resolution: LegacyResolution::Open(dogsled_core::app::AgentKey {
+                    host: "peer".into(),
+                    pane: "p".into(),
+                }),
+            };
+            router.push(Route::Metrics {});
+            router.push(bookmark.clone());
+            follow_bookmark(router, None);
+            assert_eq!(router.current::<Route>(), bookmark);
+            follow_bookmark(router, Some(&lookup));
+            assert_eq!(
+                router.current::<Route>(),
+                Route::Ask {
+                    host: "peer".into(),
+                    pane: "p".into(),
+                    id: "q1".into(),
+                }
+            );
+            router.go_back();
+            assert_eq!(router.current::<Route>(), Route::Metrics {});
+
+            router.push(bookmark);
+            router.go_back();
+            follow_bookmark(router, Some(&lookup));
+            assert_eq!(router.current::<Route>(), Route::Metrics {});
+            let other = Route::Home {
+                query: "review=q1".into(),
+            };
+            router.push(other.clone());
+            follow_bookmark(router, Some(&lookup));
+            assert_eq!(router.current::<Route>(), other);
+        });
+    }
+
+    #[test]
     fn a_typed_route_round_trips() {
         for route in [
             Route::lead("netcup".into(), "w1:p2".into(), LeadTab::Prs),
             Route::lead("local".into(), "p".into(), LeadTab::Chat),
-            Route::Review {
+            Route::Ask {
                 host: "local".into(),
                 id: "r1".into(),
                 pane: "p".into(),

@@ -133,29 +133,20 @@ pub enum Command {
         #[arg(long)]
         port: Option<u16>,
     },
-    /// Print a temporary interview URL to stderr, then print the answers to stdout.
-    Interview {
-        #[arg(long)]
-        file: PathBuf,
-        #[arg(long, default_value = "")]
-        pane: String,
-        #[arg(long, default_value = "")]
-        session: String,
-        #[arg(long)]
-        cwd: Option<String>,
-        #[arg(long, default_value_t = 1200)]
-        timeout: u64,
-    },
-    /// Print a temporary plan review URL to stderr, then print the decision to stdout.
-    Review {
-        #[arg(long)]
-        file: PathBuf,
-        #[arg(long)]
-        pane: String,
-        #[arg(long)]
-        session: String,
-        #[arg(long)]
-        cwd: String,
+    /// Manage paired devices on this host.
+    ///
+    /// Pair a phone: set `[web] direct_port` on the host. Connect the phone to your tailnet.
+    /// Run `dogsled pair` in a private terminal and scan the QR code. Keep the link private.
+    Pair {
+        /// Label for the new device.
+        #[arg(long, value_name = "LABEL", default_value = "device", conflicts_with_all = ["list", "revoke"])]
+        name: String,
+        /// List device IDs, labels, and creation dates.
+        #[arg(long, conflicts_with = "revoke")]
+        list: bool,
+        /// Revoke one device by its public ID.
+        #[arg(long, value_name = "ID")]
+        revoke: Option<String>,
     },
     /// Retire one historical preparation claim without settling its task.
     RetirePreparation {
@@ -208,6 +199,9 @@ pub enum Command {
     Run {
         #[command(flatten)]
         placement: WorkArgs,
+        /// Carry a local file to the execution host. Repeat for more files.
+        #[arg(long = "file", value_name = "PATH")]
+        files: Vec<PathBuf>,
         #[arg(long, value_parser = crate::jobs::duration)]
         timeout: Option<u64>,
         #[arg(long, value_parser = crate::jobs::duration)]
@@ -289,8 +283,9 @@ pub enum Command {
         owner: Option<String>,
     },
     /// Close a finished child: run its worktree's `teardown`, close the panes and Herdr workspace
-    /// that use it, remove the worktree, and end its item. Refuses busy or dirty work. A lead,
-    /// by name or pane, loses only its idle pane; its repository and children stay.
+    /// that use it, remove the worktree, and end its item. Refuses busy or dirty work. An agent's
+    /// close of a lead, by name or pane, takes only its idle pane. From a terminal that runs no
+    /// agent, closing a lead also closes all its children and drops their branches.
     Close {
         /// The child's Herdr pane (the spawn result's `target`), its name or ID, or a lead's name.
         pane: String,
@@ -328,17 +323,17 @@ pub enum Command {
         ticket: String,
     },
     /// End this agent's turn with its final reply. Agents use the native `end_turn` tool;
-    /// the transcript records its message. `done`, `ask` and `blocked` record the same
-    /// signals as the commands of those names. `ask` also posts its `--questions` form to
-    /// the portal.
+    /// the transcript records its message. With `ask`, give a document or a form.
     EndTurn {
         #[arg(long)]
         kind: dogsled_contract::agents::EndTurnKind,
         /// The final reply the owner reads.
         #[arg(long, allow_hyphen_values = true)]
         message: String,
-        /// The form the owner answers, as JSON or the path of a JSON file. `ask` needs it,
-        /// and the other kinds refuse it.
+        /// Markdown file in the agent's working directory. Only `ask` takes it.
+        #[arg(long, conflicts_with = "questions")]
+        document: Option<PathBuf>,
+        /// A form as JSON or the path of a JSON file. Only `ask` takes it.
         #[arg(long)]
         questions: Option<String>,
     },
@@ -346,10 +341,17 @@ pub enum Command {
     /// done`. Dogsled closes the child after that turn ends and keeps its branch. Without
     /// it, an idle child waits for input and stays open. Refused while it owns open children.
     Done,
-    /// Ask your owner a question without completing the task, for scripts; agents use
-    /// `end-turn --kind ask`.
+    /// Print a temporary ask URL to stderr, then print the outcome to stdout.
     Ask {
-        question: String,
+        /// Legacy signal text. Agents use `end-turn --kind ask` instead.
+        #[arg(required_unless_present_any = ["document", "questions"], conflicts_with_all = ["document", "questions"])]
+        question: Option<String>,
+        /// Markdown file in the agent's working directory, with optional question blocks.
+        #[arg(long, conflicts_with = "questions")]
+        document: Option<PathBuf>,
+        /// A form as JSON or the path of a JSON file.
+        #[arg(long)]
+        questions: Option<String>,
     },
     /// Report why you cannot continue without completing the task, for scripts; agents use
     /// `end-turn --kind blocked`.
@@ -388,7 +390,10 @@ pub enum Command {
         host: Option<String>,
     },
     /// Serve the dogsled tools to a harness over MCP on stdio.
-    Mcp,
+    Mcp {
+        #[arg(long, hide = true)]
+        worker: bool,
+    },
     /// Read an unreachable host again now, without waiting out its backoff.
     Retry {
         host: String,
@@ -456,13 +461,25 @@ impl Command {
     pub fn ends_turn(&self) -> bool {
         matches!(
             self,
-            Self::Done | Self::EndTurn { .. } | Self::Ask { .. } | Self::Blocked { .. }
+            Self::Done
+                | Self::EndTurn { .. }
+                | Self::Ask {
+                    question: Some(_),
+                    ..
+                }
+                | Self::Blocked { .. }
         )
     }
 }
 
 #[derive(Debug, Subcommand)]
 pub enum StateCommand {
+    /// Read one stored ask, or write it from an ask entry on stdin.
+    Ask {
+        id: String,
+        #[arg(long)]
+        put: bool,
+    },
     /// Project initialized stored fixture rows without observation or mutation.
     #[cfg(debug_assertions)]
     #[command(hide = true)]
@@ -509,20 +526,6 @@ pub enum StateCommand {
     },
     Dock {
         tab: String,
-        #[arg(long)]
-        put: bool,
-        #[arg(long)]
-        delete: bool,
-    },
-    Question {
-        id: String,
-        #[arg(long)]
-        put: bool,
-        #[arg(long)]
-        delete: bool,
-    },
-    Review {
-        id: String,
         #[arg(long)]
         put: bool,
         #[arg(long)]
@@ -681,6 +684,11 @@ pub enum UnitCommand {
         input: String,
     },
     Observe {
+        #[arg(long)]
+        input: String,
+    },
+    /// The newest attempt of this owner's unit, if any.
+    Latest {
         #[arg(long)]
         input: String,
     },
@@ -883,6 +891,14 @@ pub enum HostCommand {
         #[arg(long)]
         launch: Option<String>,
     },
+    /// Store the input files for a launch, with the envelope read from stdin.
+    #[command(hide = true)]
+    LaunchFilesPut {
+        #[arg(long)]
+        request: String,
+        #[arg(long, value_parser = ["-"])]
+        input: String,
+    },
     /// Start a lead on this host only, using a versioned delivery read from stdin.
     #[command(hide = true)]
     Lead {
@@ -916,6 +932,11 @@ pub enum HostCommand {
     Drop {
         #[arg(long)]
         item: String,
+    },
+    /// The owner's close of the lead on this pane: close its pane and prune its work.
+    #[command(hide = true)]
+    CloseLead {
+        pane: String,
     },
     /// Drop a branch using this host's recorded item and orphan rule.
     #[command(hide = true)]

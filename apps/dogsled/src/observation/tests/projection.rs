@@ -330,13 +330,44 @@ fn status_display_derives_lifecycle_without_trusting_a_published_label() {
         report.probe.as_mut().unwrap().agent_panes[0].lifecycle = Some("done".into());
         let status = super::super::collect::status(&fixture.ledger, vec![report], NOW).unwrap();
         let display = super::super::display::Display::capture(&status);
-        let text = display.render(NOW, false);
+        let text = display.render(NOW, &status.holds, None);
         assert!(
             text.contains(&format!("local-worker {expected} ")),
             "{text}"
         );
         assert!(text.contains(&format!("({expected} 1)")), "{text}");
     }
+}
+
+#[test]
+fn a_ticket_inside_an_admission_pass_stays_queued() {
+    let ticket = |id: &str, state: &str| -> crate::work::Ticket {
+        serde_json::from_value(json!({
+            "id": id, "created_ms": 1, "state": state, "waiting": false, "notified": false,
+            "request": {"id": format!("request-{id}"), "action": {"type": "place"},
+                "owner": "owner", "cwd": "/checkout"},
+        }))
+        .unwrap()
+    };
+    let status = Status {
+        hosts: Vec::new(),
+        items: Vec::new(),
+        queue: vec![
+            ticket("tried", "admitting"),
+            ticket("next", "pending"),
+            ticket("done", "admitted"),
+            ticket("gone", "cancelled"),
+        ],
+        orphans: Vec::new(),
+        sweep: None,
+        stopped_activity: BTreeMap::new(),
+        holds: Vec::new(),
+    };
+    let display = super::super::display::Display::capture(&status);
+    assert!(display.brief(NOW).contains(" · 2 queued · "));
+    let text = display.render(NOW, &status.holds, None);
+    assert!(text.contains("queued tried owner owner"), "{text}");
+    assert!(text.contains("queued next owner owner"), "{text}");
 }
 
 #[test]
@@ -630,29 +661,17 @@ fn all_views_share_one_capture_and_published_revision() {
 #[test]
 fn closed_owner_requests_leave_publication_but_keep_durable_history() {
     let mut fixture = Fixture::new();
-    let question: crate::web::store::Entry = serde_json::from_value(json!({
-        "pending": {
-            "id":"question-one","pane":"local-worker","session":"local-session",
-            "cwd":"/repo","created_ms":1,
-            "questions":{"questions":[{"id":"q","type":"text","question":"Which?"}]}
-        }
-    }))
+    let review = crate::web_store::asks::fixture::open(
+        &fixture.ledger,
+        "plan",
+        "local-worker",
+        Some("plans/change.md"),
+        false,
+    )
     .unwrap();
-    let review: crate::web::reviews::Record = serde_json::from_value(json!({
-        "review": {
-            "id":"review-one","pane":"local-worker","session":"local-session",
-            "cwd":"/repo","path":"plans/change.md",
-            "revisions":[{"n":1,"content":"# Plan","submitted_ms":1}],
-            "annotations":[],"general":"","decision":null
-        },
-        "delivered":false
-    }))
-    .unwrap();
-    crate::store::write(&fixture.ledger, |tx| {
-        crate::web_store::questions::put(tx, &question)?;
-        crate::web_store::reviews::put(tx, &review)
-    })
-    .unwrap();
+    let question =
+        crate::web_store::asks::fixture::open(&fixture.ledger, "form", "local-worker", None, false)
+            .unwrap();
     let mut projector = project::Projector::default();
     let mut publisher = Publisher::new().unwrap();
     let mut input = fixture.input();
@@ -667,8 +686,8 @@ fn closed_owner_requests_leave_publication_but_keep_durable_history() {
     let first = publisher.replace(input).unwrap();
     assert_eq!(first.views["inbox"]["data"]["count"], 2);
     let requests = &first.views["inbox"]["data"]["items"];
-    assert_eq!(requests[0]["id"], review.review.id);
-    assert_eq!(requests[1]["id"], question.pending.id);
+    assert_eq!(requests[0]["id"], question.ask.id);
+    assert_eq!(requests[1]["id"], review.ask.id);
 
     let mut items = crate::items::list(&fixture.ledger).unwrap();
     let closed = items
@@ -724,12 +743,12 @@ fn closed_owner_requests_leave_publication_but_keep_durable_history() {
     );
     let retained = crate::store::read(&fixture.ledger, |tx| {
         Ok((
-            crate::web_store::questions::get(tx, "question-one")?,
-            crate::web_store::reviews::get(tx, "review-one")?,
+            crate::web_store::asks::get(tx, "form")?.map(|entry| entry.ask),
+            crate::web_store::asks::get(tx, "plan")?.map(|entry| entry.ask),
         ))
     })
     .unwrap();
-    assert_eq!(json!(retained), json!((question, review)));
+    assert_eq!(retained, (Some(question.ask), Some(review.ask)));
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! Guards for the browser and gateway entrances.
+//! Guards for the loopback browser entrance.
 //!
 //! The browser entrance binds to `127.0.0.1`, but a browser on the same machine can
 //! still reach it from a page on another origin. Two headers decide whether a
@@ -13,10 +13,9 @@
 //! the `Origin` rule. A browser cannot add that header to a cross-site
 //! request, so the token shows the request comes from a local client. The
 //! `Host` rule still applies: the token does not let a request name another
-//! host on the browser entrance. The separate gateway entrance requires the
-//! bearer token before it routes any request.
+//! host on the browser entrance.
 
-use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use sha2::{Digest, Sha256};
 
@@ -88,7 +87,7 @@ pub fn origin_allowed(method: &Method, origin: Option<&str>, port: u16) -> bool 
 
 /// The token of an `Authorization: Bearer <token>` header, if the request has
 /// a non-empty one.
-fn bearer(headers: &HeaderMap) -> Option<&str> {
+pub(super) fn bearer(headers: &HeaderMap) -> Option<&str> {
     let value = headers
         .get(axum::http::header::AUTHORIZATION)?
         .to_str()
@@ -117,20 +116,6 @@ pub fn bearer_allowed(headers: &HeaderMap, token: &Token) -> bool {
         .zip(expected.iter())
         .fold(0_u8, |difference, (a, b)| difference | (a ^ b))
         == 0
-}
-
-/// Require the portal token before the gateway can use any portal route.
-pub(super) fn gateway(headers: &HeaderMap, token: &Token) -> Option<Response> {
-    (!bearer_allowed(headers, token)).then(|| {
-        (
-            StatusCode::UNAUTHORIZED,
-            [
-                (header::WWW_AUTHENTICATE, "Bearer"),
-                (header::CACHE_CONTROL, "no-store"),
-            ],
-        )
-            .into_response()
-    })
 }
 
 /// The `Host` header of a request, if it has one.

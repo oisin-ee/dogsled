@@ -23,6 +23,7 @@ export function rig() {
 		releasable: () => ({ ok: true, value: [] }),
 		active: () => ({ ok: true, value: null }),
 		inspect() { return { ok: true, value: data.contract }; },
+		renew() { return { ok: true, value: data.ref }; },
 		claim() { claims++; return claimFailure ? { ok: false, error: { code: "STALE_ORIGIN", message: "changed" } } : { ok: true, value: { binding: data.prepared.binding, exported: data.prepared.exported } }; },
 		settle() { return settleOK ? { ok: true, value: { applied: false } } : { ok: false, error: { code: "STALE_ORIGIN", message: "other branch" } }; },
 		imported() { return { ok: true, value: imported }; },

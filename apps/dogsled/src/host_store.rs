@@ -1449,9 +1449,8 @@ fn put_watchdog_prompted_after(
         }
     }
     columns.flag("last_observed_working", value.last_observed_working);
-    if let Some(value) = &value.last_observed_ms {
-        columns.number("last_observed_ms", Some(*value))?;
-    }
+    // `last_observed_ms` stays NULL. Older releases wrote the time of every scan there,
+    // which made each scan a state change.
     columns.upsert(tx, "host_watchdog_prompted_after", "row_key")?;
     Ok(())
 }
@@ -1490,7 +1489,6 @@ fn load_watchdog_prompted_after(
                     None
                 },
                 last_observed_working: row.get("last_observed_working")?,
-                last_observed_ms: optional_number::<u64>(row, "last_observed_ms")?,
             },
         ));
     }
@@ -1636,11 +1634,69 @@ pub(crate) fn peer_row(tx: &Transaction<'_>, id: &str) -> Result<Option<crate::h
         job_validity: optional_number::<u32>(row, "job_validity")?,
     }))
 }
+/// Store `value` over `stored`, the cache as the caller last read or wrote it. A part that
+/// equals `stored` is not written, and a changed list writes only its changed rows. A peer
+/// cache changes on almost every push, but its retained handoffs and holds seldom do.
 pub(crate) fn put_peer_row(
     tx: &Transaction<'_>,
     id: &str,
+    stored: Option<&crate::hosts::Cached>,
     value: &crate::hosts::Cached,
 ) -> Result<()> {
+    let present = tx
+        .prepare_cached("SELECT 1 FROM host_peer WHERE row_key=?1")?
+        .exists([id])?;
+    let stored = stored.filter(|_| present);
+    if stored.is_none_or(|stored| peer_columns_differ(stored, value)) {
+        put_peer_columns(tx, id, value)?;
+    }
+    if stored.is_none_or(|stored| stored.source != value.source) {
+        tx.execute("DELETE FROM host_peer_source WHERE owner = ?1", [id])?;
+        for (position, child) in (0_i64..).zip(value.source.iter()) {
+            put_peer_source(tx, id, position, "", child)?;
+        }
+    }
+    if stored.is_none_or(|stored| stored.handoffs != value.handoffs) {
+        peer_rows::sync_handoffs(tx, id, &value.handoffs)?;
+    }
+    if stored.is_none_or(|stored| stored.holds != value.holds) {
+        peer_rows::sync_holds(tx, id, &value.holds)?;
+    }
+    if stored.is_none_or(|stored| stored.service_lanes != value.service_lanes) {
+        peer_rows::put_service_lanes(tx, id, &value.service_lanes)?;
+    }
+    Ok(())
+}
+
+/// The `host_peer` columns differ. Child rows are compared on their own.
+fn peer_columns_differ(stored: &crate::hosts::Cached, value: &crate::hosts::Cached) -> bool {
+    let crate::hosts::Cached {
+        service_lanes: _,
+        fetched_ms,
+        source: _,
+        snapshot,
+        reachable,
+        available,
+        running,
+        handoffs: _,
+        holds: _,
+        error,
+        failure,
+        retry,
+        job_validity,
+    } = value;
+    stored.fetched_ms != *fetched_ms
+        || stored.reachable != *reachable
+        || stored.available != *available
+        || stored.running != *running
+        || stored.error != *error
+        || stored.failure != *failure
+        || stored.retry != *retry
+        || stored.job_validity != *job_validity
+        || stored.snapshot != *snapshot
+}
+
+fn put_peer_columns(tx: &Transaction<'_>, id: &str, value: &crate::hosts::Cached) -> Result<()> {
     let mut columns = Columns::default();
     columns.text("row_key", Some(id));
     columns.number("fetched_ms", Some(value.fetched_ms))?;
@@ -1661,21 +1717,7 @@ pub(crate) fn put_peer_row(
     if let Some(value) = &value.job_validity {
         columns.number("job_validity", Some(u64::from(*value)))?;
     }
-    columns.upsert(tx, "host_peer", "row_key")?;
-    tx.execute("DELETE FROM host_peer_source WHERE owner = ?1", [id])?;
-    for (position, child) in (0_i64..).zip(value.source.iter()) {
-        put_peer_source(tx, id, position, "", child)?;
-    }
-    tx.execute("DELETE FROM host_peer_handoffs WHERE owner = ?1", [id])?;
-    tx.execute("DELETE FROM host_peer_holds WHERE owner = ?1", [id])?;
-    for (position, mark) in (0_i64..).zip(&value.handoffs) {
-        peer_rows::put_handoff(tx, id, position, "", mark)?;
-    }
-    for (position, hold) in (0_i64..).zip(&value.holds) {
-        peer_rows::put_hold(tx, id, position, hold)?;
-    }
-    peer_rows::put_service_lanes(tx, id, &value.service_lanes)?;
-    Ok(())
+    columns.upsert(tx, "host_peer", "row_key")
 }
 
 fn put_quota_pools(
@@ -2731,92 +2773,242 @@ fn load_marks_entries(
     let mut cursor = statement.query([owner])?;
     let mut values = Vec::new();
     while let Some(row) = cursor.next()? {
-        let id = rows::required(row, "row_key")?;
-        let id = id.as_str();
-        let _ = (tx, id, row);
-        values.push((
-            row.get("position")?,
-            String::new(),
-            crate::done::Mark {
-                pane: rows::required(row, "pane")?,
-                item: rows::text(row, "item")?,
-                session: rows::text(row, "session")?,
-                name: rows::text(row, "name")?,
-                after: optional_number::<u64>(row, "after")?,
-                sealed: optional_number::<u64>(row, "sealed")?,
-                marked_ms: number::<u64>(row, "marked_ms")?,
-                done_turn: if row.get::<_, Option<bool>>("done_turn_present")? == Some(true) {
-                    Some(crate::done::Turn {
-                        state_change_seq: optional_number::<u64>(
-                            row,
-                            "done_turn_state_change_seq",
-                        )?,
-                        state_since_ms: optional_number::<u64>(row, "done_turn_state_since_ms")?,
-                    })
-                } else {
-                    None
-                },
-                signal: if row.get::<_, Option<bool>>("signal_present")? == Some(true) {
-                    Some(crate::done::Signal {
-                        kind: rows::variant(rows::required(row, "signal_kind")?)?,
-                        text: rows::required(row, "signal_text")?,
-                        event_id: rows::required(row, "signal_event_id")?,
-                        turn: crate::done::Turn {
-                            state_change_seq: optional_number::<u64>(
-                                row,
-                                "signal_turn_state_change_seq",
-                            )?,
-                            state_since_ms: optional_number::<u64>(
-                                row,
-                                "signal_turn_state_since_ms",
-                            )?,
-                        },
-                        session: rows::required(row, "signal_session")?,
-                        recorded_ms: number::<u64>(row, "signal_recorded_ms")?,
-                        cleared_ms: optional_number::<u64>(row, "signal_cleared_ms")?,
-                    })
-                } else {
-                    None
-                },
-                signal_history: rows::decoded(row, "signal_history_message")?.unwrap_or_default(),
-                signal_inputs: rows::decoded(row, "signal_inputs_message")?.unwrap_or_default(),
-                signal_delivered: row.get("signal_delivered")?,
-                branch: if row.get::<_, Option<bool>>("branch_present")? == Some(true) {
-                    Some(crate::done::Branch {
-                        repo: rows::required(row, "branch_repo")?,
-                        name: rows::required(row, "branch_name")?,
-                        ahead: number::<u64>(row, "branch_ahead")?,
-                        landed: row.get("branch_landed")?,
-                        gone: optional_number::<u64>(row, "branch_gone")?,
-                    })
-                } else {
-                    None
-                },
-                detached: row.get("detached")?,
-                reply: if row.get::<_, Option<bool>>("reply_present")? == Some(true) {
-                    Some(crate::items::Reply {
-                        seq: number::<u64>(row, "reply_seq")?,
-                        result_id: rows::text(row, "reply_result_id")?,
-                        text: rows::required(row, "reply_text")?,
-                        captured_ms: number::<u64>(row, "reply_captured_ms")?,
-                        reported_ms: optional_number::<u64>(row, "reply_reported_ms")?,
-                        done: row.get("reply_done")?,
-                    })
-                } else {
-                    None
-                },
-                native_done: row.get("native_done")?,
-                end_turn_message: rows::text(row, "end_turn_message")?,
-                closed_ms: optional_number::<u64>(row, "closed_ms")?,
-                dropped_ms: optional_number::<u64>(row, "dropped_ms")?,
-            },
-        ));
+        let mark = mark_row(row)?;
+        values.push((row.get("position")?, crate::done::key(&mark), mark));
     }
-    Ok(values
-        .into_iter()
-        .map(|(position, _, mark)| (position, crate::done::key(&mark), mark))
-        .collect())
+    Ok(values)
 }
+
+const MARKS_OWNER: &str = "local";
+type MarkKey<'a> = (&'a str, Option<&'a str>, Option<&'a str>);
+
+pub(crate) fn history_marks(
+    tx: &Transaction<'_>,
+    pane: Option<&str>,
+    after: Option<MarkKey<'_>>,
+    limit: i64,
+    visit: impl FnMut(crate::done::Mark, bool) -> Result<bool>,
+) -> Result<()> {
+    use rusqlite::params;
+    let mut statement = tx.prepare_cached(match (pane, after) {
+        (None, None) => {
+            "SELECT * FROM host_marks_entries WHERE owner = ?1
+            ORDER BY pane, ifnull(item,''), ifnull(session,'') LIMIT ?2"
+        }
+        (None, Some(_)) => {
+            "SELECT * FROM host_marks_entries WHERE owner = ?1 AND pane >= ?2
+            AND (pane, ifnull(item,''), ifnull(session,'')) > (?2, ?3, ?4)
+            ORDER BY pane, ifnull(item,''), ifnull(session,'') LIMIT ?5"
+        }
+        (Some(_), None) => {
+            "SELECT * FROM host_marks_entries WHERE owner = ?1 AND pane = ?2
+            ORDER BY pane, ifnull(item,''), ifnull(session,'') LIMIT ?3"
+        }
+        (Some(_), Some(_)) => {
+            "SELECT * FROM host_marks_entries WHERE owner = ?1 AND pane = ?2
+            AND ifnull(item,'') >= ?3 AND (ifnull(item,''), ifnull(session,'')) > (?3, ?4)
+            ORDER BY pane, ifnull(item,''), ifnull(session,'') LIMIT ?5"
+        }
+    })?;
+    let rows = match (pane, after) {
+        (None, None) => statement.query(params![MARKS_OWNER, limit])?,
+        (Some(pane), None) => statement.query(params![MARKS_OWNER, pane, limit])?,
+        (pane, Some((anchor, item, session))) => statement.query(params![
+            MARKS_OWNER,
+            pane.unwrap_or(anchor),
+            item.unwrap_or(""),
+            session.unwrap_or(""),
+            limit
+        ])?,
+    };
+    crate::store::history_rows(rows, mark_row, visit)
+}
+
+pub(crate) fn history_mark(
+    tx: &Transaction<'_>,
+    (pane, item, session): MarkKey<'_>,
+) -> Result<Option<crate::done::Mark>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT * FROM host_marks_entries WHERE owner = ?1 AND pane = ?2
+         AND ifnull(item,'') = ifnull(?3,'') AND ifnull(session,'') = ifnull(?4,'')
+         AND item IS ?3 AND session IS ?4",
+    )?;
+    let mut rows = statement.query(rusqlite::params![MARKS_OWNER, pane, item, session])?;
+    rows.next()?.map(mark_row).transpose()
+}
+
+const MARK_WITH_SESSION_ON_PANE_SQL: &str = "SELECT 1 FROM host_marks_entries
+    INDEXED BY host_marks_identity WHERE owner = ?1 AND pane = ?2 AND session IS NOT NULL LIMIT 1";
+const MARK_BY_ITEM_SQL: &str = "SELECT * FROM host_marks_entries INDEXED BY host_marks_identity
+    WHERE owner = ?1 AND ifnull(item,'') = ?2";
+const LEGACY_MARK_ON_PANE_SQL: &str =
+    "SELECT * FROM host_marks_entries INDEXED BY host_marks_identity
+    WHERE owner = ?1 AND pane = ?2 AND ifnull(item,'') = '' AND item IS NULL";
+const NATIVE_DONE_MARK_SQL: &str = "SELECT * FROM host_marks_entries INDEXED BY host_marks_identity
+    WHERE owner = ?1 AND pane = ?2 AND (item = ?3 OR item IS NULL)
+    AND native_done = 1 AND reply_present = 1 LIMIT 1";
+const PENDING_OWNER_CLOSE_SQL: &str = "SELECT * FROM host_operations_entries
+    INDEXED BY host_operation_pane WHERE owner = ?1 AND expectation_pane = ?2
+    AND expectation_mode = 'owner' AND stage <> 'finished'";
+const OPERATIONS_OWNER: &str = "local";
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the first caller is added in P2-A2")
+)]
+pub(crate) fn mark_with_session_on_pane(tx: &Transaction<'_>, pane: &str) -> Result<bool> {
+    let mut statement = tx.prepare_cached(MARK_WITH_SESSION_ON_PANE_SQL)?;
+    let mut rows = statement.query(params![MARKS_OWNER, pane])?;
+    Ok(rows.next()?.is_some())
+}
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the first caller is added in P2-A2")
+)]
+pub(crate) fn mark_for_item(
+    tx: &Transaction<'_>,
+    pane: &str,
+    item_id: &str,
+) -> Result<Option<crate::done::Mark>> {
+    if item_id.is_empty() {
+        return Err(invalid("item ID is empty"));
+    }
+    // The by-item read ranges over the local identity index. SQLite tests the item
+    // expression in the index before fetching a matching table row.
+    let mut by_item = tx.prepare_cached(MARK_BY_ITEM_SQL)?;
+    if let Some(mark) = unique_mark(by_item.query(params![MARKS_OWNER, item_id])?)? {
+        return Ok(Some(mark));
+    }
+    let mut legacy = tx.prepare_cached(LEGACY_MARK_ON_PANE_SQL)?;
+    unique_mark(legacy.query(params![MARKS_OWNER, pane])?)
+}
+
+fn unique_mark(mut rows: rusqlite::Rows<'_>) -> Result<Option<crate::done::Mark>> {
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    let mark = mark_row(row);
+    let mut count = 1;
+    while rows.next()?.is_some() {
+        count += 1;
+    }
+    if count > 1 {
+        return Err(invalid(&format!(
+            "expected one mark, found {count} matches"
+        )));
+    }
+    mark.map(Some)
+}
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the first caller is added in P2-A2")
+)]
+pub(crate) fn native_done_mark(
+    tx: &Transaction<'_>,
+    pane: &str,
+    item_id: &str,
+) -> Result<Option<crate::done::Mark>> {
+    let mut statement = tx.prepare_cached(NATIVE_DONE_MARK_SQL)?;
+    let mut rows = statement.query(params![MARKS_OWNER, pane, item_id])?;
+    rows.next()?.map(mark_row).transpose()
+}
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the first caller is added in P2-A2")
+)]
+pub(crate) fn pending_owner_close(
+    tx: &Transaction<'_>,
+    pane: &str,
+    item_id: &str,
+) -> Result<Option<String>> {
+    let mut statement = tx.prepare_cached(PENDING_OWNER_CLOSE_SQL)?;
+    let mut rows = statement.query(params![OPERATIONS_OWNER, pane])?;
+    let mut starts = tx.prepare_cached(CLOSE_STAGE_TIMES_SQL)?;
+    let mut id = None;
+    while let Some(row) = rows.next()? {
+        let operation = operation_row(row, &mut starts)?;
+        let expectation = &operation.expectation;
+        let item = expectation.request.as_ref().map_or_else(
+            || expectation.launch.as_deref(),
+            |request| Some(request.item.as_str()),
+        );
+        if item == Some(item_id) && id.is_none() {
+            id = Some(operation.id);
+        }
+    }
+    Ok(id)
+}
+
+fn mark_row(row: &Row<'_>) -> Result<crate::done::Mark> {
+    Ok(crate::done::Mark {
+        pane: rows::required(row, "pane")?,
+        item: rows::text(row, "item")?,
+        session: rows::text(row, "session")?,
+        name: rows::text(row, "name")?,
+        after: optional_number::<u64>(row, "after")?,
+        sealed: optional_number::<u64>(row, "sealed")?,
+        marked_ms: number::<u64>(row, "marked_ms")?,
+        done_turn: if row.get::<_, Option<bool>>("done_turn_present")? == Some(true) {
+            Some(crate::done::Turn {
+                state_change_seq: optional_number::<u64>(row, "done_turn_state_change_seq")?,
+                state_since_ms: optional_number::<u64>(row, "done_turn_state_since_ms")?,
+            })
+        } else {
+            None
+        },
+        signal: if row.get::<_, Option<bool>>("signal_present")? == Some(true) {
+            Some(crate::done::Signal {
+                kind: rows::variant(rows::required(row, "signal_kind")?)?,
+                text: rows::required(row, "signal_text")?,
+                event_id: rows::required(row, "signal_event_id")?,
+                turn: crate::done::Turn {
+                    state_change_seq: optional_number::<u64>(row, "signal_turn_state_change_seq")?,
+                    state_since_ms: optional_number::<u64>(row, "signal_turn_state_since_ms")?,
+                },
+                session: rows::required(row, "signal_session")?,
+                recorded_ms: number::<u64>(row, "signal_recorded_ms")?,
+                cleared_ms: optional_number::<u64>(row, "signal_cleared_ms")?,
+            })
+        } else {
+            None
+        },
+        signal_history: rows::decoded(row, "signal_history_message")?.unwrap_or_default(),
+        signal_inputs: rows::decoded(row, "signal_inputs_message")?.unwrap_or_default(),
+        signal_delivered: row.get("signal_delivered")?,
+        branch: if row.get::<_, Option<bool>>("branch_present")? == Some(true) {
+            Some(crate::done::Branch {
+                repo: rows::required(row, "branch_repo")?,
+                name: rows::required(row, "branch_name")?,
+                ahead: number::<u64>(row, "branch_ahead")?,
+                landed: row.get("branch_landed")?,
+                gone: optional_number::<u64>(row, "branch_gone")?,
+            })
+        } else {
+            None
+        },
+        detached: row.get("detached")?,
+        reply: if row.get::<_, Option<bool>>("reply_present")? == Some(true) {
+            Some(crate::items::Reply {
+                seq: number::<u64>(row, "reply_seq")?,
+                result_id: rows::text(row, "reply_result_id")?,
+                text: rows::required(row, "reply_text")?,
+                captured_ms: number::<u64>(row, "reply_captured_ms")?,
+                reported_ms: optional_number::<u64>(row, "reply_reported_ms")?,
+                done: row.get("reply_done")?,
+            })
+        } else {
+            None
+        },
+        native_done: row.get("native_done")?,
+        end_turn_message: rows::text(row, "end_turn_message")?,
+        closed_ms: optional_number::<u64>(row, "closed_ms")?,
+        dropped_ms: optional_number::<u64>(row, "dropped_ms")?,
+    })
+}
+
 fn marks_row(tx: &Transaction<'_>, id: &str) -> Result<Option<Marks>> {
     let mut statement = tx.prepare_cached("SELECT * FROM host_marks WHERE row_key=?1")?;
     let mut cursor = statement.query([id])?;
@@ -2831,18 +3023,6 @@ fn marks_row(tx: &Transaction<'_>, id: &str) -> Result<Option<Marks>> {
             .collect(),
     }))
 }
-fn put_marks_row(tx: &Transaction<'_>, id: &str, value: &Marks) -> Result<()> {
-    tx.execute(
-        "INSERT INTO host_marks(row_key) VALUES (?1) ON CONFLICT(row_key) DO NOTHING",
-        [id],
-    )?;
-    tx.execute("DELETE FROM host_marks_entries WHERE owner = ?1", [id])?;
-    for (position, (key, child)) in (0_i64..).zip(value.entries.iter()) {
-        put_marks_entries(tx, id, position, key, child)?;
-    }
-    Ok(())
-}
-
 fn put_trees_entries(
     tx: &Transaction<'_>,
     owner: &str,
@@ -3466,6 +3646,9 @@ fn put_operations_entries(
     Ok(())
 }
 
+const CLOSE_STAGE_TIMES_SQL: &str =
+    "SELECT stage, started_ms FROM close_stage_times WHERE operation = ?1";
+
 fn load_operations_entries(
     tx: &Transaction<'_>,
     owner: &str,
@@ -3473,82 +3656,78 @@ fn load_operations_entries(
     let mut statement = tx
         .prepare_cached("SELECT * FROM host_operations_entries WHERE owner=?1 ORDER BY position")?;
     let mut cursor = statement.query([owner])?;
-    let mut starts =
-        tx.prepare_cached("SELECT stage, started_ms FROM close_stage_times WHERE operation = ?1")?;
+    let mut starts = tx.prepare_cached(CLOSE_STAGE_TIMES_SQL)?;
     let mut values = Vec::new();
     while let Some(row) = cursor.next()? {
-        let id: String = rows::required(row, "row_key")?;
-        let mut times = starts.query([&id])?;
-        let mut stage_started_ms = BTreeMap::new();
-        while let Some(time) = times.next()? {
-            stage_started_ms.insert(
-                rows::variant(rows::required(time, "stage")?)?,
-                number(time, "started_ms")?,
-            );
-        }
-        let key: String = rows::required(row, "map_key")?;
-        values.push((
-            row.get("position")?,
-            key.clone(),
-            crate::preservation::Operation {
-                key,
-                id: rows::required(row, "id")?,
-                expectation: crate::preservation::CloseExpectation {
-                    pane: rows::required(row, "expectation_pane")?,
-                    terminal: rows::text(row, "expectation_terminal")?,
-                    request: rows::decoded(row, "expectation_request_message")?,
-                    launch: rows::text(row, "expectation_launch")?,
-                    owners: rows::decoded(row, "expectation_owners_message")?
-                        .ok_or_else(|| invalid("missing evidence message"))?,
-                    tree: crate::cleanup::Tree {
-                        repo: rows::required(row, "expectation_tree_repo")?,
-                        path: rows::required(row, "expectation_tree_path")?,
-                        branch: rows::required(row, "expectation_tree_branch")?,
-                        head: rows::required(row, "expectation_tree_head")?,
-                        identity: if row
-                            .get::<_, Option<bool>>("expectation_tree_identity_present")?
-                            == Some(true)
-                        {
-                            Some(crate::worktree::Identity {
-                                common: rows::required(row, "expectation_tree_identity_common")?
-                                    .into(),
-                                gitdir: rows::required(row, "expectation_tree_identity_gitdir")?
-                                    .into(),
-                                generation: rows::required(
-                                    row,
-                                    "expectation_tree_identity_generation",
-                                )?,
-                            })
-                        } else {
-                            None
-                        },
-                    },
-                    mode: match rows::required(row, "expectation_mode")?.as_str() {
-                        "owner" => crate::preservation::CloseMode::Owner,
-                        "stopped_orphan" => crate::preservation::CloseMode::StoppedOrphan {
-                            episode: rows::decoded(row, "expectation_mode_episode_message")?
-                                .ok_or_else(|| invalid("missing episode"))?,
-                        },
-                        _ => return Err(invalid("invalid preservation mode")),
-                    },
-                    caller: crate::close::Caller {
-                        pane: rows::text(row, "expectation_caller_pane")?,
-                        workspace: rows::text(row, "expectation_caller_workspace")?,
-                        cwd: rows::text(row, "expectation_caller_cwd")?,
-                    },
-                },
-                initial_id: rows::required(row, "initial_id")?,
-                successor_id: rows::text(row, "successor_id")?,
-                initial: rows::decoded(row, "initial_message")?,
-                latest: rows::decoded(row, "latest_message")?,
-                stage: rows::variant(rows::required(row, "stage")?)?,
-                stage_started_ms,
-                blocker: rows::text(row, "blocker")?,
-                result: rows::decoded(row, "result_message")?,
-            },
-        ));
+        let operation = operation_row(row, &mut starts)?;
+        values.push((row.get("position")?, operation.key.clone(), operation));
     }
     Ok(values)
+}
+
+fn operation_row(
+    row: &Row<'_>,
+    starts: &mut rusqlite::Statement<'_>,
+) -> Result<crate::preservation::Operation> {
+    let id: String = rows::required(row, "row_key")?;
+    let mut times = starts.query([&id])?;
+    let mut stage_started_ms = BTreeMap::new();
+    while let Some(time) = times.next()? {
+        stage_started_ms.insert(
+            rows::variant(rows::required(time, "stage")?)?,
+            number(time, "started_ms")?,
+        );
+    }
+    Ok(crate::preservation::Operation {
+        key: rows::required(row, "map_key")?,
+        id: rows::required(row, "id")?,
+        expectation: crate::preservation::CloseExpectation {
+            pane: rows::required(row, "expectation_pane")?,
+            terminal: rows::text(row, "expectation_terminal")?,
+            request: rows::decoded(row, "expectation_request_message")?,
+            launch: rows::text(row, "expectation_launch")?,
+            owners: rows::decoded(row, "expectation_owners_message")?
+                .ok_or_else(|| invalid("missing evidence message"))?,
+            tree: crate::cleanup::Tree {
+                repo: rows::required(row, "expectation_tree_repo")?,
+                path: rows::required(row, "expectation_tree_path")?,
+                branch: rows::required(row, "expectation_tree_branch")?,
+                head: rows::required(row, "expectation_tree_head")?,
+                identity: if row.get::<_, Option<bool>>("expectation_tree_identity_present")?
+                    == Some(true)
+                {
+                    Some(crate::worktree::Identity {
+                        common: rows::required(row, "expectation_tree_identity_common")?.into(),
+                        gitdir: rows::required(row, "expectation_tree_identity_gitdir")?.into(),
+                        generation: rows::required(row, "expectation_tree_identity_generation")?,
+                    })
+                } else {
+                    None
+                },
+            },
+            mode: match rows::required(row, "expectation_mode")?.as_str() {
+                "owner" => crate::preservation::CloseMode::Owner,
+                "stopped_orphan" => crate::preservation::CloseMode::StoppedOrphan {
+                    episode: rows::decoded(row, "expectation_mode_episode_message")?
+                        .ok_or_else(|| invalid("missing episode"))?,
+                },
+                _ => return Err(invalid("invalid preservation mode")),
+            },
+            caller: crate::close::Caller {
+                pane: rows::text(row, "expectation_caller_pane")?,
+                workspace: rows::text(row, "expectation_caller_workspace")?,
+                cwd: rows::text(row, "expectation_caller_cwd")?,
+            },
+        },
+        initial_id: rows::required(row, "initial_id")?,
+        successor_id: rows::text(row, "successor_id")?,
+        initial: rows::decoded(row, "initial_message")?,
+        latest: rows::decoded(row, "latest_message")?,
+        stage: rows::variant(rows::required(row, "stage")?)?,
+        stage_started_ms,
+        blocker: rows::text(row, "blocker")?,
+        result: rows::decoded(row, "result_message")?,
+    })
 }
 fn operations_row(tx: &Transaction<'_>, id: &str) -> Result<Option<Operations>> {
     let mut statement = tx.prepare_cached("SELECT * FROM host_operations WHERE row_key=?1")?;
@@ -3574,6 +3753,59 @@ fn put_operations_row(tx: &Transaction<'_>, id: &str, value: &Operations) -> Res
         put_operations_entries(tx, id, position, key, child)?;
     }
     Ok(())
+}
+
+/// Make the rows of `owner` in `table` hold `values`. `stored` is the rows that the store
+/// holds, with their positions. A row whose value is unchanged is not written. A changed
+/// value keeps the position of its key, and a new value takes the next free position. So
+/// one value that is added or removed rewrites no other row. Rows load in position order.
+pub(super) fn sync<'a, T: PartialEq + 'a>(
+    tx: &Transaction<'_>,
+    (table, owner): (&str, &str),
+    stored: Vec<(i64, T)>,
+    values: impl IntoIterator<Item = &'a T>,
+    key: impl Fn(&T) -> Result<String>,
+    put: impl Fn(&Transaction<'_>, &str, i64, &T) -> Result<()>,
+) -> Result<()> {
+    let mut next = stored
+        .iter()
+        .map(|(position, _)| position + 1)
+        .max()
+        .unwrap_or(0);
+    let mut rows = std::collections::HashMap::<String, Vec<(i64, T)>>::new();
+    for (position, value) in stored {
+        rows.entry(key(&value)?)
+            .or_default()
+            .push((position, value));
+    }
+    let mut writes = Vec::new();
+    for value in values {
+        match rows.get_mut(&key(value)?).and_then(Vec::pop) {
+            Some((_, row)) if row == *value => {}
+            Some((position, _)) => writes.push((position, value)),
+            None => {
+                writes.push((next, value));
+                next += 1;
+            }
+        }
+    }
+    // Removed rows go first, so a new row can take a unique identity that one of them held.
+    let mut delete = tx.prepare_cached(&format!(
+        "DELETE FROM {table} WHERE owner=?1 AND position=?2"
+    ))?;
+    for (position, _) in rows.into_values().flatten() {
+        delete.execute(rusqlite::params![owner, position])?;
+    }
+    for (position, value) in writes {
+        put(tx, owner, position, value)?;
+    }
+    Ok(())
+}
+/// Whether the stored value already equals `value`. A `replace_*` then writes nothing:
+/// rewriting equal rows would only grow the WAL and wake observation for no change. A row
+/// that cannot be read is not proven equal, so it is replaced as before.
+fn unchanged<T: PartialEq<V>, V: ?Sized>(stored: Result<Option<T>>, value: &V) -> bool {
+    matches!(stored, Ok(Some(stored)) if stored == *value)
 }
 
 pub(crate) fn snapshot(ledger: &Ledger) -> Result<Option<crate::node::Snapshot>> {
@@ -3621,6 +3853,9 @@ pub(crate) fn put_watchdog(ledger: &Ledger, value: &crate::watchdog::State) -> R
     crate::store::write(ledger, |tx| replace_watchdog(tx, value))
 }
 pub(crate) fn replace_watchdog(tx: &Transaction<'_>, value: &crate::watchdog::State) -> Result<()> {
+    if unchanged(watchdog_row(tx, "local"), value) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_watchdog WHERE row_key='local'", [])?;
     put_watchdog_row(tx, "local", value)
 }
@@ -3630,8 +3865,17 @@ pub(crate) fn peer(ledger: &Ledger, id: &str) -> Result<Option<crate::hosts::Cac
 pub(crate) fn put_peer(ledger: &Ledger, id: &str, value: &crate::hosts::Cached) -> Result<()> {
     crate::store::write(ledger, |tx| {
         tx.execute("DELETE FROM host_peer WHERE row_key=?1", [id])?;
-        put_peer_row(tx, id, value)
+        put_peer_row(tx, id, None, value)
     })
+}
+/// [`put_peer_row`] in its own transaction.
+pub(crate) fn update_peer(
+    ledger: &Ledger,
+    id: &str,
+    stored: Option<&crate::hosts::Cached>,
+    value: &crate::hosts::Cached,
+) -> Result<()> {
+    crate::store::write(ledger, |tx| put_peer_row(tx, id, stored, value))
 }
 pub(crate) fn quota(ledger: &Ledger) -> Result<Option<crate::quota::Snapshot>> {
     crate::store::read(ledger, quota_rows)
@@ -3644,6 +3888,9 @@ pub(crate) fn put_quota(ledger: &Ledger, value: &crate::quota::Snapshot) -> Resu
 }
 pub(crate) fn replace_quota(tx: &Transaction<'_>, value: &crate::quota::Snapshot) -> Result<()> {
     value.validate()?;
+    if unchanged(quota_row(tx, "local"), value) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_quota WHERE row_key='local'", [])?;
     put_quota_row(tx, "local", value)
 }
@@ -3660,6 +3907,9 @@ pub(crate) fn replace_quota_refresh(
     tx: &Transaction<'_>,
     value: &crate::quota::Refresh,
 ) -> Result<()> {
+    if unchanged(quota_refresh_row(tx, "local"), value) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_quota_refresh WHERE row_key='local'", [])?;
     put_quota_refresh_row(tx, "local", value)
 }
@@ -3722,7 +3972,7 @@ pub(crate) fn marks(ledger: &Ledger) -> Result<BTreeMap<String, crate::done::Mar
     crate::store::read(ledger, marks_rows)
 }
 pub(crate) fn marks_rows(tx: &Transaction<'_>) -> Result<BTreeMap<String, crate::done::Mark>> {
-    Ok(marks_row(tx, "local")?
+    Ok(marks_row(tx, MARKS_OWNER)?
         .map(|v| v.entries)
         .unwrap_or_default())
 }
@@ -3736,13 +3986,21 @@ pub(crate) fn replace_marks(
     tx: &Transaction<'_>,
     value: &BTreeMap<String, crate::done::Mark>,
 ) -> Result<()> {
-    tx.execute("DELETE FROM host_marks WHERE row_key='local'", [])?;
-    put_marks_row(
+    tx.execute(
+        "INSERT INTO host_marks(row_key) VALUES (?1) ON CONFLICT(row_key) DO NOTHING",
+        [MARKS_OWNER],
+    )?;
+    let stored = load_marks_entries(tx, MARKS_OWNER)?
+        .into_iter()
+        .map(|(position, _, mark)| (position, mark))
+        .collect();
+    sync(
         tx,
-        "local",
-        &Marks {
-            entries: value.clone(),
-        },
+        ("host_marks_entries", MARKS_OWNER),
+        stored,
+        value.values(),
+        |mark| Ok(crate::done::key(mark)),
+        |tx, owner, position, mark| put_marks_entries(tx, owner, position, "", mark),
     )
 }
 pub(crate) fn trees(ledger: &Ledger) -> Result<Vec<crate::cleanup::Tree>> {
@@ -3757,6 +4015,12 @@ pub(crate) fn put_trees(ledger: &Ledger, value: &[crate::cleanup::Tree]) -> Resu
     crate::store::write(ledger, |tx| replace_trees(tx, value))
 }
 pub(crate) fn replace_trees(tx: &Transaction<'_>, value: &[crate::cleanup::Tree]) -> Result<()> {
+    if unchanged(
+        trees_row(tx, "local").map(|row| row.map(|stored| stored.entries)),
+        value,
+    ) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_trees WHERE row_key='local'", [])?;
     put_trees_row(
         tx,
@@ -3778,6 +4042,12 @@ pub(crate) fn put_repositories(ledger: &Ledger, value: &BTreeSet<String>) -> Res
     crate::store::write(ledger, |tx| replace_repositories(tx, value))
 }
 pub(crate) fn replace_repositories(tx: &Transaction<'_>, value: &BTreeSet<String>) -> Result<()> {
+    if unchanged(
+        repositories_row(tx, "local").map(|row| row.map(|stored| stored.entries)),
+        value,
+    ) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_repositories WHERE row_key='local'", [])?;
     put_repositories_row(
         tx,
@@ -3802,6 +4072,12 @@ pub(crate) fn replace_custodies(
     tx: &Transaction<'_>,
     value: &[crate::custody::Custody],
 ) -> Result<()> {
+    if unchanged(
+        custodies_row(tx, "local").map(|row| row.map(|stored| stored.entries)),
+        value,
+    ) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_custodies WHERE row_key='local'", [])?;
     put_custodies_row(
         tx,
@@ -3831,6 +4107,12 @@ pub(crate) fn replace_parents(
     tx: &Transaction<'_>,
     value: &BTreeMap<String, crate::watchdog::Parent>,
 ) -> Result<()> {
+    if unchanged(
+        parents_row(tx, "local").map(|row| row.map(|stored| stored.entries)),
+        value,
+    ) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_parents WHERE row_key='local'", [])?;
     put_parents_row(
         tx,
@@ -3855,6 +4137,12 @@ pub(crate) fn replace_landing(
     tx: &Transaction<'_>,
     value: &BTreeMap<String, String>,
 ) -> Result<()> {
+    if unchanged(
+        landing_row(tx, "local").map(|row| row.map(|stored| stored.entries)),
+        value,
+    ) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_landing WHERE row_key='local'", [])?;
     put_landing_row(
         tx,
@@ -3876,6 +4164,12 @@ pub(crate) fn put_orphans(ledger: &Ledger, value: &[crate::sweep::Orphan]) -> Re
     crate::store::write(ledger, |tx| replace_orphans(tx, value))
 }
 pub(crate) fn replace_orphans(tx: &Transaction<'_>, value: &[crate::sweep::Orphan]) -> Result<()> {
+    if unchanged(
+        orphans_row(tx, "local").map(|row| row.map(|stored| stored.entries)),
+        value,
+    ) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_orphans WHERE row_key='local'", [])?;
     put_orphans_row(
         tx,
@@ -3893,7 +4187,7 @@ pub(crate) fn operations(
 pub(crate) fn operations_rows(
     tx: &Transaction<'_>,
 ) -> Result<BTreeMap<String, crate::preservation::Operation>> {
-    Ok(operations_row(tx, "local")?
+    Ok(operations_row(tx, OPERATIONS_OWNER)?
         .map(|v| v.entries)
         .unwrap_or_default())
 }
@@ -3907,10 +4201,19 @@ pub(crate) fn replace_operations(
     tx: &Transaction<'_>,
     value: &BTreeMap<String, crate::preservation::Operation>,
 ) -> Result<()> {
-    tx.execute("DELETE FROM host_operations WHERE row_key='local'", [])?;
+    if unchanged(
+        operations_row(tx, OPERATIONS_OWNER).map(|row| row.map(|stored| stored.entries)),
+        value,
+    ) {
+        return Ok(());
+    }
+    tx.execute(
+        "DELETE FROM host_operations WHERE row_key = ?1",
+        [OPERATIONS_OWNER],
+    )?;
     put_operations_row(
         tx,
-        "local",
+        OPERATIONS_OWNER,
         &Operations {
             entries: value.clone(),
         },
@@ -4001,6 +4304,9 @@ pub(crate) fn gate(tx: &Transaction<'_>) -> Result<Gate> {
     Ok(gate)
 }
 pub(crate) fn replace_gate(tx: &Transaction<'_>, gate: &Gate) -> Result<()> {
+    if unchanged(self::gate(tx).map(Some), gate) {
+        return Ok(());
+    }
     tx.execute("DELETE FROM host_gate", [])?;
     for (owner, signatures) in gate {
         tx.execute(

@@ -1,6 +1,6 @@
 //! Tests for the read-region discovery and the companions it drives.
 //!
-//! Production assertions name the exact sample reads. Synthetic reflected
+//! Production assertions name the Dogsled reads. Synthetic reflected
 //! types cover declared failures, inactive states, collections, and rejection.
 
 use anyhow::Result;
@@ -12,6 +12,8 @@ use facet_generate::reflection::format::{
 };
 
 use dogsled_core::region::{Refresh, RequestError, ViewError};
+
+mod native_contract;
 
 use super::discovery::{FailureKind, ReadPlan, ReadRegion, RejectedCandidate, Rejection, discover};
 
@@ -171,7 +173,7 @@ fn fixture_registry() -> Result<Registry> {
     Ok(registry)
 }
 
-/// A synthetic companion exercises cases absent from the sample app.
+/// A synthetic companion exercises cases absent from the Dogsled app.
 fn synthetic_companion(language: super::Language) -> Result<String> {
     companion_of(language, &invalid_registry()?)
 }
@@ -337,7 +339,7 @@ fn the_production_registry_finds_every_read_region() -> Result<()> {
         .iter()
         .map(|region| region.name.name.as_str())
         .collect();
-    assert_eq!(names, vec!["GreetingRegion",]);
+    assert_eq!(names, ["AskDocument", "BoardRegion"]);
     assert!(
         plan.regions
             .iter()
@@ -416,7 +418,7 @@ fn a_production_region_keeps_its_qualified_name() -> Result<()> {
 #[test]
 fn a_production_common_region_fails_with_a_request_error() -> Result<()> {
     let plan = production_plan()?;
-    let region = region_of(&plan, "GreetingRegion")?;
+    let region = region_of(&plan, "BoardRegion")?;
     assert_eq!(region.failure_kind, FailureKind::Common);
     assert_eq!(region.failure.name, "RequestError");
     Ok(())
@@ -464,11 +466,11 @@ fn a_synthetic_list_payload_keeps_its_format() -> Result<()> {
 #[test]
 fn a_production_named_payload_keeps_its_qualified_type() -> Result<()> {
     let plan = production_plan()?;
-    let region = region_of(&plan, "GreetingRegion")?;
+    let region = region_of(&plan, "BoardRegion")?;
     let Format::TypeName(payload) = &region.data else {
         return Err(anyhow::anyhow!("the payload is not a named type"));
     };
-    assert_eq!(payload.name, "GreetingData");
+    assert_eq!(payload.name, "BoardSummary");
     Ok(())
 }
 
@@ -565,12 +567,12 @@ fn two_reads_that_share_a_simple_name_stay_apart() -> Result<()> {
     // A read of the core's types that lives in another namespace keeps its
     // own name, and the core's own read of the same name stays apart.
     let registry = production_registry()?;
-    let namespaced = namespaced_read(&registry, "GreetingRegion", "other")?;
+    let namespaced = namespaced_read(&registry, "BoardRegion", "other")?;
     let plan = discover(&namespaced);
     let reads: Vec<&QualifiedTypeName> = plan
         .regions
         .iter()
-        .filter(|region| region.name.name == "GreetingRegion")
+        .filter(|region| region.name.name == "BoardRegion")
         .map(|region| &region.name)
         .collect();
     let [root, other] = reads.as_slice() else {
@@ -587,7 +589,7 @@ fn a_read_of_another_namespace_still_refers_to_the_core_types() -> Result<()> {
     // canonical: a read that lives in another namespace still refers to
     // the root request error and the root refresh.
     let registry = production_registry()?;
-    let namespaced = namespaced_read(&registry, "GreetingRegion", "other")?;
+    let namespaced = namespaced_read(&registry, "BoardRegion", "other")?;
     let plan = discover(&namespaced);
     let region = plan
         .regions
@@ -628,11 +630,11 @@ fn a_read_that_fails_with_a_foreign_request_error_is_rejected() -> Result<()> {
     let mut foreign = foreign_request_error(&registry)?;
     set_failed_payload(
         &mut foreign,
-        &QualifiedTypeName::root("GreetingRegion".to_owned()),
+        &QualifiedTypeName::root("BoardRegion".to_owned()),
         &QualifiedTypeName::namespaced("other_crate".to_owned(), "RequestError".to_owned()),
     )?;
     let plan = discover(&foreign);
-    let rejected = rejected_of(&plan, "GreetingRegion")?;
+    let rejected = rejected_of(&plan, "BoardRegion")?;
     assert_eq!(rejected.reason, Rejection::UnsupportedFailure);
     Ok(())
 }
@@ -641,9 +643,9 @@ fn a_read_that_fails_with_a_foreign_request_error_is_rejected() -> Result<()> {
 fn the_web_companion_names_the_concrete_read_types() -> Result<()> {
     let source = companion(super::Language::Typescript)?;
     assert!(source.contains("import type {"), "{source}");
-    assert!(source.contains("GreetingRegion,"), "{source}");
+    assert!(source.contains("BoardRegion,"), "{source}");
     assert!(source.contains("export type ReadRegion ="), "{source}");
-    assert!(source.contains("| GreetingRegion"), "{source}");
+    assert!(source.contains("| BoardRegion"), "{source}");
     Ok(())
 }
 
@@ -761,7 +763,7 @@ fn the_kotlin_companion_covers_the_inactive_state() -> Result<()> {
 fn the_kotlin_companion_is_an_extension_property() -> Result<()> {
     let source = companion(super::Language::Kotlin)?;
     assert!(
-        source.contains("val GreetingRegion.regionRendering: RegionRendering"),
+        source.contains("val BoardRegion.regionRendering: RegionRendering"),
         "{source}"
     );
     Ok(())
@@ -776,7 +778,7 @@ fn the_companions_declare_no_types_of_their_own() -> Result<()> {
 
 /// The companion of a plan that holds one read of another namespace.
 fn namespaced_companion(language: super::Language, namespace: &str) -> Result<String> {
-    let registry = namespaced_only_read("GreetingRegion", namespace)?;
+    let registry = namespaced_only_read("BoardRegion", namespace)?;
     companion_of(language, &registry)
 }
 
@@ -788,10 +790,10 @@ fn the_web_companion_names_a_read_of_another_namespace_through_its_import() -> R
         source.contains("import * as Other from \"./other\";"),
         "{source}"
     );
-    assert!(source.contains("| Other.GreetingRegion"), "{source}");
+    assert!(source.contains("| Other.BoardRegion"), "{source}");
     // A dotted named import would not compile.
     assert!(
-        !source.contains("import type { Other.GreetingRegion"),
+        !source.contains("import type { Other.BoardRegion"),
         "{source}"
     );
     Ok(())
@@ -804,7 +806,7 @@ fn the_web_companion_keeps_the_root_types_in_the_web_module() -> Result<()> {
     // one import from that module.
     assert!(source.contains("import type {"), "{source}");
     assert!(source.contains("} from \"./app\";"), "{source}");
-    assert!(source.contains("GreetingRegion,"), "{source}");
+    assert!(source.contains("BoardRegion,"), "{source}");
     Ok(())
 }
 
@@ -812,10 +814,7 @@ fn the_web_companion_keeps_the_root_types_in_the_web_module() -> Result<()> {
 fn the_swift_companion_imports_the_namespace_of_a_read() -> Result<()> {
     let source = namespaced_companion(super::Language::Swift, "other")?;
     assert!(source.contains("import Other"), "{source}");
-    assert!(
-        source.contains("extension Other.GreetingRegion {"),
-        "{source}"
-    );
+    assert!(source.contains("extension Other.BoardRegion {"), "{source}");
     Ok(())
 }
 
@@ -835,7 +834,7 @@ fn the_kotlin_companion_qualifies_the_namespace_of_a_read() -> Result<()> {
     // The companion names the read of another namespace with its own
     // module, so the read cannot pass for the core's own read.
     assert!(
-        has_kotlin_accessor(&source, "app.other.GreetingRegion"),
+        has_kotlin_accessor(&source, "app.other.BoardRegion"),
         "{source}"
     );
     // The module path owns the name, so no import can shadow it.
@@ -853,12 +852,12 @@ fn mixed_namespace_kotlin_companion(name: &str, namespace: &str) -> Result<Strin
 
 #[test]
 fn the_kotlin_companion_keeps_two_reads_of_the_same_name_apart() -> Result<()> {
-    let source = mixed_namespace_kotlin_companion("GreetingRegion", "other")?;
+    let source = mixed_namespace_kotlin_companion("BoardRegion", "other")?;
     // The core's own read keeps its plain name, and the read of the other
     // namespace keeps its own module.
-    assert!(has_kotlin_accessor(&source, "GreetingRegion"), "{source}");
+    assert!(has_kotlin_accessor(&source, "BoardRegion"), "{source}");
     assert!(
-        has_kotlin_accessor(&source, "app.other.GreetingRegion"),
+        has_kotlin_accessor(&source, "app.other.BoardRegion"),
         "{source}"
     );
     // An import of the foreign read would make both accessors name it.
@@ -903,19 +902,19 @@ fn the_companion_renders_a_namespace_with_the_library_casing() -> Result<()> {
         source.contains("import * as HttpApi from \"./http_api\";"),
         "{source}"
     );
-    assert!(source.contains("| HttpApi.GreetingRegion"), "{source}");
+    assert!(source.contains("| HttpApi.BoardRegion"), "{source}");
     Ok(())
 }
 
 #[test]
 fn the_companion_keeps_two_reads_of_the_same_name_apart() -> Result<()> {
     let registry = production_registry()?;
-    let namespaced = namespaced_read(&registry, "GreetingRegion", "other")?;
+    let namespaced = namespaced_read(&registry, "BoardRegion", "other")?;
     let plan = discover(&namespaced);
     let companions = super::emit::Companions::from_plan(&plan);
     let source = super::render_companion(super::Language::Typescript, &companions)?;
-    assert!(source.contains("| GreetingRegion"), "{source}");
-    assert!(source.contains("| Other.GreetingRegion"), "{source}");
+    assert!(source.contains("| BoardRegion"), "{source}");
+    assert!(source.contains("| Other.BoardRegion"), "{source}");
     Ok(())
 }
 
@@ -997,7 +996,7 @@ fn canonical_request_errors_require_exact_named_fields() -> Result<()> {
             let plan = discover(&registry);
             assert!(plan.regions.is_empty(), "{case}: {mutation}");
             assert_eq!(
-                rejected_of(&plan, "GreetingRegion")?.reason,
+                rejected_of(&plan, "BoardRegion")?.reason,
                 Rejection::MissingCanonicalTypes,
                 "{case}: {mutation}"
             );
@@ -1014,7 +1013,7 @@ fn missing_canonical_types_reject_reads() -> Result<()> {
         let plan = discover(&registry);
         assert!(plan.regions.is_empty());
         assert_eq!(
-            rejected_of(&plan, "GreetingRegion")?.reason,
+            rejected_of(&plan, "BoardRegion")?.reason,
             Rejection::MissingCanonicalTypes
         );
     }
@@ -1032,9 +1031,9 @@ fn malformed_read_variants_fail_closed() -> Result<()> {
     ] {
         let mut registry = production_registry()?;
         let Some(ContainerFormat::Enum(variants, _, _)) =
-            registry.get_mut(&QualifiedTypeName::root("GreetingRegion".to_owned()))
+            registry.get_mut(&QualifiedTypeName::root("BoardRegion".to_owned()))
         else {
-            return Err(anyhow::anyhow!("missing GreetingRegion"));
+            return Err(anyhow::anyhow!("missing BoardRegion"));
         };
         match mutation {
             "no-loading" => variants.retain(|_, variant| variant.name != "Loading"),
@@ -1072,7 +1071,7 @@ fn malformed_read_variants_fail_closed() -> Result<()> {
             }
         }
         assert_eq!(
-            rejected_of(&discover(&registry), "GreetingRegion")?.reason,
+            rejected_of(&discover(&registry), "BoardRegion")?.reason,
             reason,
             "{mutation}"
         );

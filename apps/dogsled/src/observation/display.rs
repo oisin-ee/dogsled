@@ -5,11 +5,12 @@ use crate::commands::{HostBrief, HostState, Status};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// The facts hold no copy of a record that another view publishes: a reader that renders
+/// holds or ended jobs selects the status or jobs view as well.
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Display {
     hosts: Vec<Host>,
     counts: Counts,
-    holds: Vec<crate::holds::Hold>,
     sweep: Option<Sweep>,
     items: Vec<Item>,
     queue: Vec<Queued>,
@@ -26,9 +27,12 @@ struct Host {
     agents: Vec<Agent>,
     /// Jobs without conclusive terminal evidence.
     jobs: Vec<crate::jobs::Job>,
-    /// Retained records of ended jobs: history, listed only on request.
+    /// The ids of the retained ended jobs, history in the jobs view, listed only on request.
     #[serde(default)]
-    finished_jobs: Vec<crate::jobs::Job>,
+    ended_jobs: Vec<String>,
+    /// How many ended jobs did not exit with 0.
+    #[serde(default)]
+    failed_jobs: usize,
     reservations: usize,
     lanes: Vec<crate::tables::ServiceLane>,
     reason: Option<String>,
@@ -109,6 +113,13 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// A ticket stays queued until it is admitted, failed or cancelled. Each admission pass
+/// marks the ticket it tries `admitting`, even when no host has room, and returns it to
+/// `pending` afterwards; a capture inside that pass must not drop the ticket from the queue.
+fn queued(ticket: &crate::work::Ticket) -> bool {
+    matches!(ticket.state.as_str(), "pending" | "admitting")
+}
+
 impl Display {
     /// Producer-only capture: all classifications and row selection happen here.
     pub fn capture(status: &Status) -> Self {
@@ -121,7 +132,7 @@ impl Display {
                 branch: item
                     .branch
                     .as_ref()
-                    .filter(|branch| !branch.landed)
+                    .filter(|branch| branch.open())
                     .map(|branch| Branch {
                         name: item.name.clone().unwrap_or_else(|| item.pane.clone()),
                         branch: branch.name.clone(),
@@ -179,13 +190,12 @@ impl Display {
         Self {
             hosts,
             counts,
-            holds: status.holds.clone(),
             sweep,
             items,
             queue: status
                 .queue
                 .iter()
-                .filter(|ticket| ticket.state == "pending")
+                .filter(|ticket| queued(ticket))
                 .map(|ticket| Queued {
                     id: ticket.id.clone(),
                     owner: ticket.request.owner.clone(),
@@ -262,9 +272,31 @@ impl Display {
         format!("{}\n", rows.join("\n"))
     }
 
-    /// Without `all`, ended jobs are counted and holds are grouped; `all` lists each one.
-    pub fn render(&self, now: u64, all: bool) -> String {
-        let mut lines = self.cleanup(all);
+    /// Whether no host was sampled and no cleanup pass ran: then there is nothing to report.
+    pub(crate) fn unobserved(&self) -> bool {
+        self.hosts.iter().all(|host| host.sampled_ms.is_none()) && self.sweep.is_none()
+    }
+
+    /// When the last cleanup pass finished.
+    pub(crate) fn cleaned_ms(&self) -> Option<u64> {
+        self.sweep.as_ref().map(|sweep| sweep.finished_ms)
+    }
+
+    /// Without `jobs`, ended jobs are counted and `holds` are grouped. With `jobs`, the jobs
+    /// view, each one is listed.
+    pub fn render(
+        &self,
+        now: u64,
+        holds: &[crate::holds::Hold],
+        jobs: Option<&[crate::jobs::Job]>,
+    ) -> String {
+        let all = jobs.is_some();
+        let ended: BTreeMap<_, _> = jobs
+            .unwrap_or_default()
+            .iter()
+            .map(|job| ((job.host.as_str(), job.id.as_str()), job))
+            .collect();
+        let mut lines = self.cleanup(holds, all);
         for host in &self.hosts {
             lines.push(host.summary(now));
             lines.extend(host.lane_lines(true));
@@ -277,7 +309,11 @@ impl Display {
             let listed = if all {
                 host.jobs
                     .iter()
-                    .chain(&host.finished_jobs)
+                    .chain(
+                        host.ended_jobs
+                            .iter()
+                            .filter_map(|id| ended.get(&(host.id.as_str(), id.as_str())).copied()),
+                    )
                     .collect::<Vec<_>>()
             } else {
                 host.jobs.iter().collect()
@@ -291,15 +327,11 @@ impl Display {
                     one_line(&job.cmd.join(" "))
                 ));
             }
-            if !all && !host.finished_jobs.is_empty() {
-                let failed = host
-                    .finished_jobs
-                    .iter()
-                    .filter(|job| job.exit != Some(0))
-                    .count();
+            if !all && !host.ended_jobs.is_empty() {
                 lines.push(format!(
-                    "  {} ended jobs ({failed} failed); `dogsled ps --all` lists them",
-                    host.finished_jobs.len()
+                    "  {} ended jobs ({} failed); `dogsled ps --all` lists them",
+                    host.ended_jobs.len(),
+                    host.failed_jobs
                 ));
             }
             for agent in &host.agents {
@@ -367,11 +399,7 @@ impl Counts {
                     .filter(|orphan| orphan.status == crate::sweep::CustodyState::Orphaned)
                     .count()
             }),
-            queued: status
-                .queue
-                .iter()
-                .filter(|ticket| ticket.state == "pending")
-                .count(),
+            queued: status.queue.iter().filter(|ticket| queued(ticket)).count(),
             stalls: status
                 .hosts
                 .iter()
@@ -384,11 +412,11 @@ impl Counts {
 }
 
 impl Display {
-    fn cleanup(&self, all: bool) -> Vec<String> {
+    fn cleanup(&self, holds: &[crate::holds::Hold], all: bool) -> Vec<String> {
         let mut lines = if all {
-            crate::holds::render(&self.holds)
+            crate::holds::render(holds)
         } else {
-            crate::holds::render_grouped(&self.holds)
+            crate::holds::render_grouped(holds)
         };
         if let Some(sweep) = &self.sweep {
             lines.push(format!(
@@ -439,6 +467,11 @@ impl Display {
 
 impl Host {
     fn capture(host: &crate::hosts::HostReport) -> Self {
+        let ended: Vec<_> = host
+            .jobs
+            .iter()
+            .filter(|job| crate::jobs::terminal(job))
+            .collect();
         let mut states = BTreeMap::new();
         let agents = host.probe.as_ref().map_or_else(Vec::new, |probe| {
             probe
@@ -487,12 +520,8 @@ impl Host {
                 .filter(|job| !crate::jobs::terminal(job))
                 .cloned()
                 .collect(),
-            finished_jobs: host
-                .jobs
-                .iter()
-                .filter(|job| crate::jobs::terminal(job))
-                .cloned()
-                .collect(),
+            ended_jobs: ended.iter().map(|job| job.id.clone()).collect(),
+            failed_jobs: ended.iter().filter(|job| job.exit != Some(0)).count(),
             reservations: host
                 .probe
                 .as_ref()

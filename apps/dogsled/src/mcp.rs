@@ -5,6 +5,9 @@
 //! pane in `HERDR_PANE_ID`, which the harness passes to this server. Tokio stays in this file;
 //! each call runs the synchronous code on a blocking thread.
 
+mod supervise;
+pub(crate) use supervise::run as supervise;
+
 use crate::cli::WorkArgs;
 use crate::config::Policy;
 use crate::error::Error;
@@ -111,6 +114,9 @@ pub struct UnitSelector {
 #[serde(deny_unknown_fields)]
 pub struct UnitSpawn {
     pub unit: UnitSelector,
+    // The Pi bridge consumes this option before the native spawn runs.
+    #[serde(rename = "retry")]
+    pub _retry: Option<bool>,
     #[serde(flatten)]
     pub placement: crate::unit_transport::Placement,
 }
@@ -126,7 +132,7 @@ pub struct PreparedSpawn {
 pub struct LegacySpawn {
     /// The child's first prompt.
     pub task: String,
-    /// A short name for the child.
+    /// The child's name.
     pub name: String,
     /// A Pi profile from `dogsled profiles`.
     pub profile: Option<String>,
@@ -158,6 +164,9 @@ pub struct RunArgs {
     /// Kill the job after this long without output.
     #[serde(default)]
     pub idle_timeout: Option<String>,
+    /// Local paths to carry to the job before the command starts.
+    #[serde(default)]
+    pub files: Vec<std::path::PathBuf>,
     #[serde(flatten)]
     pub placement: Placement,
 }
@@ -192,15 +201,18 @@ pub struct EndTurnArgs {
     pub kind: dogsled_contract::agents::EndTurnKind,
     /// Your whole final reply, in Markdown. It is what your owner reads for this turn.
     pub message: String,
-    /// `ask` only, and required there: the form your owner answers on the portal. It has
-    /// the shape of the interview form: `{title?, description?, questions: [{id, type,
-    /// question, options?, recommended?, media?}]}`. The answer comes to your inbox.
+    /// Markdown plan file in your working directory, with optional fenced question blocks.
+    /// With `ask`, give either this document or questions, not both.
+    pub document: Option<std::path::PathBuf>,
+    /// `ask` only: the form your owner answers on the portal:
+    /// `{title?, description?, questions: [{id, type, question, options?, recommended?,
+    /// media?}]}`. The answer comes to your inbox.
     #[serde(default)]
     #[schemars(schema_with = "questions_form")]
     pub questions: Option<dogsled_contract::questions::QuestionSet>,
 }
 
-/// The interview form, so a model writes the same shape for both tools.
+/// The question form, in the shape `dogsled_contract::questions::QuestionSet` reads.
 fn questions_form(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({
         "type": "object",
@@ -558,7 +570,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Queue a Pi, Claude, or Codex child. Returns its id and ticket; the outcome and reply go to your inbox."
+        description = "Queue a child; returns its ID and ticket. retry: true reruns an open unit."
     )]
     async fn spawn(&self, Parameters(args): Parameters<SpawnArgs>) -> Result<String, String> {
         self.call(move |fleet| {
@@ -590,6 +602,7 @@ impl Server {
 
     #[tool(
         description = "Run a shell command as a job in a Herdr tab on the host with room. \
+        Local files arrive before startup; DOGSLED_FILES names their directory. \
         Returns its request ID as id, plus a ticket when queued. Use read for its state or output."
     )]
     async fn run(&self, Parameters(args): Parameters<RunArgs>) -> Result<String, String> {
@@ -603,7 +616,12 @@ impl Server {
                 idle_timeout_ms: duration(args.idle_timeout)?,
                 validity: None,
             };
-            let request = crate::runtime::request(fleet, &args.placement.args(), action)?;
+            let request = crate::runtime::request_with_files(
+                fleet,
+                &args.placement.args(),
+                action,
+                &args.files,
+            )?;
             crate::runtime::start(fleet, request, false)
         })
         .await
@@ -697,8 +715,10 @@ impl Server {
         self.call_bounded(crate::budget::SETUP_LIMIT, move |fleet| {
             let caller = crate::close::Caller::from_env();
             let started = std::time::Instant::now();
+            // The close tool is always an agent's close: it never prunes a lead's work.
             let target =
-                crate::runtime::close_target(fleet, &args.pane, args.host.as_deref(), &caller)?;
+                crate::runtime::close_target(fleet, &args.pane, args.host.as_deref(), &caller)?
+                    .for_agent();
             let crate::runtime::CloseTarget::Pane {
                 pane,
                 host,
@@ -706,8 +726,8 @@ impl Server {
                 owned_child: true,
             } = target
             else {
-                let (closed, _) = target.run(fleet, &caller, false)?;
-                return Ok(serde_json::to_value(closed)?);
+                let closing = target.run(fleet, &caller, false)?;
+                return Ok(serde_json::to_value(closing)?);
             };
             let mut ledger = fleet.ledger.clone();
             let deadline = started + crate::budget::CALL_LIMIT;
@@ -807,7 +827,7 @@ impl Server {
     }
 
     #[tool(
-        description = "End every turn with this tool, as your last action. Put your whole final reply in `message`: it is what your owner reads, even when a check-in or reminder arrives later. `kind` says how the turn ends: done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else). With ask, give questions: the form your owner answers. The answer comes to your inbox. If you have an imported unit, complete it with todo and your acceptance evidence before done. Commit before done: dogsled closes you after that turn and keeps your branch. A refusal records nothing: fix the cause and call again. Write nothing after a successful call."
+        description = "End every turn with this tool, as your last action. Put your whole final reply in `message`: it is what your owner reads, even when a check-in or reminder arrives later. `kind` says how the turn ends: done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else). With ask, give document (a plan file) or questions (a form). The outcome comes to your inbox. If you have an imported unit, complete it with todo and your acceptance evidence before done. Commit before done: dogsled closes you after that turn and keeps your branch. A refusal records nothing: fix the cause and call again. Write nothing after a successful call."
     )]
     async fn end_turn(&self, Parameters(args): Parameters<EndTurnArgs>) -> Result<String, String> {
         self.call(move |fleet| {
@@ -817,7 +837,7 @@ impl Server {
                 crate::inbox::own_pane(None),
                 args.kind,
                 &args.message,
-                args.questions,
+                crate::asks::Input::optional(args.document.as_deref(), args.questions)?,
                 now_ms(),
             )?)?)
         })
@@ -851,7 +871,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Send files or changes to another agent. Use the spawn ID or ticket on the issuing host without a host argument. \
+        description = "Send files or changes to an agent on any host. Use the spawn ID or ticket on the issuing host without a host argument. \
         An ID reaches only its recorded launch terminal. Dogsled puts a notice in the recipient's inbox and does not change its checkout. \
         Fails when the agent has no inbox reader."
     )]

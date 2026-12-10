@@ -20,62 +20,31 @@ func plist(_ url: URL) throws -> [String: Any] {
     return dictionary
 }
 
-func localIPv4(_ octets: [UInt8]) -> Bool {
-    [0, 10, 127].contains(octets[0]) ||
-        (octets[0] == 169 && octets[1] == 254) ||
-        (octets[0] == 192 && octets[1] == 168) ||
-        (octets[0] == 172 && (16...31).contains(octets[1]))
-}
-
-func localAddress(_ host: String) -> Bool {
-    // Numeric conversion only: never resolve application origins through DNS.
-    // inet_aton also recognizes abbreviated, octal, and hexadecimal IPv4.
-    var ipv4 = in_addr()
-    if inet_aton(host, &ipv4) == 1 {
-        return withUnsafeBytes(of: ipv4) { localIPv4(Array($0)) }
+func directConfiguration(_ info: [String: Any], approvedOrigin: String) throws {
+    guard let text = info["AppAPIURL"] as? String, text == approvedOrigin,
+          let parts = URLComponents(string: text), let host = parts.host, let port = parts.port,
+          (1...65535).contains(port), text == "http://\(host):\(port)" else {
+        throw ValidationError("AppAPIURL must match the approved HTTP origin with an explicit port")
     }
-    guard host.contains(":") else { return false }
-    var ipv6 = in6_addr()
-    guard inet_pton(AF_INET6, host, &ipv6) == 1 else { return true }
-    return withUnsafeBytes(of: ipv6) { bytes in
-        let octets = Array(bytes)
-        let compatible = octets.prefix(12).allSatisfy { $0 == 0 }
-        let mapped = octets.prefix(10).allSatisfy { $0 == 0 } && octets[10] == 0xff && octets[11] == 0xff
-        return (compatible && localIPv4(Array(octets.suffix(4)))) || mapped ||
-            (octets[0] & 0xfe == 0xfc) ||
-            (octets[0] == 0xfe && octets[1] & 0xc0 == 0x80)
+    let octets = host.split(separator: ".", omittingEmptySubsequences: false)
+    try require(octets.count == 4 && octets.allSatisfy { part in
+        UInt8(part).map { String($0) == part } == true
+    }, "The approved host must be a canonical IPv4 literal")
+    try require(!info.keys.contains { key in
+        let name = key.lowercased()
+        return name.contains("supabase") || name.hasPrefix("appauth") || name == "apppublishablekey"
+    }, "Release contains obsolete authentication settings")
+    // An allowlist rejects global exceptions, including local networking, media and web content.
+    guard let ats = info["NSAppTransportSecurity"] as? [String: Any], Set(ats.keys) == ["NSExceptionDomains"],
+          let domains = ats["NSExceptionDomains"] as? [String: Any], Set(domains.keys) == [host],
+          let domain = domains[host] as? [String: Any],
+          Set(domain.keys) == ["NSExceptionAllowsInsecureHTTPLoads", "NSIncludesSubdomains"],
+          let insecure = domain["NSExceptionAllowsInsecureHTTPLoads"] as? NSNumber,
+          CFGetTypeID(insecure) == CFBooleanGetTypeID(), insecure.boolValue,
+          let subdomains = domain["NSIncludesSubdomains"] as? NSNumber,
+          CFGetTypeID(subdomains) == CFBooleanGetTypeID(), !subdomains.boolValue else {
+        throw ValidationError("Release requires exactly one host-only HTTP exception and no global allowances")
     }
-}
-
-func publicConfiguration(_ info: [String: Any]) throws {
-    for key in ["AppAPIURL", "AppAuthURL"] {
-        guard let text = info[key] as? String,
-              let url = URLComponents(string: text), url.scheme == "https",
-              let host = url.host, !host.isEmpty,
-              url.user == nil, url.password == nil,
-              !text.contains("$("), !text.contains("${"), url.fragment == nil else {
-            throw ValidationError("\(key) must contain an explicit public HTTPS URL")
-        }
-        let normalized = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
-        try require(
-            normalized != "localhost" && !normalized.hasSuffix(".localhost") &&
-            !normalized.hasSuffix(".local") && !normalized.hasSuffix(".test") &&
-            !normalized.hasSuffix(".internal") && !normalized.hasSuffix(".invalid") &&
-            (normalized.contains(".") || normalized.contains(":")) &&
-            !localAddress(normalized),
-            "\(key) must not use a local or development origin"
-        )
-    }
-    guard let key = info["AppPublishableKey"] as? String,
-          key.hasPrefix("sb_publishable_"), key.count > "sb_publishable_".count,
-          key.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) || $0 == "_" || $0 == "-" }) else {
-        throw ValidationError("AppPublishableKey must contain a Supabase publishable key, not a secret or unresolved setting")
-    }
-    let ats = info["NSAppTransportSecurity"] as? [String: Any] ?? [:]
-    for key in ["NSAllowsArbitraryLoads", "NSAllowsLocalNetworking", "NSAllowsArbitraryLoadsInWebContent", "NSAllowsArbitraryLoadsForMedia"] {
-        try require((ats[key] as? Bool) != true, "Release contains a development transport exception")
-    }
-    try require((ats["NSExceptionDomains"] as? [String: Any] ?? [:]).isEmpty, "Release contains transport exception domains")
 }
 
 func output(_ tool: String, _ arguments: [String]) throws -> String {
@@ -205,7 +174,7 @@ func main() throws {
     var values: [String: [String]] = [:]
     let arguments = Array(CommandLine.arguments.dropFirst())
     try require(arguments.count.isMultiple(of: 2), "Supply named option/value pairs")
-    let allowed: Set<String> = ["--app", "--bundle-id", "--framework", "--device-arch", "--simulator-arch", "--expected-entitlements", "--signing-mode", "--team-id", "--forbid-artifact", "--check-config"]
+    let allowed: Set<String> = ["--app", "--bundle-id", "--framework", "--device-arch", "--simulator-arch", "--expected-entitlements", "--signing-mode", "--team-id", "--forbid-artifact", "--check-config", "--approved-origin"]
     for index in stride(from: 0, to: arguments.count, by: 2) {
         let option = arguments[index]
         try require(allowed.contains(option), "Unknown release validation option")
@@ -218,14 +187,14 @@ func main() throws {
         return result[0]
     }
     if values["--check-config"] != nil {
-        try require(values.count == 1, "Configuration-only validation cannot accept artifact options")
-        try publicConfiguration(plist(URL(fileURLWithPath: one("--check-config"))))
-        print("Release public configuration passed; artifacts, slices, signing, and entitlements were not checked.")
+        try require(values.count == 2, "Configuration-only validation requires the approved origin and no artifact options")
+        try directConfiguration(plist(URL(fileURLWithPath: one("--check-config"))), approvedOrigin: one("--approved-origin"))
+        print("Release origin and transport configuration passed; artifacts, slices, signing, and entitlements were not checked.")
         return
     }
     let app = URL(fileURLWithPath: try one("--app")).standardizedFileURL
     let info = try plist(app.appendingPathComponent("Info.plist"))
-    try publicConfiguration(info)
+    try directConfiguration(info, approvedOrigin: one("--approved-origin"))
     let bundleID = try one("--bundle-id")
     try require(info["CFBundleIdentifier"] as? String == bundleID, "Unexpected release bundle identifier")
     try require(info["CFBundleSupportedPlatforms"] as? [String] == ["iPhoneOS"], "Release check requires a device app, not a simulator product")

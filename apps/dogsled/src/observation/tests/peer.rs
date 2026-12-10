@@ -565,6 +565,92 @@ fn explicit_retry_forces_a_peer_request_even_after_an_inflight_cache_write() {
 }
 
 #[test]
+fn peer_pushes_rewrite_only_the_handoffs_and_holds_that_changed() {
+    let fixture = Fixture::new();
+    let fleet = fixture.fleet();
+    let mark = |pane: &str| -> crate::done::Mark {
+        serde_json::from_value(json!({"pane":pane,"item":pane,"marked_ms":1})).unwrap()
+    };
+    let hold = |resource: &str| -> crate::holds::Hold {
+        serde_json::from_value(json!({
+            "host":"peer-id", "resource":resource, "owner":"owner", "code":"code",
+            "reason":"reason", "next_command":"next", "command_host":"peer-id",
+            "command_argv":["dogsled", resource],
+        }))
+        .unwrap()
+    };
+    let mut publisher = Publisher::new().unwrap();
+    let mut ingestion = peers::Ingestion::default();
+    let mut push = |now: u64, marks: &[crate::done::Mark], holds: &[crate::holds::Hold]| {
+        let mut input = input(now);
+        let host = input.local.get_mut("host").unwrap();
+        host["handoffs"] = json!(marks);
+        host["holds"] = json!(holds);
+        let export = peers::Export::of(&publisher.replace(input).unwrap());
+        assert!(
+            ingestion
+                .pushed(&fleet, &fixture.host, now, export)
+                .unwrap()
+        );
+    };
+    push(100, &[mark("a"), mark("b")], &[hold("x"), hold("y")]);
+    let tables = [
+        ("host_peer_handoffs", "pane"),
+        ("host_peer_holds", "resource"),
+    ];
+    let events = [
+        ("INSERT", "+", "new"),
+        ("UPDATE", "~", "new"),
+        ("DELETE", "-", "old"),
+    ];
+    let triggers = tables
+        .iter()
+        .flat_map(|table| events.iter().map(move |event| (table, event)))
+        .map(|((table, key), (event, sign, row))| {
+            format!(
+                "CREATE TRIGGER {table}_{event} AFTER {event} ON {table} \
+                 BEGIN INSERT INTO writes VALUES ('{sign}' || {row}.{key}); END;"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    crate::store::write(&fixture.ledger, |tx| {
+        Ok(tx.execute_batch(&format!("CREATE TABLE writes (row TEXT);\n{triggers}"))?)
+    })
+    .unwrap();
+    let writes = || -> Vec<String> {
+        crate::store::write(&fixture.ledger, |tx| {
+            let rows = tx
+                .prepare("SELECT row FROM writes ORDER BY row")?
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            tx.execute("DELETE FROM writes", [])?;
+            Ok(rows)
+        })
+        .unwrap()
+    };
+
+    // Each push carries a new sample, so the peer row changes, but its lists do not.
+    push(101, &[mark("a"), mark("b")], &[hold("x"), hold("y")]);
+    assert_eq!(writes(), [] as [String; 0]);
+
+    // An added, changed, or removed value writes its own row only.
+    let mut closed = mark("b");
+    closed.closed_ms = Some(2);
+    let marks = [mark("0"), mark("a"), closed];
+    push(102, &marks, &[hold("y"), hold("z")]);
+    assert_eq!(writes(), ["+0", "+z", "-x", "~b"]);
+    let stored = crate::host_store::peer(&fixture.ledger, &fixture.host.id)
+        .unwrap()
+        .unwrap();
+    let mut handoffs = stored.handoffs;
+    handoffs.sort_by(|a, b| a.pane.cmp(&b.pane));
+    assert_eq!(handoffs, marks);
+    assert_eq!(stored.holds, [hold("y"), hold("z")]);
+    assert_eq!(stored.snapshot.unwrap().sampled_ms, 102);
+}
+
+#[test]
 fn retry_receipt_window_keeps_the_latest_64_attempts() {
     let mut previous = None;
     for token in 0..65 {
@@ -803,7 +889,7 @@ fn unsupported_peer_export_does_not_downgrade_or_break_status() {
         frame.sources.peers[&fixture.host.id].availability,
         Availability::Unsupported
     );
-    assert_eq!(frame.views["status"]["data"]["hosts"][0]["sampled_ms"], 200);
+    assert_eq!(frame.views["hosts"]["data"][0]["sampled_ms"], 200);
     assert!(
         frame
             .gaps
@@ -1116,7 +1202,8 @@ fn missing_mark_interests_and_imports_require_fresh_peer_facts_and_resume() {
     ingestion
         .refresh(&fleet, &fixture.host, 100, Vec::new(), false)
         .unwrap();
-    let checks = peers::interests(&fixture.ledger, &fixture.host.id, 101).unwrap();
+    let host = &fixture.host.id;
+    let checks = ingestion.interests(&fixture.ledger, host, 101).unwrap();
     assert_eq!(checks, vec![checked.clone()]);
     let request = peers::Request {
         epoch: Some(initial.epoch.clone()),
@@ -1148,10 +1235,8 @@ fn missing_mark_interests_and_imports_require_fresh_peer_facts_and_resume() {
     );
 
     let stale_now = 3_600_102;
-    assert_eq!(
-        peers::interests(&fixture.ledger, &fixture.host.id, stale_now).unwrap(),
-        []
-    );
+    let expired = ingestion.interests(&fixture.ledger, host, stale_now);
+    assert_eq!(expired.unwrap(), []);
     let stale_request = peers::Request {
         epoch: Some(fresh.epoch.clone()),
         local_revision: Some(fresh.local_revision),
@@ -1238,7 +1323,9 @@ fn resume_peer_checks(
             true,
         )
         .unwrap();
-    let checks = peers::interests(&fixture.ledger, &fixture.host.id, resumed_now).unwrap();
+    let checks = ingestion
+        .interests(&fixture.ledger, &fixture.host.id, resumed_now)
+        .unwrap();
     assert_eq!(checks.len(), 1);
     let request = peers::Request {
         epoch: Some(recovered.epoch),
@@ -1352,7 +1439,7 @@ fn marked_items_are_not_missing_mark_interests_or_check_timestamp_updates() {
     )
     .unwrap();
     fixture.sample(100);
-    assert_eq!(peers::interests(&fixture.ledger, "local", 100).unwrap(), []);
+    assert_eq!(peers::local_interests(&fixture.ledger, 100).unwrap(), []);
     let node = Node::new(&git, &fixture.ledger, &fixture.policy, "/home");
     let mut branches = peers::Branches::default();
     assert_eq!(branches.observe(&node, &[], 100).unwrap(), []);
@@ -1369,11 +1456,44 @@ fn marked_items_are_not_missing_mark_interests_or_check_timestamp_updates() {
 }
 
 #[test]
+fn an_open_mark_leaves_its_closed_item_to_its_own_check() {
+    let fixture = Fixture::new();
+    let mut mark = marked_item(&fixture, "local");
+    // The owner closed the item, but the execution host's mark never recorded the close,
+    // so no probe refreshes that mark.
+    mark.closed_ms = None;
+    crate::host_store::put_marks(
+        &fixture.ledger,
+        &BTreeMap::from([(crate::done::key(&mark), mark)]),
+    )
+    .unwrap();
+    fixture.sample(100);
+    let interests = peers::local_interests(&fixture.ledger, 100).unwrap();
+    assert_eq!(interests.len(), 1);
+    let mut checked = interests.into_iter().next().unwrap();
+    checked.branch.gone = Some(100);
+    assert!(
+        peers::import(
+            &fixture.ledger,
+            "local",
+            &[peers::BranchObservation {
+                checked,
+                measured_ms: 100
+            }]
+        )
+        .unwrap()
+    );
+    let item = crate::items::list(&fixture.ledger).unwrap().remove(0);
+    assert_eq!(item.branch_checked_ms, Some(100));
+    assert!(!crate::board::visible_item(&item));
+}
+
+#[test]
 fn local_mark_arriving_between_interest_and_import_is_guarded_atomically() {
     let fixture = Fixture::new();
     let mark = marked_item(&fixture, "local");
     fixture.sample(100);
-    let interests = peers::interests(&fixture.ledger, "local", 100).unwrap();
+    let interests = peers::local_interests(&fixture.ledger, 100).unwrap();
     assert_eq!(interests.len(), 1);
     crate::host_store::put_marks(
         &fixture.ledger,
@@ -1420,7 +1540,9 @@ fn peer_marks_correlate_with_results_from_the_same_export() {
         .refresh(&fixture.fleet(), &fixture.host, 100, Vec::new(), false)
         .unwrap();
     assert_eq!(
-        peers::interests(&fixture.ledger, &fixture.host.id, 100).unwrap(),
+        ingestion
+            .interests(&fixture.ledger, &fixture.host.id, 100)
+            .unwrap(),
         []
     );
     assert_eq!(
@@ -1507,6 +1629,243 @@ fn wait_for<T>(mut check: impl FnMut() -> Option<T>) -> T {
     }
 }
 
+fn seed_history_peer_tickets(ledger: &Ledger, ids: &[&str], program: &str, body: &str) {
+    crate::store::write(ledger, |tx| {
+        for &id in ids {
+            let ticket = serde_json::from_value(json!({
+                "id": id, "created_ms": 10,
+                "request": {"id": format!("request-{id}"), "cwd": "/", "owner": "owner",
+                            "action": {"type": "job", "cmd": [program, body]}},
+                "state": "pending", "waiting": false, "notified": false
+            }))?;
+            crate::tables::put_ticket(tx, &ticket)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn history_peer_publication(ledger: &Ledger) -> Publication {
+    use super::super::owned_work::{WorkerClocks, serialize_host};
+
+    let now = crate::ledger::now_ms();
+    let mut publication = input(now);
+    let status = super::super::collect::status(ledger, vec![], now).unwrap();
+    let report = serde_json::from_value(publication.local["host"].clone()).unwrap();
+    let host = serialize_host(
+        ledger,
+        &report,
+        Some(&status),
+        Some(&[]),
+        &mut WorkerClocks::default(),
+    )
+    .unwrap();
+    publication.local.insert("host".into(), host);
+    publication.local.insert("status".into(), json!(status));
+    publication
+}
+
+fn assert_history_peer_exact_bounds(
+    remote: &Ledger,
+    local: &ipc::Client,
+    read: impl Fn(
+        &super::super::history::Query,
+    ) -> Result<super::super::history::Reply, super::super::history::Failure>,
+) {
+    use super::super::history::{self, Failure, Key, Kind, Query, Reply};
+
+    let exact = |id: &str| Query::Exact {
+        kind: Kind::Ticket,
+        key: Key::Id(id.into()),
+    };
+    seed_history_peer_tickets(
+        remote,
+        &["framed"],
+        "remote",
+        &"x".repeat(ipc::MAX_FRAME_BYTES),
+    );
+    let framed = exact("framed");
+    let reply = read(&framed);
+    assert!(matches!(reply, Ok(Reply::Found(_))));
+    assert_eq!(reply, local.history(&framed));
+
+    seed_history_peer_tickets(
+        remote,
+        &["oversized"],
+        "remote",
+        &"x".repeat(history::EXACT_LIMIT_BYTES),
+    );
+    let oversized = exact("oversized");
+    assert_eq!(read(&oversized), Err(Failure::TooLarge));
+    assert_eq!(local.history(&oversized), Err(Failure::TooLarge));
+}
+
+#[test]
+fn history_peer_reads_the_recording_host_without_changing_publication() {
+    use super::super::history::{Failure, Key, Kind, Query, Reply, Scope};
+    use super::super::peer_channel::{Connection, Registry, Session, Start};
+
+    let fixture = Fixture::new();
+    let remote = Ledger::temporary();
+    let ids = ["a", "b", "c"];
+    let body = "x".repeat(540);
+    seed_history_peer_tickets(&fixture.ledger, &ids, "origin", &body);
+    seed_history_peer_tickets(&remote, &ids, "remote", &body);
+    let registry = Registry::default();
+    let origin_publisher = Publisher::new().unwrap();
+    let mut origin_server = ipc::Server::new(&fixture.ledger.dir).unwrap();
+    origin_server.peers(registry.clone());
+    origin_server.bind(origin_publisher.subscribe()).unwrap();
+    let mut remote_publisher = Publisher::new().unwrap();
+    let mut remote_server = ipc::Server::new(&remote.dir).unwrap();
+    remote_server.bind(remote_publisher.subscribe()).unwrap();
+    remote_publisher
+        .replace(history_peer_publication(&remote))
+        .unwrap();
+
+    let local = ipc::Client::at(&remote.dir);
+    let origin = ipc::Client::at(&fixture.ledger.dir);
+    let Start::Ready(mut session) =
+        Session::start(&fixture.host, channel_child_command(&remote)).unwrap()
+    else {
+        panic!("the current peer must offer a channel");
+    };
+    registry.set(&fixture.host, Connection::Ready(session.link.clone()));
+    assert!(session.export(Vec::new(), None, true));
+    let published = local.current(&ipc::Select::All).unwrap();
+    let exported = wait_for(|| session.take_export());
+    assert_eq!(
+        published.local["status"]["queue"].as_array().unwrap().len(),
+        ids.len()
+    );
+    let owned = exported.local["host"]["owned_work"]["owned"]
+        .as_array()
+        .unwrap();
+    assert_eq!(owned.len(), ids.len());
+    for (row, id) in owned.iter().zip(ids) {
+        assert_eq!(row["request_id"], format!("request-{id}"));
+        assert_eq!(row["name"], "remote");
+    }
+
+    let read = |query: &Query| origin.peer_history(&fixture.host.id, query);
+    let page = |kind, scope, after| Query::Page {
+        kind,
+        scope,
+        after,
+        max_bytes: 1200,
+    };
+    let exact = |id: &str| Query::Exact {
+        kind: Kind::Ticket,
+        key: Key::Id(id.into()),
+    };
+    let mut after = None;
+    for id in ids {
+        let query = page(Kind::Ticket, Scope::All, after);
+        let reply = read(&query);
+        assert_eq!(reply, local.history(&query));
+        assert_ne!(reply, origin.history(&query));
+        let Reply::Page { rows, next } = reply.unwrap() else {
+            panic!("expected a page");
+        };
+        let [row] = rows.as_slice() else {
+            panic!("expected one ticket per page");
+        };
+        assert_eq!(row.key, Key::Id(id.into()));
+        assert_eq!(next.is_none(), id == "c");
+        if id == "a" {
+            let wrong_cursor = page(Kind::Item, Scope::All, next.clone());
+            assert_eq!(read(&wrong_cursor), Err(Failure::InvalidCursor));
+        }
+        after = next;
+    }
+
+    let first = exact("a");
+    let reply = read(&first);
+    assert!(matches!(reply, Ok(Reply::Found(_))));
+    assert_eq!(reply, local.history(&first));
+    assert_ne!(reply, origin.history(&first));
+    assert_eq!(read(&exact("missing")), Ok(Reply::NotFound));
+    let invalid = page(Kind::Ticket, Scope::Lead("lead".into()), None);
+    assert_eq!(read(&invalid), Err(Failure::InvalidQuery));
+
+    assert_history_peer_exact_bounds(&remote, &local, read);
+
+    let unchanged = local.current(&ipc::Select::All).unwrap();
+    assert_eq!(unchanged.revision, published.revision);
+    assert_eq!(unchanged.local["status"], published.local["status"]);
+    assert!(session.export(Vec::new(), None, true));
+    let again = wait_for(|| session.take_export());
+    assert_eq!(again.local_revision, exported.local_revision);
+    assert_eq!(
+        again.local["host"]["owned_work"],
+        exported.local["host"]["owned_work"]
+    );
+
+    drop(session);
+    assert!(
+        matches!(read(&first), Err(Failure::Unavailable(reason)) if reason.contains("peer channel unavailable"))
+    );
+}
+
+#[test]
+fn history_peer_refuses_older_channels_before_sending_a_read() {
+    use super::super::history::{Failure, Kind, Query, Scope};
+    use super::super::peer_channel::{Connection, Registry, Session, Start};
+
+    let fixture = Fixture::new();
+    let registry = Registry::default();
+    let publisher = Publisher::new().unwrap();
+    let mut server = ipc::Server::new(&fixture.ledger.dir).unwrap();
+    server.peers(registry.clone());
+    server.bind(publisher.subscribe()).unwrap();
+    let client = ipc::Client::at(&fixture.ledger.dir);
+    let query = Query::Page {
+        kind: Kind::Ticket,
+        scope: Scope::All,
+        after: None,
+        max_bytes: 1200,
+    };
+    let assert_upgrade = || {
+        assert!(matches!(
+            client.peer_history(&fixture.host.id, &query),
+            Err(Failure::Unavailable(reason)) if reason.contains("upgrade it to read history")
+        ));
+    };
+
+    let mut legacy = channel_child_command(&fixture.ledger);
+    legacy.env("DOGSLED_TEST_OLD_PEER", "1");
+    assert!(matches!(
+        Session::start(&fixture.host, legacy).unwrap(),
+        Start::Older
+    ));
+    registry.set(&fixture.host, Connection::Older);
+    assert_upgrade();
+
+    // A previous v1 peer advertises generic reads but cannot decode history.
+    let request = fixture.ledger.dir.join("first-request.json");
+    let mut previous = std::process::Command::new("sh");
+    previous
+        .args([
+            "-c",
+            r#"
+        printf '%s\n' '{"version":1,"capabilities":["export","read","follow","metrics"]}'
+        IFS= read -r line && printf '%s\n' "$line" > "$1"
+        IFS= read -r unused
+    "#,
+            "previous-channel",
+        ])
+        .arg(&request);
+    let Start::Ready(mut session) = Session::start(&fixture.host, previous).unwrap() else {
+        panic!("the previous peer must offer a channel");
+    };
+    registry.set(&fixture.host, Connection::Ready(session.link.clone()));
+    assert_upgrade();
+    assert!(session.export(Vec::new(), None, true));
+    let first: serde_json::Value =
+        wait_for(|| serde_json::from_slice(&std::fs::read(&request).ok()?).ok());
+    assert_eq!(first["kind"], "export");
+}
+
 #[test]
 fn held_channel_routes_reads_and_shared_follows_without_delaying_exports() {
     use super::super::peer_channel::{Connection, Registry, Session, Start, Stream};
@@ -1555,19 +1914,19 @@ fn held_channel_routes_reads_and_shared_follows_without_delaying_exports() {
                 .peer_read(&fixture.host.id, "", PeerOperation::Inbox)
                 .unwrap()
         });
-        let reviews = scope.spawn(|| {
+        let asks = scope.spawn(|| {
             client
                 .peer_read(
                     &fixture.host.id,
                     "",
-                    PeerOperation::Interactive(Interactive::Reviews),
+                    PeerOperation::Interactive(Interactive::Ask(crate::web::asks::Command::List)),
                 )
                 .unwrap()
         });
         assert!(inbox.join().unwrap().body.is_object());
-        let reviews = reviews.join().unwrap();
-        assert_eq!(reviews.status, 200);
-        assert!(reviews.body.is_object() || reviews.body.is_array());
+        let asks = asks.join().unwrap();
+        assert_eq!(asks.status, 200);
+        assert!(asks.body["asks"].is_array(), "{:?}", asks.body);
     });
     let refusal = client
         .peer_read(&fixture.host.id, "w1:p1", PeerOperation::Event)
@@ -1861,9 +2220,12 @@ fn held_export_pushes_question_without_restarting_the_peer() {
         }],
     );
     let mut projector = project::Projector::default();
+    // Projection consumes the collected status, so each collection supplies it again.
+    let status = frame.local["status"].clone();
     let collect = |projector: &mut project::Projector, frame: &mut Publication, at| {
         frame.published_ms = at;
         frame.sources.local.insert("status".into(), at);
+        frame.local.insert("status".into(), status.clone());
         frame.local.remove("owner_inbox");
         let local = projector.inputs(&fleet, frame);
         project::derive(&local, Vec::new(), &fleet.thresholds(), frame).unwrap();
@@ -1888,21 +2250,34 @@ fn held_export_pushes_question_without_restarting_the_peer() {
     );
     assert_eq!(initial, json!({"count": 0, "items": []}));
 
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let id = runtime
-        .block_on(
-            crate::web::store::Store::new(peer.ledger.clone()).create(
-                serde_json::from_value(json!({
-                    "pane": "worker-pane", "session": "session", "cwd": "/repo",
-                    "questions": {"questions": [{"id":"q", "type":"text", "question":"Which?"}]}
-                }))
-                .unwrap(),
-            ),
-        )
-        .unwrap();
+    let agent = crate::probe::Agent {
+        pane: "worker-pane".into(),
+        state: "working".into(),
+        cwd: Some("/repo".into()),
+        agent_session: Some("session".into()),
+        terminal_id: Some("term_worker".into()),
+        state_change_seq: Some(1),
+        ..crate::probe::Agent::default()
+    };
+    let form = serde_json::from_value(
+        json!({"questions": [{"id":"q", "type":"text", "question":"Which?"}]}),
+    )
+    .unwrap();
+    let working = (crate::done::Turn::of_agent(&agent), "session".into());
+    let entry = crate::asks::prepare(
+        &agent,
+        &working,
+        "term_worker".into(),
+        crate::asks::Input::Questions(form),
+        now,
+    )
+    .unwrap();
+    let id = crate::store::write(&peer.ledger, |tx| {
+        crate::asks::submit(tx, &peer.ledger, entry, false, &agent, now)
+    })
+    .unwrap()
+    .ask
+    .id;
     collect(&mut projector, &mut frame, now + 1);
     let changed = publisher.replace(frame.clone()).unwrap();
     let pushed = wait_for(|| session.take_export());
@@ -1913,7 +2288,7 @@ fn held_export_pushes_question_without_restarting_the_peer() {
     assert_eq!(inbox["count"], 1);
     assert_eq!(inbox["items"][0]["id"], id);
     assert_eq!(inbox["items"][0]["host"], origin.host.label);
-    assert_eq!(inbox["items"][0]["kind"], "question");
+    assert_eq!(inbox["items"][0]["kind"], "ask");
     assert!(origin.shell.calls.lock().unwrap().is_empty());
 
     collect(&mut projector, &mut frame, now + 5_000);
@@ -1942,7 +2317,7 @@ fn absent_and_oversized_owner_inboxes_are_distinct_gaps() {
     frame.local.insert(
         "owner_inbox".into(),
         json!({"status":"ready", "items":[{
-            "id": "one", "kind": "question", "pane": "worker", "title": "x".repeat(4096),
+            "id": "one", "kind": "ask", "pane": "worker", "title": "x".repeat(4096),
             "revision": 0, "created_ms": now
         }]}),
     );

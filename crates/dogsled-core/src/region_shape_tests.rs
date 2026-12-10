@@ -1,6 +1,6 @@
 use crate::{
-    ViewModel,
     region::{RequestError, ViewError},
+    sample::ViewModel,
 };
 use facet::{Facet, Shape, Type, UserType};
 use std::collections::HashSet;

@@ -1,8 +1,8 @@
 ---
 version: 1
 slug: "web-src-agent-view-rs"
-primary_target: "web/src/agent_view.rs"
-related_targets: ["web/assets/console.css","web/src/conversations.rs"]
+primary_target: "apps/web/src/thread/timeline.rs"
+related_targets: ["apps/web/assets/console.css","apps/web/src/thread/events.rs"]
 ---
 
 # Conversation timeline

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One line because Herdr refuses newlines in an argument.
-pub const CONTRACT: &str = "End every turn with the end_turn tool. Its kind says how the turn ends: done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else). With ask, give questions: the form your owner answers. The answer comes to your inbox. Your owner reads its message: put your whole final reply in it and write nothing after it. Complete any imported unit with todo and its acceptance evidence before done. Use done once, after you commit, when the whole task is complete; dogsled then closes you and keeps your branch. Do not use done if you need an answer, cannot continue, or own open children. If a check-in or reminder needs no action, do not call end_turn again.";
+pub const CONTRACT: &str = "End every turn with the end_turn tool. Its kind says how the turn ends: done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else). With ask, give document (a plan file) or questions (a form). The outcome comes to your inbox. Your owner reads its message: put your whole final reply in it and write nothing after it. Complete any imported unit with todo and its acceptance evidence before done. Use done once, after you commit, when the whole task is complete; dogsled then closes you and keeps your branch. Do not use done if you need an answer, cannot continue, or own open children. If a check-in or reminder needs no action, do not call end_turn again.";
 
 /// What `end_turn` recorded. The message itself is in the transcript, which is its record.
 #[derive(Debug, Clone, Serialize)]
@@ -19,9 +19,9 @@ pub struct Ended {
     pub mark: Option<Mark>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signal: Option<Signal>,
-    /// The portal question that `ask` posted.
+    /// The portal ask that this turn posted.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub question: Option<String>,
+    pub ask: Option<String>,
     /// What the agent reads back. A harness that cannot stop the turn must still stop.
     pub note: &'static str,
 }
@@ -35,7 +35,7 @@ pub fn end_turn(
     pane: Result<String>,
     kind: dogsled_contract::agents::EndTurnKind,
     message: &str,
-    questions: Option<dogsled_contract::questions::QuestionSet>,
+    input: Option<crate::asks::Input<'_>>,
     now: u64,
 ) -> Result<Ended> {
     use dogsled_contract::agents::EndTurnKind;
@@ -45,9 +45,9 @@ pub fn end_turn(
             "end_turn needs a message: the reply your owner reads".into(),
         ));
     }
-    if kind != EndTurnKind::Ask && questions.is_some() {
+    if kind != EndTurnKind::Ask && input.is_some() {
         return Err(Error::Invalid(format!(
-            "end_turn kind {} takes no questions; only ask posts a form",
+            "end_turn kind {} takes no document or questions; only ask posts them",
             kind.as_str()
         )));
     }
@@ -55,7 +55,7 @@ pub fn end_turn(
         kind,
         mark: None,
         signal: None,
-        question: None,
+        ask: None,
         note: "Turn ended. Write nothing more.",
     };
     match kind {
@@ -72,16 +72,17 @@ pub fn end_turn(
             ended.mark = Some(mark_with(ledger, shell, &pane?, Some(message), now)?);
         }
         EndTurnKind::Ask => {
-            let questions = questions.ok_or_else(|| {
-                Error::Invalid(
-                    "end_turn ask needs questions: the form your owner answers on the portal"
-                        .into(),
-                )
+            let input = input.ok_or_else(|| {
+                Error::Invalid("end_turn ask needs a document or questions".into())
             })?;
-            let (signal, question) = ask(ledger, shell, &pane?, message, questions, now)?;
+            let (signal, ask) = ask(ledger, shell, &pane?, message, input, now)?;
             ended.signal = signal;
-            ended.question = Some(question);
-            ended.note = "Turn ended. Your owner answers the form on the portal, and the answer comes to your inbox. Write nothing more.";
+            ended.ask = Some(ask.id);
+            ended.note = if ask.outcome.is_some() {
+                "Turn ended. Autonomous mode sent the outcome to your inbox. Write nothing more."
+            } else {
+                "Turn ended. Your owner sees the ask on the portal, and the outcome comes to your inbox. Write nothing more."
+            };
         }
         EndTurnKind::Blocked => {
             let blocked = crate::lifecycle::Signal::Blocked;
@@ -103,6 +104,14 @@ pub struct Branch {
     pub gone: Option<u64>,
 }
 
+impl Branch {
+    /// Work that may still need landing: not merged, and not proven absent locally and on
+    /// origin. Record retirement keeps its own fences; this answers only what to report.
+    pub fn open(&self) -> bool {
+        !self.landed && self.gone.is_none()
+    }
+}
+
 /// A live working turn. Missing evidence remains missing across restore.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Turn {
@@ -118,7 +127,7 @@ impl Turn {
         }
     }
 
-    fn same_as(&self, other: &Self) -> bool {
+    pub(crate) fn same_as(&self, other: &Self) -> bool {
         let axes = [
             self.state_change_seq.zip(other.state_change_seq),
             self.state_since_ms.zip(other.state_since_ms),
@@ -228,14 +237,24 @@ fn waiting(agent: &Agent) -> bool {
     matches!(agent.state.as_str(), "idle" | "done")
 }
 
-pub(crate) fn identity(ledger: &Ledger, pane: &str) -> Result<Option<String>> {
-    if let Some(id) = crate::launch::identity(ledger, pane)? {
+pub(crate) fn identity(
+    ledger: &Ledger,
+    pane: &str,
+    terminal: Option<&str>,
+) -> Result<Option<String>> {
+    if let Some(id) = crate::launch::identity(ledger, pane, terminal)? {
         return Ok(Some(id));
     }
-    Ok(crate::items::list(ledger)?
-        .into_iter()
-        .find(|i| i.pane == pane && i.host == crate::hosts::LOCAL && i.closed_ms.is_none())
-        .map(|i| i.id))
+    for item in crate::items::list(ledger)? {
+        if item.pane == pane
+            && item.host == crate::hosts::LOCAL
+            && item.closed_ms.is_none()
+            && crate::launch::item_owns_pane(ledger, &item.id, pane, terminal)?
+        {
+            return Ok(Some(item.id));
+        }
+    }
+    Ok(None)
 }
 
 pub(crate) fn key(mark: &Mark) -> String {
@@ -246,6 +265,14 @@ pub(crate) fn key(mark: &Mark) -> String {
 
 fn matches(mark: &Mark, agent: &Agent) -> bool {
     mark.pane == agent.pane && mark.session == agent.agent_session
+}
+
+/// Whether `agent`'s pane holds a done mark. Input to such a pane must take the done lock,
+/// which seals the mark and decides whether to refuse the input.
+pub(crate) fn marked(tx: &rusqlite::Transaction<'_>, agent: &Agent) -> Result<bool> {
+    Ok(crate::host_store::marks_rows(tx)?
+        .values()
+        .any(|mark| matches(mark, agent) && has_done(mark)))
 }
 
 fn owners(ledger: &Ledger) -> Result<BTreeMap<String, Vec<String>>> {
@@ -269,6 +296,19 @@ fn owners(ledger: &Ledger) -> Result<BTreeMap<String, Vec<String>>> {
             .push(format!("queued {}", ticket.id));
     }
     Ok(owners)
+}
+
+/// The owner's closed children whose branches are not merged, not gone and not dropped.
+/// Closing a child keeps its branch, so only the owner can land or drop it.
+fn unlanded(ledger: &Ledger, pane: &str) -> Result<Vec<String>> {
+    Ok(crate::items::list(ledger)?
+        .into_iter()
+        .filter(|i| i.owner_pane == pane && i.closed_ms.is_some() && i.dropped_ms.is_none())
+        .filter_map(|i| {
+            let branch = i.branch.as_ref().filter(|b| b.open())?;
+            Some(format!("{} (+{}, id {})", branch.name, branch.ahead, i.id))
+        })
+        .collect())
 }
 
 /// The pane's unit evidence. An error stays an error: it never reads as a plain pane.
@@ -333,6 +373,7 @@ pub fn observe(ledger: &Ledger, agents: &mut [Agent]) -> Result<()> {
         let mut marks = before.clone();
         let owners = owners(ledger)?;
         let leads = crate::lead_store::list(ledger)?;
+        let now = crate::ledger::now_ms();
         for agent in agents {
             // A lead has no completion contract. It still publishes its lifecycle and work.
             if crate::leads::protected(&leads, &agent.pane, agent.terminal_id.as_deref()) {
@@ -344,6 +385,7 @@ pub fn observe(ledger: &Ledger, agents: &mut [Agent]) -> Result<()> {
                 crate::lifecycle::publish(agent, crate::lifecycle::Host::Up);
                 continue;
             }
+            crate::web_store::asks::withdraw_earlier(tx, agent, now)?;
             let mut done = false;
             let mut recorded = false;
             let mut called = false;
@@ -355,7 +397,7 @@ pub fn observe(ledger: &Ledger, agents: &mut [Agent]) -> Result<()> {
                     && signal.session == agent.agent_session.as_deref().unwrap_or("")
                 {
                     if signal.cleared_ms.is_none() && signal.turn.precedes(agent) {
-                        signal.cleared_ms = Some(crate::ledger::now_ms());
+                        signal.cleared_ms = Some(now);
                     }
                     if signal.cleared_ms.is_none() {
                         active_signal = Some(signal.kind.as_str().to_owned());
@@ -374,7 +416,11 @@ pub fn observe(ledger: &Ledger, agents: &mut [Agent]) -> Result<()> {
                 // launch evidence the unit return needs.
                 if closable && mark.reply.is_some() {
                     if !ready {
-                        ready = crate::launch::handoff_ready(ledger, &agent.pane)?;
+                        ready = crate::launch::handoff_ready(
+                            ledger,
+                            &agent.pane,
+                            agent.terminal_id.as_deref(),
+                        )?;
                     }
                     recorded |= ready;
                 }
@@ -454,12 +500,19 @@ fn mark_with(
             open.join(", ")
         )));
     }
+    let unlanded = unlanded(ledger, pane)?;
+    if !unlanded.is_empty() {
+        return Err(Error::Invalid(format!(
+            "{pane} still owns branches that are not merged: {}. Merge each one, or run `dogsled drop <id>` when its work is not needed, before calling done",
+            unlanded.join(", ")
+        )));
+    }
     let session = agent.agent_session.clone().ok_or_else(|| {
         Error::Invalid(format!(
             "{pane}: Herdr reports no agent session; cannot record a durable done"
         ))
     })?;
-    let item = identity(ledger, pane)?;
+    let item = identity(ledger, pane, agent.terminal_id.as_deref())?;
     let (branch, detached) = match preflight(shell, &agent)? {
         Preflight::None => (None, false),
         Preflight::Detached => (None, true),
@@ -529,7 +582,7 @@ pub fn signal(
         return Err(crate::leads::refuse_signal(pane, kind.as_str()));
     }
     let turn = working_turn(&agent, kind.as_str())?;
-    let item = identity(ledger, pane)?;
+    let item = identity(ledger, pane, agent.terminal_id.as_deref())?;
     marks_transaction(ledger, |tx| {
         record_signal(tx, ledger, &agent, &turn, item, kind, text, now)
     })
@@ -647,44 +700,39 @@ fn record_signal(
     Ok(signal)
 }
 
-/// Post the form of `end_turn` ask. A worker also records the `ask` signal, in the same
-/// transaction. A lead has no signals, so it posts only the form. Autonomous mode refuses
-/// the call: the agent decides alone.
+/// Submit one ask and record its worker signal in the same transaction. Leads publish only
+/// the pending ask. An autonomous outcome goes directly to the inbox without a waiting signal.
 fn ask(
     ledger: &Ledger,
     shell: &dyn crate::shell::Shell,
     pane: &str,
     text: &str,
-    questions: dogsled_contract::questions::QuestionSet,
+    input: crate::asks::Input<'_>,
     now: u64,
-) -> Result<(Option<Signal>, String)> {
+) -> Result<(Option<Signal>, dogsled_contract::asks::Ask)> {
     let agent = crate::inbox::local_agent(shell, pane)?;
     let lead = crate::leads::on_pane(ledger, pane, agent.terminal_id.as_deref())?.is_some();
     let working = working_turn(&agent, "end_turn ask")?;
-    let terminal = agent
-        .terminal_id
-        .clone()
-        .filter(|terminal| crate::inbox::reader(ledger, terminal).is_ok_and(|r| r.is_some()))
-        .ok_or_else(|| {
-            Error::Invalid(format!(
-                "{pane} has no dogsled inbox reader, so the answer cannot get to it; nothing was recorded"
-            ))
-        })?;
-    let form = crate::web::store::Form::read(dogsled_contract::questions::AskBody {
-        questions,
-        pane: pane.to_owned(),
-        session: working.1.clone(),
-        cwd: agent.cwd.clone().unwrap_or_default(),
-    })?;
-    let item = if lead { None } else { identity(ledger, pane)? };
-    ledger.with_lock(crate::autonomy::REQUEST_LOCK, || {
-        if crate::autonomy::cause_of(ledger, pane)?.is_some() {
-            return Err(Error::Invalid(format!(
-                "autonomous mode is on for {pane}, so nobody answers a form. Decide yourself, record the decision with decide, and continue; nothing was recorded"
-            )));
-        }
+    let terminal = agent.terminal_id.clone().ok_or_else(|| no_reader(pane))?;
+    let entry = crate::asks::prepare(&agent, &working, terminal.clone(), input, now)?;
+    let item = if lead {
+        None
+    } else {
+        identity(ledger, pane, Some(&terminal))?
+    };
+    let result = ledger.with_lock(crate::autonomy::REQUEST_LOCK, || {
+        let autonomous = crate::autonomy::cause_of(ledger, pane)?.is_some();
         marks_transaction(ledger, |tx| {
-            let signal = if lead {
+            if crate::web_store::inbox::reader(tx, &terminal)?.is_none() {
+                return Err(no_reader(pane));
+            }
+            let signal = if lead || autonomous {
+                if crate::host_store::marks_rows(tx)?
+                    .values()
+                    .any(|mark| matches(mark, &agent) && has_done(mark))
+                {
+                    return Err(conflict(pane));
+                }
                 None
             } else {
                 Some(record_signal(
@@ -698,25 +746,20 @@ fn ask(
                     now,
                 )?)
             };
-            let asked = crate::web::store::Asked {
-                terminal,
-                turn: working.0.clone(),
-            };
-            let open = crate::web_store::questions::asked_open(tx, pane)?;
-            if let Some(retry) = open.iter().find(|entry| {
-                entry.pending.session == working.1
-                    && entry.asked.as_ref().is_some_and(|a| {
-                        a.terminal == asked.terminal && a.turn.same_as(&asked.turn)
-                    })
-            }) {
-                return Ok((signal, retry.pending.id.clone()));
-            }
-            for entry in open {
-                crate::web_store::questions::release(tx, &entry.pending.id, now)?;
-            }
-            Ok((signal, form.save(tx, ledger, asked, now)?))
+            let saved = crate::asks::submit(tx, ledger, entry, autonomous, &agent, now)?;
+            Ok((signal, saved.ask))
         })
-    })
+    })?;
+    if result.1.outcome.is_some() {
+        crate::inbox::signal(ledger);
+    }
+    Ok(result)
+}
+
+fn no_reader(pane: &str) -> Error {
+    Error::Invalid(format!(
+        "{pane} has no dogsled inbox reader, so the answer cannot get to it; nothing was recorded"
+    ))
 }
 
 /// What the child's checkout is: no agent worktree, a detached one with no branch to land, or
@@ -1048,8 +1091,9 @@ fn branch_candidates(
     shell: &dyn crate::shell::Shell,
 ) -> Result<BTreeMap<(std::path::PathBuf, String), Vec<Mark>>> {
     let mut candidates: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    // A mark saved before items carried IDs still retains its branch, so it is probed too.
     for mark in list(ledger)?.into_iter().filter(|mark| {
-        mark.item.as_ref().is_some_and(|id| !id.is_empty())
+        mark.item.as_ref().is_none_or(|id| !id.is_empty())
             && mark
                 .session
                 .as_ref()
@@ -1493,7 +1537,7 @@ fn removed_handoff(
     }
     let proven = mark.sealed.is_some()
         && mark.reply.as_ref().is_some_and(|reply| reply.done)
-        && crate::launch::checkout_for_pane(ledger, &mark.pane)?.is_some();
+        && crate::launch::checkout_for_pane(ledger, &mark.pane, terminal)?.is_some();
     if !proven {
         warnings.add(
             &mark.pane,
@@ -1547,9 +1591,10 @@ fn final_reply(
     ledger: &Ledger,
     shell: &dyn crate::shell::Shell,
     mark: &Mark,
+    terminal: Option<&str>,
 ) -> Result<Option<crate::sweep::Final>> {
-    if let Some(text) =
-        crate::launch::handoff_reply(ledger, &mark.pane)?.or_else(|| mark.end_turn_message.clone())
+    if let Some(text) = crate::launch::handoff_reply(ledger, &mark.pane, terminal)?
+        .or_else(|| mark.end_turn_message.clone())
     {
         return Ok(Some(crate::sweep::Final {
             seq: mark.sealed.unwrap_or(0),
@@ -1602,11 +1647,12 @@ fn handoff_locked(
         {
             continue;
         }
-        if !crate::launch::handoff_ready(ledger, &mark.pane)? {
+        let terminal = agent.and_then(|agent| agent.terminal_id.as_deref());
+        if !crate::launch::handoff_ready(ledger, &mark.pane, terminal)? {
             continue;
         }
         if mark.reply.is_none() {
-            let Some(reply) = final_reply(ledger, shell, &mark)? else {
+            let Some(reply) = final_reply(ledger, shell, &mark, terminal)? else {
                 continue;
             };
             mark.reply = Some(crate::items::Reply {

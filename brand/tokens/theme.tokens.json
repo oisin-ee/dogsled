@@ -1,107 +1,92 @@
 {
   "$type": "color",
   "$description": "The light theme roles. theme.dark.tokens.json gives every role its dark value.",
-  "portal": {
-    "$description": "The Dogsled console roles. The console is dark in both appearances, so the dark theme has the same values. console.css maps each --console-* name to the role of the same suffix.",
-    "bg": {
-      "$description": "The console ground behind the conversation. --console-bg in console.css.",
-      "$value": "{color.console.slate-ground}"
-    },
-    "panel": {
-      "$description": "The sidebar, the right column, the composer and segmented tab tracks. --console-panel.",
-      "$value": "{color.console.slate-panel}"
-    },
-    "raised": {
-      "$description": "Waiting cards, owner messages, chips, hovered rows and inline code. --console-raised.",
-      "$value": "{color.console.slate-raised}"
-    },
-    "selected": {
-      "$description": "The active sidebar row and the active segmented tab. --console-selected.",
-      "$value": "{color.console.slate-selection}"
-    },
-    "line": {
-      "$description": "Decorative 1px rules and panel edges. Not a field border: below 3:1. --console-line.",
-      "$value": "{color.console.hairline}"
-    },
-    "line-strong": {
-      "$description": "The composer border, meter tracks and unsent outlines. Below 3:1. --console-line-strong.",
-      "$value": "{color.console.hairline-strong}"
-    },
-    "text": {
-      "$description": "Primary text on every console surface. --console-text.",
-      "$value": "{color.console.console-white}"
-    },
-    "muted": {
-      "$description": "Metadata, section labels, state lines and icon buttons. --console-muted.",
-      "$value": "{color.console.muted-steel}"
-    },
-    "dim": {
-      "$description": "Times, disabled text and the faintest metadata. Below 4.5:1 on every console surface. --console-dim.",
-      "$value": "{color.console.dim-steel}"
-    },
-    "accent": {
-      "$description": "Selection, focus rings, the primary action, done work and links. --console-accent.",
-      "$value": "{color.console.signal-indigo}"
-    },
-    "accent-soft": {
-      "$description": "The soft indigo fill. --console-accent-soft.",
-      "$value": "{color.console.signal-indigo-soft}"
-    },
-    "on-accent": {
-      "$description": "Text and icons on an indigo fill. --console-on-accent.",
-      "$value": "{color.console.on-indigo}"
-    },
-    "waiting": {
-      "$description": "Only what waits on the owner. --console-waiting.",
-      "$value": "{color.console.waiting-yellow}"
-    },
-    "waiting-soft": {
-      "$description": "The soft yellow fill. --console-waiting-soft.",
-      "$value": "{color.console.waiting-yellow-soft}"
-    },
-    "on-waiting": {
-      "$description": "Text and icons on a yellow fill. --console-on-waiting.",
-      "$value": "{color.console.on-yellow}"
-    },
-    "running": {
-      "$description": "Only running work. --console-running.",
-      "$value": "{color.console.running-green}"
-    }
-  },
   "background": {
     "$description": "The page behind all content.",
-    "$value": "{color.neutral.50}"
+    "$value": "{palette.snow}"
   },
   "surface": {
-    "$description": "Fields and panels on the page.",
-    "$value": "{color.white}"
+    "$description": "Cards, the rail, and the main pane.",
+    "$value": "{palette.panel}"
+  },
+  "sunken": {
+    "$description": "Tracks, chips, and inline code.",
+    "$value": "{palette.ice}"
+  },
+  "raised": {
+    "$description": "Overlays and sheets.",
+    "$value": "{palette.panel}"
+  },
+  "selected": {
+    "$description": "The selected row and tab.",
+    "$value": "{color.trailhead.light.selected}"
+  },
+  "line": {
+    "$description": "Decorative rules. Not a field border.",
+    "$value": "{palette.mist}"
   },
   "text": {
-    "$description": "Body text and headings on background and surface.",
-    "$value": "{color.neutral.900}"
+    "$description": "Primary text on the page and its surfaces.",
+    "$value": "{palette.ink}"
   },
   "text-muted": {
-    "$description": "Labels and secondary text on background and surface.",
-    "$value": "{color.neutral.700}"
+    "$description": "Secondary text on background and surface.",
+    "$value": "{color.trailhead.light.text-muted}"
+  },
+  "text-dim": {
+    "$description": "Times and other low-emphasis metadata.",
+    "$value": "{color.trailhead.light.text-dim}"
   },
   "border": {
-    "$description": "Field and panel edges. A non-text color: at least 3:1.",
-    "$value": "{color.neutral.600}"
+    "$description": "Field and control edges. A non-text color: at least 3:1.",
+    "$value": "{palette.slate}"
   },
   "primary": {
-    "$description": "The main action fill, and action text on background.",
-    "$value": "{color.green.800}"
+    "$description": "Selection, the primary action, and links.",
+    "$value": "{palette.alpineBlue}"
   },
   "on-primary": {
-    "$description": "Text and icons on primary.",
-    "$value": "{color.white}"
+    "$description": "Text and icons on primary and error fills.",
+    "$value": "{palette.panel}"
+  },
+  "primary-soft": {
+    "$description": "The soft primary fill.",
+    "$value": "{color.trailhead.light.selected}"
   },
   "focus": {
     "$description": "The keyboard focus ring. A non-text color: at least 3:1.",
-    "$value": "{color.blue.600}"
+    "$value": "{primary}"
+  },
+  "waiting": {
+    "$description": "Only work that waits on the owner.",
+    "$value": "{palette.butter}"
+  },
+  "on-waiting": {
+    "$description": "Text and icons on a solid waiting fill.",
+    "$value": "{palette.ink}"
+  },
+  "waiting-text": {
+    "$description": "Waiting text on a soft waiting fill.",
+    "$value": "{color.trailhead.light.waiting-text}"
+  },
+  "waiting-soft": {
+    "$description": "The soft waiting fill.",
+    "$value": "{color.trailhead.light.waiting-soft}"
+  },
+  "running": {
+    "$description": "Only running work.",
+    "$value": "{palette.pine}"
+  },
+  "on-running": {
+    "$description": "Text and icons on a solid running fill.",
+    "$value": "{palette.panel}"
+  },
+  "running-soft": {
+    "$description": "The soft running fill.",
+    "$value": "{color.trailhead.light.running-soft}"
   },
   "error": {
-    "$description": "Error text on background.",
+    "$description": "Error text and destructive actions.",
     "$value": "{color.red.700}"
   }
 }

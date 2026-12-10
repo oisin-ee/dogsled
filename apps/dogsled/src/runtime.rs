@@ -9,6 +9,7 @@ use crate::ledger::{new_id, now_ms};
 use crate::work::{self, Action, Request};
 use serde_json::{Value, json};
 use std::io::Write as _;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -146,6 +147,18 @@ fn caller() -> Result<String> {
 
 pub fn request(fleet: &Fleet, args: &WorkArgs, action: Action) -> Result<Request> {
     request_with_id(fleet, args, action, new_id())
+}
+
+pub(crate) fn request_with_files(
+    fleet: &Fleet,
+    args: &WorkArgs,
+    action: Action,
+    files: &[PathBuf],
+) -> Result<Request> {
+    let inputs = crate::launch_files::Inputs::read(files)?;
+    let request = request(fleet, args, action)?;
+    inputs.store(fleet.ledger, &request.id)?;
+    Ok(request)
 }
 
 pub(crate) fn request_with_id(
@@ -330,8 +343,14 @@ fn start_using(
     Ok(result)
 }
 
-fn submit(fleet: &Fleet, args: &WorkArgs, action: Action, json_output: bool) -> Result<ExitCode> {
-    let request = request(fleet, args, action)?;
+fn submit(
+    fleet: &Fleet,
+    args: &WorkArgs,
+    action: Action,
+    files: &[PathBuf],
+    json_output: bool,
+) -> Result<ExitCode> {
+    let request = request_with_files(fleet, args, action, files)?;
     let job = matches!(request.action, Action::Job { .. });
     let mut result = start(fleet, request, args.wait)?;
     if result["queued"] == true {
@@ -398,7 +417,11 @@ pub fn agent_action(
 
 #[derive(Debug)]
 pub(crate) enum CloseTarget {
-    Lead(crate::leads::Record),
+    /// A local lead. The owner's close prunes its work; an agent's closes only its pane.
+    Lead {
+        lead: crate::leads::Record,
+        owner: bool,
+    },
     Saved(crate::close::Closed, String),
     Pane {
         pane: String,
@@ -408,15 +431,70 @@ pub(crate) enum CloseTarget {
     },
 }
 
+/// A close result. The owner's close of a lead also starts the prune of its work.
+#[derive(Debug, serde::Serialize)]
+pub struct Closing {
+    #[serde(flatten)]
+    pub closed: crate::close::Closed,
+    /// The host label for the text line.
+    #[serde(skip)]
+    pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pruning: Option<crate::lead_prune::Pruning>,
+}
+
+impl Closing {
+    fn of(closed: crate::close::Closed, label: String) -> Self {
+        Self {
+            closed,
+            label,
+            pruning: None,
+        }
+    }
+
+    pub fn line(&self) -> String {
+        let line = closed_line(&self.closed, &self.label);
+        let Some(pruning) = &self.pruning else {
+            return line;
+        };
+        format!("{}; {}\n", line.trim_end(), pruning.summary())
+    }
+}
+
 /// The CLI still runs the close and waits for the result.
 pub fn close(
     fleet: &Fleet,
     target: &str,
     host: Option<&str>,
     rerun_teardown: bool,
-) -> Result<(crate::close::Closed, String)> {
+) -> Result<Closing> {
     let caller = crate::close::Caller::from_env();
     close_target(fleet, target, host, &caller)?.run(fleet, &caller, rerun_teardown)
+}
+
+/// The local lead that `target` names. An agent names a lead by its name and closes only its
+/// pane; a lead pane it names closes through the pane path, which also closes only the pane.
+/// The owner may also name the lead by `lead-<id>`, or by a pane whose terminal does not prove
+/// another agent, and the owner's close prunes the lead's work.
+fn lead_target(
+    fleet: &Fleet,
+    target: &str,
+    caller: &crate::close::Caller,
+) -> Result<Option<CloseTarget>> {
+    let Some(lead) = crate::leads::resolve_local(fleet.ledger, target)? else {
+        return Ok(None);
+    };
+    let (panes, terminals) = crate::cleanup::pane_snapshot(fleet.shell)?;
+    let owner = caller.is_owner(&panes);
+    let named = lead.name == target
+        || (owner
+            && (target.strip_prefix("lead-") == Some(lead.id.as_str())
+                || crate::leads::protects_pane(
+                    &lead,
+                    target,
+                    terminals.get(target).map(String::as_str),
+                )));
+    Ok(named.then_some(CloseTarget::Lead { lead, owner }))
 }
 
 /// Resolve the target without running teardown or removing anything.
@@ -428,13 +506,12 @@ pub(crate) fn close_target(
 ) -> Result<CloseTarget> {
     let request = crate::address::request_id(fleet.ledger, target)?;
     let pane = target;
-    // A local lead's name closes its pane only while the stored terminal still runs there.
+    // A local lead closes its pane only while the stored terminal still runs there.
     if request.is_none()
         && host.is_none_or(|host| host == crate::hosts::LOCAL)
-        && let Some(lead) = crate::leads::resolve_local(fleet.ledger, pane)?
-        && lead.name == pane
+        && let Some(lead) = lead_target(fleet, target, caller)?
     {
-        return Ok(CloseTarget::Lead(lead));
+        return Ok(lead);
     }
     let records = items::list(fleet.ledger)?;
     let host_id = host
@@ -459,7 +536,15 @@ pub(crate) fn close_target(
         Some(item)
     } else {
         named_child(&records, target, host_id.as_deref(), caller.pane.as_deref())
+    }
+    .cloned();
+    let records = if named.is_none() && host_id.as_deref().is_none_or(|h| h == crate::hosts::LOCAL)
+    {
+        close_pane_items(fleet, records, pane)?
+    } else {
+        records
     };
+    let named = named.as_ref();
     let saved = match named {
         Some(item) => item.closed_ms.is_some().then_some(item),
         None => caller.pane.as_deref().and_then(|owner| {
@@ -485,7 +570,8 @@ pub(crate) fn close_target(
         records
             .iter()
             .rev()
-            .find(|item| item.host == host.id && item.pane == pane)
+            .filter(|item| item.host == host.id && item.pane == pane)
+            .min_by_key(|item| item.closed_ms.is_some())
     };
     let owned_child = item.is_some_and(|item| {
         item.kind == "agent"
@@ -501,18 +587,36 @@ pub(crate) fn close_target(
 }
 
 impl CloseTarget {
+    /// The same target for an agent's close, which never prunes a lead's work. An agent's
+    /// harness can run outside Herdr, where its caller has no pane.
+    pub(crate) fn for_agent(self) -> Self {
+        match self {
+            Self::Lead { lead, .. } => Self::Lead { lead, owner: false },
+            other => other,
+        }
+    }
+
     pub(crate) fn run(
         self,
         fleet: &Fleet,
         caller: &crate::close::Caller,
         rerun_teardown: bool,
-    ) -> Result<(crate::close::Closed, String)> {
+    ) -> Result<Closing> {
         match self {
-            Self::Lead(lead) => Ok((
+            Self::Lead { lead, owner: true } => {
+                let (closed, pruning) =
+                    crate::lead_prune::owner_close(fleet.shell, fleet.ledger, &lead)?;
+                Ok(Closing {
+                    closed,
+                    label: crate::hosts::LOCAL.to_owned(),
+                    pruning: Some(pruning),
+                })
+            }
+            Self::Lead { lead, owner: false } => Ok(Closing::of(
                 crate::close::lead(fleet.shell, fleet.ledger, &lead, caller)?,
                 crate::hosts::LOCAL.to_owned(),
             )),
-            Self::Saved(closed, label) => Ok((closed, label)),
+            Self::Saved(closed, label) => Ok(Closing::of(closed, label)),
             Self::Pane {
                 pane,
                 host,
@@ -527,7 +631,7 @@ impl CloseTarget {
                     request.as_ref(),
                     rerun_teardown,
                 )?;
-                Ok((closed, host.label))
+                Ok(Closing::of(closed, host.label))
             }
         }
     }
@@ -822,6 +926,31 @@ fn read_on(fleet: &Fleet, item: Item, host: &crate::hosts::Host) -> Result<Value
     if item.closed_ms.is_none() && items::close_request_pending(fleet.ledger, &item.id)? {
         value["closing"] = json!(true);
     }
+    if item.kind == "agent"
+        && !item.id.is_empty()
+        && let Some(unit) = crate::admissions::get(fleet.ledger, &item.id)?.and_then(|a| a.unit)
+    {
+        let origin = &unit.origin;
+        let attempts = crate::admissions::owned(fleet.ledger, &unit.execution.owner_id)?;
+        let mut related: Vec<_> = attempts
+            .into_iter()
+            .filter_map(|attempt| attempt.unit)
+            .filter(|attempt| {
+                attempt.origin.session_id == origin.session_id
+                    && attempt.origin.unit_id == origin.unit_id
+            })
+            .collect();
+        related.sort_unstable_by_key(|attempt| attempt.origin.revision);
+        if let Some(previous) = related
+            .iter()
+            .rfind(|a| a.origin.revision < origin.revision)
+        {
+            value["previous"] = json!(previous.execution.request_id);
+        }
+        if let Some(next) = related.iter().find(|a| a.origin.revision > origin.revision) {
+            value["next"] = json!(next.execution.request_id);
+        }
+    }
     Ok(value)
 }
 
@@ -929,6 +1058,7 @@ pub fn dispatch(fleet: &Fleet, command: Command, json_output: bool) -> Result<Ex
         ),
         Command::Run {
             placement,
+            files,
             timeout,
             idle_timeout,
             cmd,
@@ -941,6 +1071,7 @@ pub fn dispatch(fleet: &Fleet, command: Command, json_output: bool) -> Result<Ex
                 idle_timeout_ms: idle_timeout,
                 validity: None,
             },
+            &files,
             json_output,
         ),
         Command::Agent {
@@ -960,7 +1091,7 @@ pub fn dispatch(fleet: &Fleet, command: Command, json_output: bool) -> Result<Ex
                 profile,
                 placement.host.as_deref(),
             )?;
-            submit(fleet, &placement, action, true)
+            submit(fleet, &placement, action, &[], true)
         }
         Command::Read { target, host } => {
             let read = read(fleet, &target, host.as_deref())?;
@@ -1072,8 +1203,8 @@ fn cleanup_command(fleet: &Fleet, command: Command, json_output: bool) -> Result
             host,
             rerun_teardown,
         } => {
-            let (closed, label) = close(fleet, &pane, host.as_deref(), rerun_teardown)?;
-            crate::print(json_output, &closed, || closed_line(&closed, &label))?;
+            let closing = close(fleet, &pane, host.as_deref(), rerun_teardown)?;
+            crate::print(json_output, &closing, || closing.line())?;
         }
         command => return inspect(fleet, command, json_output),
     }
@@ -1144,6 +1275,29 @@ fn named_child<'a>(
             .filter(|item| item.name.as_deref() == Some(target))
             .min_by_key(|item| (item.closed_ms.is_some(), std::cmp::Reverse(item.created_ms)))
     })
+}
+
+/// For a bare pane address, do not replay or route through an earlier local terminal.
+/// A request ID, unlike a bare pane address, still addresses its own saved result.
+fn close_pane_items(fleet: &Fleet, items: Vec<Item>, pane: &str) -> Result<Vec<Item>> {
+    if !items
+        .iter()
+        .any(|item| item.host == crate::hosts::LOCAL && item.pane == pane)
+        || !crate::launch::launched(fleet.ledger, pane)?
+    {
+        return Ok(items);
+    }
+    let current = crate::launch::terminal(fleet.shell, pane).ok();
+    let mut matching = Vec::new();
+    for item in items {
+        if item.host != crate::hosts::LOCAL
+            || item.pane != pane
+            || crate::launch::item_owns_pane(fleet.ledger, &item.id, pane, current.as_deref())?
+        {
+            matching.push(item);
+        }
+    }
+    Ok(matching)
 }
 
 /// Pane IDs repeat across hosts, so more than one matching host is ambiguous.

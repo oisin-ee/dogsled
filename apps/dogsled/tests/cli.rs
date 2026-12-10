@@ -23,6 +23,8 @@ mod host_store;
 mod inbox;
 #[path = "cli/jobs.rs"]
 mod jobs;
+#[path = "cli/launch_files.rs"]
+mod launch_files;
 #[path = "cli/launch_retry.rs"]
 mod launch_retry;
 #[path = "cli/lead.rs"]
@@ -681,7 +683,7 @@ fn now() -> u64 {
 }
 
 /// What dogsled tells each child at launch: `apps/dogsled/src/done.rs`'s `CONTRACT`, as Herdr logs it.
-const CONTRACT: &str = "End every turn with the end_turn tool. Its kind says how the turn ends: done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else). With ask, give questions: the form your owner answers. The answer comes to your inbox. Your owner reads its message: put your whole final reply in it and write nothing after it. Complete any imported unit with todo and its acceptance evidence before done. Use done once, after you commit, when the whole task is complete; dogsled then closes you and keeps your branch. Do not use done if you need an answer, cannot continue, or own open children. If a check-in or reminder needs no action, do not call end_turn again.";
+const CONTRACT: &str = "End every turn with the end_turn tool. Its kind says how the turn ends: done (whole task complete), ask (you need an answer from your owner), blocked (you cannot continue), waiting (for your own open children), or reply (anything else). With ask, give document (a plan file) or questions (a form). The outcome comes to your inbox. Your owner reads its message: put your whole final reply in it and write nothing after it. Complete any imported unit with todo and its acceptance evidence before done. Use done once, after you commit, when the whole task is complete; dogsled then closes you and keeps your branch. Do not use done if you need an answer, cannot continue, or own open children. If a check-in or reminder needs no action, do not call end_turn again.";
 
 /// SSH to a peer with the host command surface of an older release.
 const SSH_SCRIPT: &str = r#"#!/bin/sh
@@ -2031,7 +2033,7 @@ fn service_liveness_and_snapshot_age_are_independent() {
     peer["id"] = json!("8103");
     peer["label"] = json!("netcup");
     peer["service"] = json!("down");
-    frame["views"]["status"]["data"]["hosts"] = json!([report, peer]);
+    frame["views"]["hosts"]["data"] = json!([report, peer]);
     frame["views"]["status_display"]["data"] = observation::display(vec![
         observation::host_display("local", "0/8", "no_headroom", Some(1000), "service: up"),
         observation::host_display("netcup", "0/8", "unreachable", Some(1000), "service: down"),
@@ -2053,7 +2055,7 @@ fn service_liveness_and_snapshot_age_are_independent() {
     // A fresh, idle, roomy probe would be eligible if the reader recomputed it.
     // The publisher's deliberate refusal remains authoritative for display.
     frame["revision"] = json!(2);
-    frame["views"]["status"]["data"]["hosts"][0]["sampled_ms"] = json!(61000);
+    frame["views"]["hosts"]["data"][0]["sampled_ms"] = json!(61000);
     frame["local"]["host"]["running"] = json!(false);
     publisher.replace(frame);
     wait_publication(&rig, |frame| frame["revision"] == 2);
@@ -2093,7 +2095,7 @@ fn status_reads_snapshots_and_caches_peer_reads() {
     peer_probe["host"] = json!("8103");
     peer_probe["label"] = json!("netcup");
     let peer_report = json!({"id":"8103","label":"netcup","target":"netcup-dev","service":"up","reachable":true,"sampled_ms":peer["snapshot"]["sampled_ms"],"probe":peer_probe,"jobs":[],"headroom":{"host":"8103","headroom":14.0,"eligible":true,"live_agents":1}});
-    frame["views"]["status"]["data"]["hosts"] = json!([local_report, peer_report]);
+    frame["views"]["hosts"]["data"] = json!([local_report, peer_report]);
     let mut local_display = observation::host_display(
         "local",
         "12/12",
@@ -2223,7 +2225,7 @@ fn missing_stale_unreachable_and_malformed_hosts_remain_visible() {
     let observer = rig.serve();
     wait_publication(&rig, |frame| {
         frame["sources"]["peers"]["8103"]["availability"] == "stale"
-            && frame["views"]["status"]["data"]["hosts"][1]["sampled_ms"] == sampled
+            && frame["views"]["hosts"]["data"][1]["sampled_ms"] == sampled
             && frame["gaps"]
                 .as_array()
                 .is_some_and(|gaps| gaps.iter().any(|gap| gap["domain"] == "host"))
@@ -2250,7 +2252,7 @@ fn missing_stale_unreachable_and_malformed_hosts_remain_visible() {
             && frame["sources"]["peers"]["8103"]["received_ms"]
                 .as_u64()
                 .is_some_and(|time| time > previous)
-            && frame["views"]["status"]["data"]["hosts"][1]["sampled_ms"] == sampled
+            && frame["views"]["hosts"]["data"][1]["sampled_ms"] == sampled
     });
     let (_, status) = json_read(&["status"]);
     assert_eq!(status["hosts"][1]["reachable"], false);
@@ -2287,9 +2289,8 @@ fn missing_stale_unreachable_and_malformed_hosts_remain_visible() {
     rig.put("remote.json", &Value::Null);
     assert_peer_retry(&rig);
     wait_publication(&rig, |frame| {
-        frame["views"]["status"]["data"]["hosts"][1]["error"]
-            == "host snapshot is missing; service: down"
-            && frame["views"]["status"]["data"]["hosts"][1]["sampled_ms"] == sampled
+        frame["views"]["hosts"]["data"][1]["error"] == "host snapshot is missing; service: down"
+            && frame["views"]["hosts"]["data"][1]["sampled_ms"] == sampled
     });
     let (_, status) = json_read(&["status"]);
     assert_eq!(status["hosts"][1]["service"], "down");
@@ -2298,8 +2299,8 @@ fn missing_stale_unreachable_and_malformed_hosts_remain_visible() {
     assert_peer_retry(&rig);
     wait_publication(&rig, |frame| {
         frame["sources"]["peers"]["8103"]["availability"] == "unavailable"
-            && frame["views"]["status"]["data"]["hosts"][1]["failure"] == "unexpected_output"
-            && frame["views"]["status"]["data"]["hosts"][1]["sampled_ms"] == sampled
+            && frame["views"]["hosts"]["data"][1]["failure"] == "unexpected_output"
+            && frame["views"]["hosts"]["data"][1]["sampled_ms"] == sampled
     });
     let (_, status) = json_read(&["status"]);
     assert_eq!(status["hosts"].as_array().unwrap().len(), 2);
@@ -2421,7 +2422,7 @@ fn brief_keeps_every_host_within_six_lines_and_line_sanitizes_labels() {
     );
     let _observer = rig.serve();
     wait_publication(&rig, |frame| {
-        frame["views"]["status"]["data"]["hosts"]
+        frame["views"]["hosts"]["data"]
             .as_array()
             .is_some_and(|hosts| hosts.len() == 9)
     });
@@ -2440,7 +2441,7 @@ fn concurrent_status_callers_share_one_peer_cache_fill() {
     rig.peer();
     let _observer = rig.serve();
     wait_publication(&rig, |frame| {
-        frame["views"]["status"]["data"]["hosts"][1]["sampled_ms"].is_u64()
+        frame["views"]["hosts"]["data"][1]["sampled_ms"].is_u64()
     });
     let reads = rig.log("ssh.log").lines().count();
     assert_eq!(rig.log("ssh.log").matches("host snapshot").count(), 1);

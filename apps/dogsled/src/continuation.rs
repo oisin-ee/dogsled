@@ -55,7 +55,7 @@ pub fn legacy(
         .terminal_id
         .clone()
         .ok_or_else(|| Error::Invalid(format!("Herdr reports no terminal id for {target}")))?;
-    let id = crate::launch::identity(ledger, target)?.ok_or_else(|| {
+    let id = crate::launch::identity(ledger, target, Some(&terminal))?.ok_or_else(|| {
         Error::Invalid(format!(
             "{target} has no launch record on this host; nothing was sent"
         ))
@@ -202,7 +202,12 @@ fn with_continuation_gates<T>(
             .and_then(|result| result.get("checkout").cloned())
             .map(serde_json::from_value::<crate::cleanup::Tree>)
             .transpose()?;
-        let captured = authority.binding.as_ref().map(|b| b.claim.tree.clone()).or(captured);
+        let captured = authority
+            .binding
+            .as_ref()
+            .and_then(|b| b.claim.as_ref())
+            .map(|claim| claim.tree.clone())
+            .or(captured);
         if let Some(tree) = captured {
             if tree.identity.is_none() {
                 return Err(worktree::refuse("historical checkout has no identity; continuation remains held"));
@@ -339,6 +344,7 @@ fn record(sent: &Sent, text: &str) -> Record {
         from: sent.from.clone(),
         kind: sent.kind.clone(),
         text: text.into(),
+        ask: None,
         created_ms: sent.created_ms,
         state: State::Pending,
         lease: crate::backoff::Backoff::default(),

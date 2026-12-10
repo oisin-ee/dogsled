@@ -775,7 +775,8 @@ fn observe_probe(
         "collect.snapshot.launch_progress",
         || -> Result<()> {
             for agent in &mut probe.agent_panes {
-                let progress = crate::launch::progress(ledger, &agent.pane)?;
+                let progress =
+                    crate::launch::progress(ledger, &agent.pane, agent.terminal_id.as_deref())?;
                 agent.launch_progress = match progress {
                     crate::launch::LaunchProgress::None => None,
                     progress => Some(progress.as_str().to_owned()),

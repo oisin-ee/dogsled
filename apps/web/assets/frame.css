@@ -1,12 +1,401 @@
 /*
- * The phone layout and the sheets of the new shell. The desktop rules stay in
- * console.css; this file adds only what a phone needs and the new frame controls.
+ * Responsive frame layouts, controls and sheets. The base console styles live in console.css.
  */
 
-/* The phone's bar controls, Back and ··· exist only below 800 px. */
-.console-provider .console-shell :is(.frame-bar-controls, .frame-back),
+.start-ready {
+  color: var(--running);
+}
+.start-warning {
+  color: var(--waiting-text);
+}
+
+.console-provider .console-shell .launch-toasts {
+  position: fixed;
+  z-index: 60;
+  inset-block: max(12px, env(safe-area-inset-top)) auto;
+  inset-inline-end: max(12px, env(safe-area-inset-right));
+  max-width: min(320px, calc(100vw - 24px));
+  max-height: 60dvh;
+  overflow: auto;
+}
+.console-provider .console-shell .launch-toasts [data-type="success"] {
+  height: auto;
+  min-height: 4rem;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--running);
+  background: var(--raised);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.console-provider
+  .console-shell
+  .launch-toasts
+  :is([role="alert"] > *, button) {
+  color: var(--text);
+}
+
+.console-provider .console-shell[data-compact="true"] {
+  --frame-list-width: 320px;
+}
+.console-provider .console-shell .frame-rail {
+  display: flex;
+  flex-direction: column;
+  grid-area: 1 / 1;
+  width: auto;
+  min-height: 0;
+  min-width: 0;
+  gap: 12px;
+  padding: 8px 6px;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+.console-provider .console-shell .frame-brand {
+  display: grid;
+  place-items: center;
+  padding-block: 6px;
+  border-radius: 12px;
+  text-decoration: none;
+}
+.console-provider .console-shell .frame-brand-mark {
+  display: block;
+  width: 44px;
+  height: 44px;
+}
+.console-provider .console-shell .frame-destinations {
+  display: grid;
+  align-content: start;
+  min-height: 0;
+  overflow: auto;
+  gap: 4px;
+  padding: 2px;
+}
+.console-provider
+  .console-shell
+  :is(.frame-destination, .frame-settings-trigger) {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  min-height: 52px;
+  padding: 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  text-decoration: none;
+}
+.console-provider .console-shell .frame-destination[aria-current] {
+  background: var(--selected);
+  color: var(--text);
+  font-weight: 700;
+}
+.console-provider
+  .console-shell
+  :is(.frame-destination, .frame-settings-trigger):hover {
+  background: var(--selected);
+  color: var(--text);
+}
+.console-provider .console-shell .frame-destination-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  min-height: 24px;
+}
+.console-provider .console-shell :is(.frame-nav-count, .frame-fleet-mark) {
+  position: absolute;
+  inset-block-start: -4px;
+  inset-inline-start: calc(50% + 6px);
+  border-radius: 999px;
+}
+.console-provider .console-shell .frame-nav-count {
+  min-width: 16px;
+  padding-inline: 3px;
+  background: var(--waiting);
+  color: var(--on-waiting);
+  font: 700 10px/16px var(--console-mono);
+  text-align: center;
+}
+.console-provider .console-shell .frame-fleet-mark {
+  width: 8px;
+  height: 8px;
+  background: var(--error);
+}
+.console-provider .console-shell .frame-settings {
+  margin-block-start: auto;
+}
+.console-provider .console-shell .frame-settings-trigger {
+  width: 100%;
+  cursor: pointer;
+  box-shadow: none;
+}
+.console-provider .console-shell .frame-settings-menu {
+  inset: auto auto 0 calc(100% + 8px);
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised);
+  box-shadow: none;
+  color: var(--text);
+}
+.console-provider
+  .console-shell
+  .frame-settings[data-phone-menu="true"]
+  .frame-settings-menu {
+  inset: calc(100% + 4px) 0 auto auto;
+}
+.console-provider .console-shell .frame-settings-item {
+  border-radius: 6px;
+  color: var(--text);
+}
+.console-provider
+  .console-shell
+  .frame-settings-item:is(:hover, :focus-visible) {
+  background: var(--selected);
+  color: var(--text);
+}
+.console-provider .console-shell .frame-settings-menu .console-version {
+  margin: 6px 12px;
+}
+.console-provider .console-shell :is(.frame-list-header, .frame-fleet-header) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 16px;
+}
+.console-provider .console-shell .frame-title {
+  font: 800 24px/1.2 var(--console-display);
+}
+.console-provider .console-shell .frame-new {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding-inline: 12px;
+  border-radius: 8px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 650;
+  text-decoration: none;
+}
+.console-provider .console-shell .frame-new[data-round="true"] {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+}
+.console-provider .console-shell [data-part="inbox-filters"] {
+  display: grid;
+  grid-row: 2;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: auto;
+  gap: 3px;
+  margin: 0 12px 8px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--background);
+}
+.console-provider .console-shell [data-part="inbox-filters"] button {
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.console-provider
+  .console-shell
+  [data-part="inbox-filters"]
+  button:is([aria-pressed="true"], :hover) {
+  background: var(--selected);
+  color: var(--text);
+}
+.console-provider .console-shell .console-agents > .console-scroll {
+  grid-row: 3;
+}
+.console-provider .console-shell .frame-fleet-card {
+  display: grid;
+  grid-row: 4;
+  gap: 5px;
+  max-height: 30dvh;
+  margin: 6px 10px 10px;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  text-decoration: none;
+}
+.console-provider .console-shell .frame-fleet-card:hover {
+  background: var(--selected);
+}
+.console-provider .console-shell .frame-fleet-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.console-provider .console-shell .frame-fleet-meter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(30%, 110px) 6ch;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.console-provider
+  .console-shell
+  :is(.frame-fleet-meter, .frame-host)
+  .host-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.console-provider .console-shell .frame-fleet-meter .host-value {
+  color: var(--text-muted);
+  font-family: var(--console-mono);
+  text-align: end;
+}
+.console-provider .console-shell .frame-fleet-meter [role="progressbar"] {
+  height: 5px;
+  background: var(--line);
+}
+.console-provider .console-shell .frame-fleet-meter [role="progressbar"] > * {
+  background: var(--running);
+}
+.console-provider
+  .console-shell
+  .frame-fleet-meter[data-stale="true"]
+  [role="progressbar"]
+  > * {
+  background: var(--text-muted);
+}
+.console-provider
+  .console-shell
+  .frame-fleet-meter
+  [data-state="indeterminate"]
+  > * {
+  visibility: hidden;
+}
+.console-provider .console-shell .frame-metrics {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+}
+.console-provider .console-shell .frame-metrics > .metrics-page {
+  grid-row: 2;
+  min-height: 0;
+}
+.console-provider
+  .console-shell
+  .frame-metrics:has(.metrics-page)
+  > .frame-back {
+  display: none;
+}
+.console-provider .console-shell .frame-fleet-scroll {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+}
+.console-provider .console-shell .frame-fleet-controls .autonomy-switch {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.console-provider .console-shell .frame-device {
+  display: grid;
+  justify-items: start;
+}
+.console-provider .console-shell .frame-device p {
+  color: var(--text-muted);
+}
+
+/* Most Back links and the lead's action sheet opener are phone-only. */
+.console-provider .console-shell .frame-back,
 .console-provider .console-shell .lead-header > .frame-more {
   display: none;
+}
+
+/* Workers and unbound openings also have a return path in the wide header. */
+.console-provider .console-shell [data-start] .frame-back,
+.console-provider .console-shell .frame-back[aria-label="Back to lead"] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+.console-provider
+  .console-shell
+  :is(.detail-content, .team-tab, .prs-tab, .files-tab, .decisions-tab) {
+  min-height: 0;
+  min-width: 0;
+}
+.console-provider
+  .console-shell
+  :is(.detail-content, .prs-tab)
+  > .console-scroll {
+  height: 100%;
+}
+.console-provider
+  .console-shell
+  :is(.todo-list, [data-start] .conversation-column) {
+  overflow-wrap: anywhere;
+}
+
+.console-provider .console-shell .new-lead-composer {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.console-provider .console-shell .new-lead-body:empty {
+  display: none;
+}
+.console-provider .console-shell .lead-catch-up li {
+  display: block;
+  padding: 0;
+}
+.console-provider .console-shell .lead-catch-up a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 5px 8px;
+  border-radius: 6px;
+  color: var(--text);
+  text-decoration: none;
+}
+.console-provider .console-shell .lead-catch-up a:is(:hover, :focus-visible) {
+  background: var(--selected);
+}
+.console-provider .console-shell .catch-up-preview {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.console-provider .console-shell [data-start] .conversation-pending {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.console-provider .console-shell .metrics-scroll {
+  min-width: 0;
 }
 
 /* The sheets and the bar menu. */
@@ -15,10 +404,10 @@
   gap: 0;
   padding: 8px 16px 16px;
   overflow: auto;
-  border-top: 1px solid var(--console-line-strong);
+  border-top: 1px solid var(--line);
   border-radius: 12px 12px 0 0;
-  background: var(--console-raised);
-  color: var(--console-text);
+  background: var(--raised);
+  color: var(--text);
   font-family: var(--console-ui);
 }
 .console-provider .console-shell .frame-sheet[data-side="bottom"]::before {
@@ -29,7 +418,7 @@
   height: 4px;
   margin-bottom: 10px;
   border-radius: 2px;
-  background: var(--console-line-strong);
+  background: var(--border);
 }
 .console-provider .console-shell .frame-sheet [data-slot="sheet-header"] {
   display: flex;
@@ -43,7 +432,7 @@
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  color: var(--console-text);
+  color: var(--text);
   font-size: 15px;
   font-weight: 600;
   white-space: nowrap;
@@ -65,7 +454,7 @@
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--console-muted);
+  color: var(--text-muted);
 }
 .console-provider .console-shell .frame-sheet-body {
   display: flex;
@@ -73,35 +462,6 @@
   gap: 4px;
   min-height: 0;
   padding-top: 12px;
-}
-.console-provider .console-shell .frame-hosts[data-side="bottom"] {
-  /* The Hosts sheet stops above the screen's footer, which stays in view. */
-  bottom: var(--frame-footer-height, 0px);
-  border-bottom: 1px solid var(--console-line-strong);
-}
-.console-provider .console-shell [data-slot="sheet-root"]:has(> .frame-hosts) {
-  bottom: var(--frame-footer-height, 0px);
-}
-.console-provider .console-shell .frame-hosts .frame-sheet-body {
-  min-height: 96px;
-}
-.console-provider .console-shell .frame-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  left: auto;
-  z-index: 1000;
-  width: 196px;
-  margin: 0;
-  padding: 6px;
-  gap: 4px;
-  border: 1px solid var(--console-line-strong);
-  border-radius: 8px;
-  background: var(--console-raised);
-  box-shadow: 0 6px 24px #060b1877;
-  color: var(--console-text);
-  text-align: left;
-  transform: none;
 }
 .console-provider .console-shell .frame-menu-item {
   justify-content: flex-start;
@@ -112,192 +472,966 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--console-text);
+  color: var(--text);
   font-size: 14px;
   font-weight: 400;
 }
-.console-provider .console-shell .frame-menu .autonomy-switch,
 .console-provider .console-shell .frame-thread-actions .autonomy-switch {
   min-height: 36px;
   padding-inline: 8px;
   font-size: 14px;
 }
-.console-provider
-  .console-shell
-  :is(.frame-menu, .frame-thread-actions)
-  [data-orientation] {
+.console-provider .console-shell .frame-thread-actions [data-orientation] {
   margin-block: 4px;
 }
 
-@media (max-width: 799px) {
-  /* The console's two 800 px minimums would scroll the document sideways. */
-  body,
-  .console-provider[data-slot="sidebar-wrapper"] {
-    min-width: 0;
-  }
+/* Keep a stopped stream and its recovery visible in the list or Fleet. */
+.console-provider .console-shell .frame-live-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+  color: var(--waiting-text);
+  font-size: 12.5px;
+}
+.console-provider .console-shell .frame-live-notice .frame-live-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.console-provider .console-shell .frame-live-notice button {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
 
-  .console-provider .console-shell {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.console-provider[data-phone="true"][data-slot="sidebar-wrapper"] {
+  position: fixed;
+  inset-inline: 0;
+  top: var(--frame-visible-top, 0px);
+  height: var(--frame-visible-height, 100dvh);
+}
+.console-provider[data-phone="true"] .console-shell {
+  grid-template-columns: minmax(0, 1fr);
+}
+.console-provider[data-phone="true"] .console-shell[data-phone-tabs="true"] {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.console-provider[data-phone="true"]
+  .console-shell
+  :is(.console-agents, .console-main) {
+  grid-area: 1 / 1;
+  border-inline-end: 0;
+}
+.console-provider[data-phone="true"]
+  .console-shell[data-list-root="true"]
+  .console-main {
+  display: none;
+}
+.console-provider[data-phone="true"] .console-shell .frame-tabs {
+  display: grid;
+  grid-area: 2 / 1;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  align-items: center;
+  gap: 4px;
+  padding: 4px max(12px, env(safe-area-inset-right))
+    max(4px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.console-provider[data-phone="true"]
+  .console-shell
+  .frame-list-header
+  > .frame-new {
+  display: none;
+}
+.console-provider[data-phone="true"] .console-shell .frame-settings-trigger {
+  min-height: 44px;
+  min-width: 44px;
+}
 
-  /* The bar: Dogsled, then Hosts and the bar menu. The meters move into the sheet. */
-  .console-provider .console-shell .console-topbar {
-    gap: 8px;
-    padding: 0 8px 0 14px;
-  }
-  .console-provider
-    .console-shell
-    .console-topbar
-    > :is(.console-actions, .console-tally, .console-hosts) {
-    display: none;
-  }
-  .console-provider .console-shell .frame-bar-controls {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 4px;
-    margin-left: auto;
-  }
-  .console-provider .console-shell .frame-hosts-button {
-    height: 32px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--console-text);
-    font-size: 13px;
-  }
-  .console-provider .console-shell .frame-menu-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 36px;
-    height: 32px;
-    padding: 0;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--console-muted);
-  }
+/* List chrome stays fixed while the cards scroll. */
+.console-provider .console-shell .console-agents {
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+}
+.console-provider .console-shell .console-agents > :not(.console-scroll) {
+  flex-shrink: 0;
+}
+.console-provider .console-shell .frame-list-header > h1 {
+  margin-inline-end: auto;
+}
+.console-provider .console-shell .frame-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 8px;
+  padding-inline: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-muted);
+}
+.console-provider .console-shell .frame-search:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.console-provider .console-shell .frame-search input {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 0;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text);
+}
+.console-provider .console-shell .frame-search kbd {
+  padding: 1px 3px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: 11px var(--console-mono);
+}
+.console-provider .console-shell .frame-rail-account {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin-block-start: auto;
+}
+.console-provider
+  .console-shell
+  .frame-rail-account
+  .frame-settings-trigger
+  > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.console-provider .console-shell .frame-owner-avatar {
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--background);
+}
+.console-provider .console-shell .frame-owner-avatar > span {
+  background: inherit;
+  color: inherit;
+}
+.console-provider .console-shell .frame-inbox-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 12px 10px;
+}
+.console-provider .console-shell .frame-inbox-counts > [data-slot="card"] {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.console-provider .console-shell .frame-inbox-counts > [data-count="needs"] {
+  background: var(--waiting);
+  color: var(--on-waiting);
+}
+.console-provider .console-shell .frame-inbox-counts strong {
+  font: 800 24px/1.1 var(--console-display);
+}
+.console-provider[data-phone="true"] .console-shell .frame-title {
+  font-size: 30px;
+}
+.console-provider[data-phone="true"] .console-shell .frame-tabs {
+  margin: 4px 10px max(4px, env(safe-area-inset-bottom));
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  box-shadow: var(
+    --shadow-sm,
+    0 1px 3px color-mix(in srgb, var(--text) 14%, transparent)
+  );
+}
+.console-provider .console-shell .frame-device-browser {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.console-provider .console-shell .frame-host[data-host-tap="true"] {
+  position: relative;
+}
+.console-provider
+  .console-shell
+  .frame-host[data-host-tap="true"]
+  > .host-details-trigger::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  content: "";
+}
+[data-slot="sheet-content"].fleet-host-sheet {
+  max-block-size: 75dvh;
+  overflow: auto;
+  background: var(--raised);
+  color: var(--text);
+}
 
-  /* The list is Home, not a sidebar beside every screen. */
-  .console-provider .console-shell .console-agents[data-slot="sidebar"] {
-    display: none;
-  }
-  .console-provider .console-shell .console-main {
-    grid-column: 1;
-  }
+/* Give the heading the spare width; wrap whole controls when the row is too narrow. */
+.console-provider[data-phone="false"]
+  .console-shell
+  .lead-panel
+  > .lead-header {
+  flex-wrap: wrap;
+}
+.console-provider[data-phone="false"]
+  .console-shell
+  .lead-header
+  > .lead-heading {
+  flex-basis: 20ch;
+}
+.console-provider[data-phone="false"] .console-shell .lead-heading h1[title] {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.console-provider[data-phone="false"]
+  .console-shell
+  .lead-header
+  .autonomy-note {
+  max-inline-size: 16ch;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 
-  /* Home: the list scrolls between the bar and the composer dock. */
-  .console-provider .console-shell[data-view="home"] {
-    grid-template-rows: 48px minmax(0, 1fr) auto;
-  }
-  .console-provider
-    .console-shell[data-view="home"]
-    .console-agents[data-slot="sidebar"] {
-    display: flex;
-    flex-direction: column;
-    grid-column: 1;
-    border-right: 0;
-  }
-  .console-provider .console-shell[data-view="home"] .console-main {
-    grid-row: 3;
-  }
-  .console-provider .console-shell[data-view="home"] .new-lead {
-    height: auto;
-    padding: 0;
-    overflow: visible;
-  }
-  .console-provider .console-shell[data-view="home"] .new-lead-center {
-    gap: 0;
-    max-width: none;
-    margin: 0;
-  }
-  .console-provider
-    .console-shell[data-view="home"]
-    :is(.new-lead-title, .new-lead-lede) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .console-provider .console-shell[data-view="home"] .new-lead-composer {
-    padding: 12px 12px 18px;
-    border-top: 1px solid var(--console-line);
-    background: var(--console-bg);
-  }
-  .console-provider
-    .console-shell[data-view="home"]
-    .new-lead-composer
-    textarea[data-slot="textarea"] {
-    min-height: calc(2lh + 8px);
-  }
+.console-provider[data-phone="true"] .console-shell .lead-heading .lead-meta {
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.console-provider[data-phone="true"] .console-shell .lead-pulls {
+  grid-template-columns: minmax(0, 1fr);
+}
+.console-provider[data-phone="true"] .console-shell .conversation-footer {
+  max-height: 48%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+}
+.console-provider[data-phone="true"] .console-shell .composer-images {
+  max-height: 15dvh;
+  overflow: auto;
+}
+.console-provider[data-phone="true"] .console-shell .activity-detail {
+  white-space: normal;
+}
 
-  /* A lead: Back, the title and ···, then the six tabs in one row. */
-  .console-provider .console-shell .lead-header {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: 6px 8px;
-    padding: 8px 8px 8px 12px;
-  }
-  .console-provider .console-shell .lead-header > .lead-heading {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .console-provider .console-shell .lead-header > .lead-tabs {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    min-width: 0;
-  }
-  .console-provider .console-shell .lead-header > .lead-tabs [role="tablist"] {
-    display: flex;
-    justify-content: space-between;
-    width: 100%;
-    overflow-x: auto;
-  }
-  .console-provider .console-shell .lead-header > .lead-tabs [role="tab"] {
-    flex: none;
-    padding: 0 6px;
-  }
-  .console-provider
-    .console-shell
-    .lead-header
-    > :is(.autonomy-switch, .lead-actions) {
-    display: none;
-  }
-  .console-provider .console-shell .lead-header .lead-heading h1 {
-    overflow: hidden;
-    font-size: 16px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  .console-provider .console-shell :is(.frame-back, .frame-more) {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    border-radius: 8px;
-    color: var(--console-muted);
-  }
-  .console-provider .console-shell .lead-header > .frame-back {
-    grid-column: 1;
-    grid-row: 1;
-  }
-  .console-provider .console-shell .lead-header > .frame-more {
-    display: inline-flex;
-    grid-column: 3;
-    grid-row: 1;
-  }
+/* Wrap the controls instead of shrinking their labels. */
+.console-provider[data-phone="true"]
+  .console-shell
+  .composer-toolbar
+  > .model-picker {
+  flex: none;
+  max-width: 100%;
+}
+.console-provider[data-phone="true"] .console-shell .composer-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: inherit;
+  margin-inline-start: auto;
+}
+/* Expand pickers inside the dock rather than outside its scrolling boundary. */
+.console-provider[data-phone="true"]
+  .console-shell
+  .composer-toolbar
+  .model-picker[data-state="open"] {
+  flex: 1 0 100%;
+}
+.console-provider[data-phone="true"]
+  .console-shell
+  .composer-toolbar
+  :is(.model-menu, .composer-select-menu) {
+  position: static;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin-block: 4px;
+  max-height: min(36dvh, 18rem);
+  overflow: auto;
+}
+.console-provider[data-phone="true"] .console-shell .model-menu .model-options {
+  min-height: 0;
+}
+/* The command menu opens inside the dock, above the draft it completes. */
+.console-provider[data-phone="true"]
+  .console-shell
+  .conversation-footer
+  .composer-commands {
+  position: static;
+  max-height: min(36dvh, 18rem);
+}
+.console-provider[data-phone="true"] .console-shell .metrics-scroll {
+  padding: 12px;
+}
+.console-provider[data-phone="true"] .console-shell .metrics-coverage > span {
+  max-width: 100%;
+}
 
-  /* A review: Back closes it, as the X does on a wide window. */
-  .console-provider .console-shell .review-header {
-    gap: 8px;
-    padding: 0 8px 0 12px;
+/* A lead: Back, the title and ···, then the six tabs in one row. */
+.console-provider[data-phone="true"] .console-shell .lead-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 6px 8px;
+  padding: 8px 8px 8px 12px;
+}
+.console-provider[data-phone="true"]
+  .console-shell
+  .lead-header
+  > .lead-heading {
+  grid-column: 2;
+  grid-row: 1;
+}
+.console-provider[data-phone="true"] .console-shell .lead-header > .lead-tabs {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+}
+.console-provider[data-phone="true"]
+  .console-shell
+  .lead-header
+  > .lead-tabs
+  [role="tablist"] {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  overflow-x: auto;
+}
+.console-provider[data-phone="true"]
+  .console-shell
+  .lead-header
+  > .lead-tabs
+  [role="tab"] {
+  flex: none;
+  padding: 0 6px;
+}
+.console-provider[data-phone="true"]
+  .console-shell
+  .lead-header
+  > :is(.autonomy-switch, .lead-actions) {
+  display: none;
+}
+.console-provider[data-phone="true"]
+  .console-shell
+  .lead-header
+  .lead-heading
+  h1 {
+  overflow: hidden;
+  font-size: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.console-provider[data-phone="true"]
+  .console-shell
+  :is(.frame-back, .frame-more) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--text-muted);
+}
+.console-provider[data-phone="true"] .console-shell .lead-header > .frame-back {
+  grid-column: 1;
+  grid-row: 1;
+}
+.console-provider[data-phone="true"] .console-shell .lead-header > .frame-more {
+  display: inline-flex;
+  grid-column: 3;
+  grid-row: 1;
+}
+
+/* /new keeps the desktop Inbox mounted behind its modal. */
+.console-provider .console-shell .new-lead-empty {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  min-height: 0;
+  padding: 24px;
+  overflow: auto;
+}
+.console-provider .console-shell .new-lead-empty-content {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  max-width: 100%;
+}
+.console-provider .console-shell .new-lead-empty h1 {
+  font: 800 24px/1.2 var(--console-display);
+}
+.console-provider .console-shell .new-lead-empty p {
+  color: var(--text-muted);
+}
+.console-provider .console-shell .new-lead {
+  gap: 12px;
+  background: var(--raised);
+  color: var(--text);
+  font-family: var(--console-ui);
+  text-align: start;
+}
+.console-provider .console-shell :has(> .new-lead-dialog) {
+  background: color-mix(
+    in srgb,
+    light-dark(var(--text), var(--background)) 30%,
+    transparent
+  );
+}
+.console-provider .console-shell .new-lead-dialog {
+  width: min(680px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px
+    color-mix(
+      in srgb,
+      light-dark(var(--text), var(--background)) 16%,
+      transparent
+    );
+}
+.console-provider .console-shell .new-lead-dialog > :is(h2, .new-lead-lede) {
+  padding-inline-end: 40px;
+}
+.console-provider .console-shell .new-lead-close {
+  position: absolute;
+  inset-block-start: 16px;
+  inset-inline-end: 16px;
+}
+.console-provider .console-shell .new-lead .console-composer {
+  gap: 12px;
+  border-radius: 14px;
+}
+.console-provider .console-shell .new-lead textarea[data-slot="textarea"] {
+  min-height: calc(4lh + 8px);
+  font-size: 16px;
+}
+.console-provider .console-shell .new-lead textarea::placeholder {
+  color: var(--text-muted);
+}
+.console-provider .console-shell .new-lead .composer-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(
+      0,
+      1fr
+    ) minmax(0, 1fr) auto;
+  margin: 0;
+}
+.console-provider .console-shell .new-lead .composer-actions {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+}
+.console-provider .console-shell .new-lead .model-trigger {
+  width: 100%;
+  min-height: 36px;
+  border: 1px solid var(--border);
+}
+.console-provider .console-shell .new-lead .model-trigger > svg {
+  flex: none;
+}
+.console-provider .console-shell .new-lead .model-trigger-value {
+  flex: 1 1 auto;
+  text-align: start;
+}
+.console-provider
+  .console-shell
+  .new-lead
+  :is(.new-lead-send, .new-lead-attach, .new-lead-close) {
+  min-height: 36px;
+  min-width: 36px;
+  padding: 0 8px;
+}
+.console-provider
+  .console-shell
+  .new-lead
+  :is(.new-lead-send, .new-lead-start):not(:disabled) {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.console-provider .console-shell .new-lead .new-lead-send {
+  border-radius: 50%;
+}
+.console-provider .console-shell .new-lead .new-lead-repo > div:first-child {
+  width: 100%;
+}
+.console-provider
+  .console-shell
+  .new-lead
+  .new-lead-repo
+  input[role="combobox"] {
+  border: 1px solid var(--border);
+  background: var(--sunken);
+  box-shadow: none;
+  color: var(--text);
+  font: inherit;
+}
+.console-provider
+  .console-shell
+  .new-lead
+  .new-lead-repo
+  input[role="combobox"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.console-provider
+  .console-shell
+  .new-lead
+  .new-lead-repo
+  [role="option"][data-highlighted="true"] {
+  background: var(--selected);
+  color: var(--text);
+}
+.console-provider
+  .console-shell
+  .new-lead
+  .composer-toolbar
+  > :is(
+    .new-lead-repository:has(.new-lead-repo[data-state="open"]),
+    .model-picker[data-state="open"],
+    .model-picker:has(.model-menu[data-state="open"])
+  ) {
+  grid-column: 1 / -1;
+}
+/* An open picker takes a row inside the scrollable overlay. */
+.console-provider
+  .console-shell
+  .new-lead
+  :is(.model-menu, .composer-select-menu, .new-lead-repo [role="listbox"]) {
+  position: static;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  max-height: min(32dvh, 18rem);
+  margin: 4px 0 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: none;
+  transform: none;
+}
+.console-provider .console-shell .new-lead .model-menu .model-options {
+  min-height: 64px;
+}
+.console-provider .console-shell .new-lead .new-lead-repo-option {
+  min-width: 0;
+}
+.console-provider .console-shell .new-lead-running h2 {
+  font: 800 13px/1.25 var(--console-display);
+  text-transform: uppercase;
+}
+.console-provider .console-shell .new-lead-running .running-title,
+.console-provider .console-shell .new-lead-running .running-state {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.console-provider .console-shell .new-lead-sheet[data-side="bottom"] {
+  top: var(--frame-visible-top, 0px);
+  bottom: auto;
+  height: var(--frame-visible-height, 100dvh);
+  gap: 0;
+  padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right))
+    env(safe-area-inset-bottom) max(16px, env(safe-area-inset-left));
+  border: 0;
+  box-shadow: none;
+}
+.console-provider .console-shell .new-lead-sheet .new-lead-header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.console-provider
+  .console-shell
+  .new-lead-sheet
+  .new-lead-header
+  .new-lead-title {
+  font-size: 18px;
+  text-align: center;
+}
+.console-provider .console-shell .new-lead-sheet .new-lead-cancel {
+  justify-self: start;
+  min-height: 36px;
+  padding-inline: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  font: inherit;
+}
+.console-provider .console-shell .new-lead-sheet .new-lead-start {
+  justify-self: end;
+}
+.console-provider .console-shell .new-lead-sheet .new-lead-composer {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px 2px;
+}
+.console-provider
+  .console-shell
+  .new-lead-sheet
+  .console-composer:not([data-drop-target="true"]) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.console-provider
+  .console-shell
+  .new-lead-sheet
+  textarea[data-slot="textarea"] {
+  min-height: calc(6lh + 24px);
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.console-provider .console-shell .new-lead-sheet textarea:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.console-provider .console-shell .new-lead-sheet .composer-toolbar {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 8px;
+}
+.console-provider
+  .console-shell
+  .new-lead-sheet
+  .composer-toolbar
+  > .model-picker {
+  max-width: none;
+}
+.console-provider
+  .console-shell
+  .new-lead-sheet
+  :is(.new-lead-repository, .model-trigger) {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.console-provider .console-shell .new-lead-sheet .model-trigger {
+  height: auto;
+  min-height: 48px;
+}
+.console-provider
+  .console-shell
+  .new-lead-sheet
+  .model-trigger
+  > .model-trigger-value {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+}
+.console-provider .console-shell .new-lead-picker-label {
+  display: block;
+  color: var(--text);
+  font-weight: 650;
+}
+
+/* Fleet fills the workspace beside the rail. Host details expand in their own card. */
+.console-provider[data-phone="false"]
+  .console-shell[data-view="fleet"]
+  > .console-agents {
+  display: none;
+}
+.console-provider[data-phone="false"]
+  .console-shell[data-view="fleet"]
+  > .console-main {
+  grid-column: 2 / -1;
+}
+.console-provider .console-shell .frame-fleet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+.console-provider .console-shell .frame-fleet-header {
+  display: grid;
+  justify-content: stretch;
+  padding-block-end: 0;
+}
+.console-provider .console-shell .frame-fleet-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.console-provider .console-shell .frame-fleet-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.console-provider .console-shell .frame-fleet-controls {
+  align-self: start;
+  max-width: min(45vw, 36ch);
+  padding: 16px 16px 0 0;
+}
+.console-provider .console-shell .frame-fleet-scroll {
+  grid-column: 1 / -1;
+}
+.console-provider .console-shell :is(.frame-fleet-hosts, .frame-fleet-lower) {
+  display: grid;
+  gap: 12px;
+  align-items: start;
+}
+.console-provider .console-shell .frame-fleet-hosts {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.console-provider .console-shell .frame-fleet-lower {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: stretch;
+}
+.console-provider .console-shell .frame-fleet-lower > :only-child {
+  grid-column: 1 / -1;
+}
+.console-provider .console-shell .frame-fleet-card-body[data-slot="card"] {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: none;
+  overflow-wrap: anywhere;
+}
+.console-provider .console-shell .frame-fleet-card-body h2 {
+  font: 800 17px/1.25 var(--console-display);
+}
+.console-provider .console-shell .frame-host :is(h2, .host-heading) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.console-provider .console-shell .frame-host .host-heading {
+  flex-direction: column;
+  align-items: start;
+}
+.console-provider .console-shell .frame-host .host-value {
+  font: 800 23px/1.2 var(--console-display);
+}
+.console-provider .console-shell .frame-host > button {
+  justify-self: start;
+}
+.console-provider .console-shell .frame-host [role="progressbar"] {
+  width: 100%;
+  min-width: 0;
+  background: var(--sunken);
+}
+.console-provider .console-shell .frame-host [role="progressbar"] > * {
+  background: var(--primary);
+}
+.console-provider
+  .console-shell
+  .frame-host[data-stale="true"]
+  [role="progressbar"] {
+  background: repeating-linear-gradient(
+    120deg,
+    var(--line) 0 2px,
+    var(--sunken) 2px 6px
+  );
+}
+.console-provider
+  .console-shell
+  .frame-host[data-stale="true"]
+  [role="progressbar"]
+  > * {
+  background: repeating-linear-gradient(
+    120deg,
+    var(--text-muted) 0 2px,
+    var(--border) 2px 6px
+  );
+  transition: none;
+}
+.console-provider
+  .console-shell
+  .frame-host
+  [role="progressbar"][data-state="indeterminate"]
+  > * {
+  visibility: hidden;
+  animation: none;
+}
+.console-provider
+  .console-shell
+  :is(
+    .frame-host .host-state,
+    .frame-host-details,
+    .frame-leftovers-description,
+    .frame-leftover-facts > span
+  ) {
+  color: var(--text-muted);
+}
+.console-provider .console-shell .frame-host-details {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding-block-start: 8px;
+  border-top: 1px solid var(--line);
+}
+.console-provider .console-shell .frame-host-details dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+}
+.console-provider .console-shell .frame-host-details dd {
+  margin: 0;
+  font-family: var(--console-mono);
+}
+.console-provider .console-shell .frame-leftovers-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.console-provider .console-shell .frame-leftovers ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.console-provider .console-shell .frame-leftovers li {
+  display: grid;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.console-provider .console-shell .frame-leftover-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.console-provider
+  .console-shell
+  :is(.frame-leftover-summary, .frame-leftover-link) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.console-provider .console-shell .frame-leftover-link {
+  grid-column: 1 / -1;
+  justify-content: start;
+  min-height: 44px;
+  height: auto;
+  padding: 8px 0;
+  text-align: start;
+  white-space: normal;
+}
+.console-provider
+  .console-shell
+  :is(.frame-leftover-link, .frame-leftover-summary)
+  svg {
+  flex: none;
+}
+.console-provider .console-shell .frame-leftover-facts {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.console-provider .console-shell .frame-leftover-facts code {
+  font-family: var(--console-mono);
+}
+.console-provider .console-shell [data-part="leftover-confirm"] {
+  background: color-mix(
+    in srgb,
+    light-dark(var(--text), var(--background)) 30%,
+    transparent
+  );
+}
+.console-provider
+  .console-shell
+  [data-part="leftover-confirm"]
+  [role="alertdialog"] {
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--raised);
+  box-shadow: 0 8px 24px
+    color-mix(
+      in srgb,
+      light-dark(var(--text), var(--background)) 16%,
+      transparent
+    );
+  color: var(--text);
+  font-family: var(--console-ui);
+}
+.console-provider .console-shell [data-part="leftover-confirm"] h2 {
+  color: var(--text);
+  font: 800 20px/1.2 var(--console-display);
+}
+.console-provider .console-shell [data-part="leftover-confirm"] p {
+  color: var(--text-muted);
+}
+.console-provider .console-shell [data-part="leftover-confirm"] button {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+.console-provider
+  .console-shell
+  [data-part="leftover-confirm"]
+  button[data-part="leftover-drop"] {
+  border-color: var(--error);
+  background: var(--error);
+  color: var(--on-primary);
+}
+@media (800px <= width < 1100px) {
+  .console-provider .console-shell .frame-fleet-hosts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .console-provider .console-shell .review-header > .frame-review-close {
-    display: none;
-  }
+}
+.console-provider[data-phone="true"] .console-shell .frame-fleet {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.console-provider[data-phone="true"] .console-shell .frame-fleet-controls {
+  max-width: none;
+  margin: 0 16px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.console-provider[data-phone="true"]
+  .console-shell
+  :is(.frame-fleet-hosts, .frame-fleet-lower) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.console-provider[data-phone="true"] .console-shell .frame-host .host-heading {
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.console-provider[data-phone="true"] .console-shell .frame-host .host-value {
+  font-size: 16px;
 }

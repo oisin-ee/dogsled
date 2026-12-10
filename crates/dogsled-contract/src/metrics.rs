@@ -283,7 +283,9 @@ pub struct InjectionRow {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WaitKind {
+    /// A question form of an earlier release. Only history has these waits.
     Question,
+    /// A plan review of an earlier release. Only history has these waits.
     PlanReview,
     Ask,
     Blocked,

@@ -31,6 +31,9 @@ pub(crate) struct Selection {
     pub(crate) confirmed: bool,
     /// The server could not read the selected history.
     pub(crate) transcript_unavailable: bool,
+    /// This subscription applied a conversation frame and no loss has followed it: the history
+    /// is the server's current one, not a retained copy.
+    pub(crate) transcript_current: bool,
     /// Ask for the conversation without a cursor: the retained base cannot be spliced.
     pub(crate) reset_conversation: bool,
 }
@@ -67,6 +70,7 @@ impl Selection {
         self.id = self.id.wrapping_add(1);
         self.agent = Some(Err(Gap::Lost));
         self.activity = Some(Err(Gap::Lost));
+        self.transcript_current = false;
     }
 
     /// A new connection: no transient detail of the old one. The ID moved at the loss.
@@ -131,10 +135,15 @@ impl Selection {
                     UpdateResult::Current => {
                         self.confirmed = true;
                         self.transcript_unavailable = false;
+                        self.transcript_current = true;
                         self.reset_conversation = false;
                     }
-                    UpdateResult::Unavailable => self.transcript_unavailable = true,
+                    UpdateResult::Unavailable => {
+                        self.transcript_unavailable = true;
+                        self.transcript_current = false;
+                    }
                     UpdateResult::NeedsReset => {
+                        self.transcript_current = false;
                         // Reopen without a base. Late frames of the old ID cannot change the
                         // history that we keep until the reset arrives.
                         self.id = self.id.wrapping_add(1);

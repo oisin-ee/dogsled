@@ -8,9 +8,9 @@ use crate::commands::Status;
 use crate::config::Thresholds;
 use crate::error::{Error, Result};
 use crate::hosts::{Fleet, HostReport};
+use crate::web_store::dismissals::{self, Dismissals};
 use dogsled_contract::agents::AgentView;
-use dogsled_contract::questions::Pending;
-use dogsled_contract::reviews::Review;
+use dogsled_contract::asks::AskSummary;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -44,9 +44,9 @@ pub(crate) struct LocalInputs {
     watchdog: Option<crate::watchdog::State>,
     findings: Option<BTreeMap<String, crate::gate::Findings>>,
     agents: Option<Vec<AgentView>>,
-    questions: Option<Vec<Pending>>,
-    reviews: Option<Vec<Review>>,
+    asks: Option<Vec<AskSummary>>,
     inbox: inbox::OwnerInbox,
+    dismissals: Option<Dismissals>,
     pull_requests: pull_requests::HostPullRequests,
     lead_teams: lead_teams::HostLeadTeams,
     repository_decisions: Option<repository_decisions::HostDecisions>,
@@ -102,6 +102,9 @@ fn capture_models(
     })
 }
 
+/// The local domain that carries the collected status. Only projection reads it.
+pub(super) const STATUS_INPUT: &str = "status";
+
 fn capture_status(fleet: &Fleet<'_>, input: &Publication, gaps: &mut Vec<Gap>) -> Option<Status> {
     let host_failed = input.gaps.iter().any(|gap| gap.domain == "host");
     capture(
@@ -109,7 +112,7 @@ fn capture_status(fleet: &Fleet<'_>, input: &Publication, gaps: &mut Vec<Gap>) -
         if host_failed {
             super::collect::status(fleet.ledger, Vec::new(), input.published_ms)
         } else {
-            domain::<Status>(&input.local, "status")
+            domain::<Status>(&input.local, STATUS_INPUT)
         },
         gaps,
     )
@@ -132,6 +135,20 @@ fn capture_enrichment(
         messages,
         fleet.shell,
     ))
+}
+
+fn capture_agents(
+    terminals: Option<&crate::probe::Terminals>,
+    titles: &mut crate::web::agents::Titles,
+    gaps: &mut Vec<Gap>,
+) -> Option<Vec<AgentView>> {
+    capture(
+        "agents",
+        terminals
+            .ok_or_else(|| Error::Invalid("agent observation unavailable".into()))
+            .and_then(|terminals| crate::web::agents::capture(&terminals.agents, titles)),
+        gaps,
+    )
 }
 
 impl LocalInputs {
@@ -170,24 +187,13 @@ impl LocalInputs {
             domain(&input.local, "terminals"),
             &mut gaps,
         );
-        let agents = capture(
-            "agents",
-            terminals
-                .as_ref()
-                .ok_or_else(|| Error::Invalid("agent observation unavailable".into()))
-                .and_then(|terminals| crate::web::agents::capture(&terminals.agents, titles)),
+        let agents = capture_agents(terminals.as_ref(), titles, &mut gaps);
+        let asks = capture(
+            "asks",
+            crate::web_store::asks::pending(fleet.ledger),
             &mut gaps,
         );
-        let questions = capture(
-            "questions",
-            crate::web::store::pending(fleet.ledger),
-            &mut gaps,
-        );
-        let reviews = capture(
-            "reviews",
-            crate::web::reviews::pending(fleet.ledger),
-            &mut gaps,
-        );
+        let dismissals = capture("inbox", dismissals::load(fleet.ledger), &mut gaps);
         let repos = capture_repos(&input.local, &mut gaps);
         let models = capture_models(&input.local, &mut gaps);
         let findings = status.as_ref().and_then(|status| {
@@ -215,9 +221,9 @@ impl LocalInputs {
             watchdog,
             findings,
             agents,
-            questions,
-            reviews,
+            asks,
             inbox: inbox::OwnerInbox::Unavailable,
+            dismissals,
             pull_requests: domain(&input.local, super::pull_requests::DOMAIN).unwrap_or_default(),
             lead_teams: domain(&input.local, lead_teams::DOMAIN).unwrap_or_default(),
             repository_decisions: domain(&input.local, repository_decisions::DOMAIN).ok(),
@@ -241,6 +247,7 @@ impl LocalInputs {
         let board = enriched(status, None, self)?;
         let board =
             crate::web::board::view(&board, &status.items, self.todos.as_deref()?, self.now);
+        let enrichment = self.enrichment.as_ref()?;
         let timestamps: BTreeMap<_, _> = status
             .items
             .iter()
@@ -248,10 +255,21 @@ impl LocalInputs {
             .collect();
         Some(inbox::summaries(
             &board,
-            self.reviews.as_deref()?,
-            self.questions.as_deref()?,
+            self.asks.as_deref()?,
             self.agents.as_deref()?,
             |row| timestamps.get(row.id.as_str()).copied(),
+            |row| {
+                let pane = row.pane.as_deref().or_else(|| {
+                    status
+                        .items
+                        .iter()
+                        .find(|item| item.id == row.id)
+                        .map(|item| item.pane.as_str())
+                })?;
+                enrichment
+                    .unseen_message(row.owner_pane.as_deref()?, pane)
+                    .map(str::to_owned)
+            },
         ))
     }
 }
@@ -437,6 +455,8 @@ pub(super) fn compose(
     input
         .local
         .insert(inbox::DOMAIN.into(), serde_json::to_value(&local.inbox)?);
+    // The local status is an input of the status view, which publishes it once.
+    input.local.remove(STATUS_INPUT);
     ownership.insert(crate::hosts::LOCAL.into(), local.ownership.clone());
     for report in &mut reports {
         for job in &mut report.jobs {
@@ -460,8 +480,7 @@ pub(super) fn compose(
     for (domain, available) in [
         ("board", local.enrichment.is_some()),
         ("agents", local.agents.is_some()),
-        ("questions", local.questions.is_some()),
-        ("reviews", local.reviews.is_some()),
+        ("asks", local.asks.is_some()),
         ("findings", local.findings.is_some()),
         ("stopped_activity", local.watchdog.is_some()),
     ] {
@@ -473,13 +492,19 @@ pub(super) fn compose(
     let views = &mut input.views;
     repos_view(views, local.repos.as_ref(), &gaps)?;
     models_view(views, local.models.as_ref(), &gaps)?;
-    let status_data = serde_json::to_value(status.as_ref())?;
-    let hosts = if status.is_some() {
-        status_data["hosts"].clone()
-    } else {
-        serde_json::to_value(&reports)?
+    let mut status_data = serde_json::to_value(status.as_ref())?;
+    // Host reports are published once, in the hosts view; `read::status` joins them again.
+    let mut hosts = match status_data
+        .as_object_mut()
+        .and_then(|status| status.remove("hosts"))
+    {
+        Some(hosts) => hosts,
+        None => serde_json::to_value(&reports)?,
     };
+    let history = HostHistory::split(&mut hosts);
     insert_value(views, "hosts", hosts, &gaps)?;
+    insert_value(views, "handoffs", Value::Object(history.handoffs), &gaps)?;
+    insert_value(views, "holds", Value::Object(history.holds), &gaps)?;
     let inventory = if status.is_some() {
         inventory_data(status_data["items"].clone(), status_data["queue"].clone())
     } else {
@@ -510,7 +535,7 @@ pub(super) fn compose(
         &gaps,
     )?;
     sidebar_views(views, local, &reports, status.as_ref(), limits, &gaps)?;
-    let jobs = job_views(views, &reports, &gaps)?;
+    let jobs = job_views(views, &reports, history.jobs, &gaps)?;
     scoped_views(views, status.as_ref(), local, &reports, &jobs, &gaps)?;
     insert(views, "findings", local.findings.as_ref(), &gaps)?;
     portal_views(
@@ -601,23 +626,18 @@ fn portal_views(
         &peer_extensions.inboxes,
         local.now,
     );
-    if let (Some(view), Some(agents)) = (portal.inbox.as_mut(), portal.agents.as_deref()) {
-        let label = |id: &str| {
-            reports
-                .iter()
-                .find(|report| report.host.id == id)
-                .map(|report| report.host.label.as_str())
-        };
-        let recorded = |agent: &AgentView| {
-            status?.items.iter().find_map(|item| {
-                let signal = item.signal.as_ref()?;
-                (item.pane == agent.pane
-                    && label(&item.host) == Some(agent.host.as_str())
-                    && signal.kind == crate::lifecycle::Signal::Blocked)
-                    .then_some(signal.recorded_ms)
-            })
-        };
-        inbox::add_blocked(view, agents, recorded, local.now);
+    if let Some(view) = portal.inbox.as_mut() {
+        if let Some(agents) = portal.agents.as_deref() {
+            inbox::add_blocked(
+                view,
+                agents,
+                |agent| inbox::blocked_signal(reports, agent),
+                local.now,
+            );
+        }
+        if let Some(dismissals) = &local.dismissals {
+            inbox::hide_dismissed(view, dismissals);
+        }
     }
     portal.pull_requests = pull_requests::merge(
         &local.pull_requests,
@@ -817,25 +837,57 @@ fn agents_view(views: &mut Views, agents: Option<&Vec<AgentView>>, gaps: &[Gap])
     insert(views, "agents", agents, &gaps)
 }
 
+/// The history of each host, taken out of its report. A report's facts change with every
+/// sample. Its jobs, handoffs and holds change only when one of them does, so in their own
+/// views they keep their bytes across revisions. `read::hosts` joins them again.
+struct HostHistory {
+    /// Every host's jobs in report order, as the jobs view publishes them.
+    jobs: Vec<Value>,
+    handoffs: serde_json::Map<String, Value>,
+    holds: serde_json::Map<String, Value>,
+}
+
+impl HostHistory {
+    fn split(hosts: &mut Value) -> Self {
+        let mut history = Self {
+            jobs: Vec::new(),
+            handoffs: serde_json::Map::new(),
+            holds: serde_json::Map::new(),
+        };
+        for host in hosts.as_array_mut().into_iter().flatten() {
+            let Some(host) = host.as_object_mut() else {
+                continue;
+            };
+            let id = host
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            if let Some(Value::Array(jobs)) = host.remove("jobs") {
+                history.jobs.extend(jobs);
+            }
+            let mut take = |field: &str| host.remove(field).unwrap_or_else(|| json!([]));
+            history.handoffs.insert(id.clone(), take("handoffs"));
+            history.holds.insert(id, take("holds"));
+        }
+        history
+    }
+}
+
+/// `jobs_data` holds the JSON of every report's jobs, in the same order.
 fn job_views<'a>(
     views: &mut Views,
     reports: &'a [HostReport],
+    jobs_data: Vec<Value>,
     gaps: &[Gap],
 ) -> Result<Vec<&'a crate::jobs::Job>> {
-    let hosts_data = &views["hosts"]["data"];
-    let mut jobs = Vec::new();
-    let mut jobs_data = Vec::new();
-    let mut active = Vec::new();
-    for (host_index, report) in reports.iter().enumerate() {
-        for (job_index, job) in report.jobs.iter().enumerate() {
-            let data = &hosts_data[host_index]["jobs"][job_index];
-            jobs.push(job);
-            jobs_data.push(data.clone());
-            if job.ended_ms.is_none() {
-                active.push(data.clone());
-            }
-        }
-    }
+    let jobs: Vec<_> = reports.iter().flat_map(|report| &report.jobs).collect();
+    let active: Vec<_> = jobs
+        .iter()
+        .zip(&jobs_data)
+        .filter(|(job, _)| job.ended_ms.is_none())
+        .map(|(_, data)| data.clone())
+        .collect();
     insert_value(views, "jobs", Value::Array(jobs_data), gaps)?;
     insert_value(views, "active_jobs", Value::Array(active), gaps)?;
     Ok(jobs)

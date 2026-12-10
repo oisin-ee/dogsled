@@ -1,3 +1,4 @@
-// Supply deployment URLs and the public Auth key through Xcode build settings.
+// The protected release job derives DEPLOY_API_HOST from its approved origin.
 APP_API_URL = $(DEPLOY_API_URL)
-APP_AUTH_URL = $(DEPLOY_AUTH_URL)
+APP_API_HOST = $(DEPLOY_API_HOST)
+INFOPLIST_PREPROCESSOR_DEFINITIONS = DOGSLED_API_IPV4=$(APP_API_HOST)

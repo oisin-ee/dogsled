@@ -184,6 +184,24 @@ pub(crate) fn settlement_jobs(tx: &Transaction<'_>) -> Result<BTreeMap<String, R
     Ok(records)
 }
 
+pub(crate) fn history_jobs(
+    tx: &Transaction<'_>,
+    after: Option<&str>,
+    limit: i64,
+    visit: impl FnMut(Job, bool) -> Result<bool>,
+) -> Result<()> {
+    let mut statement = tx.prepare_cached(if after.is_some() {
+        "SELECT * FROM jobs WHERE id > ?1 ORDER BY id LIMIT ?2"
+    } else {
+        "SELECT * FROM jobs ORDER BY id LIMIT ?1"
+    })?;
+    let rows = match after {
+        Some(id) => statement.query(rusqlite::params![id, limit])?,
+        None => statement.query([limit])?,
+    };
+    store::history_rows(rows, |row| job_row(tx, row), visit)
+}
+
 pub(crate) fn load(tx: &Transaction<'_>, id: &str) -> Result<Option<Job>> {
     let mut statement = tx.prepare_cached("SELECT * FROM jobs WHERE id = ?1")?;
     let mut rows = statement.query([id])?;
@@ -373,8 +391,11 @@ pub(crate) fn remember_owner_in(
     }) {
         return Err(crate::error::Error::Invalid("request owner changed".into()));
     }
+    // Match only a row this changes: SQLite counts every matched row as a change, and
+    // each change wakes observation.
     tx.execute(
-        "UPDATE job_validity SET owner = ?2, owner_host = COALESCE(owner_host, ?3) WHERE id = ?1",
+        "UPDATE job_validity SET owner = ?2, owner_host = COALESCE(owner_host, ?3) \
+         WHERE id = ?1 AND (owner IS NOT ?2 OR (owner_host IS NULL AND ?3 IS NOT NULL))",
         rusqlite::params![id, owner, origin_host],
     )?;
     Ok(())

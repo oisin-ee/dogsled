@@ -105,12 +105,15 @@ fn legacy_bound_final(
     launch: &crate::work::Launch,
     binding: &disposition::Binding,
 ) -> Result<bool> {
+    let Some(claim) = &binding.claim else {
+        return Ok(false);
+    };
     if launch.preparation.is_some()
         || launch.preparation_protocol.is_some()
         || binding.request_id != launch.id
-        || binding.claim.request_id != launch.id
-        || binding.claim.tree.identity.is_none()
-        || !worktree::same(&launch.cwd, &binding.claim.tree.path)
+        || claim.request_id != launch.id
+        || claim.tree.identity.is_none()
+        || !worktree::same(&launch.cwd, &claim.tree.path)
     {
         return Ok(false);
     }
@@ -127,7 +130,7 @@ fn legacy_bound_final(
         .transpose()?;
     if checkout
         .as_ref()
-        .is_none_or(|tree| binding.claim.tree.drift(tree) == crate::cleanup::Drift::Identity)
+        .is_none_or(|tree| claim.tree.drift(tree) == crate::cleanup::Drift::Identity)
     {
         return Ok(false);
     }
@@ -321,7 +324,7 @@ fn matching_transfer_owner(
                     startup.version == 1
                         && startup.preparation.as_ref() == Some(binding)
                         && matches!(&startup.scope, crate::jobs::ExecutionScope::Git { checkout }
-                        if binding.claim.tree.drift(checkout) != crate::cleanup::Drift::Identity)
+                        if binding.claim.as_ref().is_some_and(|claim| claim.tree.drift(checkout) != crate::cleanup::Drift::Identity))
                 })
         }
         _ => false,
@@ -815,7 +818,12 @@ pub fn lookup_historical(fleet: &Fleet, host: &Host, id: &str) -> Result<disposi
     require_protocol(Some(reply.version))?;
     if reply.query != query
         || reply.historical.binding.request_id != id
-        || reply.historical.binding.claim.request_id != id
+        || reply
+            .historical
+            .binding
+            .claim
+            .as_ref()
+            .is_some_and(|claim| claim.request_id != id)
     {
         return Err(worktree::refuse("retirement lookup correlation changed"));
     }
@@ -963,11 +971,13 @@ fn lookup_receipt(
     }
     if let Some(binding) = &receipt.binding {
         if binding.request_id != *id
-            || binding.claim.request_id != *id
+            || binding.claim.as_ref().is_none_or(|claim| {
+                claim.request_id != *id
+                    || claim.tree.identity.is_none()
+                    || held.iter().any(|p| p.tree != claim.tree)
+            })
             || binding.request != receipt.request
             || binding.prepared != receipt.prepared
-            || binding.claim.tree.identity.is_none()
-            || held.iter().any(|p| p.tree != binding.claim.tree)
             || expected_binding.is_some_and(|b| b != binding)
         {
             return Ok(LookupState::Mismatch);
@@ -993,7 +1003,13 @@ fn lookup_receipt(
             None => return Ok(LookupState::Unresolved),
         }
         let saved: disposition::Receipt = serde_json::from_value(raw)?;
-        if receipt.binding.as_ref() != Some(&saved.request.binding) {
+        // A retired intent-only receipt keeps no binding; its disposition names the
+        // unclaimed one.
+        let bound = receipt
+            .binding
+            .clone()
+            .unwrap_or_else(|| disposition::Binding::unclaimed(id, receipt.request.clone()));
+        if bound != saved.request.binding {
             return Ok(LookupState::Mismatch);
         }
         return Ok(LookupState::Disposition {
@@ -1013,10 +1029,12 @@ pub fn validate_prepared(prepared: &Prepared, id: &str) -> Result<()> {
     let mut snapshot = prepared.clone();
     snapshot.binding = None;
     if binding.request_id != id
-        || binding.claim.request_id != id
-        || binding.claim.tree.identity.is_none()
-        || binding.request.0 != Path::new(&binding.claim.tree.repo)
-        || binding.request.1 != binding.claim.tree.branch
+        || binding.claim.as_ref().is_none_or(|claim| {
+            claim.request_id != id
+                || claim.tree.identity.is_none()
+                || binding.request.0 != Path::new(&claim.tree.repo)
+                || binding.request.1 != claim.tree.branch
+        })
         || prepared.pane_id.as_deref().is_none_or(str::is_empty)
         || prepared.terminal_id.as_deref().is_none_or(str::is_empty)
         || binding.prepared.as_ref() != Some(&snapshot)
@@ -1036,10 +1054,11 @@ fn validate_prepared_host(prepared: &Prepared, id: &str) -> Result<()> {
     let binding = prepared.binding.as_deref().ok_or_else(|| {
         worktree::refuse("missing preparation binding").because(Cause::PreparationBindingMissing)
     })?;
+    let claim = binding.claimed()?;
     if prepared
         .path
         .as_deref()
-        .is_none_or(|path| !worktree::same(path, &binding.claim.tree.path))
+        .is_none_or(|path| !worktree::same(path, &claim.tree.path))
     {
         return Err(
             worktree::refuse("prepared path does not name the captured checkout")
@@ -1127,10 +1146,12 @@ fn local_with(
         intent.validity = delivery.validity;
         crate::preparation_store::receipts::put(ledger, id, &intent)?;
         let repository = request.0.clone();
-        worktree::with_lifecycle(shell, ledger, &repository, |guard| {
-            check_delivery(ledger, id, delivery.validity)?;
+        let mut entered = false;
+        let outcome = worktree::with_lifecycle(shell, ledger, &repository, |guard| {
+            entered = true;
             let mut captured = Capture::default();
             let result = (|| {
+                check_delivery(ledger, id, delivery.validity)?;
                 let settings = crate::repository::load(&repository)?;
                 local_guarded(
                     &mut Preparation {
@@ -1149,41 +1170,19 @@ fn local_with(
             let binding = preparation_binding(id, &request, captured, &result);
             match result {
                 Ok(prepared) => {
-                    let mut wire = prepared.clone();
-                    wire.binding = binding.clone().map(Box::new);
-                    validate_prepared_host(&wire, id)?;
-                    crate::preparation_store::receipts::put(
-                        ledger,
-                        id,
-                        &PreparationReceipt {
-                            version: Some(disposition::VERSION),
-                            request,
-                            finished_ms: None,
-                            validity: delivery.validity,
-                            prepared: Some(prepared.clone()),
-                            failure: None,
-                            binding: binding.clone(),
-                        },
-                    )?;
-                    Ok(wire)
+                    retain_prepared(ledger, id, &request, delivery.validity, binding, prepared)
                 }
                 Err(error) => {
                     // A returned failure is a final outcome. Record it, so a later call replays
                     // the original cause instead of preparing the branch again.
                     let error = error.correlate(Some(id));
-                    let failure = error.retained(Operation::Prepare, Some(id));
-                    if crate::preparation_store::receipts::put(
+                    if retain_failure(
                         ledger,
                         id,
-                        &PreparationReceipt {
-                            version: Some(disposition::VERSION),
-                            request,
-                            finished_ms: None,
-                            validity: delivery.validity,
-                            prepared: None,
-                            failure: Some(failure),
-                            binding: binding.clone(),
-                        },
+                        &request,
+                        delivery.validity,
+                        binding.clone(),
+                        &error,
                     )
                     .is_err()
                     {
@@ -1192,14 +1191,83 @@ fn local_with(
                         return Err(unretained(branch, base, id));
                     }
                     crate::unit_request::crash_point("preparation-failure-recorded");
-                    if let Some(binding) = binding.filter(|b| b.claim.tree.identity.is_some()) {
+                    if let Some(binding) = binding.filter(|b| {
+                        b.claim
+                            .as_ref()
+                            .is_some_and(|claim| claim.tree.identity.is_some())
+                    }) {
                         disposition::failure_guarded(ledger, shell, guard, binding)?;
                     }
                     Err(error)
                 }
             }
-        })
+        });
+        match outcome {
+            // The lifecycle gate was never acquired, so setup changed nothing, and this
+            // failure is the whole outcome. If it cannot be recorded, the intent stays
+            // uncertain, and the original cause is still the accurate report.
+            Err(error) if !entered => {
+                let error = error.correlate(Some(id));
+                let _ = retain_failure(ledger, id, &request, delivery.validity, None, &error);
+                Err(error)
+            }
+            outcome => outcome,
+        }
     })
+}
+
+/// Record a prepared checkout as the preparation's final outcome, and return it with its
+/// binding for the caller.
+fn retain_prepared(
+    ledger: &crate::ledger::Ledger,
+    id: &str,
+    request: &(PathBuf, String, Option<String>),
+    validity: Option<crate::jobs::Validity>,
+    binding: Option<disposition::Binding>,
+    prepared: Prepared,
+) -> Result<Prepared> {
+    let mut wire = prepared.clone();
+    wire.binding = binding.clone().map(Box::new);
+    validate_prepared_host(&wire, id)?;
+    crate::preparation_store::receipts::put(
+        ledger,
+        id,
+        &PreparationReceipt {
+            version: Some(disposition::VERSION),
+            request: request.clone(),
+            finished_ms: None,
+            validity,
+            prepared: Some(prepared),
+            failure: None,
+            binding,
+        },
+    )?;
+    Ok(wire)
+}
+
+/// Record a returned failure as the preparation's final outcome, so a later call replays
+/// the original cause instead of preparing the branch again.
+fn retain_failure(
+    ledger: &crate::ledger::Ledger,
+    id: &str,
+    request: &(PathBuf, String, Option<String>),
+    validity: Option<crate::jobs::Validity>,
+    binding: Option<disposition::Binding>,
+    error: &Error,
+) -> Result<()> {
+    crate::preparation_store::receipts::put(
+        ledger,
+        id,
+        &PreparationReceipt {
+            version: Some(disposition::VERSION),
+            request: request.clone(),
+            finished_ms: None,
+            validity,
+            prepared: None,
+            failure: Some(error.retained(Operation::Prepare, Some(id))),
+            binding,
+        },
+    )
 }
 
 fn preparation_binding(
@@ -1214,10 +1282,10 @@ fn preparation_binding(
         .map(|pending| disposition::Binding {
             request_id: id.into(),
             request: request.clone(),
-            claim: disposition::Claim {
+            claim: Some(disposition::Claim {
                 tree: pending.tree,
                 request_id: id.into(),
-            },
+            }),
             prepared: result.as_ref().ok().cloned(),
         })
 }
@@ -1336,11 +1404,12 @@ fn replay_guarded(
         return replay(id, receipt);
     }
     if receipt.failure.is_some() && receipt.prepared.is_none() {
-        if let Some(binding) = receipt
-            .binding
-            .clone()
-            .filter(|binding| binding.claim.tree.identity.is_some())
-        {
+        if let Some(binding) = receipt.binding.clone().filter(|binding| {
+            binding
+                .claim
+                .as_ref()
+                .is_some_and(|claim| claim.tree.identity.is_some())
+        }) {
             worktree::with_lifecycle(shell, ledger, &receipt.request.0, |guard| {
                 disposition::failure_guarded(ledger, shell, guard, binding)
             })?;
@@ -1493,36 +1562,13 @@ fn local_guarded(
             ),
         );
     }
-    // After the existing-branch refusal, fetch an origin branch before resolving the base
-    // for each preparation. The explicit destination also works in a single-branch clone.
-    // Report fetch execution errors and deadlines directly. A non-zero exit refuses the
-    // base even if an older ref exists. Other bases resolve locally without a fetch.
-    if !has_branch && let Some(base) = base {
-        let fetched = if let Some(remote) = remote_branch(base) {
-            let refspec = format!("+refs/heads/{remote}:refs/remotes/origin/{remote}");
-            check_effect(ledger, request_id)?;
-            git(
-                checkout,
-                &["fetch", "--no-tags", "--", "origin", refspec.as_str()],
-            )
-            .run(shell)?
-            .ok()
-        } else {
-            true
-        };
-        if !fetched || !resolve_base(shell, checkout, base)? {
-            return Err(
-                Error::Invalid("requested base unavailable on this host".into()).with_diagnostic(
-                    Diagnostic::new(
-                        Operation::Prepare,
-                        Cause::BaseUnavailable,
-                        Context::new(Some(branch), Some(base), None),
-                    )
-                    .request(request_id),
-                ),
-            );
-        }
-    }
+    let start = if has_branch {
+        None
+    } else {
+        Some(branch_start(
+            shell, ledger, checkout, request_id, branch, base,
+        )?)
+    };
     // Publish the intended path before creating or reusing it. Cleanup must not race setup
     // or the transport gap before launch has recorded its receipt.
     let pending = crate::cleanup::Tree {
@@ -1547,7 +1593,7 @@ fn local_guarded(
         tree: pending,
         request_id: id.into(),
     });
-    make(preparation, existing, branch, base, has_branch)
+    make(preparation, existing, branch, base, start.as_ref())
 }
 
 fn check_delivery(
@@ -1592,7 +1638,7 @@ fn make(
     existing: Option<worktree::Listed>,
     branch: &str,
     base: Option<&str>,
-    has_branch: bool,
+    start: Option<&BranchStart>,
 ) -> Result<Prepared> {
     let Preparation {
         guard,
@@ -1614,15 +1660,11 @@ fn make(
             .display()
             .to_string();
         let mut args = vec!["worktree", "add", "--lock", "--reason", AGENT_LOCK];
-        let start;
-        if has_branch {
-            args.extend([path.as_str(), branch]);
+        if let Some(start) = start {
+            args.extend(start.tracking);
+            args.extend(["-b", branch, path.as_str(), &start.reference]);
         } else {
-            start = match base {
-                Some(base) => base.to_string(),
-                None => default_branch(shell, checkout)?,
-            };
-            args.extend(["-b", branch, path.as_str(), start.as_str()]);
+            args.extend([path.as_str(), branch]);
         }
         if Path::new(&path).exists() {
             return Err(
@@ -1669,7 +1711,7 @@ fn make(
             })
             .is_err()
         {
-            discard(guard, shell, &linked, (!has_branch).then_some(branch)).map_err(|error| {
+            discard(guard, shell, &linked, start.map(|_| branch)).map_err(|error| {
                 error.with_diagnostic(Diagnostic::new(
                     Operation::Prepare,
                     Cause::SetupFailed,
@@ -1836,7 +1878,101 @@ fn remote_branch(base: &str) -> Option<&str> {
     Some(branch)
 }
 
-/// The local name of the repository's default branch, the base of a new branch.
+struct BranchStart {
+    reference: String,
+    tracking: Option<&'static str>,
+}
+
+/// Pick the start before recording any checkout intent. Fetch the selected origin branch
+/// exactly once, with an explicit destination. Never resolve a cached ref after a failed fetch.
+fn branch_start(
+    shell: &dyn Shell,
+    ledger: &crate::ledger::Ledger,
+    checkout: &Path,
+    request_id: Option<&str>,
+    branch: &str,
+    base: Option<&str>,
+) -> Result<BranchStart> {
+    let unavailable = |base: &str| {
+        Error::Invalid("requested base unavailable on this host".into()).with_diagnostic(
+            Diagnostic::new(
+                Operation::Prepare,
+                Cause::BaseUnavailable,
+                Context::new(Some(branch), Some(base), None),
+            )
+            .request(request_id),
+        )
+    };
+    let (reference, remote, tracking) = if let Some(base) = base {
+        (
+            base.to_owned(),
+            remote_branch(base).map(str::to_owned),
+            None,
+        )
+    } else {
+        let requested = format!("origin/{branch}");
+        let remotes = git(checkout, &["remote"]).run(shell)?;
+        if !remotes.ok() {
+            return Err(unavailable(&requested));
+        }
+        if !remotes.stdout.lines().any(|name| name == "origin") {
+            return Ok(BranchStart {
+                reference: default_branch(shell, checkout)?,
+                tracking: None,
+            });
+        }
+        check_effect(ledger, request_id)?;
+        let head = format!("refs/heads/{branch}");
+        let advertised = git(
+            checkout,
+            &["ls-remote", "--symref", "--", "origin", "HEAD", &head],
+        )
+        .run(shell)?;
+        if !advertised.ok() {
+            return Err(unavailable(&requested));
+        }
+        let mut refs = advertised
+            .stdout
+            .lines()
+            .filter_map(|line| line.split_once('\t'));
+        let (remote, tracking) = if refs.clone().any(|(_, name)| name == head) {
+            (branch, "--track")
+        } else {
+            let default = refs
+                .find_map(|(target, name)| {
+                    (name == "HEAD")
+                        .then(|| target.strip_prefix("ref: refs/heads/"))
+                        .flatten()
+                })
+                .ok_or_else(|| unavailable("origin/HEAD"))?;
+            (default, "--no-track")
+        };
+        (
+            format!("refs/remotes/origin/{remote}"),
+            Some(remote.to_owned()),
+            Some(tracking),
+        )
+    };
+    if let Some(remote) = remote {
+        let refspec = format!("+refs/heads/{remote}:refs/remotes/origin/{remote}");
+        check_effect(ledger, request_id)?;
+        if !git(checkout, &["fetch", "--no-tags", "--", "origin", &refspec])
+            .run(shell)?
+            .ok()
+        {
+            return Err(unavailable(&reference));
+        }
+    }
+    if !resolve_base(shell, checkout, &reference)? {
+        return Err(unavailable(&reference));
+    }
+    Ok(BranchStart {
+        reference,
+        tracking,
+    })
+}
+
+/// The previous local default when this repository has no origin.
 fn default_branch(shell: &dyn Shell, checkout: &Path) -> Result<String> {
     let base = crate::integration::base(shell, &checkout.display().to_string())?;
     Ok(base

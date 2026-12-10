@@ -177,34 +177,6 @@ function rig() {
 		} };
 }
 
-test("the registered interview tool uses the session host producer socket", async t => {
-	withPane(t);
-	const directory = mkdtempSync(join(tmpdir(), "dogsled-index-interview-"));
-	const previous = process.env["DOGSLED_STATE"];
-	process.env["DOGSLED_STATE"] = directory;
-	const paths: string[] = [];
-	const server = createHttpServer((request, response) => {
-		request.resume();
-		request.on("end", () => {
-			assert.equal(request.headers["authorization"], undefined);
-			paths.push(request.url ?? "");
-			response.setHeader("content-type", "application/json");
-			response.end(JSON.stringify(request.method === "POST" ? { id: "q-index" } : { id: "q-index", responses: [], text: "User completed the interview form.\n\nAnswered responses:\n(none)" }));
-		});
-	});
-	await new Promise<void>(resolve => server.listen(join(directory, "producer.sock"), resolve));
-	t.after(async () => {
-		if (previous === undefined) delete process.env["DOGSLED_STATE"]; else process.env["DOGSLED_STATE"] = previous;
-		await new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); });
-		rmSync(directory, { recursive: true, force: true });
-	});
-	const r = rig();
-	const tool = r.tools.get("interview");
-	const result = await tool.execute("interview", { questions: JSON.stringify({ questions: [] }) }, undefined, undefined, r.ctx);
-	assert.equal(result.details.status, "completed");
-	assert.deepEqual(paths, ["/api/questions", "/api/questions/q-index/answer"]);
-});
-
 test("the extension publishes real activity to its host's serve over the producer socket, with native evidence", async t => {
 	withPane(t);
 	const state = mkdtempSync(join(tmpdir(), "dogsled-activity-"));
@@ -751,13 +723,12 @@ test("the extension's version is the package's, and a different dogsled binary i
 	await old.invoke("session_shutdown");
 });
 
-test("the extension registers the interview and submit_plan tools, the plan command, and its shortcut", () => {
+test("the extension registers the plan command and its shortcut, and no interview or submit_plan tool", () => {
 	const r = rig();
-	assert.ok(r.tools.has("interview"));
-	assert.ok(r.tools.has("submit_plan"));
+	assert.ok(!r.tools.has("interview"));
+	assert.ok(!r.tools.has("submit_plan"));
 	assert.ok(r.commands.has("plan"));
 	assert.ok(r.shortcuts.has("ctrl+alt+p"));
-	assert.equal((r.tools.get("submit_plan") as { executionMode: string }).executionMode, "sequential");
 });
 
 test("the plan command restricts writes only while plan mode is on", async () => {
@@ -784,6 +755,7 @@ test("plan mode frames the task as a conversation message, not a system prompt c
 	assert.equal(r.sent.length, 1);
 	const [message] = r.sent[0] as [{ customType: string; content: string; display: boolean }];
 	assert.equal(message.customType, "dogsled:plan-mode");
-	assert.match(message.content, /submit_plan/);
+	assert.match(message.content, /end_turn kind ask and document/);
+	assert.match(message.content, /```question/);
 	assert.equal(message.display, true);
 });

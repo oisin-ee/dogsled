@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::{board, inbox, questions, reviews};
+use super::{asks, attachments, board, inbox};
 use crate::cli::StateCommand;
 use crate::error::{Error, Result};
 use crate::ledger::Ledger;
@@ -28,6 +28,7 @@ fn inbox_state(ledger: &Ledger, command: StateCommand) -> Result<Value> {
             if put {
                 let records = input::<Vec<crate::inbox::Record>>()?;
                 crate::store::write(ledger, |tx| inbox::put_records(tx, &terminal, &records))?;
+                crate::inbox::signal(ledger);
             } else if delete {
                 crate::store::write(ledger, |tx| inbox::remove_terminal(tx, &terminal))?;
             }
@@ -123,42 +124,28 @@ pub(crate) fn run(ledger: &Ledger, command: StateCommand) -> Result<Value> {
             }
             value(crate::store::read(ledger, |tx| board::dock(tx, &tab))?)
         }
-        StateCommand::Question { id, put, delete } => {
+        StateCommand::Ask { id, put } => {
             if put {
-                let entry = input::<crate::web::store::Entry>()?;
-                if entry.pending.id != id {
-                    return Err(Error::Invalid("question id mismatch".into()));
+                let entry = input::<asks::Entry>()?;
+                if entry.ask.id != id {
+                    return Err(Error::Invalid("ask id mismatch".into()));
                 }
-                crate::store::write(ledger, |tx| questions::put(tx, &entry))?;
-            } else if delete {
-                crate::store::write(ledger, |tx| questions::remove(tx, &id))?;
+                crate::store::write(ledger, |tx| asks::put(tx, &entry))?;
             }
-            value(crate::store::read(ledger, |tx| questions::get(tx, &id))?)
-        }
-        StateCommand::Review { id, put, delete } => {
-            if put {
-                let record = input::<crate::web::reviews::Record>()?;
-                if record.review.id != id {
-                    return Err(Error::Invalid("review id mismatch".into()));
-                }
-                crate::store::write(ledger, |tx| reviews::put(tx, &record))?;
-            } else if delete {
-                crate::store::write(ledger, |tx| reviews::remove(tx, &id))?;
-            }
-            value(crate::store::read(ledger, |tx| reviews::get(tx, &id))?)
+            value(crate::store::read(ledger, |tx| asks::get(tx, &id))?.map(|entry| entry.ask))
         }
         StateCommand::Attachment { name, put, delete } => {
             if put {
-                let record = input::<reviews::Attachment>()?;
+                let record = input::<attachments::Attachment>()?;
                 if record.name != name {
                     return Err(Error::Invalid("attachment name mismatch".into()));
                 }
-                crate::store::write(ledger, |tx| reviews::put_attachment(tx, &record))?;
+                crate::store::write(ledger, |tx| attachments::put_attachment(tx, &record))?;
             } else if delete {
-                crate::store::write(ledger, |tx| reviews::remove_attachment(tx, &name))?;
+                crate::store::write(ledger, |tx| attachments::remove_attachment(tx, &name))?;
             }
             value(crate::store::read(ledger, |tx| {
-                reviews::attachment(tx, &name)
+                attachments::attachment(tx, &name)
             })?)
         }
         _ => Err(Error::Invalid("not a web state command".into())),

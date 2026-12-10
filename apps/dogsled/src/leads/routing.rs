@@ -2,7 +2,11 @@
 
 use super::{CreateContext, Failure, FailureKind, LaunchContext, Phase, Started};
 use crate::error::{Error, Result};
+use dogsled_contract::agents::CreateLeadBody;
 use serde::{Deserialize, Serialize};
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -11,6 +15,8 @@ pub(super) struct Delivery {
     pub id: String,
     pub repo: String,
     pub prompt: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<dogsled_contract::models::ModelRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -52,7 +58,17 @@ pub(super) fn create(
     model: Option<dogsled_contract::models::ModelRef>,
     thinking: Option<dogsled_contract::models::ThinkingLevel>,
 ) -> std::result::Result<Started, Failure> {
-    let placed = place(context, slug, prompt, model, thinking, None)?;
+    let placed = place(
+        context,
+        &CreateLeadBody {
+            repo: slug.into(),
+            prompt: prompt.into(),
+            attachments: Vec::new(),
+            model,
+            thinking,
+            host: None,
+        },
+    )?;
     let delivery = crate::store::write(context.ledger, |tx| placed.record_in(tx))
         .map_err(|error| correlated(&placed.id, error))?;
     deliver(&context.launch_context(), &delivery)
@@ -60,28 +76,22 @@ pub(super) fn create(
 
 /// A host choice is read-only until its authority is committed.
 pub(super) struct Placement {
-    id: String,
-    repo: String,
-    prompt: String,
-    model: Option<dogsled_contract::models::ModelRef>,
-    thinking: Option<dogsled_contract::models::ThinkingLevel>,
+    pub(super) id: String,
+    intent: CreateLeadBody,
     floor: u64,
-    requested_host: Option<String>,
     host: String,
     route: Option<Route>,
 }
 
 pub(super) fn place(
     context: &CreateContext<'_>,
-    slug: &str,
-    prompt: &str,
-    model: Option<dogsled_contract::models::ModelRef>,
-    thinking: Option<dogsled_contract::models::ThinkingLevel>,
-    requested_host: Option<&str>,
+    intent: &CreateLeadBody,
 ) -> std::result::Result<Placement, Failure> {
     let invalid = |error| super::failure(FailureKind::Invalid, error);
     let unavailable = |error| super::failure(FailureKind::Unavailable, error);
-    super::checkout::validate(slug, prompt).map_err(invalid)?;
+    super::checkout::validate(&intent.repo, &intent.prompt, !intent.attachments.is_empty())
+        .map_err(invalid)?;
+    let requested_host = intent.host.as_deref();
     let policy = crate::config::load(context.config_path).map_err(unavailable)?;
     let fleet = crate::hosts::ActionFleet::current(
         context.shell,
@@ -127,13 +137,9 @@ pub(super) fn place(
     });
     Ok(Placement {
         id,
-        repo: slug.into(),
-        prompt: prompt.into(),
-        model,
-        thinking,
+        intent: intent.clone(),
         floor,
         host: host_label,
-        requested_host: requested_host.map(str::to_owned),
         route,
     })
 }
@@ -146,13 +152,14 @@ impl Placement {
         Ok(Delivery {
             version: 1,
             id: self.id.clone(),
-            repo: self.repo.clone(),
-            prompt: self.prompt.clone(),
-            model: self.model.clone(),
-            thinking: self.thinking,
+            repo: self.intent.repo.clone(),
+            prompt: self.intent.prompt.clone(),
+            attachments: self.intent.attachments.clone(),
+            model: self.intent.model.clone(),
+            thinking: self.intent.thinking,
             validity,
             host: self.host.clone(),
-            requested_host: self.requested_host.clone(),
+            requested_host: self.intent.host.clone(),
             route: self.route.clone(),
         })
     }
@@ -163,7 +170,8 @@ pub(super) fn deliver(
     delivery: &Delivery,
 ) -> std::result::Result<Started, Failure> {
     let Some(route) = &delivery.route else {
-        return start(context, delivery);
+        let prompt = opening(context.ledger, delivery)?;
+        return start(context, delivery, prompt);
     };
     let policy = crate::config::Policy {
         remote_command: route.command.clone(),
@@ -189,6 +197,10 @@ fn send(
     host: &crate::hosts::Host,
     delivery: &Delivery,
 ) -> std::result::Result<Started, Failure> {
+    if !delivery.attachments.is_empty() {
+        crate::launch_files::push_lead_images(fleet, host, &delivery.id)
+            .map_err(|error| correlated(&delivery.id, error))?;
+    }
     let args = ["lead".into(), "--input".into(), "-".into()];
     let wire = Delivery {
         requested_host: None,
@@ -262,11 +274,25 @@ fn correlated(id: &str, error: Error) -> Failure {
     }
 }
 
+fn opening(
+    ledger: &crate::ledger::Ledger,
+    delivery: &Delivery,
+) -> std::result::Result<String, Failure> {
+    super::images::prompt(
+        ledger,
+        &delivery.id,
+        &delivery.prompt,
+        &delivery.attachments,
+    )
+    .map_err(|error| correlated(&delivery.id, error))
+}
+
 fn start(
     context: &LaunchContext<'_>,
     delivery: &Delivery,
+    prompt: String,
 ) -> std::result::Result<Started, Failure> {
-    super::start(context, delivery).map_err(|mut failure| {
+    super::start(context, delivery, prompt).map_err(|mut failure| {
         failure.id = Some(delivery.id.clone());
         failure
     })
@@ -276,7 +302,11 @@ fn start(
 /// a finished record is read-only; any other saved ingress remains uncertain.
 pub(super) fn peer(context: &CreateContext<'_>, input: &str) -> Result<serde_json::Value> {
     let delivery: Delivery = serde_json::from_str(input)?;
-    super::checkout::validate(&delivery.repo, &delivery.prompt)?;
+    super::checkout::validate(
+        &delivery.repo,
+        &delivery.prompt,
+        !delivery.attachments.is_empty(),
+    )?;
     crate::jobs::validate_id(&delivery.id)?;
     if delivery.version != 1
         || delivery.host.is_empty()
@@ -317,7 +347,14 @@ fn receive(
             .map_err(fail)?
             .as_deref()
             != Some(delivery.host.as_str())
-            || record.prompt != delivery.prompt
+            || record.prompt
+                != super::images::recorded_prompt(
+                    context.ledger,
+                    &delivery.id,
+                    &delivery.prompt,
+                    &delivery.attachments,
+                )
+                .map_err(fail)?
             || record.validity != delivery.validity
             || !crate::repos::same_origin(
                 &record.repository.origin,
@@ -346,6 +383,7 @@ fn receive(
             uncertain: false,
         });
     }
+    let prompt = opening(context.ledger, delivery)?;
     if crate::jobs::request_validity(context.ledger, &delivery.id)
         .map_err(fail)?
         .is_some()
@@ -358,5 +396,5 @@ fn receive(
         .map_err(fail)?;
     crate::job_store::put_selection(context.ledger, &delivery.id, Some(&delivery.host))
         .map_err(fail)?;
-    start(context, delivery)
+    start(context, delivery, prompt)
 }

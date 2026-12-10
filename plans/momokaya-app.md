@@ -1,24 +1,42 @@
 # Dogsled as a momokaya-template app
 
-Status: approved, revision 4, 2026-12-02. The owner approved it in portal review `68561c4e`, with release-chain choice
-A. The SMTP sender (choice 2) is answered: Resend, as Rondo uses. W1 is merged (#547, `d9a6bfc4`) after two source
-reviews; the owner can change any frame. B1 is merged (#539, `af7c6a79`). T1 is released as momokaya-template v1.10.0
-(`324916cb`). D1 is merged (#548, `ea5423e8`).
+Status: approved, revision 5, 2026-12-07. The owner approved revision 4 on 2026-12-02 in portal review `68561c4e`
+with release-chain choice A. W1 merged after two source reviews (#547, `d9a6bfc4`). The owner can change any frame.
+B1 merged (#539, `af7c6a79`). T1 shipped in momokaya-template v1.10.0 (`324916cb`). D1 merged (#548, `ea5423e8`).
 
-Status, 2026-12-04. On `main`: D2 (#550, `f1b9f6d4`), C1 (#552, `2db55c81`), F2-A (#559, `bf297845`), F2-B (#562,
-`db544747`), G1b (#566, `7390199b`), G1a, the gateway in `apps/api` (#554, `69c32a4d`), and F1, the core (#555,
-`36b1f2f4`). The full CI passed on D2 (run 46993256327) after three fixes of older defects on `main` (#553, #560,
-#563): the full CI runs only before a release, and it had been red without anyone seeing it. The full CI and a release
-dry-run passed on G1b (runs 47006079568 and 47006085617). F1 landed before the F2 shell cutover: it keeps `Sample`, so
-the web and native shells still build, as the F1 correction allows. G1a had three security reviews and F1 four
-correctness reviews (`plans/briefs/momokaya-review-g1a*.md`, `momokaya-review-f1*.md`); the lead read the last fix
-round of each. In work: F2-C (web runtime and sign-in), F2-D (greeting removed) and G1c (dev stack). Designed: S1
-(`plans/briefs/momokaya-design-s1.md`). The first check of I1 passed (see I1).
+Status, 2026-12-03. On `main`: D2 (#550, `f1b9f6d4`), C1 (#552, `2db55c81`), F1, the core (#555, `36b1f2f4`), G1
+(G1a #554 `69c32a4d`, G1b #566 `7390199b`, G1c #572 `33c2216f`), G2, the gateway image (#576, `5cb46acf`), F2 (F2-A
+#559, F2-B #562, F2-C #573 `9f673cc4`, F2-D #571 `aefc6bf4`), and S1-A, Home in the core (#579, `7ba13cc2`). The full CI
+passed on D2 (run 46993256327) after three fixes of older defects on `main` (#553, #560, #563): the full CI runs only
+before a release, and it had been red without anyone seeing it. On G2 the full CI (run 47099490612) and a release
+dry-run (run 47099497573) passed, and the image ran as a non-root user with a healthy check. The lead accepted F2-C in a
+browser on the G1c dev stack: sign-in at both sizes, the other account denied, renewal on the same socket, and a
+refused credential with no reconnect loop (PR #573). G1a had three security reviews and F1 four correctness reviews
+(`plans/briefs/momokaya-review-g1a*.md`, `momokaya-review-f1*.md`); S1-A had one review and one fix round. The lead read
+the last fix round of each. In
+work: S1-B, the Home screen. Designed: S1 (`plans/briefs/momokaya-design-s1.md`) and S2
+(`plans/briefs/momokaya-design-s2.md`). The private infra draft for the old I1 depended on a gateway image and
+email delivery. Its socket probe tested the old ingress only (see I1).
+
+Status, 2026-12-04. On `main`: S1-B, the Home screen (#584, `6221b312`), and S2 (S2-A #583 `c502cac2`, S2-B #589
+`8ac15a3c`). The lead accepted S2-B in a browser at both sizes: a lead on another host received an answer and a
+rejection. Designed: S3 (`plans/briefs/momokaya-design-s3.md`), S4 (`plans/briefs/momokaya-design-s4.md`, with two lead
+decisions at its end), S5 (`plans/briefs/momokaya-design-s5.md`; S5-A owns the lead start that S6 reuses) and S6
+(`plans/briefs/momokaya-design-s6.md`, with three lead decisions at its end). At that date S3-A was in progress.
+
+Status, 2026-12-07. S3 to S7 are on `main`. S7-F deleted the old `web/` client (#634, `6d00c1da`).
+U1 recorded template v1.10.1 (#636, `a7dae9c7`); its received-change check waits for a tag that changes a file Dogsled receives.
+Portal polish also merged (#638, `a7d4dbbb`). The owner replaced email sign-in with a
+[direct connection](briefs/momokaya-design-direct.md). Infra #1669 closed as superseded; it did not merge.
+
+Correction, 2026-12-07. Revision 4 treated email sign-in as a prerequisite for the phone portal.
+It was a second check on top of tailnet membership. It was the only thing that blocked M1.
+A phone on the tailnet now pairs once with `dogsled web`.
 
 Correction, 2026-12-02, from three source designs for C1, G1 and F1 (each read `main`, the template at v1.10.0 and
 rt100k): the gateway forwards a fixed list of owner routes and never Pi's producer routes; no owner route streams SSE;
 C1 keeps the sample contract; the bridge has no call that ends a stream; F1 lands together with the F2 shell cutover;
-the owner account is created, not invited. The sections "Gateway", C1, G1, I1, F1 and F2 carry the changes.
+the owner account is created, not invited. These were the revision 4 requirements.
 
 Correction, 2026-12-02: the first canvas copied the north-star book and put back two things that the owner removed in
 #510: the "Landed in main" receipt and the decision card in a thread. Decision 19 and the redrawn canvas replace it.
@@ -34,24 +52,23 @@ Dogsled becomes a momokaya-template app, generated by Copier and updated with `c
 - a Crux core (`crates/dogsled-core`) that owns the portal's state and its live protocol;
 - a Dioxus web shell (`apps/web`) that keeps the layout of the portal on `main`, adds the unbuilt parts of the north
   star, and adds a phone layout;
-- a Loco gateway (`apps/api`) that signs the owner in and forwards to `dogsled web`;
+- a direct connection over the tailnet from each paired phone browser or native app to `dogsled web`;
 - iOS and Android shells with a "needs you" scope;
 - the template's dev stack and brand tokens.
 
-The CLI, `dogsled serve`, the Herdr sidebar, the Pi extension, the Claude, Codex and Herdr plugins, and self-update keep
-their behaviour.
+The CLI adds device pairing. Existing commands, `dogsled serve`, the sidebar, the plugins and self-update keep their behaviour.
 
 ## First milestone
 
-**M1: the portal on the owner's phone.** On a phone on the tailnet, the owner opens `https://dogsled.tail10e7b9.ts.net`,
-signs in with an email link, and sees Needs you, the leads with their last words, and capacity. The screen updates live.
+**M1: a paired phone on the direct entrance.** The owner runs `dogsled pair` on netcup and opens the link on a tailnet phone.
+Home shows Needs you, each lead's last words and capacity. The owner sees a live update and takes an owner action.
 
-M1 needs 12 of the 21 units: W1, B1, T1, D1, D2, C1, G1, G2, I1, F1, F2, S1. Each later slice (S2 to S6) adds one
-screen to the phone. S7 moves the desktop to the new shell. The native shells come after S4.
+M1 needs the merged Home slice, DC1 through DC3b in a published release, and host adoption in I1.
+It does not depend on a gateway image, email delivery or a native app.
 
-## Owner choices at this review
+## Owner choices in revision 4
 
-The plan is written with choice A of item 1. Item 2 has no default.
+The owner chose A for the release chain. Revision 5 removes the second choice.
 
 1. **Release chain.**
    - **A (recommended): Dogsled keeps its release chain.** `release-please.yml` runs `ci.yml` on the release commit,
@@ -63,58 +80,47 @@ The plan is written with choice A of item 1. Item 2 has no default.
      ([npm trusted publishers](https://docs.npmjs.com/trusted-publishers)). The owner must then edit five packages on
      npmjs.com before the next release. The hosted macOS test jobs and the check-before-tag gate also go away. With B,
      T1 is dropped and D2 takes the release steps of revision 3.
-2. **An SMTP sender for production sign-in.** Answered on 2026-12-02 by research: the owner already has one. Rondo
-   sends through Resend: `smtp.resend.com`, port 465, implicit TLS, user `resend`, the API key as the password
-   (rondo `docs/adr/0022-email-through-resend.md`, `apps/api/config/production.yaml:57-72`). Its key is a Fly secret,
-   not in OpenBao, and its sending domain `rondo.momokaya.ee` has DKIM and SPF records in public DNS. Dogsled needs no
-   new account. I1 needs a Dogsled sending key in OpenBao and a sender address. The gateway must also set its own
-   `mail_from`: the template sends from `no-reply@app.test`. No mail transport is declared anywhere in infra.
+2. **Superseded, 2026-12-07:** revision 4 chose Resend as its SMTP sender. Device pairing needs no sender or mail key.
 
 ## Decisions
 
-Owner, 2026-11-19 (unchanged):
+Owner, 2026-11-19:
 
 1. Dogsled adopts the whole template. A reduced "tool" shape is rejected.
-2. The Loco API is a fleet gateway. It does not replace the axum API of Dogsled.
-3. Phones reach the gateway through the tailnet only. The template's sign-in also applies.
+2. **Superseded, 2026-12-07:** The Loco API is a fleet gateway. It does not replace the axum API of Dogsled.
+3. **Superseded, 2026-12-07:** Phones reach the gateway through the tailnet only. The template's sign-in also applies.
 4. The native shells start with the inbox, questions, plan reviews, a message to an agent, and host load.
 
 Owner, 2026-12-02:
 
-5. Dogsled stays a product for one owner. "More of a product" means: everywhere the owner is, with sign-in.
+5. Dogsled stays a product for one owner. **Superseded, 2026-12-07:** "More of a product" means: everywhere the owner is, with sign-in.
 6. The new shell is built to the north-star layout (`plans/north-star.md`). Each screen is written once. The Squig
    wireframes come first.
-7. The first outcome is the portal on the phone through the signed-in gateway.
+7. **Superseded, 2026-12-07:** The first outcome is the portal on the phone through the signed-in gateway.
 
-Lead, 2026-12-02, from the evidence below:
+Lead, 2026-12-02, with the direct connection changes of 2026-12-07:
 
-8. **Copier answers.** `project_name = "Dogsled"`, `project_slug = "dogsled"`, `bundle_prefix = "ee.dogsled"`,
-   `main_port_base = 9150`, `sign_in = true`, `openfga = false`, `site = false`, `web_frontend = "dioxus"`, and the
-   answer of T1. 5150, 6150, 7150 and 8150 are taken. 9150–9169 does not include the portal's 7465.
+8. **Copier answers.** The baseline has `project_name = "Dogsled"`, `project_slug = "dogsled"`, `bundle_prefix = "ee.dogsled"`,
+   `main_port_base = 9150`, `sign_in = true`, `openfga = false`, `site = false`, `web_frontend = "dioxus"` and `release_workflows = false`.
+   In the native cutover, change only `sign_in` to false through a same-tag `copier update` (N1/N2). Never edit the answer file by hand.
 9. **Repository layout.** As revision 3: the binary moves to `apps/dogsled`, the Pi extension and the harness plugin to
    `packages/pi-dogsled`. `herdr-plugin.toml` and `plugin/` stay at the root.
-10. **A gateway entrance on `dogsled web`.** `dogsled web` gets a second loopback listener, `[web] gateway_port`, off by
-    default. Every request and every WebSocket upgrade on it needs the portal token as a `Bearer` credential. Today a
-    read needs no credential, and the `Origin` rule stops only a browser (`src/web/guard.rs:134-142`). A process that
-    reaches port 7465 can read the board and message an agent. Revision 3 opened that port to the cluster and said
-    that `guard.rs` does not change. That was wrong.
-11. **One bundle per entrance, no bundle in the gateway.** The gateway entrance serves the `apps/web` bundle from G1.
-    The loopback entrance serves `web/` until S7. The gateway forwards asset requests, so the page always matches the
-    API of the `dogsled web` that self-update installed. Revision 3 put the bundle in the gateway image, which a pinned
-    image digest lets fall behind.
-12. **The live transport is a WebSocket, and the core owns its protocol.** The pattern is rt100k's: a `LiveOperation`
-    (`Open`, `Write`, `Close`) through `Command::stream_from_shell`, and shells that move opaque text. At the gateway,
-    the first frame is `Authenticate { token }`. The core sends it again after each session refresh. The gateway closes
-    the socket when the token expires.
+10. **Direct entrance.** `dogsled web` keeps the loopback portal. `[web] direct_port` enables a separate owner-only listener
+    on the local Tailscale IPv4 address. It never binds a wildcard or accepts the portal token. An unavailable tailnet
+    disables remote access, not the local portal.
+11. **One bundle.** Both entrances serve the same `apps/web` bundle from the installed Dogsled binary. Remote app pages
+    and static assets need no credential. All owner data, including attachments, requires device admission.
+12. **Live protocol.** The core owns `Open`, `Write` and `Close`. Shells move opaque frames. On a direct socket the core
+    first sends `Authenticate { token }`. Web admits the device before it sends a publication. There is no session refresh.
+    Revocation ends the stream. On both entrances the core sends its selection only after the first valid publication.
 13. **Dioxus and its primitives follow the template.** `apps/web` uses the template's pin, `dioxus = "=0.8.0-alpha.3"`.
     It keeps `dioxus-primitives`, from the upstream branch `dioxus-v0.8.0-alpha.3` at `9db1d9a8`, as rt100k does.
     Revision 3 decided to drop the library and rebuild its components. The branch makes that unnecessary.
-14. **The deploy reuses two infra patterns.** A socket bridge on netcup admits only the pod network and forwards to the
-    gateway entrance, as `hosts/netcup/rondo-dev-edge.nix` does. A Tailscale ingress serves the tailnet name, as
-    `k8s/manifests/hindsight/ingress.yaml` does. Revision 3 planned a Tailscale Service and a NixOS option that it had
-    not checked.
-15. **Owner-only sign-in.** Production GoTrue sets `GOTRUE_DISABLE_SIGNUP=true`. A Kubernetes Job invites the owner's
-    email. The gateway also refuses any token whose `email` claim is not in `[gateway] owners`.
+14. **Deployment.** The phone connects directly to netcup's tailnet address and configured port. `dogsled web` reads
+    netcup's existing `serve` publication. No cluster component, proxy, bridge or second fleet observer participates.
+15. **Device pairing.** A local `dogsled pair` issues one revocable owner credential per device or browser profile.
+    The QR code and link carry it in a fragment. The server stores only a verifier of the secret.
+    Dogsled needs no account, email or Tailscale identity header.
 16. **No Maestro flows.** The owner's rules forbid end-to-end tests. D2 deletes the generated `apps/e2e`. Copier leaves
     a deleted path out of later updates. This removes unit E1 of revision 3. The owner can overrule it.
 17. **D1 has no start gate.** Revision 4 held D1 until no other branch was open. In this repository that never
@@ -141,7 +147,7 @@ Lead, 2026-12-02, after the owner's correction of the first canvas:
 
 ## What revision 3 had wrong
 
-| Revision 3 | Today | Evidence |
+| Revision 3 | Finding on 2026-12-02 | Evidence |
 | --- | --- | --- |
 | The core's stream effect and the gateway forward SSE. | The portal has one WebSocket per tab. Some producer and review routes still answer with SSE. | `src/web/mod.rs:274`, `web/src/api.rs:443`, `src/web/producer.rs:679`, `src/web/reviews.rs:410` |
 | The gateway reaches netcup's `dogsled serve` on port 7465. | `dogsled web` is the portal server. It runs only on the Mac. | dotfiles `conf.d/agent-ide/mise.toml` ("Linux hosts get no web service"); `pgrep` on netcup shows only `dogsled serve` |
@@ -172,22 +178,16 @@ infra `255c04a1`, and dotfiles `471946f3`. No build and no test ran for this pla
 | Dogsled and rt100k lock the same `wasm-bindgen`, 0.2.129. proto merges `.prototools` files and the nearest one wins. | both `Cargo.lock`; [proto configuration](https://moonrepo.dev/docs/proto/config) |
 | Crux 0.20 has shell streams. | [crux_core 0.20 `Command::stream_from_shell`](https://docs.rs/crux_core/0.20.0/crux_core/command/struct.Command.html) |
 | `dogsled web` limits a client frame to 1,024 bytes. | `src/web/live.rs` `max_message_size(1024)` |
-| The template's sign-in keeps the session in `localStorage` and sends the token as a `Bearer` header. The API checks the token against GoTrue's keys. | template `apps/web/README.md`, `apps/api/src/auth.rs` |
-| The template's dev stack puts Caddy before GoTrue, so that `/auth/v1/*` is GoTrue's root. | template `compose/auth.Caddyfile` |
-| netcup is a cluster node. A pod reaches a loopback service of netcup through a socket bridge on netcup's tailnet address. The firewall admits only the pod network, and the pod runs on netcup. | infra `hosts/netcup/rondo-dev-edge.nix`, `k8s/apps/system/rondo-dev-proxy.yaml:31-33` |
-| One Tailscale Ingress can route path prefixes to more than one Service. | [Tailscale cluster ingress](https://tailscale.com/docs/features/kubernetes-operator/how-to/cluster-ingress) |
-| No GoTrue runs in the cluster today, and no manifest configures SMTP. | `grep -rlE 'gotrue\|supabase/auth\|smtp' infra/k8s` |
-| Template apps deploy to k3s with a `publish.yml` that pushes images to ghcr. | infra `k8s/manifests/zoomies/`; zoomies `.github/workflows/publish.yml`, `Dockerfile` |
+| Revision 4 used the template's email session and Auth containers. Revision 5 removes both from the Dogsled entrance. | template `apps/web/README.md`, `apps/api/src/auth.rs`, `compose/auth.Caddyfile` |
 | The north-star book has ten screens at 1440 × 900. It draws no narrow width. | `docs/design/north-star/index.html`, `plans/north-star.md` "Limits" |
 
 ## Design
 
-### Layout after D2
+### Layout after the direct cutover
 
 ```
 apps/dogsled/          the CLI, `dogsled serve`, `dogsled web`, the sidebar (from src/, tests/, build.rs)
-apps/api/              the Loco gateway
-apps/web/              the Dioxus 0.8 shell (replaces web/ at S7)
+apps/web/              the Dioxus 0.8 shell on both entrances
 apps/ios/ apps/android/
 crates/dogsled-contract/  the API types (from portal-types/ at C1)
 crates/dogsled-core/      the Crux core
@@ -199,52 +199,44 @@ brand/  compose/  plugin/  herdr-plugin.toml  .claude-plugin/  .agents/plugins/
 
 ### Entrances
 
-```
-phone ── tailnet ── Tailscale ingress  dogsled.tail10e7b9.ts.net
-                      ├─ /auth/v1 ──► Caddy ──► GoTrue
-                      └─ /        ──► gateway (apps/api, a pod on netcup)
-                                        └─► bridge on netcup (pod network only)
-                                              └─► 127.0.0.1:<gateway_port>  dogsled web, Bearer on every request
-
-desktop ── 127.0.0.1:7465  dogsled web, the loopback entrance, as today
+```text
+Phone browser or native app → Tailscale → dogsled web on netcup
+  HTTP: http://<netcup-tailnet-ip>:<direct_port>
+  Live: ws://<same-authority>/api/live
+Desktop → 127.0.0.1:7465 → dogsled web
 ```
 
-### Gateway
+Both entrances read the existing local observation IPC. Pi keeps its local producer interfaces.
 
-- `/api/live`: the gateway accepts the upgrade and waits a bounded time for one frame. The frame must be
-  `Authenticate` with a valid token of an owner. Then the gateway opens the upstream socket with the portal token and
-  relays text frames both ways. The gateway consumes every `Authenticate` frame, the first and each renewal. A renewal
-  must be for the same owner and replaces the expiry deadline. No `Authenticate` frame goes upstream, so the upstream
-  frame limit of 1024 bytes holds and no session token reaches `dogsled web`. At expiry the gateway closes both sockets.
-- Owner routes: the gateway holds a fixed table of method and path. It forwards only a request in that table. The
-  template's token check answers 401 without a valid token and 403 for an email outside the owners. The gateway
-  replaces the `Authorization` header with the portal token, drops cookies and hop-by-hop headers, and streams the
-  reply body unchanged.
-- Producer routes are never forwarded. The one portal token authorizes two kinds of route upstream: the owner's, and
-  the ones that Pi uses (publish activity and settings, create, wait for and withdraw a question, submit a plan, read a
-  session's decision stream). An owner session must not get the second kind. The gateway answers these paths, and every
-  other `/api/` path or method outside the table, with its own 404 or 405. Both SSE routes of `dogsled web` are producer
-  routes, so the gateway forwards no SSE.
-- When Dogsled adds an owner route, the table of the gateway changes in the same pull request.
-- Every path outside `/api/` and the service paths is a bundle asset. The gateway forwards the `GET` with the portal
-  token and asks for no session. The bundle holds no owner data.
-- The gateway has no state of its own beyond Loco's database.
+### Direct entrance
 
-In the dev stack, process-compose starts a disposable `dogsled serve` and `dogsled web` with `DOGSLED_STATE` and
-`DOGSLED_CONFIG` under `target/dev-serve/`. The gateway forwards to that gateway entrance.
+`dogsled web` registers the exact owner methods, paths and handlers on one router. Only loopback also registers producer routes.
+The direct listener checks Host. For browser writes and socket upgrades, it rejects a foreign or null Origin.
+A native socket without Origin still needs its device credential.
+
+- Serve only embedded pages and assets without credentials. Never serve a ledger file or attachment through the static fallback.
+  Reserve API and service prefixes. A miss there is not an app page.
+- Require one device bearer for owner HTTP requests. Check the registry before data access. Return 401 for a missing, invalid or revoked device.
+  After admission, return 404 for an unknown path and 405 for a wrong method. Do not mount producer methods or streams.
+- `/api/live` admits at most 32 pending sockets. Require a text `Authenticate { token }` within ten seconds.
+  Before admission, send no data and start no peer work. Close with 4401 for a missing, invalid or revoked credential.
+  Reject a second `Authenticate`.
+- Track admitted sockets by device ID. One loop checks these IDs at a fixed interval (default: one second).
+  If the owner revokes a device, cancel its pending sends and close its sockets, even when idle.
+  If the registry cannot confirm authority, stop access. Revocation of one device does not affect another.
 
 ### Core
 
-The core is one Crux app. Each screen of the canvas has a module with its own event, model and view model: `home` (needs
-you, leads, capacity), `inbox` (questions, blocked agents), `review`, `thread` (conversation, composer), `team` (team,
-pull requests, decisions, files, activity), and `lead` (start, model, autonomy, metrics). The root event wraps each
-module's event. A slice adds its variant when it lands.
+The Crux core owns the paired connection, HTTP requests, failures and live state. The browser stores the pair under its origin.
+Native shells use protected device storage. No view model, log or `Debug` output contains a token.
 
-Effects: `Http` (crux_http), `Live` (decision 12), `Auth` (the template's `AuthOperation`), `Render`. The shell gives the
-core the API origin at start and restores a stored session, as the template does. With a token, each request carries
-it and each socket starts with `Authenticate`. Without a token, the core sends its reads plainly, and a 401 reply shows
-sign-in. The loopback entrance never answers 401, so the desktop never sees sign-in. Typed replies and errors follow the template's contract model
-(`crates/<slug>-contract/src/errors.rs`).
+The core sends the device bearer on direct HTTP requests and in the first direct socket frame. Loopback needs neither.
+Replacing or forgetting a pair cancels old requests, closes its stream and clears private views. Ignore replies from a previous pair.
+A 401 or live 4401 for the current pair returns the owner to **Pair this device** without a reconnect loop.
+A network failure shows **Unavailable** and allows a retry; it does not clear the pair.
+
+The screen modules (`home`, `inbox`, `review`, `thread`, `team`, `lead`) keep their own events, models and view models.
+HTTP replies and errors keep their contract types.
 
 ### Wireframes
 
@@ -252,21 +244,12 @@ sign-in. The loopback entrance never answers 401, so the desktop never sees sign
 (`p1` to `p10`) and two desktop frames at 1440 × 900 (`d1`, `d2`). Each frame is also a named variation. Open it with
 `pnpm squig serve <absolute path>` from a Squig checkout. No slice starts before the owner approves its frames.
 
-The source is `web/src` on `main` (decision 19). Two source reviews compared the canvas with `web/src`, and their
-findings are applied. The first review (`briefs/momokaya-canvas-review.md`) found 5 P1 and 39 P2 defects in the first
-redraw. The second review (`briefs/momokaya-canvas-review-2.md`) found 5 P1, 4 P2 and 10 P3 defects in the
-correction. The phone layout, sign-in, and Home as the composer are new, so they are proposals, not existing portal
-UI. A review can still find a label or a state that `main` does not have.
+The canvas used `web/src` before S7 (decision 19). Two source reviews compared it with that client:
+[`momokaya-canvas-review.md`](briefs/momokaya-canvas-review.md) and
+[`momokaya-canvas-review-2.md`](briefs/momokaya-canvas-review-2.md). The phone layout and Home as composer were new.
+The sign-in frames (`p1`, `d1`) record revision 4 only. DC3a shows **Pair this device** instead.
 
-The portal on `main` is the desktop layout, and the new shell moves the `web/src` components unchanged. So the
-canvas draws only the two desktop screens that `main` lacks: sign-in (`d1`), and Home as the composer with "Since you
-left" (`d2`, owner decision of 2026-11-27, not built). On `main` today, the composer and the repository decision cards
-are separate views. With leads present and nothing selected, the main area says "Select a lead" above the cards.
-While it loads, it shows a skeleton. With no agents, it says "No agents are running" with New. + New opens the
-composer.
-
-The portal has no phone layout: at 390 px its list does not fold and the thread is cut off. So the phone frames are
-new proposals, built from the components and words of `main`:
+The phone frames use the controls and words of the former desktop portal:
 
 - One column. The bar stays on top. The composer or the decision bar is docked at the bottom. Only the middle scrolls.
 - Home (`p2`) is the list of the desktop: Needs you, then the leads by repository in name order. Todo progress shows
@@ -289,45 +272,50 @@ new proposals, built from the components and words of `main`:
 
 ## Units
 
-Each unit is one session and one pull request. The lead does a unit itself. After C1, two tracks can run at the same
-time: the gateway (G1, G2, I1) and the core and web shell (F1, F2, S1).
+W1 through S7 record the earlier work. G1 and G2 are history, not prerequisites for M1. U1's remaining check does not block M1.
+Start DC1 at `04aaebd9`. Base each later DC unit on its merged predecessor. Run only cheap, filtered checks on netcup.
+Real-device observations are acceptance checks, not claims about the current release.
 
 | Unit | What | Needs | Repository |
 | --- | --- | --- | --- |
 | W1 | Wireframes | plan approval | dogsled |
-| B1 | Gateway entrance | plan approval | dogsled |
+| B1 | Former loopback gateway entrance (merged) | plan approval | dogsled |
 | T1 | Template answer for a project with its own release chain | choice 1 = A | momokaya-template |
-| D1 | Restructure | the start gate, B1 | dogsled |
+| D1 | Restructure | B1 | dogsled |
 | D2 | Copier baseline | D1, T1 released | dogsled |
 | C1 | Contract | D2 | dogsled |
-| G1 | Gateway | C1 | dogsled |
-| G2 | Gateway image | G1 | dogsled |
-| I1 | Deploy | G2 released, the SMTP sender | infra, dotfiles |
+| G1 | Former gateway (merged; superseded) | C1 | dogsled |
+| G2 | Former gateway image (merged; retired by DC3b) | G1 | dogsled |
 | F1 | Core foundation | C1 | dogsled |
 | F2 | Web foundation | F1, W1 approved | dogsled |
 | S1 | Home: needs you, leads, capacity | F2 | dogsled |
-| **M1** | **The portal on the phone** | **S1 released, I1** | |
 | S2 | Questions and blocked agents | S1 | dogsled |
 | S3 | Plan review | S2 | dogsled |
 | S4 | Thread and message | S3 | dogsled |
 | S5 | A lead's team and finished work | S4 | dogsled |
 | S6 | Start a lead, settings, metrics | S5 | dogsled |
 | S7 | Switch the loopback entrance | S6 | dogsled |
-| N1, N2 | iOS and Android shells | S4, I1 | dogsled, on `local-mac` |
-| U1 | Update proof | S7 | dogsled |
+| U1 | Update proof (received-change check pending) | S7 | dogsled |
+| DC1 | Pair registry, CLI, direct port and origin | current baseline | dogsled |
+| DC2 | Direct entrance and owner router | DC1 | dogsled |
+| DC3a | Core and web pairing | DC2 | dogsled |
+| DC3b | Retire the gateway, image and gateway dev stack | DC3a | dogsled |
+| I1 | Adopt the direct entrance on netcup | published release with DC1 through DC3b | dotfiles |
+| **M1** | **Paired Home and a live owner action on the phone** | **S1, DC3a, I1** | |
+| N1, N2 | Paired iOS and Android shells; same-tag Copier update | direct protocol, S4, I1 | dogsled |
 
 ### W1. Wireframes
 
 - Draw `plans/momokaya-app.squig.json` with the `squig` skill, from the portal on `main` (decision 19).
-- Frames: on the phone, sign-in, home, start a lead, lead at work, question, plan review, a lead's team, a finished
-  lead, hosts with one delayed, and the two menus. On the desktop, sign-in and Home as the composer only.
+- Revision 4 frames: phone sign-in, Home, lead start, lead at work, question, plan review, team, finished lead, hosts and menus.
+  The desktop frames showed sign-in and Home as composer. Pairing supersedes sign-in on both sizes.
 - Check: the owner approves the canvas in the editor. The approved file is committed beside this plan.
 - State, 2026-12-03: revised after two source reviews (`briefs/momokaya-canvas-review.md`,
   `briefs/momokaya-canvas-review-2.md`). The desktop frames that redrew `main` (d3 to d9) are deleted, and a phone
   frame for the menus is added: 12 frames, 493 nodes. No text overflows, no node leaves its frame, and no two nodes
   overlap (`squig_measure_text` and a bounds check). The owner has not approved it yet.
 
-### B1. Gateway entrance
+### B1. Gateway entrance (merged history; DC3b removes it)
 
 - `src/config.rs`: `[web] gateway_port`, an optional port. Without it, nothing changes.
 - `src/web/mod.rs`, `src/web/guard.rs`: a second loopback listener with the same router. Its guard needs the portal
@@ -393,13 +381,13 @@ Steps:
   repository needs Actions access to the two packages before the next release.
 - `.github/workflows/ci.yml`: one more job that runs the lint, test and build tasks of the template projects. It takes
   its tool steps from the template's `acceptance.yml`. Apple tasks stay local, as in the template.
-- Check: Copier wrote `.copier-answers.yml`. The release files change only by the registry edits above. `moon run dev` starts the sample
-  app, and its sign-in email arrives in Mailpit.
+- Original D2 check: Copier wrote `.copier-answers.yml`. The release files changed only for the registry. The sample
+  app started with the email development stack. DC3b removes that stack, not the isolated Dogsled processes.
 
 ### C1. Contract
 
 - Move `portal-types/src/*` into `crates/dogsled-contract/src/`, beside the template's endpoint macros, error types and
-  sample greeting. The sample stays until its last user goes (F2). Delete `portal-types/`.
+  sample greeting. Keep the sample contract until N1 and N2 switch the last native consumers. Delete `portal-types/`.
 - Rename every `portal_types` path in the 72 files of `apps/dogsled` and the 21 files of `web/`. No shim crate and no
   alias.
 - Compatibility rule: for each message that a client or peer can exchange today, the bytes and the accept and reject
@@ -407,127 +395,59 @@ Steps:
   test that compares `serde_json::to_vec` with frozen bytes.
 - The legacy routes keep their adapters and their error bodies (`{error}`, `{error, code}`, empty 401 and 403). No
   legacy route moves to the template's error encoder in this unit. A slice declares an endpoint when it uses one.
-- Add `Authenticate { token }` to the client frames, after `Open`, with a `Debug` that hides the token. Old peers never
-  receive it: only the gateway does. `dogsled web` still closes a socket on any frame that is not `Open`.
+- C1 added `Authenticate { token }` after `Open`. Its `Debug` hides the token. DC2 consumes it on the direct entrance,
+  not on loopback or a peer channel.
 - `apps/dogsled` and `web/` depend on `dogsled-contract` by path. `web/` keeps its own lockfile.
 - Check: `test ! -e portal-types`. The contract tests pass with and without `facet`. `web/` tests and its wasm check
   pass from its own manifest. The observation fixture test passes with no fixture change. The candidate binary on port
   7465 opens a thread and receives a new turn without a reload.
 
-### G1. Gateway
+### G1. Gateway (superseded)
 
-- First check, answered on 2026-12-02 from source: sign-in works with an empty publishable key. The crate
-  `supabase-client-auth` 0.2.2 only sends the key as an `apikey` header (`src/client.rs:71-103`), and no handler or
-  middleware of GoTrue `v2.197.0` reads that header. So the bundle needs no build-time value, and the gateway's 401
-  reply carries no key. Not verified: a live sign-in, which the check of this unit observes.
-- `apps/api/src/gateway/`: the route table, the streaming HTTP forwarder and the socket relay of the design above,
-  beside the sample greeting route. One verifier returns the subject, email and expiry of a token for HTTP and for the
-  socket. `apps/api/config/`: `settings.gateway` with `owners`, `entrance` and `token_path`; a missing value stops the
-  start. The sender address of the email hook becomes a setting (the template has `no-reply@app.test` in code).
-- Dependencies: `axum` 0.8 with `ws`, `reqwest` 0.13.5 with `stream`, `tokio-tungstenite` 0.29 with `connect`,
-  `futures-util` 0.3. The forwarder client follows no redirect and has no body timeout.
-- `apps/dogsled/src/web/assets.rs`, `build.rs`: the gateway entrance embeds the `apps/web` bundle. The loopback
-  entrance keeps `web/public`. `.github/build-setup.yml` builds both bundles before dist.
-- `dev-stack.config.ts`, `process-compose.yaml`: the disposable `dogsled serve` and `dogsled web`.
-- Tests, on a real `dogsled serve` and `dogsled web` and the real Auth containers: `GET /api/board` gets 401 without a
-  token, 403 for another email, and the board for the owner. A producer path gets the gateway's own refusal and never
-  reaches `dogsled web`. A private test of the forwarder holds one upstream SSE reply open across two chunks. A socket
-  gets no publication before `Authenticate`, a publication after it, stays open across a renewal, and closes at expiry.
-- Check, in `moon run dev`: sign in through Mailpit. Open the gateway's `/` and confirm that the release bundle, built
-  with no key, signs in.
+History, 2026-12-03: G1a merged the gateway (#554), G1b the embedded bundle (#566), and G1c the isolated dev stack (#572).
 
-#### G1 is three units
+Keep the bundle and the isolated host dev stack. DC2 moves owner routes and bounded socket admission to `dogsled web`.
+DC3b retires `apps/api`.
 
-- G1a, in `apps/api`: the owner check, the route table, the HTTP forwarder and the socket relay (#554).
-- G1b, in `apps/dogsled` and the build: `dogsled web` embeds two bundles and serves the `apps/web` bundle on the gateway
-  entrance. One CI or release job with package access builds both bundles once and passes them on as artifacts; the
-  release build gets no long-lived token.
-- G1c, the dev stack: a disposable `dogsled serve` and `dogsled web`, and one origin for `/auth/v1`, `/api` and `/`, so
-  that the release bundle with no build-time key can sign in through Mailpit.
+### G2. Gateway image (retired)
 
-### G2. Gateway image
+History, 2026-12-03: the gateway image and its publish job merged in #576.
 
-- `apps/api/Dockerfile` and `.dockerignore`, after zoomies' `Dockerfile`. The image holds `api-cli` only.
-- `.github/workflows/publish-gateway-image.yml` (`workflow_call`): it pushes
-  `ghcr.io/oisin-ee/dogsled-gateway:<tag>`. `dist-workspace.toml` adds it to `publish-jobs`, so the release is announced
-  only when the image exists.
-- Check: `docker build -f apps/api/Dockerfile .` runs. The container answers `GET /api/board` with 401.
-- The gateway gets one more setting, an internal address of the Auth service for its own key and user checks. The
-  public address stays the token issuer and the origin of emailed links. Cluster DNS cannot resolve the tailnet name,
-  so one address cannot serve both.
-- `apps/api/config/production.yaml`: every required value comes from the environment with no default for an address, a
-  secret, the sender or the owner.
-
-### I1. Deploy (infra, dotfiles)
-
-- First check, done on 2026-12-03 with a temporary echo server behind the Tailscale ingress (operator v1.104.1,
-  Chrome 157, a page on the tailnet origin): one WebSocket stayed open and echoed after 60 s, and a close code 4401
-  from the backend reached the browser as a clean close. With curl the upgrade works over HTTP/1.1 and fails when
-  HTTP/2 is forced; the browser chose a working route. A socket opened from a page that is not on the tailnet failed at
-  once, so the shell must always be served from the tailnet origin. The probe is removed.
-- dotfiles `conf.d/agent-ide/mise.toml`: a `dogsled web` unit on netcup, and `[web] gateway_port` in netcup's Dogsled
-  config.
-- infra `hosts/netcup/`: a socket bridge to the gateway entrance that admits only the pod network.
-- infra `k8s/manifests/dogsled/`: two CNPG clusters, GoTrue with sign-up off, Caddy with the template's
-  `auth.Caddyfile`, a one-time Job that creates the owner as a confirmed user through the Auth admin API (the email
-  hook sends no invite mail, and a confirmed user signs in with an ordinary link), the gateway Deployment on netcup, ExternalSecrets for the portal token, the
-  JWT keys and SMTP, and the Tailscale ingress with its two paths. Add the ArgoCD app.
-- Put the portal token into OpenBao with one command that never prints it (`docs/runbooks/openbao-external-secrets.md`).
-- Check: a phone on the tailnet opens the page and signs in with the emailed link. A device outside the tailnet gets
-  no answer. A pod without the token gets 401 from the bridge.
+Do not build, deploy or publish another gateway image. DC3b removes future publication.
+Keep existing images, tags, and the Dogsled binary and package release chain.
 
 ### F1. Core foundation
 
-- `crates/dogsled-core/src/`: replace the sample with the root app, the entrance and session model, the `Http`, `Live`,
-  `Auth` and `Render` effects, region and error handling, and `ffi.rs` for the new app. The live module follows
-  rt100k's `crates/rt100k-core/src/live.rs`.
-- Two handshake rules, both in the core. On a gateway socket the core sends `Authenticate` before it receives. On
-  either entrance it sends the selection (`Open`) only after the first valid publication. A token refresh is its own
-  event: it sends a new `Authenticate` and keeps the selection and the history. The template's `Session` event resets
-  the model, so it is only for sign-in, sign-out and a changed identity.
+- `crates/dogsled-core/src/`: the Dogsled app owns entrance state, HTTP, live updates and typed failures.
+  FFI and code generation keep the sample until the native cutover.
+- On the direct socket, send `Authenticate` first. Do not refresh it. On either entrance, wait for the first valid
+  publication before sending `Open`.
 - The root view model holds no conversation turns, no token and no raw frame. The native bridge serializes the whole
   view on each render. The turns stay in a private cache, and S4 projects one bounded page.
 - First check: a bridge test delivers three results on one stream effect id (answered from the `crux_core` 0.20.0
   source: a stream request is never removed from the registry). The bridge has no call that ends a stream. The test
   ends the consumer and asserts that a later delivery is refused.
-- Check: the core's tests cover both entrances, 401 to sign-in, 403 as denied, `Authenticate` first on a gateway
-  socket, a new `Authenticate` after a refresh with the socket kept, a socket that ends with an error, and a history of
-  about 1.4 MB whose next turn copies no kept turn.
-- F1 does not land alone. The sample web shell and the code generator import the sample app that F1 replaces. F1 and
-  the shell cutover of F2 land in one pull request, or F1 keeps the sample until F2.
+- Check after DC3a: a missing or revoked pair gives **Pair this device** (HTTP 401 or live 4401). A 403 shows denied.
+  Loopback starts without a credential. A valid direct pair sends `Authenticate` first. A transport error shows unavailable.
+  Appending a turn to a history of about 1.4 MB copies no kept turn.
 
 ### F2. Web foundation
 
-- First check, answered in D2: `web/` (Dioxus 0.7.10) and `apps/web` (0.8.0-alpha.3) do not resolve in one workspace,
-  because they need different `const-serialize` versions. `web/` is its own workspace until S7.
-- The shell sends the core's refresh event on a token refresh, not `Session`.
-- `apps/web/src/`: replace the sample with the router, the frame of W1 for both sizes, the core bridge, and the live
-  transport after rt100k's `apps/web/src/live.rs`. Keep the template's Auth adapter.
+- `apps/web/src/`: the router, the frame at both sizes, the core bridge and the live transport.
+  DC3a replaces the old email adapter with origin-scoped device storage.
 - `apps/web/src/components/`: the 25 components of `web/src/components/`, on the `dioxus-primitives` pin of
   decision 13. `dioxus-icons` and `dioxus-sdk-time` take the matching upstream branches.
 - `brand/tokens/`: the palette, radius and spacing of `DESIGN.md` and `.impeccable/surfaces/web.md` as DTCG tokens.
-- `apps/api/src/`: remove the sample greeting route.
-- Check, in `moon run dev`: the gateway entrance shows sign-in and then the empty frame, at a phone width and at
-  1440 × 900. The same bundle on a loopback origin shows the frame with no sign-in.
-- F2 is four writer units (design: `plans/briefs/momokaya-design-f2.md`):
-  - F2-A, brand and assets: the console tokens are added to the template's token files, never in place of the generic
-    roles that the native shells read. The portal's CSS, fonts and `unread.js` are copied to `apps/web/assets/`.
-  - F2-B, components and frame: the 25 components are copied (not shared: the two Dioxus versions cannot share a
-    crate), plus typed routes, the frame for both sizes and the menus. The frame holds no invented data.
-  - F2-C, runtime and sign-in: the shell on `Core<Dogsled>`, the browser WebSocket executor with one FIFO writer per
-    physical socket and the close code reported to the core, sign-in, and one bundle for both entrances with no
-    build-time value. It needs the corrected F1 and the gateway's close codes.
-  - F2-D, greeting: the gateway stops serving `/api/greeting`. The contract type and the sample core stay, because the
-    native sample shells still build from them until N1 and N2.
-  A and B run now and in parallel. C follows the corrected F1. D follows G1.
-- A refused gateway socket closes with code 4401 (missing, invalid or expired token) or 4403 (not an owner). The core
-  answers 4401 with one board read and 4403 with the denied entrance.
+- Original F2 work: F2-A supplied the brand and assets, F2-B the components and frame, and F2-C the shell on `Core<Dogsled>`.
+  F2-D removed `/api/greeting`. Native consumers still need the sample contract until N1/N2.
+  See the [revision 4 design](briefs/momokaya-design-f2.md) for the merged units.
+- Check after DC3a: at phone width and at 1440 × 900, the direct entrance shows **Pair this device** before admission.
+  The paired browser opens Home after a reload. The same bundle opens on loopback without pairing.
 
 ### S1–S6. Slices
 
-Each slice builds the screens of one canvas group in the core and the web shell, from the frames of W1. It takes the logic of the
-named `web/src` files and their cases from `web/src/component_tests.rs`. `web/` keeps running until S7. Each slice is
-observed in `moon run dev` against a real `dogsled serve`, and then on the phone after its release.
+Each merged slice added one canvas group to the core and web shell. The table names the source files in the former
+`web/src` and the behaviour to observe on the paired phone.
 
 | Slice | Core module | Canvas frames | Logic from `web/src` | Observation |
 | --- | --- | --- | --- | --- |
@@ -545,18 +465,100 @@ observed in `moon run dev` against a real `dogsled serve`, and then on the phone
 - Check: on port 7465, the portal does each first-screen job of `PRODUCT.md` with no sign-in. `cargo tree -p dogsled-web`
   names no Dioxus 0.7 crate.
 
-### N1, N2. Native shells
-
-- N1 `apps/ios/`, N2 `apps/android/`: replace the sample screens with needs you, the question form, the plan review,
-  the message composer, and capacity. Each shell uses `https://dogsled.tail10e7b9.ts.net` for the API and for Auth.
-- Check: `moon run dev-ios` (N1) and `moon run dev-android` (N2): sign in, answer a question, approve a review, send a
-  message, read capacity.
-
 ### U1. Update proof
 
-- In a disposable copy, run `copier update --trust --vcs-ref <the next template tag>`.
-- Check: the update brings in a template change. It keeps Dogsled's code, `.env.dev`, the release files, and the
-  absence of `apps/e2e`.
+- #636 recorded v1.10.1. The received-change check waits for a tag that changes a file Dogsled receives.
+- Check at that tag: update a disposable copy with `copier update`. Observe the received change.
+  Keep Dogsled's code, `.env.dev`, its release files and the absence of `apps/e2e`.
+
+### DC1. Pair registry and CLI
+
+- Outcome: `dogsled pair [--name LABEL]` issues one credential in the state owner's private terminal. Print the QR code
+  and `http://<tailnet-ip>:<port>/#pair=<device-token>` once. Use 32 random bytes for the secret. Store only its verifier,
+  a separate public device ID, label and creation time in the host store. Keep the registry out of fleet publications.
+- `dogsled pair --list` shows only IDs, labels and dates. `dogsled pair --revoke ID` removes only that device's authority.
+  Offer none of these commands on the remote API. Never log the token, verifier or QR code.
+- Owned paths: `apps/dogsled/src/{cli,main,store,config}.rs`, the device registry, CLI and origin resolver in `apps/dogsled/src/`,
+  and `apps/dogsled/Cargo.toml` and `Cargo.lock` if needed. Add the registry without replacing existing state.
+- Add `[web] direct_port` with no default listener. Use 7467 if free. Resolve the advertised origin with `tailscale ip -4`
+  and the configured port. Reject an invalid address or conflicting port. Never infer `direct_port` from `gateway_port`.
+- Check: in isolated state, mint two named devices. Read one QR code with a scanner. List both without revealing their secrets.
+  Revoke one and confirm that the other remains. Limit code checks to the CLI and registry changes.
+
+### DC2. Direct entrance and owner router
+
+- Outcome: the direct listener serves the owner router and embedded shell, not the desktop router. Read DC1's port and
+  resolver at startup. Bind only the resolved local Tailscale IPv4 address. If lookup fails, retry every 30 seconds.
+  Do not add another rediscovery mechanism. If the bind fails, report direct access unavailable. Never bind a fallback address.
+- Keep remote shutdown separate from the desktop listener and `serve`. Close remote sessions on tailnet loss. A changed
+  address requires a new pair. Leave the old loopback gateway entrance intact until DC3b.
+- Owned paths: `apps/dogsled/src/web/`, including `mod.rs`, `guard.rs`, `assets.rs`, `live.rs` and the route registrars.
+  Take the exact owner method/path table and bounded first-frame admission from `apps/api/src/gateway/`. Preserve body
+  limits and path validation. Keep producer handlers, including their SSE routes, local.
+- Check: with an isolated daemon, fetch assets as an unpaired tailnet client. Expect 401 for a board read without a pair
+  or with the portal token. With a valid device, read the board. Expect 404 or 405 for producer requests, including SSE.
+  Observe no publication before authentication. Revoke an idle open device and observe a 4401 close and HTTP 401.
+  The second pair and port 7465 still work. Limit code checks to the changed guard, router and live admission.
+
+### DC3a. Core and web pairing
+
+- Outcome: the browser consumes the fragment before routing and removes it with `history.replaceState`. Restore only the
+  paired origin's record from `localStorage`. Discard old email session data; never treat it as a pair. If storage fails,
+  tell the owner that this browser cannot retain the pair. Forget removes the local record, not the host's device ID.
+- Owned paths: `crates/dogsled-core`, `crates/dogsled-contract` and `apps/web`. Keep `Authenticate`, request cancellation,
+  identity fencing, observation headers and the ordered live writer. Keep the native `Sample` contract until N1/N2.
+- Check: open a pairing link on a tailnet phone or in the lead's browser. Observe live Home and take an owner action.
+  Reload the clean URL without pairing again. Revocation returns the browser to pairing. Loss of Tailscale shows unavailable.
+  Open the local desktop without pairing. Limit code checks to core admission, live state and browser fragment handling.
+
+### DC3b. Retire the gateway
+
+- Outcome: retire `apps/api`, the gateway image and its publish job, and the gateway parts of the dev stack.
+  Remove the old gateway listener after its last consumer. Diagnose `gateway_port`; never convert it to remote access.
+  Keep the isolated `serve`, `web` and Herdr processes and the embedded portal bundle.
+- Owned paths: `apps/api/`, the obsolete entrance in `apps/dogsled/`, Cargo and Moon workspace files, `dev-stack.config.ts`,
+  `process-compose.yaml`, `docker-compose.yml`, `compose/` and gateway-only dev helpers. Remove GoTrue, Caddy, Mailpit, the SMTP sender and gateway database prerequisites. Update the affected lockfiles, docs and CI references.
+- Remove `.github/workflows/publish-gateway-image.yml` and the image job and permission in `dist-workspace.toml`.
+  Regenerate `.github/workflows/release.yml`. Keep binary and npm publication and the release gate.
+  Do not change `scripts/release-prepare.sh` or delete published tags or images.
+- Check: the isolated dev stack serves the portal without an Auth or gateway process. Inspect the changed manifests
+  and generated workflow: no image job, dependency or announcement condition remains. Do not build an image.
+  Land DC3a before DC3b. Do not release between them unless the owner asks.
+
+### I1. Adopt the direct entrance on netcup
+
+History, 2026-12-03: a temporary ingress echo server replied after 60 seconds and delivered a clean 4401 close.
+Forced HTTP/2 and the off-origin page failed. The old probe did not exercise the direct entrance.
+
+- Outcome: **only after publication** of an owner-requested release with DC1 through DC3b, enable one `dogsled web` user unit
+  and `direct_port` on netcup. Use the same user, state and Herdr configuration as its existing `serve`. Pair the owner's phone.
+- Owned paths: dotfiles `conf.d/agent-ide/mise.toml`, netcup's user configuration for Dogsled and the host runbook.
+  No cluster deployment, portal token copy or image digest. Expect no infra change unless reachability evidence requires one.
+- Check: on the paired phone, observe every fleet host in Home. Read a remote detail and take a live owner action.
+  Observe a live update after 60 seconds. A sleeping host shows stale or unavailable data, not an empty fleet.
+  Check missing and revoked device refusal, a clean 4401 close and producer refusal. Confirm no public or wildcard listener
+  and no off-tailnet access. Review only the host configuration; do not record private addresses.
+
+### N1, N2. Native cutover
+
+After S4, I1 and the direct protocol, switch the shared FFI and code generator from `Sample` to `Dogsled` once.
+Migrate both consumers before removing their sample dependencies. Both apps use HTTP and WS at one paired origin, with no Auth endpoint.
+Validate the scanned origin against private release configuration. Enforce the exact host, port and scheme. Do not forward credentials on redirects.
+
+- **N1 outcome:** iOS scans its own QR code and stores the origin and device token in a device-only Keychain item.
+  Owned paths: `apps/ios/` and `.config/momokaya/ios/check-release.swift`. Allow HTTP only for the exact approved IPv4 literal
+  in `NSExceptionDomains`, without a port. Keep global arbitrary loads off. Validate that one exception in release configuration.
+- **N2 outcome:** Android scans its own QR code. Encrypt the pair in app-private storage with a non-exportable Android Keystore key.
+  Owned paths: `apps/android/`, including its manifest, Network Security Config and release checks. Deny cleartext by default.
+  Allow it only for the exact host, without subdomains. Validate the policy contents, not its filename.
+- **Shared paths and order:** `crates/dogsled-core/src/ffi.rs`, `crates/dogsled-core/src/bin/codegen/`, generated bindings,
+  then both shell consumers. Last, reconcile `.copier-answers.yml` and managed files with
+  `copier update --vcs-ref=:current: --defaults --data sign_in=false`. Keep the tag and `release_workflows: false`.
+  Never hand-edit the answers. Review the rendered diff; keep Dogsled's changes and remove app-owned leftovers.
+- **Check for each shell:** pair the real app and restart it. Read live Needs you, answer a question, review a plan,
+  send a message and read capacity. Revoke iOS and confirm Android still works; repeat with the roles reversed.
+  On netcup, check only the binding, source, release configuration and Copier diffs. Defer platform builds and signing
+  to an authorized release. Leave each device check open until someone observes it.
 
 ## Rejected
 
@@ -568,7 +570,7 @@ observed in `moon run dev` against a real `dogsled serve`, and then on the phone
 ## Out of scope
 
 - Herdr sidebar changes, and any change to `spawn`, `run`, custody, or cleanup.
-- A second owner, sign-up, or a hosted Dogsled for other people.
+- A second owner, sign-up, relay fallback or any off-tailnet entrance.
 - Native shells beyond the scope of decision 4. Push notifications.
 - A live transport in momokaya-template. rt100k and Dogsled would both use one; that is a template decision.
 
@@ -576,9 +578,12 @@ observed in `moon run dev` against a real `dogsled serve`, and then on the phone
 
 1. Dioxus 0.8 is an alpha, and the template pins one alpha exactly. `dioxus-primitives` comes from an upstream branch
    by commit, as it does today from `main`.
-2. Production sign-in is new. No template app runs GoTrue in the cluster yet, and Dogsled is the first.
-3. D1 moves every file. The repository has more than 20 worktrees and about 100 remote branches that `main` does not
-   contain. Work on an older `main` must rebase across the move.
-4. Until S7, two web clients exist. A portal change between S1 and S7 must land in both, or wait.
-5. The native shells compile the contract in. A contract change must stay readable by an installed app.
-6. The WebSocket path through the Tailscale ingress is unproven (I1, first check).
+2. **Cleartext HTTP on the tailnet.** Tailscale encrypts the peer transport. HTTP does not authenticate the server.
+   Do not use the pair with Tailscale disconnected or through an overlapping VPN route. Never follow a redirect with the bearer.
+   Serve only trusted embedded assets: a same-origin script can read browser storage. Keep the terminal, QR code and link private.
+3. **Lost phone.** Revoke its device ID with `dogsled pair --revoke ID`. Remove its tailnet access too.
+   Pair the replacement with a new credential. Forgetting the pair on a device does not revoke it on netcup.
+4. **Recovery.** An old state backup can restore revoked devices. Invalidate those records before enabling direct access again.
+   If the address changes, pair again. Native release configuration may also need the new address.
+5. **Compatibility and rollback.** A contract change must stay readable by an installed app. To stop remote access,
+   disable `direct_port` and restart only `dogsled web`. Confirm that remote connections end and the loopback portal still works.

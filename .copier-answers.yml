@@ -1,12 +1,11 @@
 # Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
-_commit: "v1.10.0"
+_commit: "v1.11.0"
 _src_path: "gh:oisin-ee/momokaya-template"
 project_name: "Dogsled"
 project_slug: "dogsled"
 bundle_prefix: "ee.dogsled"
 main_port_base: 9150
-sign_in: true
-openfga: false
+sign_in: false
 site: false
 web_frontend: "dioxus"
 release_workflows: false

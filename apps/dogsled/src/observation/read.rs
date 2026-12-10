@@ -4,6 +4,7 @@ use super::{Gap, Published, project::View};
 use crate::error::{Error, Result};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// The views that each reader function below reads. A caller selects what it reads, so
 /// its reply does not grow with the rest of the publication.
@@ -12,6 +13,8 @@ pub(crate) const SIDEBAR: [&str; 2] = ["sidebars", "empty_sidebar"];
 pub(crate) const FINDINGS: [&str; 1] = ["findings"];
 pub(crate) const JOB_HISTORY: [&str; 2] = ["job_history", "empty_job_history"];
 pub(crate) const INVENTORY: [&str; 3] = ["inventories", "inventory", "empty_inventory"];
+pub(crate) const HOSTS: [&str; 4] = ["hosts", "jobs", "handoffs", "holds"];
+pub(crate) const STATUS: [&str; 5] = ["status", "hosts", "jobs", "handoffs", "holds"];
 
 fn missing(domain: &str) -> Error {
     Error::Invalid(format!(
@@ -65,6 +68,33 @@ pub(crate) fn view<T: DeserializeOwned>(published: &Published, domain: &str) -> 
             ))
         }
     })
+}
+
+/// The host reports with their history. The hosts view has the facts that change with every
+/// sample; jobs, handoffs and holds have their own views, so they keep their bytes until
+/// they change. Each job names its host.
+pub(crate) fn hosts(published: &Published) -> Result<Vec<crate::hosts::HostReport>> {
+    let mut reports: Vec<crate::hosts::HostReport> = view(published, "hosts")?;
+    let mut jobs = BTreeMap::<String, Vec<crate::jobs::Job>>::new();
+    for job in view::<Vec<crate::jobs::Job>>(published, "jobs")? {
+        jobs.entry(job.host.clone()).or_default().push(job);
+    }
+    let mut handoffs: BTreeMap<String, Vec<crate::done::Mark>> = view(published, "handoffs")?;
+    let mut holds: BTreeMap<String, Vec<crate::holds::Hold>> = view(published, "holds")?;
+    for report in &mut reports {
+        let id = &report.host.id;
+        report.jobs = jobs.remove(id).unwrap_or_default();
+        report.handoffs = handoffs.remove(id).unwrap_or_default();
+        report.holds = holds.remove(id).unwrap_or_default();
+    }
+    Ok(reports)
+}
+
+/// The fleet status: the status view with the host reports of the hosts views.
+pub(crate) fn status(published: &Published) -> Result<crate::commands::Status> {
+    let mut status: crate::commands::Status = view(published, "status")?;
+    status.hosts = hosts(published)?;
+    Ok(status)
 }
 
 pub(crate) fn local<T: DeserializeOwned>(published: &Published, domain: &str) -> Result<T> {

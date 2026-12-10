@@ -5,8 +5,11 @@
 #[cfg(test)]
 mod tests;
 
-use super::{Frame, Published, VERSION, peer_channel};
+use super::{Frame, Published, VERSION, history, peer_channel};
 use crate::error::{Error, Result};
+use crate::fd_budget::FdBudget;
+use crate::ledger::Ledger;
+use crate::service::{Event, accept};
 use crate::web::agents::{PeerOperation, PeerReply};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -15,16 +18,16 @@ use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::os::unix::fs::{FileTypeExt as _, PermissionsExt as _};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread::JoinHandle;
 use std::time::Duration;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 /// The size of one frame, not of one reply. A larger reply has more frames.
 pub(crate) const MAX_FRAME_BYTES: usize = 1024 * 1024;
 const MAX_REQUEST_BYTES: usize = crate::web::producer::INTERACTIVE_LIMIT;
 const NOT_RUNNING: &str = "observation unavailable: dogsled serve is not running";
-const MAX_CLIENTS: usize = 64;
 const TIMEOUT: Duration = Duration::from_secs(5);
 const REFUSAL_TIMEOUT: Duration = Duration::from_secs(1);
 const SOCKET: &str = "observation.sock";
@@ -46,6 +49,7 @@ enum Operation {
     ActivityCommand,
     Settings,
     Interactive,
+    History,
 }
 
 impl Operation {
@@ -65,6 +69,7 @@ impl Operation {
             Self::ActivityCommand => "activity_command",
             Self::Settings => "settings",
             Self::Interactive => "interactive",
+            Self::History => "history",
         }
     }
 }
@@ -88,6 +93,8 @@ struct Request {
     interactive: Option<crate::web::producer::Interactive>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     routed: Option<peer_channel::Route>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    history: Option<history::Query>,
     /// Absent: the whole publication.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     select: Option<Chosen>,
@@ -157,12 +164,39 @@ enum Reply<T> {
     Failure(Failure),
 }
 
-/// Owns publication for the service lifetime, even when its endpoint cannot be bound.
-/// Joins all transport tasks before releasing the lifetime lock.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum HistoryReply {
+    Reply(history::Reply),
+    Failure(history::Failure),
+}
+
+impl From<std::result::Result<history::Reply, history::Failure>> for HistoryReply {
+    fn from(result: std::result::Result<history::Reply, history::Failure>) -> Self {
+        match result {
+            Ok(reply) => Self::Reply(reply),
+            Err(failure) => Self::Failure(failure),
+        }
+    }
+}
+
+impl HistoryReply {
+    fn into_result(self) -> std::result::Result<history::Reply, history::Failure> {
+        match self {
+            Self::Reply(reply) => Ok(reply),
+            Self::Failure(failure) => Err(failure),
+        }
+    }
+}
+
+/// Owns both local endpoints and joins their transport tasks before releasing the lifetime lock.
 #[derive(Debug)]
 pub(crate) struct Server {
-    stop: Option<oneshot::Sender<()>>,
-    thread: Option<JoinHandle<()>>,
+    stop: CancellationToken,
+    thread: Option<JoinHandle<Result<()>>>,
+    events: Option<mpsc::Sender<Event>>,
+    budget: FdBudget,
+    meters: Option<[accept::Meter; 2]>,
     lock: File,
     path: PathBuf,
     state: PathBuf,
@@ -174,8 +208,7 @@ pub(crate) struct Server {
     )>,
     dirty: Option<crate::service::wake::Dirty>,
     /// Pi's producer endpoint, answered beside the observation socket.
-    producer: Option<(PathBuf, tokio_util::sync::CancellationToken)>,
-    questions: crate::web::store::Store,
+    producer: Option<PathBuf>,
     channels: peer_channel::Registry,
 }
 
@@ -192,8 +225,11 @@ impl Server {
             Error::Invalid(format!("observation publisher already owned: {error}"))
         })?;
         Ok(Self {
-            stop: None,
+            stop: CancellationToken::new(),
             thread: None,
+            events: None,
+            budget: FdBudget::current()?,
+            meters: None,
             lock,
             path: super::socket_path(state, SOCKET)?,
             state: state.to_owned(),
@@ -203,7 +239,6 @@ impl Server {
             dirty: None,
             producer: None,
             channels: peer_channel::Registry::default(),
-            questions: crate::web::store::Store::new(crate::ledger::Ledger::new(state.to_owned())),
         })
     }
 
@@ -232,46 +267,29 @@ impl Server {
         self.channels = channels;
     }
 
-    pub fn questions(&self) -> &crate::web::store::Store {
-        &self.questions
+    pub(crate) fn supervise(&mut self, budget: FdBudget, events: mpsc::Sender<Event>) {
+        self.budget = budget;
+        self.events = Some(events);
+    }
+
+    pub(crate) fn meters(&self) -> impl Iterator<Item = &accept::Meter> {
+        self.meters.iter().flatten()
     }
 
     pub fn bind(&mut self, receiver: watch::Receiver<Option<Arc<Frame>>>) -> Result<()> {
-        if self.thread.is_some() {
+        if self.producer.is_some() {
             return Err(Error::Invalid("observation endpoint already bound".into()));
+        }
+        let budget = self.budget;
+        if budget.observation == 0 || budget.producer == 0 {
+            return Err(Error::Invalid(
+                "open file limit is too low for the observation and producer sockets".into(),
+            ));
         }
         self.path = super::socket_path(&self.state, SOCKET)?;
         let path = &self.path;
-        match std::fs::symlink_metadata(path) {
-            Ok(metadata) if metadata.file_type().is_socket() => std::fs::remove_file(path)?,
-            Ok(_) => {
-                return Err(Error::Invalid(
-                    "observation endpoint is not a socket".into(),
-                ));
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-            Err(error) => return Err(error.into()),
-        }
-        let listener = std::os::unix::net::UnixListener::bind(path)?;
-        let setup = || -> Result<_> {
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-            listener.set_nonblocking(true)?;
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()?;
-            let listener = {
-                let _entered = runtime.enter();
-                tokio::net::UnixListener::from_std(listener)?
-            };
-            Ok((runtime, listener))
-        };
-        let (runtime, listener) = match setup() {
-            Ok(ready) => ready,
-            Err(error) => {
-                let _ = std::fs::remove_file(path);
-                return Err(error);
-            }
-        };
+        let (runtime, listener) = bind_observation(path)
+            .map_err(|error| Error::Invalid(format!("bind observation socket: {error}")))?;
         // Every host answers Pi's producer routes here, whether or not it runs the portal.
         let producer = crate::web::producer::bind(&self.state).and_then(|(socket, listener)| {
             let _entered = runtime.enter();
@@ -287,62 +305,115 @@ impl Server {
             Ok(ready) => ready,
             Err(error) => {
                 let _ = std::fs::remove_file(path);
-                return Err(error);
+                return Err(Error::Invalid(format!("bind producer socket: {error}")));
             }
         };
-        let producer_stop = tokio_util::sync::CancellationToken::new();
-        let interactive = crate::web::producer::interactive_state(
-            &self.state,
-            producer_stop.clone(),
-            self.questions.clone(),
+        let stop = self.stop.clone();
+        let interactive = crate::web::producer::interactive_state(&self.state, stop.clone());
+        let producer = crate::web::producer::Producer::serve(&self.state, stop.clone());
+        let observation_meter = accept::Meter::new(
+            "observation",
+            budget.observation + budget.refusals,
+            self.dirty.clone(),
         );
-        runtime.spawn(crate::web::producer::run(
-            producer_listener,
-            crate::web::producer::Producer::serve(&self.state, producer_stop.clone()),
-            interactive.clone(),
-        ));
-        self.producer = Some((producer_path, producer_stop));
-        let (stop, stopped) = oneshot::channel();
+        let producer_meter = accept::Meter::new("producer", budget.producer, self.dirty.clone());
+        self.meters = Some([observation_meter.clone(), producer_meter.clone()]);
         let interests = self.interests.clone();
         let dirty = self.dirty.clone();
         let details = self.details.clone();
-        let activity = self.activity.clone();
-        let channels = self.channels.clone();
-        let thread = std::thread::spawn(move || {
-            runtime.block_on(serve(
-                listener,
-                receiver,
-                stopped,
-                interests,
-                dirty,
-                details,
-                Services {
-                    activity,
-                    settings: super::settings::Authority::default(),
-                    interactive,
-                    channels,
-                },
-            ));
-        });
-        self.stop = Some(stop);
-        self.thread = Some(thread);
+        let services = Services {
+            activity: self.activity.clone(),
+            settings: super::settings::Authority::default(),
+            interactive: interactive.clone(),
+            channels: self.channels.clone(),
+            ledger: Ledger::new(self.state.clone()),
+        };
+        let events = self.events.clone();
+        let observation = serve(
+            (listener, budget, observation_meter),
+            receiver,
+            stop.clone(),
+            interests,
+            dirty,
+            details,
+            services,
+        );
+        let producer = crate::web::producer::run(
+            accept::Capped::new(producer_listener, producer_meter),
+            producer,
+            interactive,
+        );
+        let thread = std::thread::Builder::new()
+            .name("dogsled-ipc".into())
+            .spawn(move || {
+                let result = runtime.block_on(transports(stop, observation, producer));
+                if let Err(error) = &result {
+                    if let Some(events) = events {
+                        let _ = events.send(Event::ServerStopped);
+                    } else {
+                        eprintln!("dogsled: {error}");
+                    }
+                }
+                result
+            });
+        match thread {
+            Ok(thread) => self.thread = Some(thread),
+            Err(error) => {
+                let _ = std::fs::remove_file(path);
+                let _ = std::fs::remove_file(producer_path);
+                self.meters = None;
+                return Err(error.into());
+            }
+        }
+        self.producer = Some(producer_path);
+        Ok(())
+    }
+
+    pub(crate) fn finish(&mut self) -> Result<()> {
+        self.stop.cancel();
+        if let Some(thread) = self.thread.take() {
+            thread
+                .join()
+                .map_err(|_| Error::Invalid("local server thread failed".into()))??;
+        }
         Ok(())
     }
 }
 
+fn bind_observation(path: &Path) -> Result<(tokio::runtime::Runtime, tokio::net::UnixListener)> {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_socket() => std::fs::remove_file(path)?,
+        Ok(_) => {
+            return Err(Error::Invalid(
+                "observation endpoint is not a socket".into(),
+            ));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+        Err(error) => return Err(error.into()),
+    }
+    let listener = std::os::unix::net::UnixListener::bind(path)?;
+    let setup = || -> Result<_> {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        listener.set_nonblocking(true)?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let listener = {
+            let _entered = runtime.enter();
+            tokio::net::UnixListener::from_std(listener)?
+        };
+        Ok((runtime, listener))
+    };
+    setup().inspect_err(|_| {
+        let _ = std::fs::remove_file(path);
+    })
+}
+
 impl Drop for Server {
     fn drop(&mut self) {
-        if let Some(stop) = self.stop.take() {
-            let _ = stop.send(());
-        }
-        if let Some((_, stop)) = &self.producer {
-            stop.cancel();
-        }
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+        let _ = self.finish();
+        if let Some(path) = self.producer.take() {
             let _ = std::fs::remove_file(&self.path);
-        }
-        if let Some((path, _)) = self.producer.take() {
             let _ = std::fs::remove_file(path);
         }
         // Release copies inherited by a concurrent fork before exec, as Ledger's lock does.
@@ -359,17 +430,46 @@ struct Services {
     settings: super::settings::Authority,
     interactive: crate::web::AppState,
     channels: peer_channel::Registry,
+    ledger: Ledger,
+}
+
+async fn transports(
+    stop: CancellationToken,
+    observation: impl std::future::Future<Output = std::io::Result<()>> + Send + 'static,
+    producer: impl std::future::Future<Output = std::io::Result<()>> + Send + 'static,
+) -> Result<()> {
+    let observation_stop = stop.clone();
+    let mut observation = tokio::spawn(async move {
+        accept::supervise("observation", &observation_stop, observation).await
+    });
+    let mut producer =
+        tokio::spawn(async move { accept::supervise("producer", &stop, producer).await });
+    let (name, exited, sibling, other) = tokio::select! {
+        result = &mut observation => ("observation", result, "producer", producer),
+        result = &mut producer => ("producer", result, "observation", observation),
+    };
+    other.abort();
+    let other = other.await;
+    let joined = |name, error| Error::Invalid(format!("{name} server task failed: {error}"));
+    exited.map_err(|error| joined(name, error))??;
+    match other {
+        Ok(result) => result,
+        Err(error) if error.is_cancelled() => Ok(()),
+        Err(error) => Err(joined(sibling, error)),
+    }
 }
 
 async fn serve(
-    listener: tokio::net::UnixListener,
+    listener: (tokio::net::UnixListener, FdBudget, accept::Meter),
     receiver: watch::Receiver<Option<Arc<Frame>>>,
-    mut stopped: oneshot::Receiver<()>,
+    stop: CancellationToken,
     interests: super::peers::Interests,
     dirty: Option<crate::service::wake::Dirty>,
     details: super::details::Interests,
     services: Services,
-) {
+) -> std::io::Result<()> {
+    let (listener, budget, meter) = listener;
+    let mut accept = accept::Acceptor::new(meter.clone());
     let mut observed = receiver.clone();
     let mut observing = true;
     let mut tick = tokio::time::interval(Duration::from_secs(1));
@@ -377,7 +477,7 @@ async fn serve(
     let mut refusals = tokio::task::JoinSet::new();
     loop {
         tokio::select! {
-            _ = &mut stopped => break,
+            () = stop.cancelled() => break,
             _ = tick.tick() => {
                 let frame = observed.borrow_and_update().clone();
                 services.settings.observe(|| frame.as_ref().filter(|_| observing).map(|frame| frame.published.as_ref()));
@@ -389,21 +489,28 @@ async fn serve(
             },
             result = clients.join_next(), if !clients.is_empty() => { let _ = result; },
             result = refusals.join_next(), if !refusals.is_empty() => { let _ = result; },
-            accepted = listener.accept() => {
-                let Ok((socket, _)) = accepted else { break; };
-                if clients.len() < MAX_CLIENTS {
+            ((socket, _), active) = accept.accept(|| listener.accept()),
+                if clients.len() < budget.observation || refusals.len() < budget.refusals => {
+                if clients.len() < budget.observation {
                     let receiver = receiver.clone();
                     let interests = interests.clone();
                     let dirty = dirty.clone();
                     let details = details.clone();
                     let services = services.clone();
-                    clients.spawn(connection(socket, receiver, interests, dirty, details, services));
+                    clients.spawn(async move {
+                        let _active = active;
+                        connection(socket, receiver, interests, dirty, details, services).await;
+                    });
                 } else {
-                    eprintln!("dogsled observation accept: client refused: MAX_CLIENTS ({MAX_CLIENTS}) reached");
-                    // Refusals are bounded too; past both limits the socket only closes.
-                    if refusals.len() < MAX_CLIENTS {
-                        refusals.spawn(refuse(socket));
-                    }
+                    meter.refused();
+                    eprintln!(
+                        "dogsled observation accept: client refused: MAX_CLIENTS ({}) reached",
+                        budget.observation
+                    );
+                    refusals.spawn(async move {
+                        let _active = active;
+                        refuse(socket, budget.observation).await;
+                    });
                 }
             }
         }
@@ -412,16 +519,17 @@ async fn serve(
     refusals.abort_all();
     while clients.join_next().await.is_some() {}
     while refusals.join_next().await.is_some() {}
+    Ok(())
 }
 
 /// Say why a connection is refused. The request is read first: closing a socket with
 /// unread data can reset the client's read before it sees the failure.
-async fn refuse(socket: tokio::net::UnixStream) {
+async fn refuse(socket: tokio::net::UnixStream, max_clients: usize) {
     let _ = tokio::time::timeout(REFUSAL_TIMEOUT, request(&socket)).await;
     let _ = failure(
         &socket,
         "busy",
-        &format!("dogsled serve is already serving {MAX_CLIENTS} clients"),
+        &format!("dogsled serve is already serving {max_clients} clients"),
     )
     .await;
 }
@@ -538,6 +646,9 @@ async fn respond(
         )
         .await;
     }
+    if matches!(request.operation, Operation::History) {
+        return history_connection(&socket, services.ledger, request.history).await;
+    }
     if matches!(
         request.operation,
         Operation::PeerRead | Operation::PeerFollow
@@ -621,6 +732,29 @@ async fn respond(
         return peer_connection(&socket, &mut receiver, exchange, peer).await;
     }
     respond_publication(&socket, &mut receiver, request).await
+}
+
+async fn history_connection(
+    socket: &tokio::net::UnixStream,
+    ledger: Ledger,
+    query: Option<history::Query>,
+) -> Result<()> {
+    let Some(query) = query else {
+        return failure(socket, "invalid", "missing history query").await;
+    };
+    // Neither SQLite nor encoding a large exact record should block the socket runtime.
+    let frames = tokio::task::spawn_blocking(move || {
+        let reply = HistoryReply::from(history::read(&ledger, &query));
+        super::pages::frames(&serde_json::to_value(reply)?, MAX_FRAME_BYTES)
+    })
+    .await
+    .map_err(|error| Error::Invalid(format!("history reader failed: {error}")))
+    .flatten()
+    .or_else(|error| {
+        let reply = HistoryReply::Failure(history::Failure::Unavailable(error.to_string()));
+        super::pages::frames(&serde_json::to_value(reply)?, MAX_FRAME_BYTES)
+    })?;
+    write_frames(socket, &frames).await
 }
 
 async fn respond_publication(
@@ -1160,6 +1294,7 @@ impl Client {
                 settings: None,
                 interactive: None,
                 routed: None,
+                history: None,
                 select,
             },
         )?;
@@ -1193,6 +1328,7 @@ impl Client {
                 settings: None,
                 interactive: None,
                 routed: None,
+                history: None,
                 select: None,
             },
         )?;
@@ -1212,6 +1348,43 @@ impl Client {
             Error::Invalid("observation unavailable: invalid retry acknowledgment".into())
         })?;
         Ok(ack.retry_token)
+    }
+
+    pub fn history(
+        &self,
+        query: &history::Query,
+    ) -> std::result::Result<history::Reply, history::Failure> {
+        let exchange = || -> Result<Reply<HistoryReply>> {
+            let socket = self.send(&Request {
+                version: VERSION,
+                operation: Operation::History,
+                peer: None,
+                host: None,
+                pane: None,
+                activity: None,
+                settings: None,
+                interactive: None,
+                routed: None,
+                history: Some(query.clone()),
+                select: None,
+            })?;
+            let mut reader = BufReader::new(socket).take(peer_channel::MESSAGE_LIMIT as u64);
+            let value = super::pages::read(&mut reader, MAX_FRAME_BYTES)?;
+            Ok(serde_json::from_value(value)?)
+        };
+        match exchange().map_err(|error| history::Failure::Unavailable(error.to_string()))? {
+            Reply::Publication(reply) => reply.into_result(),
+            Reply::Failure(failure) => Err(history::Failure::Unavailable(
+                if failure.error.code == "invalid" {
+                    "this dogsled serve does not support history; upgrade it".into()
+                } else {
+                    format!(
+                        "observation {}: {}",
+                        failure.error.code, failure.error.message
+                    )
+                },
+            )),
+        }
     }
 
     pub fn peer(&self, request: super::peers::Request) -> Result<super::peers::Export> {
@@ -1238,6 +1411,7 @@ impl Client {
             settings: None,
             interactive: None,
             routed: None,
+            history: None,
             select: None,
         })
     }
@@ -1262,6 +1436,30 @@ impl Client {
         )?;
         socket.set_read_timeout(Some(peer_channel::READ_TIMEOUT + TIMEOUT))?;
         read_paged(&mut BufReader::new(socket))
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the first caller is added in P2")
+    )]
+    pub fn peer_history(
+        &self,
+        host: &str,
+        query: &history::Query,
+    ) -> std::result::Result<history::Reply, history::Failure> {
+        let reply = self
+            .peer_read(host, "", PeerOperation::History(query.clone()))
+            .map_err(|error| history::Failure::Unavailable(error.to_string()))?;
+        if !(200..300).contains(&reply.status) {
+            let status = reply.status;
+            let cause = reply.body.get("error").unwrap_or(&reply.body);
+            return Err(history::Failure::Unavailable(format!(
+                "host {host}: peer history returned status {status}: {cause}"
+            )));
+        }
+        serde_json::from_value::<HistoryReply>(reply.body)
+            .map_err(|error| history::Failure::Unavailable(error.to_string()))?
+            .into_result()
     }
 
     pub fn peer_follow(
@@ -1300,6 +1498,7 @@ impl Client {
             settings: None,
             interactive: None,
             routed: Some(routed),
+            history: None,
             select: None,
         })
     }
@@ -1332,6 +1531,7 @@ impl Client {
                 settings: Some(command),
                 interactive: None,
                 routed: None,
+                history: None,
                 select: None,
             },
         )?;
@@ -1359,6 +1559,7 @@ impl Client {
                 settings: None,
                 interactive: Some(command),
                 routed: None,
+                history: None,
                 select: None,
             },
         )?;
@@ -1454,6 +1655,7 @@ impl Client {
                     settings: None,
                     interactive: None,
                     routed: None,
+                    history: None,
                     select: None,
                 },
             )?;

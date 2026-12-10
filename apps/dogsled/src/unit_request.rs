@@ -310,7 +310,7 @@ fn receipt(ledger: &Ledger, attempt: &Attempt) -> Result<Option<Value>> {
     Ok(None)
 }
 
-const NEW_REVISION: &str = "update the unit to a new revision with todo update, then spawn again";
+const NEW_REVISION: &str = "use spawn {unit, retry: true}";
 
 #[derive(Clone, Copy)]
 enum Phase<'a> {
@@ -386,9 +386,7 @@ fn placement_conflict(ledger: &Ledger, attempt: &Attempt, unit: &Prepared) -> Re
     let phase = phase(ledger, attempt, unit, receipt.as_ref())?;
     let next = match phase {
         Phase::Queued(ticket) => {
-            format!(
-                "is queued on ticket {ticket}; cancel {ticket}, then todo update the unit, then spawn"
-            )
+            format!("is queued on ticket {ticket}; {NEW_REVISION}")
         }
         Phase::Running => format!("is running as child {id}; send to {id} or close {id}"),
         Phase::Idle => {
@@ -398,9 +396,7 @@ fn placement_conflict(ledger: &Ledger, attempt: &Attempt, unit: &Prepared) -> Re
         Phase::Returned | Phase::Stopped | Phase::NotStarted => {
             format!("ended ({}); {NEW_REVISION}", phase.observed())
         }
-        Phase::Prepared => format!(
-            "is prepared; abandon it with dogsled unit abandon-prepared, then {NEW_REVISION}"
-        ),
+        Phase::Prepared => format!("is prepared; {NEW_REVISION}"),
         Phase::Launching | Phase::Unresolved => {
             format!(
                 "is {}; check this request with dogsled unit observe",
@@ -411,6 +407,35 @@ fn placement_conflict(ledger: &Ledger, attempt: &Attempt, unit: &Prepared) -> Re
     Ok(conflict(&format!(
         "placement changed for this origin: request {id} {next}"
     )))
+}
+
+/// Reads the newest saved attempt for this owner's unit without probing its host.
+fn latest(ledger: &Ledger, input: &crate::unit_transport::LatestInput) -> Result<Value> {
+    if input.unit_id.is_empty() || input.session_id.is_empty() {
+        return Err(conflict("unitId and sessionId must be nonempty"));
+    }
+    let Some(attempt) = admissions::owned(ledger, &owner()?)?
+        .into_iter()
+        .rfind(|attempt| {
+            attempt.unit.as_ref().is_some_and(|unit| {
+                unit.origin.unit_id == input.unit_id && unit.origin.session_id == input.session_id
+            })
+        })
+    else {
+        return Ok(Value::Null);
+    };
+    let unit = attempt
+        .unit
+        .as_ref()
+        .ok_or_else(|| conflict("not a unit request"))?;
+    let receipt = receipt(ledger, &attempt)?;
+    let phase = phase(ledger, &attempt, unit, receipt.as_ref())?;
+    let mut value =
+        json!({"execution": unit.execution, "origin": unit.origin, "phase": phase.observed()});
+    if let Phase::Queued(ticket) = phase {
+        value["ticket"] = json!(ticket);
+    }
+    Ok(value)
 }
 
 pub fn observe(ledger: &Ledger, execution: &ExecutionRef) -> Result<Value> {
@@ -1623,6 +1648,7 @@ fn dispatch(fleet: &Fleet, command: crate::cli::UnitCommand) -> Result<Value> {
             refresh(fleet, Scope::Execution(&input.execution))?;
             observe(fleet.ledger, &input.execution)
         }
+        UnitCommand::Latest { input } => latest(fleet.ledger, &decode(&input)?),
         UnitCommand::TerminalAck { input } => Ok(serde_json::to_value(
             crate::launch::terminal_ack(fleet.ledger, fleet.shell, &decode(&input)?)?,
         )?),
@@ -1732,7 +1758,7 @@ mod stopped_tests {
         assert_eq!(
             error.root().to_string(),
             format!(
-                "REQUEST_CONFLICT: placement changed for this origin: request {ID} is queued on ticket {ticket}; cancel {ticket}, then todo update the unit, then spawn"
+                "REQUEST_CONFLICT: placement changed for this origin: request {ID} is queued on ticket {ticket}; use spawn {{unit, retry: true}}"
             )
         );
 
@@ -1754,7 +1780,7 @@ mod stopped_tests {
         assert_eq!(
             error.root().to_string(),
             format!(
-                "REQUEST_CONFLICT: placement changed for this origin: request {ID} ended; update the unit to a new revision with todo update, then spawn again"
+                "REQUEST_CONFLICT: placement changed for this origin: request {ID} ended; use spawn {{unit, retry: true}}"
             )
         );
         std::fs::remove_dir_all(&ledger.dir).unwrap();

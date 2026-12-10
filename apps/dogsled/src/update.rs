@@ -518,7 +518,7 @@ pub const REPLACEMENT_CHECK: Duration = Duration::from_secs(30);
 /// `current_exe` names a deleted file after the replacement.
 #[derive(Debug, Clone)]
 pub struct Executable {
-    path: std::path::PathBuf,
+    installation: Successor,
     file: Option<(u64, u64)>,
 }
 
@@ -530,15 +530,21 @@ fn identity(path: &Path) -> Option<(u64, u64)> {
 impl Executable {
     #[must_use]
     pub fn started() -> Self {
-        let path = std::env::current_exe().unwrap_or_default();
-        let file = identity(&path);
-        Self { path, file }
+        Successor {
+            program: std::env::current_exe().unwrap_or_default(),
+            plugin_root: std::env::var_os("HERDR_PLUGIN_ROOT").map(Into::into),
+        }
+        .executable()
+    }
+
+    pub fn installation(&self) -> &Successor {
+        &self.installation
     }
 
     /// A different file is at the start path.
     #[must_use]
     pub fn replaced(&self) -> bool {
-        let now = identity(&self.path);
+        let now = identity(&self.installation.program);
         now.is_some() && now != self.file
     }
 
@@ -548,15 +554,10 @@ impl Executable {
     #[must_use]
     pub fn successor(&self, shell: &dyn Shell) -> Option<Successor> {
         if self.replaced() {
-            return Some(Successor {
-                program: self.path.clone(),
-                plugin_root: None,
-            });
+            return Some(self.installation.clone());
         }
-        let root = std::path::PathBuf::from(std::env::var_os("HERDR_PLUGIN_ROOT")?);
-        if !self.path.starts_with(&root) {
-            return None;
-        }
+        let root = self.installation.plugin_root.as_ref()?;
+        let relative = self.installation.program.strip_prefix(root).ok()?;
         let list = read(
             shell,
             "herdr",
@@ -566,8 +567,8 @@ impl Executable {
         let installed = json(&list).ok()?["result"]["plugins"][0]["plugin_root"]
             .as_str()
             .map(std::path::PathBuf::from)?;
-        let program = installed.join(self.path.strip_prefix(&root).ok()?);
-        (installed != root && program.is_file()).then_some(Successor {
+        let program = installed.join(relative);
+        (&installed != root && program.is_file()).then_some(Successor {
             program,
             plugin_root: Some(installed),
         })
@@ -582,17 +583,32 @@ pub struct Successor {
 }
 
 impl Successor {
+    /// Snapshot before launch, so a replacement racing with spawn is not missed.
+    pub fn executable(&self) -> Executable {
+        Executable {
+            file: identity(&self.program),
+            installation: self.clone(),
+        }
+    }
+
+    pub fn command(
+        &self,
+        args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>,
+    ) -> std::process::Command {
+        let mut command = std::process::Command::new(&self.program);
+        command.args(args);
+        if let Some(root) = &self.plugin_root {
+            command.env("HERDR_PLUGIN_ROOT", root);
+        }
+        command
+    }
+
     /// Replace this process with the successor, with the same arguments. The terminal, the
     /// pane, and the process id stay. Returns only on failure.
     #[must_use]
     pub fn exec(&self) -> Error {
         use std::os::unix::process::CommandExt as _;
-        let mut command = std::process::Command::new(&self.program);
-        command.args(std::env::args_os().skip(1));
-        if let Some(root) = &self.plugin_root {
-            command.env("HERDR_PLUGIN_ROOT", root);
-        }
-        command.exec().into()
+        self.command(std::env::args_os().skip(1)).exec().into()
     }
 }
 
@@ -664,23 +680,42 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("dogsled");
         std::fs::write(&path, "old").unwrap();
-        let exe = Executable {
-            file: identity(&path),
-            path: path.clone(),
+        let installation = Successor {
+            program: path.clone(),
+            plugin_root: Some(dir.clone()),
         };
+        let exe = installation.executable();
         std::fs::write(&path, "same file, new bytes").unwrap();
         assert!(!exe.replaced());
         let next = dir.join("dogsled.new");
         std::fs::write(&next, "new").unwrap();
         std::fs::rename(&next, &path).unwrap();
         assert!(exe.replaced());
-        assert_eq!(
-            exe.successor(&Fake::new()),
-            Some(Successor {
-                program: path,
-                plugin_root: None
-            })
+        let next = exe.successor(&Fake::new()).unwrap();
+        assert_eq!(next, installation);
+        assert!(!next.executable().replaced());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn mcp_worker_follows_the_next_installation_from_its_own_plugin_root() {
+        let dir = std::env::temp_dir().join(crate::ledger::new_id());
+        let installed = dir.join("new");
+        std::fs::create_dir_all(&installed).unwrap();
+        std::fs::write(installed.join(NAME), b"new").unwrap();
+        let worker = Successor {
+            program: dir.join(NAME),
+            plugin_root: Some(dir.clone()),
+        }
+        .executable();
+        let shell = Fake::new();
+        shell.on(
+            "herdr plugin list --plugin dogsled --json",
+            &serde_json::json!({"result":{"plugins":[{"plugin_root":installed}]}}).to_string(),
         );
+        let next = worker.successor(&shell).unwrap();
+        assert_eq!(next.program, installed.join(NAME));
+        assert!(next.executable().successor(&shell).is_none());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

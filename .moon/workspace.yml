@@ -21,8 +21,6 @@ projects:
   brand: brand
   core: crates/dogsled-core
   contract: crates/dogsled-contract
-  api: apps/api
-  migration: apps/api/migration
   web: apps/web
   android: apps/android
   ios: apps/ios

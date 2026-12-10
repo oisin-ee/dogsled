@@ -262,8 +262,9 @@ fn unprovable_disappeared_child_does_not_block_the_next_handoff() {
     );
     let journal = String::from_utf8_lossy(&out.stderr);
     assert!(
-        journal
-            .contains("dogsled handoff: w9:p1: refuse: checkout has no unique saved launch owner"),
+        journal.contains(
+            "dogsled handoff: w9:p1: refuse: pane w9:p1 has no saved launch with a checkout"
+        ),
         "{journal}"
     );
     assert!(

@@ -1,7 +1,8 @@
-//! Model and thinking choices for Pi sessions and new leads.
+//! Model and thinking choices and slash commands for Pi sessions, and models for new leads.
 //!
 //! A live Pi session publishes its [`AgentSettings`]; the portal requests a
-//! [`SettingsChange`]. Serve publishes one [`ModelCatalogue`] per host for new leads.
+//! [`SettingsChange`] or a fresh report. Serve publishes one [`ModelCatalogue`] per host
+//! for new leads.
 
 use serde::{Deserialize, Serialize};
 
@@ -72,6 +73,29 @@ pub struct AgentSettings {
     /// The effective level, after Pi clamps it to the model.
     pub thinking: ThinkingLevel,
     pub models: Vec<ModelChoice>,
+    /// The commands Pi runs from its prompt, in Pi's order. A Pi without this field reports none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<SessionCommand>,
+}
+
+/// One command that a live Pi session runs when its prompt starts with `/name`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionCommand {
+    /// The name without the leading slash, such as `review` or `skill:research`.
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub source: CommandSource,
+}
+
+/// What adds a command to a Pi session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CommandSource {
+    Extension,
+    Prompt,
+    Skill,
 }
 
 /// A change the portal requests. An absent field stays as it is; at least one is set.
@@ -116,5 +140,10 @@ mod tests {
         );
         assert!(serde_json::from_str::<SettingsChange>(r#"{"effort":"high"}"#).is_err());
         assert_eq!(ThinkingLevel::Xhigh.as_str(), "xhigh");
+        let command: SessionCommand =
+            serde_json::from_str(r#"{"name":"skill:research","source":"skill"}"#)
+                .unwrap_or_else(|error| unreachable!("{error}"));
+        assert_eq!(command.source, CommandSource::Skill);
+        assert_eq!(command.description, None);
     }
 }

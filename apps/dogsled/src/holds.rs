@@ -91,11 +91,14 @@ const RULES: &[Rule] = &[
     Rule {
         code: "cancellation_held",
         evidence: &[],
-        reason: "cancelled request saved no preparation identity; release stays held until its preparation is retired",
+        reason: "cancellation release cannot progress on its own; release stays held until its preparation is retired",
         command: &[
             "dogsled",
             "retire-preparation",
             "{id}",
+            // A request cancelled before launch has no owner item, so only explicit
+            // operator authority can retire it.
+            "--cleanup",
             "--reason",
             "release held cancellation preparation",
         ],
@@ -258,7 +261,7 @@ const RULES: &[Rule] = &[
     Rule {
         code: "owner_close_pending",
         evidence: &[],
-        reason: "an unfinished owner close holds this checkout; inspect it before resuming the owner close",
+        reason: "an unfinished owner close holds this checkout; after inspecting its recovery, `dogsled close` on its pane resumes it, or withdraws it once that pane is gone",
         command: &["dogsled", "doctor", "--host", "{host}"],
     },
     Rule {
@@ -1314,11 +1317,9 @@ fn releases(
         let id = name.trim_end_matches(".json");
         match value {
             Some(value) if value["release"] == "pending" && value["held"].is_object() => {
-                holds.push(owned(
-                    "cancellation_held",
-                    format!("cancellation {id}"),
-                    id,
-                )?);
+                let mut hold = owned("cancellation_held", format!("cancellation {id}"), id)?;
+                hold.reason = format!("{} ({})", hold.reason, text(&value, "/held/reason"));
+                holds.push(hold);
             }
             Some(value) if value["release"] == "pending" => {
                 let mut hold = owned("cancellation", format!("cancellation {id}"), id)?;
@@ -1441,7 +1442,7 @@ fn branches(
     for mark in crate::done::list(ledger)? {
         if mark.closed_ms.is_some()
             && mark.dropped_ms.is_none()
-            && let Some(branch) = mark.branch.filter(|branch| !branch.landed)
+            && let Some(branch) = mark.branch.filter(crate::done::Branch::open)
         {
             let mut hold = owned(
                 "retained_branch",
@@ -1539,7 +1540,7 @@ pub fn owner(status: &crate::commands::Status) -> Vec<Hold> {
         }
         if (item.closed_ms.is_some() || item.resource_closed_ms.is_some())
             && item.dropped_ms.is_none()
-            && let Some(branch) = item.branch.as_ref().filter(|branch| !branch.landed)
+            && let Some(branch) = item.branch.as_ref().filter(|branch| branch.open())
         {
             let mut hold = report(
                 "retained_branch",

@@ -1,9 +1,15 @@
 //! Read the inbox from the same observation publication as the portal.
 
 use axum::extract::State;
-use axum::response::Response;
-use axum::{Router, routing::get};
-use dogsled_contract::inbox::InboxView;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::{
+    Json, Router,
+    routing::{get, post},
+};
+use dogsled_contract::inbox::{InboxView, NeedDismissal};
+
+use crate::web_store::dismissals;
 
 #[cfg(test)]
 pub(crate) use crate::observation::project::inbox::view;
@@ -11,11 +17,35 @@ pub(crate) use crate::observation::project::inbox::view;
 use super::AppState;
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/api/inbox", get(list))
+    Router::new()
+        .route("/api/inbox", get(list))
+        .route("/api/inbox/dismissals", post(dismiss))
 }
 
 async fn list(State(state): State<AppState>) -> Response {
     state.projection(|snapshot| snapshot.inbox.clone())
+}
+
+async fn dismiss(State(state): State<AppState>, Json(body): Json<NeedDismissal>) -> Response {
+    if !dismissals::dismissible(&body) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "dismissal needs a Blocked or Idle occurrence"})),
+        )
+            .into_response();
+    }
+    let error =
+        match tokio::task::spawn_blocking(move || dismissals::acknowledge(&state.web, &body)).await
+        {
+            Ok(Ok(())) => return StatusCode::NO_CONTENT.into_response(),
+            Ok(Err(error)) => error.to_string(),
+            Err(error) => error.to_string(),
+        };
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(serde_json::json!({"error": error})),
+    )
+        .into_response()
 }
 
 type Projection = Result<InboxView, String>;
@@ -103,14 +133,13 @@ pub(super) async fn published(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::{Error, Result};
+    use crate::error::Result;
     use axum::body::Body;
     use axum::http::{Request, StatusCode, header};
     use dogsled_contract::BoardView;
     use dogsled_contract::agents::{AgentView, BlockedPrompt};
+    use dogsled_contract::asks::AskSummary;
     use dogsled_contract::inbox::InboxKind;
-    use dogsled_contract::questions::{AskBody, Pending};
-    use dogsled_contract::reviews::Review;
     use serde_json::json;
     use tower::ServiceExt;
 
@@ -126,21 +155,23 @@ mod tests {
         }))?)
     }
 
-    fn review() -> Review {
-        Review {
-            id: "review-one".into(),
+    /// An open ask from `worker-pane`: a plan with no questions, or one open question.
+    fn ask(id: &str, plan: bool) -> AskSummary {
+        AskSummary {
+            host: "local".into(),
+            id: id.into(),
             pane: "worker-pane".into(),
             session: "session".into(),
-            cwd: "/repo".into(),
-            path: "plans/change.md".into(),
-            revisions: vec![dogsled_contract::reviews::Revision {
-                n: 1,
-                content: "Plan".into(),
-                submitted_ms: 3,
-            }],
-            annotations: vec![],
-            general: String::new(),
-            decision: None,
+            path: plan.then(|| "plans/change.md".into()),
+            title: id.into(),
+            revision: 3,
+            questions: usize::from(!plan),
+            open: usize::from(!plan),
+            notes: 0,
+            outcome: None,
+            withdrawn_ms: None,
+            dismissed_ms: None,
+            updated_ms: 5,
         }
     }
 
@@ -165,14 +196,6 @@ mod tests {
         }
     }
 
-    fn question() -> Result<Pending> {
-        Ok(serde_json::from_value(json!({
-            "id": "question-one", "pane": "worker-pane", "session": "session",
-            "cwd": "/repo", "created_ms": 5,
-            "questions": {"questions": [{"id": "q", "type": "text", "question": "Which?"}]}
-        }))?)
-    }
-
     #[test]
     fn requests_require_a_present_local_owner_not_a_retained_row_or_peer() -> Result<()> {
         let mut board = board()?;
@@ -180,103 +203,50 @@ mod tests {
         row.state = "closed".into();
         row.unseen = false;
         for agents in [vec![], vec![agent("peer", "worker-pane", "idle")]] {
-            let inbox = view(&board, &[review()], &[question()?], &agents, 20);
+            let inbox = view(&board, &[ask("plan", true)], &agents, 20);
             assert_eq!(inbox.count, 0);
             assert_eq!(inbox.items, []);
         }
         // Leads have no retained worker row to remove.
         board.repos.clear();
-        let mut review = review();
-        review.pane = "lead-pane".into();
-        let mut question = question()?;
-        question.pane = "lead-pane".into();
-        assert_eq!(view(&board, &[review], &[question], &[], 20).count, 0);
+        let mut lead = ask("plan", true);
+        lead.pane = "lead-pane".into();
+        assert_eq!(view(&board, &[lead], &[], 20).count, 0);
         Ok(())
     }
 
     #[test]
-    fn present_owners_keep_requests_regardless_of_state() -> Result<()> {
+    fn present_owners_keep_asks_with_their_revision_and_open_questions() -> Result<()> {
         let mut board = board()?;
         board.repos.clear();
         for state in ["idle", "stopped", "blocked", "waiting", "asking", "done"] {
             let inbox = view(
                 &board,
-                &[review()],
-                &[question()?],
+                &[ask("plan", true), ask("form", false)],
                 &[agent("local", "worker-pane", state)],
                 20,
             );
             assert_eq!(inbox.count, 2, "{state}");
-            assert_eq!(inbox.items[0].kind, InboxKind::Review);
-            assert_eq!(inbox.items[1].kind, InboxKind::Question);
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn inbox_revision_counts_submitted_reviews_and_is_zero_for_questions() -> Result<()> {
-        let mut review = review();
-        review.revisions.push(dogsled_contract::reviews::Revision {
-            n: 3,
-            content: "Updated plan".into(),
-            submitted_ms: 12,
-        });
-        let question: Pending = serde_json::from_value(json!({
-            "id": "question-one", "pane": "worker-pane", "session": "session",
-            "cwd": "/repo", "created_ms": 5,
-            "questions": {"questions": [{"id": "q", "type": "text", "question": "Which?"}]}
-        }))?;
-        let inbox = view(
-            &board()?,
-            &[review],
-            &[question],
-            &[agent("local", "worker-pane", "idle")],
-            20,
-        );
-        assert_eq!(inbox.items[0].kind, InboxKind::Review);
-        assert_eq!(inbox.items[0].revision, 2);
-        assert_eq!(inbox.items[1].kind, InboxKind::Question);
-        assert_eq!(inbox.items[1].revision, 0);
-        Ok(())
-    }
-
-    #[test]
-    fn review_inbox_title_uses_the_latest_heading_or_file_name() -> Result<()> {
-        let mut review = review();
-        review.path = "/tmp/work/plans/change.md".to_owned();
-        review.revisions[0].content = "# Old title".to_owned();
-        review.revisions.push(dogsled_contract::reviews::Revision {
-            n: 3,
-            content: "# Typed **SQLite** state store".to_owned(),
-            submitted_ms: 12,
-        });
-        for (content, expected) in [
-            (
-                "# Typed **SQLite** state store",
-                "Typed SQLite state store, revision 3",
-            ),
-            ("A plan without a heading.", "change.md, revision 3"),
-            ("#", "change.md, revision 3"),
-        ] {
-            review
-                .revisions
-                .last_mut()
-                .ok_or_else(|| Error::Invalid("missing test revision".to_owned()))?
-                .content = content.to_owned();
-            let inbox = view(
-                &board()?,
-                &[review.clone()],
-                &[],
-                &[agent("local", "worker-pane", "idle")],
-                20,
-            );
-            let item = inbox
+            let items: Vec<_> = inbox
                 .items
                 .iter()
-                .find(|item| item.kind == InboxKind::Review)
-                .ok_or_else(|| Error::Invalid("missing review inbox item".to_owned()))?;
-            assert_eq!(item.title, expected);
-            assert_eq!(item.age_ms, 8);
+                .map(|item| {
+                    (
+                        item.kind,
+                        item.revision,
+                        item.questions,
+                        item.plan,
+                        item.age_ms,
+                    )
+                })
+                .collect();
+            assert_eq!(
+                items,
+                [
+                    (InboxKind::Ask, 3, 0, true, 15),
+                    (InboxKind::Ask, 3, 1, false, 15)
+                ]
+            );
         }
         Ok(())
     }
@@ -305,10 +275,9 @@ mod tests {
         let mut stream = server.connect().await;
         let initial = next_inbox(&mut stream).await;
         assert_eq!(initial.count, 0);
-        let id = state.questions.create(serde_json::from_value(json!({
-            "pane": "worker-pane", "session": "session", "cwd": "/repo",
-            "questions": {"title": "Choose", "questions": [{"id": "q", "type": "text", "question": "Which?"}]}
-        }))?).await?;
+        let mut entry =
+            crate::web_store::asks::fixture::open(&ledger, "form", "worker-pane", None, false)?;
+        let id = entry.ask.id.clone();
         sender.send_replace(super::super::test_support::publish(
             &mut publisher,
             &ledger,
@@ -318,7 +287,8 @@ mod tests {
         let changed = next_inbox(&mut stream).await;
         assert_eq!(changed.count, 1);
         assert_eq!(changed.items[0].id, id);
-        state.questions.answer(&id, vec![]).await?;
+        entry.ask.dismissed_ms = Some(6);
+        crate::store::write(&ledger, |tx| crate::web_store::asks::put(tx, &entry))?;
         sender.send_replace(super::super::test_support::publish(
             &mut publisher,
             &ledger,
@@ -362,16 +332,15 @@ mod tests {
     #[tokio::test]
     async fn closed_owner_publication_removes_requests_from_get_and_open_stream() -> Result<()> {
         let ledger = crate::ledger::Ledger::temporary();
-        let review = review();
-        crate::store::write(&ledger, |tx| {
-            crate::web_store::reviews::put(
-                tx,
-                &super::super::reviews::Record {
-                    review: review.clone(),
-                    delivered: false,
-                },
-            )
-        })?;
+        let plan = crate::web_store::asks::fixture::open(
+            &ledger,
+            "plan",
+            "worker-pane",
+            Some("plans/change.md"),
+            false,
+        )?;
+        let form =
+            crate::web_store::asks::fixture::open(&ledger, "form", "worker-pane", None, false)?;
         let mut publisher = crate::observation::Publisher::new()?;
         let (sender, receiver) = tokio::sync::watch::channel(super::super::PortalState::default());
         let state = AppState::new(
@@ -381,11 +350,7 @@ mod tests {
             super::super::guard::Token::new("token".into()),
             ledger.clone(),
         );
-        let id = state.questions.create(serde_json::from_value(json!({
-            "pane": "worker-pane", "session": "session", "cwd": "/repo",
-            "questions": {"title": "Choose", "questions": [{"id": "q", "type": "text", "question": "Which?"}]}
-        }))?).await?;
-        let pending = state.questions.list().await?;
+        let pending = crate::web_store::asks::pending(&ledger)?;
         let mut board = board()?;
         board.repos[0].rows[0].unseen = false;
         sender.send_replace(super::super::test_support::publish(
@@ -396,8 +361,9 @@ mod tests {
         )?);
         let initial = served_inbox(&state).await?;
         assert_eq!(initial.count, 2);
-        assert_eq!(initial.items[0].id, review.id);
-        assert_eq!(initial.items[1].id, id);
+        // Asks of the same time sort by ID.
+        assert_eq!(initial.items[0].id, form.ask.id);
+        assert_eq!(initial.items[1].id, plan.ask.id);
         let live_server = super::super::live::tests::Server::start(&state).await;
         let mut stream = live_server.connect().await;
         let first = next_snapshot(&mut stream).await;
@@ -421,12 +387,7 @@ mod tests {
         let row = &changed.board.expect("published board").repos[0].rows[0];
         assert_eq!(row.pane.as_deref(), Some("worker-pane"));
         assert_eq!(row.state, "closed");
-        assert_eq!(state.questions.list().await?, pending);
-        let retained =
-            crate::store::read(&ledger, |tx| crate::web_store::reviews::get(tx, &review.id))?
-                .expect("retained review");
-        assert_eq!(retained.review, review);
-        assert!(!retained.delivered);
+        assert_eq!(crate::web_store::asks::pending(&ledger)?, pending);
         state.stop.cancel();
         drop(stream);
         std::fs::remove_dir_all(ledger.dir)?;
@@ -452,7 +413,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn inbox_counts_every_kind_and_excludes_answered_and_decided() -> Result<()> {
+    async fn inbox_counts_every_kind_and_excludes_a_closed_ask() -> Result<()> {
         let ledger = crate::ledger::Ledger::temporary();
         let mut publisher = crate::observation::Publisher::new()?;
         let (sender, receiver) = tokio::sync::watch::channel(super::super::PortalState::default());
@@ -463,56 +424,21 @@ mod tests {
             super::super::guard::Token::new("token".into()),
             ledger.clone(),
         );
-        let mut review = review();
-        let save_review = |review: &Review| {
-            crate::store::write(&state.web, |tx| {
-                crate::web_store::reviews::put(
-                    tx,
-                    &super::super::reviews::Record {
-                        review: review.clone(),
-                        delivered: false,
-                    },
-                )
-            })
-        };
-        save_review(&review)?;
-        let body: AskBody = serde_json::from_value(json!({
-            "pane": "worker-pane", "session": "session", "cwd": "/repo",
-            "questions": {"title": "Which option?", "questions": [{"id": "q", "type": "text", "question": "Which?"}]}
-        }))?;
-        let id = state.questions.create(body).await?;
-        let pending = state.questions.list().await?;
+        let mut entry =
+            crate::web_store::asks::fixture::open(&ledger, "form", "worker-pane", None, false)?;
+        let pending = crate::web_store::asks::pending(&ledger)?;
         let blocked_agent = AgentView {
-            host: "local".into(),
-            pane: "worker-pane".into(),
-            model: None,
-            said: None,
-            name: Some("worker".into()),
-            title: None,
-            agent: None,
-            state: "blocked".into(),
-            cwd: None,
-            repository: None,
             blocked: Some(BlockedPrompt {
                 question: "Allow?".into(),
                 options: vec![],
             }),
-            reply: None,
-            launch: None,
-            autonomous: None,
-            decisions: None,
-            ending: None,
+            ..agent("local", "worker-pane", "blocked")
         };
-        let view = view(&board()?, &[review.clone()], &pending, &[blocked_agent], 20);
-        assert_eq!(view.count, 4);
+        let view = view(&board()?, &pending, &[blocked_agent], 20);
+        assert_eq!(view.count, 3);
         assert_eq!(
             view.items.iter().map(|item| item.kind).collect::<Vec<_>>(),
-            vec![
-                InboxKind::Review,
-                InboxKind::Question,
-                InboxKind::Prompt,
-                InboxKind::UnseenWorker
-            ]
+            vec![InboxKind::Ask, InboxKind::Prompt, InboxKind::UnseenWorker]
         );
         assert!(
             view.items
@@ -526,11 +452,16 @@ mod tests {
             vec![agent("local", "worker-pane", "idle")],
         )?);
         let served = served_inbox(&state).await?;
-        assert_eq!(served.count, 3);
+        assert_eq!(served.count, 2);
         assert_eq!(served.count, served.items.len());
-        state.questions.answer(&id, vec![]).await?;
-        review.decision = Some(dogsled_contract::reviews::Decision::Approved { notes: None });
-        save_review(&review)?;
+        entry.ask.outcome = Some(crate::asks::outcome(
+            &entry.ask,
+            dogsled_contract::asks::OutcomeKind::SendAnswers,
+            String::new(),
+            false,
+            6,
+        ));
+        crate::store::write(&ledger, |tx| crate::web_store::asks::put(tx, &entry))?;
         sender.send_replace(super::super::test_support::publish(
             &mut publisher,
             &ledger,

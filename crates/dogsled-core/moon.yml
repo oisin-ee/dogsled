@@ -96,13 +96,15 @@ tasks:
     options:
       mergeArgs: replace
       internal: false
+  # apple-pack.sh runs BoltFFI with IPHONEOS_DEPLOYMENT_TARGET from the app's
+  # project.yml, so C sources do not target the newer SDK version.
   apple-pack-base:
     extends: rust-build-base
     inputs:
       - "$DEVELOPER_DIR"
       - "$SDKROOT"
       - "$MACOSX_DEPLOYMENT_TARGET"
-      - "$IPHONEOS_DEPLOYMENT_TARGET"
+      - /apps/ios/project.yml
     # Inherit compiler identity inputs from rust-build-base. This check sees
     # the process toolchain, not the final task-local compiler context.
     checks:
@@ -111,6 +113,7 @@ tasks:
           set -eu
           "${RUSTC:-${CARGO_BUILD_RUSTC:-rustc}}" --version --verbose
           boltffi --version
+          xcodegen --version
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           xcrun --sdk iphonesimulator --show-sdk-version
@@ -125,28 +128,28 @@ tasks:
   # The default package includes device and simulator slices for Xcode GUI use.
   pack-apple:
     extends: apple-pack-base
-    command: boltffi pack apple --cargo-arg --locked --cargo-arg --profile --cargo-arg native-dev
+    command: bash ../../.config/momokaya/ios/apple-pack.sh pack apple --cargo-arg --locked --cargo-arg --profile --cargo-arg native-dev
     outputs: [/apps/ios/Packages/DogsledCore/Generated/bridge]
     options:
       mergeArgs: replace
       internal: false
   pack-apple-simulator:
     extends: apple-pack-base
-    command: boltffi --overlay boltffi.apple-simulator.toml pack apple --cargo-arg --locked --cargo-arg --profile --cargo-arg native-dev
+    command: bash ../../.config/momokaya/ios/apple-pack.sh --overlay boltffi.apple-simulator.toml pack apple --cargo-arg --locked --cargo-arg --profile --cargo-arg native-dev
     outputs: [/apps/ios/Packages/DogsledCore/Generated/bridge-simulator]
     options:
       mergeArgs: replace
       internal: false
   pack-apple-device:
     extends: apple-pack-base
-    command: boltffi --overlay boltffi.apple-device.toml pack apple --cargo-arg --locked --cargo-arg --profile --cargo-arg native-dev
+    command: bash ../../.config/momokaya/ios/apple-pack.sh --overlay boltffi.apple-device.toml pack apple --cargo-arg --locked --cargo-arg --profile --cargo-arg native-dev
     outputs: [/apps/ios/Packages/DogsledCore/Generated/bridge-device]
     options:
       mergeArgs: replace
       internal: false
   pack-apple-release:
     extends: apple-pack-base
-    command: boltffi --overlay boltffi.apple-release.toml pack apple --release --cargo-arg --locked
+    command: bash ../../.config/momokaya/ios/apple-pack.sh --overlay boltffi.apple-release.toml pack apple --release --cargo-arg --locked
     outputs: [/apps/ios/Packages/DogsledCore/Generated/bridge-release]
     options:
       mergeArgs: replace

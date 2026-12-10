@@ -13,10 +13,14 @@ use crate::observation::live_activity::{self, Command};
 
 /// Host-qualified activity routes. Pi's unqualified producer paths are in `producer`.
 pub fn router() -> Router<AppState> {
+    Router::new().route("/api/agents/{host}/{pane}/activity", get(current))
+}
+
+pub(super) fn producer_routes() -> Router<AppState> {
     Router::new()
         .route(
             "/api/agents/{host}/{pane}/activity",
-            get(current).put(publish),
+            axum::routing::put(publish),
         )
         .route(
             "/api/agents/{host}/{pane}/activity/producer",

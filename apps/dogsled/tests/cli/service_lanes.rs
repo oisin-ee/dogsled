@@ -98,7 +98,7 @@ fn lane_errors_persist_across_service_runs_and_recover_once() {
     fs::write(rig.dir.join("clock"), (first_ms + 2_000).to_string()).unwrap();
     let mut observer = rig.serve_at(&rig.dir.join("state"), "3600");
     super::wait_publication(&rig, |frame| {
-        frame["views"]["status"]["data"]["hosts"][0]["service_lanes"]
+        frame["views"]["hosts"]["data"][0]["service_lanes"]
             .as_array()
             .is_some_and(|lanes| {
                 lanes
@@ -194,7 +194,7 @@ fn remote_lane_failures_reach_full_brief_and_context_status() {
     rig.put("remote.json", &remote);
     let _observer = rig.serve();
     super::wait_publication(&rig, |frame| {
-        frame["views"]["status"]["data"]["hosts"][1]["service_lanes"] == remote["service_lanes"]
+        frame["views"]["hosts"]["data"][1]["service_lanes"] == remote["service_lanes"]
     });
     let expected = "netcup service: admission lane failing since 12:01 UTC (x340): remote admission cannot read state";
     for args in [vec!["status"], vec!["status", "--brief"]] {
@@ -273,12 +273,16 @@ fn repeated_handoff_warning_prints_once_across_lane_threads() {
     assert_eq!(rig.state(&["done"]), original);
 }
 
-/// A real serve whose lanes and baseline sample have finished, with Herdr events held by the test.
+const OBSERVER_DF: &str = "#!/bin/sh\nprintf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nfixture 1000 500 500 50%% /\n'\n";
+
+/// A real serve with Herdr events held by the test.
 pub(super) struct Observer {
     pub(super) rig: Rig,
     child: Owned,
     events: std::os::unix::net::UnixStream,
     subscriptions: Vec<Value>,
+    /// The subscriptions the fixture acknowledged, up to and including the held one.
+    acknowledged: u64,
 }
 
 impl Observer {
@@ -295,49 +299,71 @@ impl Observer {
     }
 
     fn start_rig(rig: Rig, interval: &str) -> Self {
-        rig.script("df", "#!/bin/sh\nprintf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nfixture 1000 500 500 50%% /\n'\n");
+        let observer = Self::spawn(rig, interval, |_| {});
+        observer.wait_ready();
+        observer
+    }
+
+    fn spawn(rig: Rig, interval: &str, configure: impl FnOnce(&mut Command)) -> Self {
+        rig.script("df", OBSERVER_DF);
         let (subscribed, subscriptions) = std::sync::mpsc::channel();
+        let mut acknowledged = 0;
         rig.on_herdr("events.subscribe", move |mut stream, request| {
             let filters = request["params"]["subscriptions"].as_array().unwrap();
             if herdr_fixture::Server::reply(
                 &mut stream,
                 &request,
                 json!({"result":{"type":"subscription_started"}}),
-            ) && filters.iter().any(|filter| filter["pane_id"] == "w1:p1")
-            {
-                let _ = subscribed.send((stream, filters.clone()));
+            ) {
+                acknowledged += 1;
+                if filters.iter().any(|filter| filter["pane_id"] == "w1:p1") {
+                    let _ = subscribed.send((stream, filters.clone(), acknowledged));
+                }
             }
         });
         let mut cmd = rig.cmd(&["serve", "--interval", interval]);
+        cmd.env(
+            "DOGSLED_TEST_OBSERVATION_SETTLED",
+            rig.dir.join("observation.settled"),
+        );
+        configure(&mut cmd);
         cmd.stdout(Stdio::null())
             .stderr(fs::File::create(rig.dir.join("journal")).unwrap());
         let child = Owned::spawn(&mut cmd);
-        let (events, subscriptions) = subscriptions
+        let (events, subscriptions, acknowledged) = subscriptions
             .recv_timeout(PROCESS_DEADLINE)
             .unwrap_or_else(|error| panic!("Herdr subscription missing: {error}"));
-        let observer = Self {
+        Self {
             rig,
             child,
             events,
             subscriptions,
-        };
+            acknowledged,
+        }
+    }
+
+    fn wait_ready(&self) {
         // Reconciliation samples can satisfy the pinned timestamp below before the
         // one-second baseline. Wait for that scheduled publication, not a quiet window.
-        observer.wait(|_| {
-            observer
-                .rig
+        self.wait(|_| {
+            self.rig
                 .log("journal")
                 .lines()
                 .any(|line| line == "dogsled service: baseline sample published")
         });
-        observer.wait(|_| {
-            let db = observer.rig.database();
-            db.query_row::<i64, _, _>("SELECT count(*) FROM service_lanes", [], |row| row.get(0))
-                .unwrap()
+        self.wait(|_| {
+            let db = self.rig.database();
+            // The eight action lanes; the observation and producer socket lanes are not passes.
+            db.query_row::<i64, _, _>(
+                "SELECT count(*) FROM service_lanes WHERE lane NOT IN ('observation', 'producer')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
                 == 8
         });
-        observer.wait(|frame| {
-            let samples: i64 = observer
+        self.wait(|frame| {
+            let samples: i64 = self
                 .rig
                 .database()
                 .query_row("SELECT COUNT(*) FROM samples", [], |row| row.get(0))
@@ -345,11 +371,18 @@ impl Observer {
             samples >= 2
                 && frame["local"]["host"]["sampled_ms"]
                     .as_u64()
-                    .is_some_and(|at| at >= observer.rig.origin_ms + 1_000)
+                    .is_some_and(|at| at >= self.rig.origin_ms + 1_000)
                 && frame["local"]["host"]["probe"]["busy"].is_number()
         });
-        observer.quiet();
-        observer
+        // Each subscription marks a reconcile pass. A quiet window can end before that pass
+        // starts on a loaded host, so wait until serve reports it taken and published.
+        let settled = self.rig.dir.join("observation.settled");
+        self.wait(|_| {
+            fs::read_to_string(&settled)
+                .ok()
+                .and_then(|opened| opened.parse::<u64>().ok())
+                .is_some_and(|opened| opened >= self.acknowledged)
+        });
     }
 
     pub(super) fn current(&self) -> Value {
@@ -497,8 +530,8 @@ fn observation_commit_wakes_inventory_without_terminal_resampling() {
     let before = observer.samples();
     let item = json!({"id":"new","kind":"agent","host":"local","pane":"gone:p1","owner_pane":"w1:p1","created_ms":1,"closed_ms":2});
     observer.rig.put_items(&json!([item]));
-    let frame = observer.wait(|frame| frame["local"]["status"]["items"][0]["id"] == "new");
-    assert_eq!(frame["local"]["status"]["items"][0]["closed_ms"], 2);
+    let frame = observer.wait(|frame| frame["views"]["status"]["data"]["items"][0]["id"] == "new");
+    assert_eq!(frame["views"]["status"]["data"]["items"][0]["closed_ms"], 2);
     assert_eq!(
         observer.samples(),
         before,
@@ -514,7 +547,8 @@ fn serve_publishes_a_store_larger_than_one_frame() {
     use std::io::{BufRead as _, BufReader, Write as _};
     const FRAME: usize = 1024 * 1024;
     let observer = Observer::start("observe-large", "3600");
-    let reply = "r".repeat(2048);
+    // Larger than the old 16 MiB publication cap, though each item is published once.
+    let reply = "r".repeat(3072);
     let items: Vec<Value> = (0..2500)
         .map(|index| {
             json!({"id":format!("item-{index:04}"),"kind":"agent","host":"local",
@@ -593,9 +627,8 @@ fn observation_herdr_status_event_wakes_local_collection() {
         .unwrap()
         .as_millis();
     observer.event("pane.agent_status_changed");
-    // The reconcile pass of the new subscription can still be due on a loaded host, and it
-    // coalesces with this event. Either way, a local collection that started after the event
-    // samples the host and reads the changed pane. The coalescing test owns the pass count.
+    // A local collection that started after the event samples the host and reads the changed
+    // pane. The coalescing test owns the pass count.
     let frame = observer.wait(|frame| {
         frame["local"]["host"]["probe"]["panes"][0]["name"] == "changed"
             && frame["local"]["host"]["sampled_ms"]
@@ -657,6 +690,164 @@ fn observation_commit_burst_coalesces_after_inflight_collection() {
         db.query_row::<i64, _, _>("SELECT count(*) FROM request_ingress", [], |row| row.get(0))
             .unwrap(),
         12
+    );
+}
+
+/// Take the host snapshot lock after a later refresh enters capacity collection.
+fn hold_lane_observation(observer: &mut Observer) -> (fs::File, Value) {
+    use std::io::Write as _;
+    let ready = Fifo::new(&observer.rig.dir, "refresh.ready");
+    let go = Fifo::new(&observer.rig.dir, "refresh.go");
+    // Rendezvous before taking host.lock. A scheduled refresh might have reached
+    // terminal capture before this helper was called.
+    observer.rig.script(
+        "df",
+        &format!(
+            "#!/bin/sh\nprintf 'ready\\n' > \"$RIG/refresh.ready\"\nread -r go < \"$RIG/refresh.go\"\nprintf 'released\\n' > \"$RIG/refresh.ready\"\n{OBSERVER_DF}"
+        ),
+    );
+    observer.event("pane.updated");
+    read_fifo(ready.path(), "refresh entered capacity collection");
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .open(observer.rig.dir.join("state/host.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    let frame = observer.current();
+    assert!(frame["revision"].is_number(), "{frame}");
+    observer.rig.script("df", OBSERVER_DF);
+    go.hold().write_all(b"go\n").unwrap();
+    read_fifo(ready.path(), "refresh left the capacity barrier");
+    (lock, frame)
+}
+
+fn lane_record(db: &rusqlite::Connection, lane: &str) -> Option<i64> {
+    use rusqlite::OptionalExtension as _;
+    db.query_row(
+        "SELECT last_ms FROM service_lanes WHERE lane = ?1",
+        [lane],
+        |row| row.get(0),
+    )
+    .optional()
+    .unwrap()
+}
+
+struct AdmissionBarrier {
+    ready: Fifo,
+    go: Fifo,
+}
+
+impl AdmissionBarrier {
+    fn new(rig: &Rig) -> Self {
+        Self {
+            ready: Fifo::new(&rig.dir, "admission.ready"),
+            go: Fifo::new(&rig.dir, "admission.go"),
+        }
+    }
+
+    fn configure(&self, cmd: &mut Command) {
+        cmd.env(
+            "DOGSLED_TEST_LAUNCH_PLACEMENT_SERVICE_BEFORE_ADMISSION",
+            self.ready.path().with_extension(""),
+        );
+    }
+
+    fn release(&self) {
+        use std::io::Write as _;
+        self.go.hold().write_all(b"go\n").unwrap();
+    }
+}
+
+#[test]
+fn lane_scheduler_starts_and_records_during_refresh() {
+    let rig = Rig::short("lane-scheduler-refresh");
+    let admission = AdmissionBarrier::new(&rig);
+    let mut observer = Observer::spawn(rig, "1", |cmd| admission.configure(cmd));
+    read_fifo(admission.ready.path(), "first admission pass started");
+    let (refresh, before) = hold_lane_observation(&mut observer);
+    let db = observer.rig.database();
+    assert_eq!(lane_record(&db, "admission"), None);
+
+    admission.release();
+    observer.wait(|_| lane_record(&db, "admission").is_some());
+    let first = lane_record(&db, "admission").unwrap();
+    read_fifo(
+        admission.ready.path(),
+        "next admission pass started during refresh",
+    );
+    assert_eq!(observer.current()["revision"], before["revision"]);
+
+    admission.release();
+    observer.wait(|_| lane_record(&db, "admission").is_some_and(|record| record > first));
+    assert_eq!(observer.current()["revision"], before["revision"]);
+    refresh.unlock().unwrap();
+    observer.wait(|frame| frame["revision"] != before["revision"]);
+}
+
+#[test]
+fn lane_scheduler_does_not_overlap_a_held_lane() {
+    let rig = Rig::short("lane-scheduler-held");
+    let admission = AdmissionBarrier::new(&rig);
+    let mut observer = Observer::spawn(rig, "1", |cmd| admission.configure(cmd));
+    read_fifo(admission.ready.path(), "held admission pass started");
+    let (refresh, before) = hold_lane_observation(&mut observer);
+    let db = observer.rig.database();
+    observer.wait(|_| lane_record(&db, "handoff").is_some());
+    let handoff = lane_record(&db, "handoff").unwrap();
+    observer.wait(|_| lane_record(&db, "handoff").is_some_and(|record| record > handoff));
+    assert!(
+        read_fifo_within(
+            admission.ready.path(),
+            "overlapping admission",
+            Duration::from_secs(1)
+        )
+        .is_none()
+    );
+    assert_eq!(lane_record(&db, "admission"), None);
+    assert_eq!(observer.current()["revision"], before["revision"]);
+
+    admission.release();
+    observer.wait(|_| lane_record(&db, "admission").is_some());
+    refresh.unlock().unwrap();
+}
+
+#[test]
+fn lane_scheduler_restart_drains_the_running_lane() {
+    use std::io::Write as _;
+    let rig = Rig::short("lane-scheduler-restart");
+    let admission = AdmissionBarrier::new(&rig);
+    let restart_ready = Fifo::new(&rig.dir, "restart.ready");
+    let restart_go = Fifo::new(&rig.dir, "restart.go");
+    let mut observer = Observer::spawn(rig, "1", |cmd| {
+        admission.configure(cmd);
+        cmd.env(
+            "DOGSLED_TEST_LAUNCH_SERVICE_RESTART",
+            restart_ready.path().with_extension(""),
+        );
+    });
+    read_fifo(
+        admission.ready.path(),
+        "admission pass started before restart",
+    );
+    read_fifo(restart_ready.path(), "restart request barrier");
+    let db = observer.rig.database();
+    restart_go.hold().write_all(b"go\n").unwrap();
+    observer.wait(|_| {
+        observer
+            .rig
+            .log("journal")
+            .contains("draining action lanes for restart")
+    });
+    assert_eq!(lane_record(&db, "admission"), None);
+
+    admission.release();
+    assert!(observer.child.wait().success());
+    assert!(lane_record(&db, "admission").is_some());
+    assert!(
+        observer
+            .rig
+            .log("journal")
+            .contains("exiting to start the new release")
     );
 }
 

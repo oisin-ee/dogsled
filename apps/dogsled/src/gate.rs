@@ -156,7 +156,9 @@ fn route_findings(
 /// What `notices` and the owner's board read.
 pub(crate) fn select() -> crate::observation::ipc::Select {
     use crate::observation::read::{BOARD, FINDINGS};
-    crate::observation::ipc::Select::views(BOARD.into_iter().chain(FINDINGS).chain(["status"]))
+    crate::observation::ipc::Select::views(
+        BOARD.into_iter().chain(FINDINGS).chain(["status_display"]),
+    )
 }
 
 pub fn notices(
@@ -164,8 +166,9 @@ pub fn notices(
     published: &crate::observation::Published,
     owner: &str,
 ) -> Result<Vec<Notice>> {
-    let status: crate::commands::Status = crate::observation::read::view(published, "status")?;
-    let Some(report) = status.sweep else {
+    let display: crate::observation::display::Display =
+        crate::observation::read::view(published, "status_display")?;
+    let Some(cleaned_ms) = display.cleaned_ms() else {
         return Ok(Vec::new());
     };
     let Findings {
@@ -178,7 +181,7 @@ pub fn notices(
         notices.push(Notice {
             key: "failures",
             signature: failures.iter().map(|s| (s.clone(), None, false)).collect(),
-            text: format!("Cleanup pass at {} ms failed:\n{}\nRead `dogsled status` for the last pass. Hand the fix to a dogsled agent. Do not bypass cleanup safeguards.", report.finished_ms, failures.into_iter().collect::<Vec<_>>().join("\n")),
+            text: format!("Cleanup pass at {} ms failed:\n{}\nRead `dogsled status` for the last pass. Hand the fix to a dogsled agent. Do not bypass cleanup safeguards.", cleaned_ms, failures.into_iter().collect::<Vec<_>>().join("\n")),
         });
     }
     if !holds.is_empty() {
@@ -400,9 +403,9 @@ pub fn deliver(
             "Before you stop: your finished children have branches ready to merge: {names}. \
              Review each child's result with `dogsled read`. \
              Ask children with uncommitted changes to finish and commit their work. \
-             Integrate approved commits. Close a clean child only when you intend to drop its work. \
-             Do not discard uncommitted changes or close a working child. \
-             If work must wait, report the blocker or deferral to the user. \
+             Integrate approved commits. Do not discard uncommitted changes or close a working child. \
+             Closing a child keeps its branch. Land each branch, or run `dogsled drop <id>` \
+             when its work is not needed; `dogsled board` shows each id. \
              This reminder appears once for this set of children and commit/dirty states."
             ));
         }
@@ -479,6 +482,13 @@ mod tests {
             text.contains("branches ready to merge: web (+2), api (uncommitted)."),
             "{text}"
         );
+        assert!(
+            text.contains(
+                "Closing a child keeps its branch. Land each branch, or run `dogsled drop <id>`"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("deferral"), "{text}");
         assert!(!text.contains("busy"), "{text}");
         // The same children: the turn ends. Another owner hears about its own.
         assert_eq!(reminder(&ledger, &first, "w1:p1").unwrap(), None);

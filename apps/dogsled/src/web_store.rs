@@ -1,10 +1,12 @@
 //! Typed host-local portal, inbox, board, and sidebar state.
 
+pub(crate) mod asks;
+pub(crate) mod attachments;
 pub(crate) mod board;
 pub(crate) mod command;
+pub(crate) mod dismissals;
 pub(crate) mod inbox;
-pub(crate) mod questions;
-pub(crate) mod reviews;
+pub(crate) mod legacy;
 
 #[cfg(test)]
 mod tests;
@@ -15,8 +17,11 @@ fn index(row: &rusqlite::Row<'_>, column: &str) -> crate::error::Result<usize> {
         .map_err(|_| crate::error::Error::Invalid(format!("{column} exceeds an index")))
 }
 
+// The question and review tables of earlier releases. Nothing writes them now: store
+// revision 22 moves their rows into the ask tables (`legacy`). They stay in the schema,
+// because an earlier release of this store version may still open the store.
 macro_rules! question_table {
-    ($table:literal) => {
+    ($table:literal, $states:expr) => {
         concat!(
             "CREATE TABLE ",
             $table,
@@ -24,7 +29,7 @@ macro_rules! question_table {
     id TEXT PRIMARY KEY NOT NULL CHECK(length(id) BETWEEN 1 AND 128),
     pane TEXT NOT NULL, session TEXT NOT NULL, cwd TEXT NOT NULL,
     created_ms INTEGER NOT NULL CHECK(created_ms >= 0),
-    state TEXT NOT NULL CHECK(state IN ('pending','answered','rejected','released')),
+    state TEXT NOT NULL CHECK(state IN (", $states, ")),
     answered_ms INTEGER CHECK(answered_ms >= 0), rejection_reason TEXT, form_message BLOB NOT NULL,
     CHECK((state = 'pending') = (answered_ms IS NULL)),
     CHECK((state = 'rejected') = (rejection_reason IS NOT NULL))
@@ -56,19 +61,44 @@ macro_rules! question_asks {
 /// Revision 15: the turn and terminal of a question that `end_turn` ask posted.
 pub(crate) const QUESTION_ASKS: &str = question_asks!();
 
-/// Rebuild this table with a wider state constraint. The caller disables foreign keys
-/// for the migration transaction so the unchanged answer tables keep their rows.
-pub(crate) fn upgrade_questions(tx: &rusqlite::Transaction<'_>) -> crate::error::Result<()> {
-    tx.execute_batch(concat!(
-        question_table!("web_questions_v9"),
-        "INSERT INTO web_questions_v9 (id, pane, session, cwd, created_ms, state, answered_ms, rejection_reason, form_message)
-         SELECT id, pane, session, cwd, created_ms, state, answered_ms, rejection_reason, form_message FROM web_questions;
-         DROP TABLE web_questions;
-         ALTER TABLE web_questions_v9 RENAME TO web_questions;",
-        question_index!(),
-    ))?;
-    Ok(())
+macro_rules! question_states {
+    () => {
+        "'pending','answered','rejected','released','dismissed'"
+    };
 }
+
+macro_rules! dismissals {
+    () => {
+        "CREATE TABLE owner_dismissals (
+    kind TEXT NOT NULL CHECK(kind IN ('blocked','unseen_worker')),
+    host TEXT NOT NULL, key TEXT NOT NULL, occurrence TEXT NOT NULL,
+    dismissed_ms INTEGER NOT NULL CHECK(dismissed_ms >= 0),
+    PRIMARY KEY (kind, host, key, occurrence)
+) STRICT;"
+    };
+}
+
+macro_rules! reviews_open {
+    () => {
+        "CREATE INDEX web_reviews_open ON web_reviews(session, path, latest_ms)
+         WHERE decision IS NULL AND dismissed_ms IS NULL;"
+    };
+}
+
+/// The caller disables foreign keys so the unchanged answer and ask tables keep their rows.
+pub(crate) const DISMISSALS_UPGRADE: &str = concat!(
+    question_table!("web_questions_next", question_states!()),
+    "INSERT INTO web_questions_next (id, pane, session, cwd, created_ms, state, answered_ms, rejection_reason, form_message)
+     SELECT id, pane, session, cwd, created_ms, state, answered_ms, rejection_reason, form_message FROM web_questions;
+     DROP TABLE web_questions;
+     ALTER TABLE web_questions_next RENAME TO web_questions;",
+    question_index!(),
+    "ALTER TABLE web_reviews ADD COLUMN dismissed_ms INTEGER
+        CHECK(dismissed_ms >= 0 AND (dismissed_ms IS NULL OR decision IS NULL));
+     DROP INDEX web_reviews_open;",
+    reviews_open!(),
+    dismissals!(),
+);
 
 pub(crate) const SCHEMA: &str = concat!(
     "
@@ -143,7 +173,7 @@ CREATE TABLE todo_children (
     text TEXT NOT NULL, description TEXT, unit TEXT, PRIMARY KEY(item, position)
 ) STRICT;
 ",
-    question_table!("web_questions"),
+    question_table!("web_questions", question_states!()),
     question_index!(),
     question_asks!(),
     "
@@ -162,12 +192,16 @@ CREATE TABLE web_answer_attachments (
     cwd TEXT NOT NULL, path TEXT NOT NULL, general TEXT NOT NULL,
     decision TEXT CHECK(decision IN ('approved','changes_requested')), notes TEXT, message TEXT,
     decided_ms INTEGER CHECK(decided_ms >= 0),
+    dismissed_ms INTEGER CHECK(dismissed_ms >= 0 AND (dismissed_ms IS NULL OR decision IS NULL)),
     delivered INTEGER NOT NULL CHECK(delivered IN (0,1)), latest_ms INTEGER NOT NULL CHECK(latest_ms >= 0),
     CHECK((decision IS NULL) = (decided_ms IS NULL)),
     CHECK(decision = 'approved' OR notes IS NULL),
     CHECK((decision = 'changes_requested') = (message IS NOT NULL))
 ) STRICT;
-CREATE INDEX web_reviews_open ON web_reviews(session, path, latest_ms) WHERE decision IS NULL;
+",
+    reviews_open!(),
+    dismissals!(),
+    "
 CREATE INDEX web_reviews_pending ON web_reviews(decision, latest_ms);
 CREATE INDEX web_reviews_latest ON web_reviews(latest_ms DESC, id);
 CREATE INDEX web_reviews_delivery ON web_reviews(session, delivered) WHERE decision IS NOT NULL;

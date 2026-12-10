@@ -11,14 +11,15 @@ use crate::ledger::Ledger;
 /// change that an older release of this version cannot use: a dropped or renamed table or
 /// column, a new column that is `NOT NULL` with no default, or a changed meaning. A raise
 /// locks every older release out of the store, so it must be greater than `REVISION`.
-const VERSION: i64 = 10;
+const VERSION: i64 = 19;
+/// The largest WAL file kept after a checkpoint resets the log.
+const WAL_KEEP_BYTES: i64 = 64 * 1024 * 1024;
+/// Base for the additive revisions of schema version 10.
+const BASE_REVISION: i64 = 10;
 
-/// Additive revisions since `VERSION`: new tables and indexes, and new columns that are
-/// nullable or have a default. They leave `user_version` alone, so an older release of the
-/// same version keeps using an upgraded store and ignores what it does not know. A store
-/// with no revision record is at revision `VERSION`. A higher revision, from a newer
-/// release, is used as it is and never lowered.
-const REVISION: i64 = 17;
+/// Additive revisions leave `user_version` alone. Before version 19, a store with
+/// no recorded revision starts at `BASE_REVISION`. Never lower a newer revision.
+const REVISION: i64 = 22;
 const CLOSE_STAGE_TIMES: &str = "CREATE TABLE IF NOT EXISTS close_stage_times (
     operation TEXT NOT NULL REFERENCES host_operations_entries(row_key) ON DELETE CASCADE,
     stage TEXT NOT NULL,
@@ -47,6 +48,8 @@ pub(crate) fn schema() -> String {
         crate::leads::requests::SCHEMA,
         crate::autonomy::SCHEMA,
         crate::web_store::SCHEMA,
+        crate::web_store::asks::SCHEMA,
+        crate::pairing::SCHEMA,
         crate::job_store::SCHEMA,
         crate::preparation_store::SCHEMA,
         crate::host_store::SCHEMA,
@@ -55,6 +58,7 @@ pub(crate) fn schema() -> String {
         CLOSE_STAGE_TIMES,
         crate::tables::CLOSE_REQUESTS_SCHEMA,
         crate::node::SAMPLES_SCHEMA,
+        crate::lead_prune::SCHEMA,
         REVISION_SCHEMA,
     ]
     .concat()
@@ -91,7 +95,7 @@ fn revision(connection: &Connection) -> Result<i64> {
         |row| row.get(0),
     )?;
     if !recorded {
-        return Ok(VERSION);
+        return Ok(BASE_REVISION);
     }
     let revision = connection
         .query_row(
@@ -100,12 +104,11 @@ fn revision(connection: &Connection) -> Result<i64> {
             |row| row.get(0),
         )
         .optional()?;
-    Ok(revision.unwrap_or(VERSION))
+    Ok(revision.unwrap_or(BASE_REVISION))
 }
 
-/// Apply the additive revisions above `from`, in one transaction.
-fn revise(connection: &mut Connection, from: i64) -> Result<()> {
-    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+/// Apply the additive revisions above `from` in the same transaction.
+fn revise(tx: &Transaction<'_>, from: i64) -> Result<()> {
     if from < 11 {
         tx.execute_batch(crate::lead_history::SCHEMA)?;
     }
@@ -120,7 +123,7 @@ fn revise(connection: &mut Connection, from: i64) -> Result<()> {
     }
     if from < 11 {
         // Backfill uses the current item reader, including the revision 12 column.
-        crate::lead_history::backfill(&tx, crate::ledger::now_ms())?;
+        crate::lead_history::backfill(tx, crate::ledger::now_ms())?;
     }
     if from < 13 {
         tx.execute_batch(crate::lead_receipts::SCHEMA)?;
@@ -145,13 +148,24 @@ fn revise(connection: &mut Connection, from: i64) -> Result<()> {
     if from < 17 {
         tx.execute_batch(crate::tables::CLOSE_REQUESTS_SCHEMA)?;
     }
+    if from < 18 {
+        tx.execute_batch(crate::pairing::SCHEMA)?;
+    }
+    if from < 20 {
+        tx.execute_batch(crate::lead_prune::SCHEMA)?;
+    }
+    if from < 21 {
+        tx.execute_batch(crate::web_store::asks::SCHEMA)?;
+    }
+    if from < 22 {
+        crate::web_store::legacy::migrate(tx, crate::ledger::now_ms())?;
+    }
     tx.execute_batch(REVISION_SCHEMA)?;
     tx.execute(
         "INSERT INTO store_revision (id, revision) VALUES (1, ?1)
          ON CONFLICT (id) DO UPDATE SET revision = excluded.revision",
         [REVISION],
     )?;
-    tx.commit()?;
     Ok(())
 }
 
@@ -176,7 +190,12 @@ fn open(ledger: &Ledger) -> Result<Connection> {
     connection.busy_timeout(ledger.budget.remaining("state.db")?)?;
     // Refuse a newer schema before changing persistent connection settings.
     let current = version(&connection)?;
-    connection.execute_batch("PRAGMA synchronous=FULL;")?;
+    // SQLite reuses a WAL file after a checkpoint without shrinking it, so one burst
+    // that starved checkpoints would keep its disk space. Normal use stays far below
+    // the limit.
+    connection.execute_batch(&format!(
+        "PRAGMA synchronous=FULL; PRAGMA journal_size_limit={WAL_KEEP_BYTES};"
+    ))?;
     if current < VERSION || revision(&connection)? < REVISION {
         // Two fresh openers deadlock upgrading SHARED to EXCLUSIVE for WAL; SQLite returns BUSY without calling the busy handler.
         ledger.with_lock("state-db", || {
@@ -198,10 +217,14 @@ fn open(ledger: &Ledger) -> Result<Connection> {
                 }
                 if current < 9 {
                     tx.execute_batch(crate::autonomy::SCHEMA)?;
-                    crate::web_store::upgrade_questions(&tx)?;
                 }
                 if current < 10 {
                     tx.execute_batch(crate::leads::requests::SCHEMA)?;
+                }
+                tx.execute_batch(crate::web_store::DISMISSALS_UPGRADE)?;
+                let from = revision(&tx)?;
+                if from < REVISION {
+                    revise(&tx, from)?;
                 }
                 tx.pragma_update(None, "user_version", VERSION)?;
                 tx.commit()?;
@@ -224,7 +247,9 @@ fn open(ledger: &Ledger) -> Result<Connection> {
             }
             let from = revision(&connection)?;
             if from < REVISION {
-                revise(&mut connection, from)?;
+                let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                revise(&tx, from)?;
+                tx.commit()?;
             }
             Ok(())
         })?;
@@ -274,7 +299,6 @@ thread_local! {
     static OBSERVING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-#[cfg(debug_assertions)]
 fn open_read_only(ledger: &Ledger) -> Result<Connection> {
     let connection = Connection::open_with_flags(
         database(ledger)?,
@@ -295,6 +319,35 @@ fn open_read_only(ledger: &Ledger) -> Result<Connection> {
     }
     connection.execute_batch("PRAGMA query_only=ON;")?;
     Ok(connection)
+}
+
+/// Read retained history without initializing, upgrading or writing to the store.
+pub(crate) fn history<T>(
+    ledger: &Ledger,
+    f: impl FnOnce(&Transaction<'_>) -> Result<T>,
+) -> Result<T> {
+    let mut connection = open_read_only(ledger)?;
+    let tx = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
+    let result = f(&tx);
+    tx.rollback()?;
+    result
+}
+
+/// Visit decoded rows until the page is full. Look ahead without decoding the later row.
+pub(crate) fn history_rows<T>(
+    mut rows: rusqlite::Rows<'_>,
+    decode: impl Fn(&rusqlite::Row<'_>) -> Result<T>,
+    mut visit: impl FnMut(T, bool) -> Result<bool>,
+) -> Result<()> {
+    let mut row = rows.next()?;
+    while let Some(current) = row {
+        let value = decode(current)?;
+        row = rows.next()?;
+        if !visit(value, row.is_some())? {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// The debug fixture projector cannot initialize, repair or modify a store.
@@ -481,6 +534,13 @@ pub(crate) fn items(ledger: &Ledger) -> Result<serde_json::Value> {
     })
 }
 
+/// The ask tables that store revision 21 adds, removed again, so that a test can emulate the
+/// store of release 0.53.0.
+#[cfg(test)]
+pub(crate) const REVISION_21_LAYOUT_REMOVAL: &str = "DROP TABLE inbox_ask_refs;
+     DROP TABLE web_ask_revisions;
+     DROP TABLE web_asks;";
+
 /// The table and column that store revision 15 adds, removed again for older-store tests.
 #[cfg(test)]
 pub(crate) const REVISION_15_LAYOUT_REMOVAL: &str = "DROP TABLE web_question_asks;
@@ -506,7 +566,15 @@ pub(crate) const REVISION_12_LAYOUT_REMOVAL: &str = "ALTER TABLE items DROP COLU
      DROP TABLE retained_branch_probes;";
 
 #[cfg(test)]
+pub(crate) const DISMISSALS_LAYOUT_REMOVAL: &str = "DROP TABLE owner_dismissals;
+     DROP INDEX web_reviews_open;
+     ALTER TABLE web_reviews DROP COLUMN dismissed_ms;
+     CREATE INDEX web_reviews_open ON web_reviews(session, path, latest_ms) WHERE decision IS NULL;
+     PRAGMA user_version=10;";
+
+#[cfg(test)]
 pub(crate) fn remove_revision_12(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(DISMISSALS_LAYOUT_REMOVAL)?;
     conn.execute_batch(REVISION_15_LAYOUT_REMOVAL)?;
     conn.execute_batch(REVISION_14_LAYOUT_REMOVAL)?;
     conn.execute_batch(REVISION_13_LAYOUT_REMOVAL)?;
@@ -785,12 +853,12 @@ mod tests {
     }
 
     #[test]
-    fn an_additive_revision_keeps_the_version_that_older_releases_check() {
+    fn an_upgrade_with_no_revision_record_backfills_lead_members() {
         let ledger = ledger();
         previous_release(&ledger);
         assert_eq!(items(&ledger).unwrap(), json!([item("keep")]));
         read(&ledger, |tx| {
-            assert_eq!(version(tx)?, 10);
+            assert_eq!(version(tx)?, VERSION);
             assert_eq!(revision(tx)?, REVISION);
             assert_eq!(
                 tx.query_row("SELECT item_id FROM lead_members", [], |row| row
@@ -819,7 +887,7 @@ mod tests {
                 .unwrap()
         );
         read(&ledger, |tx| {
-            assert_eq!(version(tx)?, 10);
+            assert_eq!(version(tx)?, VERSION);
             assert_eq!(revision(tx)?, REVISION);
             assert!(crate::tables::items(tx)?[0].branch_retired.is_none());
             Ok(())
@@ -834,6 +902,7 @@ mod tests {
         write(&ledger, |tx| sync_items(tx, &[item("keep")]))?;
         release();
         let connection = Connection::open(ledger.dir.join("state.db"))?;
+        connection.execute_batch(DISMISSALS_LAYOUT_REMOVAL)?;
         connection.execute_batch(REVISION_15_LAYOUT_REMOVAL)?;
         connection.execute_batch(REVISION_14_LAYOUT_REMOVAL)?;
         connection.execute_batch(REVISION_13_LAYOUT_REMOVAL)?;
@@ -841,7 +910,7 @@ mod tests {
         drop(connection);
         assert_eq!(items(&ledger)?, json!([item("keep")]));
         read(&ledger, |tx| {
-            assert_eq!(version(tx)?, 10);
+            assert_eq!(version(tx)?, VERSION);
             assert_eq!(revision(tx)?, REVISION);
             assert_eq!(
                 tx.query_row("SELECT count(*) FROM lead_receipts", [], |row| row
@@ -874,6 +943,7 @@ mod tests {
         let connection = Connection::open(ledger.dir.join("state.db"))?;
         connection.execute_batch(REVISION_15_LAYOUT_REMOVAL)?;
         connection.execute_batch(REVISION_14_LAYOUT_REMOVAL)?;
+        connection.execute_batch(DISMISSALS_LAYOUT_REMOVAL)?;
         connection.execute_batch("UPDATE store_revision SET revision = 13;")?;
         drop(connection);
 
@@ -884,7 +954,7 @@ mod tests {
             Some(snapshot.clone())
         );
         read(&ledger, |tx| {
-            assert_eq!(version(tx)?, 10);
+            assert_eq!(version(tx)?, VERSION);
             assert_eq!(revision(tx)?, REVISION);
             Ok(())
         })?;
@@ -985,7 +1055,6 @@ mod tests {
         write(&ledger, |tx| {
             let version: i64 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
             assert_eq!(version, VERSION);
-            assert_eq!(version, 10);
             assert_eq!(revision(tx)?, REVISION);
             assert!(!crate::lead_store::exists_in(tx, "absent")?);
             let columns: Vec<String> = tx

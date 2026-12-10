@@ -1,35 +1,37 @@
-// A receipt belongs to the exact reply in this browser, not to a pane selection.
-// The portal supplies matching session and transcript identity before mounting a read edge.
+// The browser side of read receipts: storage, focus and visibility only. The core decides
+// which reply is unread; the shell reads the stored keys here and stores the keys that the
+// core accepted.
 (() => {
-  const event = "dogsled:reply-seen";
+  const changed = "dogsled:reply-seen";
+  const edge = "dogsled:read-edge";
   const prefix = "dogsled:seen-reply:";
+  // With storage disabled, receipts last for this open portal.
   const memory = new Set();
-  function seen(key) {
-    if (memory.has(key)) return true;
-    try { return localStorage.getItem(prefix + key) !== null; }
-    catch { return false; }
-  }
-  function mark(key) {
-    if (!key || seen(key)) return;
-    memory.add(key);
-    try { localStorage.setItem(prefix + key, "1"); }
-    catch { /* With storage disabled, receipts last for this open portal. */ }
-    window.dispatchEvent(new Event(event));
-  }
-  class UnreadDot extends HTMLElement {
-    static observedAttributes = ["data-receipt"];
-    update = () => this.toggleAttribute("data-unread", !!this.dataset.receipt && !seen(this.dataset.receipt));
-    connectedCallback() {
-      window.addEventListener(event, this.update);
-      window.addEventListener("storage", this.update);
-      this.update();
-    }
-    attributeChangedCallback() { this.update(); }
-    disconnectedCallback() {
-      window.removeEventListener(event, this.update);
-      window.removeEventListener("storage", this.update);
-    }
-  }
+  const announce = () => window.dispatchEvent(new Event(changed));
+  window.dogsledReceipts = {
+    keys() {
+      const keys = new Set(memory);
+      try {
+        for (let index = 0; index < localStorage.length; index += 1) {
+          const key = localStorage.key(index);
+          if (key?.startsWith(prefix)) keys.add(key);
+        }
+      } catch { /* Storage is disabled. */ }
+      return [...keys];
+    },
+    store(key) {
+      if (!key?.startsWith(prefix) || memory.has(key)) return;
+      memory.add(key);
+      try { localStorage.setItem(key, "1"); }
+      catch { /* Storage is disabled. */ }
+      announce();
+    },
+  };
+  // Another tab stored or cleared a receipt.
+  window.addEventListener("storage", event => {
+    if (event.key === null || event.key.startsWith(prefix)) announce();
+  });
+  // Report the reply of a read edge each time it intersects in a focused, visible page.
   class ReadEdge extends HTMLElement {
     // Always get a fresh intersection after refocus: a hidden tab may have changed scroll position.
     observe = () => {
@@ -39,7 +41,10 @@
       const observer = new IntersectionObserver(entries => {
         if (this.observer !== observer || !this.isConnected || !entries.at(-1)?.isIntersecting ||
             document.visibilityState !== "visible" || !document.hasFocus()) return;
-        mark(this.dataset.receipt);
+        const { host, pane, session, id } = this.dataset;
+        if (host && pane && session && id) {
+          window.dispatchEvent(new CustomEvent(edge, { detail: { host, pane, session, id } }));
+        }
         observer.disconnect();
       });
       this.observer = observer;
@@ -57,6 +62,7 @@
       this.observer = undefined;
     }
   }
-  customElements.define("dogsled-unread-dot", UnreadDot);
   customElements.define("dogsled-read-edge", ReadEdge);
+  // The shell may have asked before this script ran.
+  announce();
 })();

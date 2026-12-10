@@ -1514,12 +1514,23 @@ fn queue_admission_is_fifo_and_the_owner_hears_through_its_inbox() {
     assert!(rig.run(&["serve", "--once"]).status.success());
     assert_eq!(rig.tickets()[0]["notified"], true);
     let (_, claimed) = rig.json(&["inbox", "claim", "--harness", "pi"]);
-    assert_eq!(
-        claimed[0]["text"].as_str().unwrap(),
-        format!(
-            "dogsled: ticket {} admitted on local",
-            first["ticket"].as_str().unwrap()
-        )
+    let texts: Vec<&str> = claimed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|record| record["text"].as_str().unwrap())
+        .collect();
+    let admitted = format!(
+        "dogsled: ticket {} admitted on local",
+        first["ticket"].as_str().unwrap()
+    );
+    assert!(texts.contains(&admitted.as_str()), "{claimed}");
+    // The queued job ran to its end, so the owner also hears its result.
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains(" (true) on local ended: exit 0 after ")),
+        "{claimed}"
     );
     assert!(!rig.log("herdr.log").contains("agent prompt"));
     assert_eq!(
@@ -2240,7 +2251,7 @@ fn peer_unavailable(frame: &Value) -> bool {
         && frame["sources"]["peers"]["8103"]["received_ms"]
             .as_u64()
             .is_some_and(|time| time > 0)
-        && frame["views"]["status"]["data"]["hosts"]
+        && frame["views"]["hosts"]["data"]
             .as_array()
             .is_some_and(|hosts| {
                 hosts.iter().any(|host| {

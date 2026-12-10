@@ -9,16 +9,6 @@ use crate::items::Item;
 use crate::ledger::Ledger;
 
 #[derive(Debug)]
-struct Wait {
-    id: String,
-    kind: String,
-    pane: String,
-    cwd: Option<String>,
-    started: u64,
-    ended: Option<u64>,
-}
-
-#[derive(Debug)]
 struct Ticket {
     queued: u64,
     origin: Option<String>,
@@ -29,7 +19,6 @@ pub(super) struct Source {
     items: Vec<Item>,
     leads: BTreeMap<String, String>,
     tickets: BTreeMap<String, Ticket>,
-    waits: Vec<Wait>,
     orphans: Vec<crate::sweep::Orphan>,
 }
 
@@ -53,14 +42,10 @@ impl Source {
                     ))
                 })?
                 .collect::<rusqlite::Result<_>>()?;
-            let waits = tx.prepare("SELECT id,'question' AS kind,pane,cwd,created_ms,answered_ms FROM web_questions UNION ALL SELECT r.id,'plan_review',r.pane,r.cwd,MIN(v.submitted_ms),r.decided_ms FROM web_reviews r JOIN web_review_revisions v ON v.review=r.id GROUP BY r.id")?
-                .query_map([], |row| Ok(Wait { id: row.get(0)?, kind: row.get(1)?,pane: row.get(2)?,cwd: row.get(3)?, started: super::store::unsigned(row.get(4)?)?,ended:row.get::<_,Option<i64>>(5)?.map(super::store::unsigned).transpose()? }))?
-                .collect::<rusqlite::Result<_>>()?;
             Ok(Self {
                 items,
                 leads,
                 tickets,
-                waits,
                 orphans: crate::host_store::orphans_rows(tx)?,
             })
         })
@@ -112,19 +97,7 @@ impl Source {
             .collect()
     }
 
-    pub(super) fn write(
-        &self,
-        connection: &mut Connection,
-        shell: &crate::shell::System,
-    ) -> Result<()> {
-        let repositories: BTreeMap<_, _> = self
-            .waits
-            .iter()
-            .filter_map(|wait| wait.cwd.as_deref())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .map(|cwd| Ok((cwd, super::index::repository(shell, cwd)?)))
-            .collect::<Result<_>>()?;
+    pub(super) fn write(&self, connection: &mut Connection) -> Result<()> {
         super::store::write(connection, |tx| {
             for orphan in &self.orphans {
                 tx.execute(
@@ -132,30 +105,12 @@ impl Source {
                     params![orphan.item, orphan.host, crate::rows::integer(orphan.since_ms)?],
                 )?;
             }
-            // A withdrawn question has no wait. Keep harvested rows after state retention.
-            let present: BTreeSet<_> = self
-                .waits
-                .iter()
-                .filter(|wait| wait.kind == "question")
-                .map(|wait| wait.id.as_str())
-                .collect();
-            let open_questions = tx
-                .prepare("SELECT id FROM owner_waits WHERE kind='question' AND ended_ms IS NULL")?
-                .query_map([], |row| row.get::<_, String>(0))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            for id in open_questions {
-                if !present.contains(id.as_str()) {
-                    tx.execute("DELETE FROM owner_waits WHERE id=?1", [id])?;
-                }
-            }
-            for wait in &self.waits {
-                let repository = wait
-                    .cwd
-                    .as_deref()
-                    .and_then(|cwd| repositories.get(cwd))
-                    .and_then(Option::as_deref);
-                tx.execute("INSERT INTO owner_waits(id,kind,pane,repository,lead,started_ms,ended_ms) VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(id) DO UPDATE SET ended_ms=excluded.ended_ms,repository=excluded.repository,lead=excluded.lead",params![wait.id,wait.kind,wait.pane,repository,self.lead(&wait.pane),crate::rows::integer(wait.started)?,wait.ended.map(crate::rows::integer).transpose()?])?;
-            }
+            // Asks replaced questions and plan reviews, and an open one was withdrawn, so
+            // it has no wait. Harvested waits that ended stay in the history.
+            tx.execute(
+                "DELETE FROM owner_waits WHERE kind IN ('question','plan_review') AND ended_ms IS NULL",
+                [],
+            )?;
             for item in self.items.iter().filter(|item| item.kind == "agent") {
                 self.run(tx, item)?;
                 if let Some(signal) = &item.signal {

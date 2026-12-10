@@ -13,10 +13,6 @@ struct Portal {
 
 impl Portal {
     fn start(rig: &Rig) -> Self {
-        Self::start_listeners(rig, false).0
-    }
-
-    fn start_listeners(rig: &Rig, gateway: bool) -> (Self, Option<u16>) {
         let mut command = rig.cmd(&["web", "--port", "0"]);
         command
             .stdout(Stdio::piped())
@@ -26,38 +22,29 @@ impl Portal {
         let (sender, receiver) = mpsc::channel();
         let reader = std::thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
-            let lines = if gateway { 2 } else { 1 };
-            for _ in 0..lines {
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                let _ = sender.send(line);
-            }
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let _ = sender.send(line);
         });
-        let mut read_port = |prefix| {
-            let line = receiver
-                .recv_timeout(PROCESS_DEADLINE)
-                .unwrap_or_else(|error| {
-                    process.terminate();
-                    panic!("portal startup: {error}; {}", rig.log("portal.stderr"))
-                });
-            line.strip_prefix(prefix)
-                .unwrap_or_else(|| panic!("portal startup: {line}; {}", rig.log("portal.stderr")))
-                .split_whitespace()
-                .next()
-                .unwrap()
-                .parse()
-                .unwrap()
-        };
-        let port = read_port("dogsled web on http://127.0.0.1:");
-        let gateway = gateway.then(|| read_port("dogsled web gateway on http://127.0.0.1:"));
+        let line = receiver
+            .recv_timeout(PROCESS_DEADLINE)
+            .unwrap_or_else(|error| {
+                process.terminate();
+                panic!("portal startup: {error}; {}", rig.log("portal.stderr"))
+            });
         reader.join().unwrap();
-        (
-            Self {
-                _process: process,
-                port,
-            },
-            gateway,
-        )
+        let port = line
+            .strip_prefix("dogsled web on http://127.0.0.1:")
+            .unwrap_or_else(|| panic!("portal startup: {line}; {}", rig.log("portal.stderr")))
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        Self {
+            _process: process,
+            port,
+        }
     }
 
     fn get(&self, path: &str) -> (u16, BTreeMap<String, String>, Value) {
@@ -99,27 +86,14 @@ struct Http {
 
 impl Http {
     fn request(port: u16, method: &str, path: &str) -> (Self, u16, BTreeMap<String, String>) {
-        Self::request_with_token(port, method, path, None)
-    }
-
-    fn request_with_token(
-        port: u16,
-        method: &str,
-        path: &str,
-        token: Option<&str>,
-    ) -> (Self, u16, BTreeMap<String, String>) {
         let mut socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
         socket.set_read_timeout(Some(PROCESS_DEADLINE)).unwrap();
         socket.set_write_timeout(Some(PROCESS_DEADLINE)).unwrap();
         write!(
             socket,
-            "{method} {path} HTTP/1.1\r\nHost: localhost:{port}\r\nOrigin: http://localhost:{port}\r\nContent-Length: 0\r\nConnection: close\r\n"
+            "{method} {path} HTTP/1.1\r\nHost: localhost:{port}\r\nOrigin: http://localhost:{port}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         )
         .unwrap();
-        if let Some(token) = token {
-            write!(socket, "Authorization: Bearer {token}\r\n").unwrap();
-        }
-        socket.write_all(b"\r\n").unwrap();
         let mut reader = BufReader::new(socket);
         let mut line = String::new();
         reader.read_line(&mut line).unwrap();
@@ -681,9 +655,10 @@ printf '[{"full_name":"owner/repo","description":"Published choice","pushed_at":
     let mut failed = collect();
     fs::remove_file(rig.dir.join("catalogue-failure")).unwrap();
     let mut recovered = collect();
-    // Freeze unrelated producer views, supplying only the real catalogue projections
-    // from the later startups. Supplied transports catalogue-only changes in one epoch.
-    for (frame, revision) in [(&mut failed, 2), (&mut recovered, 3)] {
+    // The live observer may already be past revision 1. Advance from its captured
+    // revision so Supplied sends only catalogue changes on the same subscription.
+    let base = good["revision"].as_u64().unwrap();
+    for (frame, revision) in [(&mut failed, base + 1), (&mut recovered, base + 2)] {
         let catalogue = frame["views"]["repos"].clone();
         let measured = frame["sources"]["local"]["repos"].clone();
         *frame = good.clone();
@@ -700,6 +675,13 @@ printf '[{"full_name":"owner/repo","description":"Published choice","pushed_at":
             );
         }
     }
+    assert!(
+        failed["views"]["repos"]["data"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("connection failed")
+    );
+    assert!(recovered["views"]["repos"]["data"]["error"].is_null());
     assert_eq!(good["version"], 2);
     assert_eq!(
         good["views"]["portal"]["data"]["version"],
@@ -721,16 +703,6 @@ printf '[{"full_name":"owner/repo","description":"Published choice","pushed_at":
         }
         let expected = &frame["views"]["repos"]["data"];
         assert_eq!(frame["views"]["portal"]["data"]["repos"], *expected);
-        if frame["revision"] == 2 {
-            assert!(
-                expected["error"]
-                    .as_str()
-                    .unwrap()
-                    .contains("connection failed")
-            );
-        } else {
-            assert!(expected["error"].is_null());
-        }
         let (status, headers, body) = portal.get("/api/repos");
         assert_eq!(status, 200);
         assert_eq!(headers["cache-control"], "no-store");
@@ -773,10 +745,15 @@ fn portal_readers_share_one_revision_and_one_subscription_without_observation() 
             "pane_id":"w1:p1", "agent":"pi", "agent_status":"working", "name":"New agent"
         }]}}),
     );
-    rig.put_state(&["state", "question", "waiting", "--put"], &json!({"pending":{
-        "id":"waiting", "pane":"w1:p1", "session":"session", "cwd":"/repo", "created_ms":now(),
-        "questions":{"title":"Choose", "questions":[{"id":"q", "type":"text", "question":"Which?"}]}
-    }}));
+    let question = json!({"id":"q", "type":"text", "question":"Which?"});
+    rig.put_state(&["state", "ask", "waiting", "--put"], &json!({
+        "ask": {
+            "id":"waiting", "pane":"w1:p1", "session":"session", "cwd":"/repo", "title":"Choose",
+            "revisions":[{"n":1, "content":"", "submitted_ms":now(),
+                "blocks":[{"kind":"question", "question":question}]}]
+        },
+        "terminal":"term", "turn":{"state_change_seq":null, "state_since_ms":null}, "source":""
+    }));
     let mut second = capture(&rig);
     for domain in ["board", "agents", "inbox"] {
         assert_ne!(
@@ -958,92 +935,31 @@ fn detail_readers_use_session_qualified_publication_without_observation() {
 }
 
 #[test]
-fn gateway_requires_the_portal_token_for_http_and_upgrades() {
-    let rig = Rig::short("portal-gateway");
-    rig.config("[web]\ngateway_port = 0\n");
-    let _observer = rig.serve();
-    let (portal, gateway) = Portal::start_listeners(&rig, true);
-    let gateway = gateway.expect("gateway listening port");
-    let token = fs::read_to_string(rig.dir.join("state/web/token")).unwrap();
-
-    for (path, token) in [
-        ("/api/board", None),
-        ("/api/board", Some("wrong")),
-        ("/", None),
-    ] {
-        let (_, status, headers) = Http::request_with_token(gateway, "GET", path, token);
-        assert_eq!(status, 401);
-        assert_eq!(headers["www-authenticate"], "Bearer");
-    }
-
-    let mut local = portal.stream();
-    assert!(local.publication().is_object());
-    let (local_status, _, board) = portal.get("/api/board");
-    assert_eq!(local_status, 200);
-    assert!(board["repos"].is_array());
-    let (http, status, headers) =
-        Http::request_with_token(gateway, "GET", "/api/board", Some(&token));
-    assert_eq!(status, local_status);
-    assert_eq!(headers["content-type"], "application/json");
-    assert_eq!(http.json(&headers)["repos"], board["repos"]);
-
-    let upgrade = |token: Option<&str>| {
-        let socket = TcpStream::connect(("127.0.0.1", gateway)).unwrap();
-        socket.set_read_timeout(Some(PROCESS_DEADLINE)).unwrap();
-        socket.set_write_timeout(Some(PROCESS_DEADLINE)).unwrap();
-        let mut request = "ws://gateway.example/api/live"
-            .into_client_request()
-            .unwrap();
-        request
-            .headers_mut()
-            .insert("origin", "https://gateway.example".parse().unwrap());
-        if let Some(token) = token {
-            request
-                .headers_mut()
-                .insert("authorization", format!("Bearer {token}").parse().unwrap());
-        }
-        match tungstenite::client(request, socket) {
-            Ok((_socket, response)) => response.status(),
-            Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(response))) => {
-                response.status()
-            }
-            Err(error) => panic!("expected a WebSocket handshake response: {error}"),
-        }
-    };
-    assert_eq!(upgrade(None), 401);
-    assert_eq!(upgrade(Some(&token)), 101);
-
-    // Each entrance serves its own bundle, byte for byte as the build wrote it:
-    // the page, and the hashed script the page loads.
-    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let loopback = workspace.join("web/public");
-    let shell = workspace.join("target/dx/dogsled-web/release/web/public");
-    let index = |bundle: &Path| fs::read(bundle.join("index.html")).unwrap();
-    assert_ne!(index(&loopback), index(&shell));
-    for (port, token, bundle) in [
-        (portal.port, None, &loopback),
-        (gateway, Some(token.as_str()), &shell),
-    ] {
-        let script = page_script(&index(bundle));
-        assert!(script.contains("-dxh"), "{script} carries a content hash");
-        let file = bundle.join(script.trim_start_matches('/').trim_start_matches("./"));
-        for (path, file) in [("/", bundle.join("index.html")), (script.as_str(), file)] {
-            let (http, status, headers) = Http::request_with_token(port, "GET", path, token);
-            assert_eq!(status, 200, "{path} on port {port}");
-            assert_eq!(http.body(&headers), fs::read(&file).unwrap(), "{path}");
-        }
-    }
-}
-
-/// The path of the script a bundle's page loads, such as
-/// `/./assets/web-dxhc0b87d56cd4e880.js`.
-fn page_script(page: &[u8]) -> String {
-    let page = String::from_utf8_lossy(page);
-    let marker = "src=\"";
-    let start = page.find("<script").unwrap();
-    let from = start + page[start..].find(marker).unwrap() + marker.len();
-    let to = from + page[from..].find('"').unwrap();
-    page[from..to].to_owned()
+fn retired_gateway_port_warns_without_binding_a_listener() {
+    let rig = Rig::short("retired-port");
+    // The test keeps the port until it ends. A listener of a parallel test can take a
+    // released port.
+    let reserved = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let address = reserved.local_addr().unwrap();
+    rig.config(&format!("[web]\ngateway_port = {}\n", address.port()));
+    // Occupying the port must not prevent startup or redirect the desktop listener.
+    let portal = Portal::start(&rig);
+    assert_ne!(portal.port, address.port());
+    drop(portal.stream());
+    // The reserving listener still accepts every connection to the port.
+    let client = TcpStream::connect(address).unwrap();
+    let (_accepted, peer) = reserved.accept().unwrap();
+    assert_eq!(peer, client.local_addr().unwrap());
+    let stderr = rig.log("portal.stderr");
+    assert_eq!(
+        stderr
+            .lines()
+            .filter(|line| *line
+                == "web.gateway_port is retired and ignored; remove it from the config")
+            .count(),
+        1,
+        "{stderr}"
+    );
 }
 
 #[test]

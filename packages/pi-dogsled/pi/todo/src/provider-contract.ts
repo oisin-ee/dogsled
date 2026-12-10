@@ -7,6 +7,7 @@ import type {
   SettlementResult,
   TaskBinding,
   UnitContract,
+  UnitRef,
 } from "./wasm.ts";
 import type { Immutable } from "./delta.ts";
 
@@ -22,6 +23,7 @@ type ImportAcknowledgement = Omit<ImportReceipt, "seal"> & {
 interface TaskProviderV1 {
   readonly inspect: (id: string) => Result<UnitContract>;
   readonly claim: (input: unknown) => Result<ClaimResult>;
+  readonly renew: (id: string, attempted: number) => Result<UnitRef>;
   readonly settle: (input: unknown) => Result<SettlementResult>;
   readonly releasable: () => Result<ReleaseMarker[]>;
   readonly acknowledgeRelease: (

@@ -42,25 +42,17 @@ tasks:
     env:
       MOMOKAYA_APPLE_VARIANT: simulator
       DOGSLED_STACK_API_URL: null
-      DOGSLED_STACK_AUTH_URL: null
     deps: [project-files, core:pack-apple-simulator, workspace:env]
     inputs:
       - "Packages/DogsledCore/Generated/bridge-simulator/**/*"
       - "$DOGSLED_STACK_API_URL"
-      - "$DOGSLED_STACK_AUTH_URL"
     outputs:
       - /target/ios/Products/standard/Debug-iphonesimulator/Dogsled.app
     options:
       internal: false
       mutex: ios-build
-      envFile: [/.env.dev, /.dev-environment/.env]
-      envOverride:
-        [
-          MOMOKAYA_APPLE_VARIANT,
-          DOGSLED_STACK_API_URL,
-          DOGSLED_STACK_AUTH_URL,
-          SUPABASE_PUBLISHABLE_KEY,
-        ]
+      envFile: [/.dev-environment/.env]
+      envOverride: [MOMOKAYA_APPLE_VARIANT, DOGSLED_STACK_API_URL]
   build-hot:
     extends: ios-hot-base
     args:
@@ -78,25 +70,17 @@ tasks:
     env:
       MOMOKAYA_APPLE_VARIANT: simulator
       DOGSLED_STACK_API_URL: null
-      DOGSLED_STACK_AUTH_URL: null
     deps: [project-files, core:pack-apple-simulator, workspace:env]
     inputs:
       - "Packages/DogsledCore/Generated/bridge-simulator/**/*"
       - "$DOGSLED_STACK_API_URL"
-      - "$DOGSLED_STACK_AUTH_URL"
     outputs:
       - /target/ios/Products/hot/Debug-iphonesimulator/DogsledHot.app
     options:
       internal: false
       mutex: ios-build
-      envFile: [/.env.dev, /.dev-environment/.env]
-      envOverride:
-        [
-          MOMOKAYA_APPLE_VARIANT,
-          DOGSLED_STACK_API_URL,
-          DOGSLED_STACK_AUTH_URL,
-          SUPABASE_PUBLISHABLE_KEY,
-        ]
+      envFile: [/.dev-environment/.env]
+      envOverride: [MOMOKAYA_APPLE_VARIANT, DOGSLED_STACK_API_URL]
   # Hostless binding tests use the same owned simulator lifecycle as E2E.
   test:
     command:
@@ -172,7 +156,7 @@ tasks:
       mergeArgs: replace
       mergeDeps: replace
       mergeOutputs: replace
-      envFile: [/.env.dev, /.dev-environment/.env.e2e]
+      envFile: [/.dev-environment/.env.e2e]
   build-release:
     extends: ios-build-base
     args:
@@ -193,10 +177,10 @@ tasks:
     inputs:
       - "Packages/DogsledCore/Generated/bridge-release/**/*"
       - "$DEPLOY_API_URL"
-      - "$DEPLOY_AUTH_URL"
+      - "$DEPLOY_API_HOST"
       - "$CODE_SIGN_IDENTITY"
       - "$DEVELOPMENT_TEAM"
-      - "$PROVISIONING_PROFILE_SPECIFIER"
+      - "$DOGSLED_APP_PROFILE"
     outputs:
       - /target/ios/Products/release/Release-iphoneos/Dogsled.app
     options:
@@ -231,39 +215,42 @@ tasks:
       mergeOutputs: replace
   # This pure inspector never builds, installs, launches, or reads credentials.
   # Passing it does not prove authorized signing or store acceptance.
+  # Moon passes command args without environment expansion, so the shell of
+  # this script expands DEPLOY_API_URL.
   release-check:
-    command: swift
-    args:
-      - $workspaceRoot/.config/momokaya/ios/check-release.swift
-      - --app
-      - $workspaceRoot/target/ios/Products/release-check/Release-iphoneos/Dogsled.app
-      - --bundle-id
-      - ee.dogsled.ios
-      - --framework
-      - $workspaceRoot/apps/ios/Packages/DogsledCore/Generated/bridge-release/DogsledCore.xcframework
-      - --device-arch
-      - arm64
-      - --simulator-arch
-      - arm64
-      - --expected-entitlements
-      - $workspaceRoot/apps/ios/Config/Release.entitlements
-      - --signing-mode
-      - unsigned
-      - --forbid-artifact
-      - InjectionLite
-      - --forbid-artifact
-      - HotReloading
-      - --forbid-artifact
-      - injectionIII
-      - --forbid-artifact
-      - embedded.mobileprovision
+    script: |-
+      swift "$workspaceRoot/.config/momokaya/ios/check-release.swift" \
+        --approved-origin "$DEPLOY_API_URL" \
+        --app "$workspaceRoot/target/ios/Products/release-check/Release-iphoneos/Dogsled.app" \
+        --bundle-id ee.dogsled.ios \
+        --framework "$workspaceRoot/apps/ios/Packages/DogsledCore/Generated/bridge-release/DogsledCore.xcframework" \
+        --device-arch arm64 \
+        --simulator-arch arm64 \
+        --expected-entitlements "$workspaceRoot/apps/ios/Config/Release.entitlements" \
+        --signing-mode unsigned \
+        --forbid-artifact InjectionLite \
+        --forbid-artifact HotReloading \
+        --forbid-artifact injectionIII \
+        --forbid-artifact embedded.mobileprovision
     deps: [build-release-check]
     inputs:
       - /.config/momokaya/ios/check-release.swift
       - Config/Release.entitlements
+      - "$DEPLOY_API_URL"
+    options:
+      cache: false
+  # A signed App Store archive, uploaded for internal TestFlight testing only.
+  # Run scripts/testflight.sh, which prepares the signing keychain, the App
+  # Store profile, and the environment that scripts/archive.sh requires.
+  archive:
+    command: [bash, scripts/archive.sh]
+    env:
+      MOMOKAYA_APPLE_VARIANT: release
+    deps: [project-files, core:pack-apple-release]
     options:
       cache: false
       shell: false
+      mutex: ios-build
   dev:
     extends: ios-launch-base
     args:

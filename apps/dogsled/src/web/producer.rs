@@ -43,68 +43,26 @@ pub const SOCKET: &str = "producer.sock";
     deny_unknown_fields
 )]
 pub(crate) enum Interactive {
-    Questions,
-    Reviews,
-    Answer {
-        id: String,
-        body: dogsled_contract::questions::AnswerBody,
-    },
-    Reject {
-        id: String,
-        body: dogsled_contract::questions::Rejection,
-    },
-    Show {
-        id: String,
-    },
-    Diff {
-        id: String,
-        query: Option<String>,
-    },
-    Annotations {
-        id: String,
-        body: dogsled_contract::reviews::AnnotationsBody,
-    },
-    General {
-        id: String,
-        body: dogsled_contract::reviews::GeneralBody,
-    },
-    Approve {
-        id: String,
-        body: dogsled_contract::reviews::ApproveBody,
-    },
-    RequestChanges {
-        id: String,
-    },
-    Upload {
-        bytes: Vec<u8>,
-    },
-    Attachment {
-        name: String,
-    },
+    Ask(super::asks::Command),
+    Upload { bytes: Vec<u8> },
+    Attachment { name: String },
 }
 
 /// Maximum JSON expansion of a 10 MiB image, including the command envelope.
 impl Interactive {
     pub(crate) fn is_read(&self) -> bool {
-        matches!(
-            self,
-            Self::Questions
-                | Self::Reviews
-                | Self::Show { .. }
-                | Self::Diff { .. }
-                | Self::Attachment { .. }
-        )
+        match self {
+            Self::Ask(command) => command.is_read(),
+            Self::Attachment { .. } => true,
+            Self::Upload { .. } => false,
+        }
     }
 }
 
 pub(crate) const INTERACTIVE_LIMIT: usize = 40 * 1024 * 1024 + 64 * 1024;
 
 /// One lifetime owner for producer HTTP and owner IPC, including long-poll waiters.
-pub(crate) fn interactive_state(
-    dir: &FsPath,
-    stop: CancellationToken,
-    questions: super::store::Store,
-) -> super::AppState {
+pub(crate) fn interactive_state(dir: &FsPath, stop: CancellationToken) -> super::AppState {
     let mut state = super::AppState::new(
         tokio::sync::watch::channel(super::PortalState::default()).1,
         0,
@@ -113,49 +71,24 @@ pub(crate) fn interactive_state(
         crate::ledger::Ledger::new(dir.to_owned()),
     );
     state.private_producer = true;
-    state.questions = questions;
     state.stop = stop;
     state
 }
 
-/// Execute only inside serve, so answers and decisions wake its producers.
+/// Execute only inside serve, which owns the host's asks and images.
 pub(crate) async fn interactive(
     state: super::AppState,
     command: Interactive,
 ) -> crate::error::Result<super::agents::PeerReply> {
-    use super::{questions, reviews};
-    let headers = axum::http::HeaderMap::new();
+    use super::attachments;
     let binary = matches!(command, Interactive::Attachment { .. });
     let response = match command {
-        Interactive::Questions => questions::list(State(state)).await,
-        Interactive::Reviews => reviews::list(State(state)).await,
-        Interactive::Answer { id, body } => {
-            questions::answer(State(state), Path(id), headers, Json(body)).await
-        }
-        Interactive::Reject { id, body } => {
-            questions::reject(State(state), Path(id), headers, Json(body)).await
-        }
-        Interactive::Show { id } => reviews::show(State(state), Path(id)).await,
-        Interactive::Diff { id, query } => {
-            reviews::diff(State(state), Path(id), axum::extract::RawQuery(query)).await
-        }
-        Interactive::Annotations { id, body } => {
-            reviews::annotations(State(state), Path(id), Json(body)).await
-        }
-        Interactive::General { id, body } => {
-            reviews::general(State(state), Path(id), Json(body)).await
-        }
-        Interactive::Approve { id, body } => {
-            reviews::approve(State(state), Path(id), Some(Json(body))).await
-        }
-        Interactive::RequestChanges { id } => {
-            reviews::request_changes(State(state), Path(id)).await
-        }
+        Interactive::Ask(command) => super::asks::execute(state.web, command).await,
         Interactive::Upload { bytes } => {
-            reviews::attachment(State(state), axum::body::Body::from(bytes)).await
+            attachments::attachment(State(state), axum::body::Body::from(bytes)).await
         }
         Interactive::Attachment { name } => {
-            reviews::attachment_file(State(state), Path(name)).await
+            attachments::attachment_file(State(state), Path(name)).await
         }
     };
     let status = response.status().as_u16();
@@ -223,63 +156,87 @@ pub fn router() -> Router<Producer> {
         .layer(axum::extract::DefaultBodyLimit::max(settings::MAX_BODY))
 }
 
-/// Host-qualified owner routes. The portal's outer guard checks origin and bearer access.
-pub(super) fn owner_routes() -> Router<super::AppState> {
-    Router::new()
-        .route("/api/hosts/{host}/{*resource}", axum::routing::any(owner))
-        .layer(axum::extract::DefaultBodyLimit::max(10 * 1024 * 1024 + 1))
+/// Host-qualified owner commands. Each method and path selects its command without
+/// decoding and reparsing a wildcard. Keep the original upload limit and JSON errors.
+pub(super) fn owner_routes(direct: bool) -> Router<super::AppState> {
+    use Interactive as I;
+    use axum::routing::MethodFilter as Verb;
+    let router = super::asks::routes(Router::new())
+        .route(
+            "/api/hosts/{host}/attachments",
+            row(Verb::POST, |host, _, body| {
+                Ok((
+                    host,
+                    I::Upload {
+                        bytes: body.to_vec(),
+                    },
+                ))
+            }),
+        )
+        .route(
+            "/api/hosts/{host}/attachments/{name}",
+            row(Verb::GET, |(host, name), _, _| {
+                Ok((host, I::Attachment { name }))
+            }),
+        )
+        .layer(axum::extract::DefaultBodyLimit::max(10 * 1024 * 1024 + 1));
+    if direct {
+        router
+    } else {
+        router.method_not_allowed_fallback(|| async { StatusCode::NOT_FOUND })
+    }
 }
 
-async fn owner(
-    State(state): State<super::AppState>,
-    Path((host, resource)): Path<(String, String)>,
-    request: Request,
-) -> Response {
-    let method = request.method().as_str().to_owned();
-    let query = request.uri().query().map(str::to_owned);
-    let Ok(bytes) = axum::body::to_bytes(request.into_body(), 10 * 1024 * 1024 + 1).await else {
-        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
-    };
-    let command = match owner_command(&method, &resource, query, &bytes) {
-        Ok(Some(command)) => command,
-        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
-        Err(error) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({"error": error.to_string()})),
-            )
-                .into_response();
-        }
-    };
+pub(super) fn json_row<B: serde::de::DeserializeOwned + 'static>(
+    method: axum::routing::MethodFilter,
+    command: fn(String, B) -> Interactive,
+) -> axum::routing::MethodRouter<super::AppState> {
+    row(method, move |(host, id), _, body| {
+        Ok((host, command(id, serde_json::from_slice(&body)?)))
+    })
+}
+
+pub(super) fn row<P: serde::de::DeserializeOwned + Send + 'static>(
+    method: axum::routing::MethodFilter,
+    build: impl Fn(P, Option<String>, axum::body::Bytes) -> serde_json::Result<(String, Interactive)>
+    + Send
+    + Sync
+    + Copy
+    + 'static,
+) -> axum::routing::MethodRouter<super::AppState> {
+    axum::routing::on(
+        method,
+        move |State(state),
+              Path(params): Path<P>,
+              uri: axum::http::Uri,
+              method: axum::http::Method,
+              bytes: axum::body::Bytes| async move {
+            let path = uri.path().to_ascii_lowercase();
+            if method == axum::http::Method::HEAD || path.contains("%2f") || path.contains("%5c") {
+                return StatusCode::NOT_FOUND.into_response();
+            }
+            match build(params, uri.query().map(str::to_owned), bytes) {
+                Ok((host, command)) => owner(state, host, command).await,
+                Err(error) => (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({"error":error.to_string()})),
+                )
+                    .into_response(),
+            }
+        },
+    )
+}
+
+pub(super) async fn owner(state: super::AppState, host: String, command: Interactive) -> Response {
     let attachment = match &command {
         Interactive::Attachment { name } => Some(name.clone()),
         _ => None,
     };
-    let local = host == crate::hosts::LOCAL;
-    let question = match &command {
-        Interactive::Answer { id, .. } | Interactive::Reject { id, .. } => Some(id.clone()),
-        _ => None,
-    };
-    let decision = matches!(
-        command,
-        Interactive::Approve { .. } | Interactive::RequestChanges { .. }
-    );
-    let result = owner_execute(&state, host, command).await;
-    if local
-        && !state.standalone_interactive
-        && let Ok(reply) = &result
-        && reply.status == 200
-    {
-        // Older Pi sessions still wait in this portal process. Wake those as well as
-        // serve's producers after serve has durably committed the owner action.
-        if let Some(id) = question {
-            state.questions.wake(&id);
-        }
-        if decision {
-            super::reviews::notify(&state.web, &reply.body);
-        }
+    if matches!(command, Interactive::Ask(super::asks::Command::List)) {
+        let result = owner_execute(&state, host.clone(), command).await;
+        return super::asks::list_reply(&host, result);
     }
-    match result {
+    match owner_execute(&state, host, command).await {
         Ok(reply) => owner_reply(reply, attachment.as_deref()),
         Err(error) => (
             StatusCode::BAD_GATEWAY,
@@ -322,61 +279,13 @@ async fn owner_execute(
     .map_err(|error| Error::Invalid(error.to_string()))?
 }
 
-fn owner_command(
-    method: &str,
-    resource: &str,
-    query: Option<String>,
-    bytes: &[u8],
-) -> serde_json::Result<Option<Interactive>> {
-    let parts: Vec<_> = resource.split('/').collect();
-    Ok(Some(match (method, parts.as_slice()) {
-        ("GET", ["questions"]) => Interactive::Questions,
-        ("GET", ["reviews"]) => Interactive::Reviews,
-        ("POST", ["questions", id, "answer"]) => Interactive::Answer {
-            id: (*id).into(),
-            body: serde_json::from_slice(bytes)?,
-        },
-        ("POST", ["questions", id, "reject"]) => Interactive::Reject {
-            id: (*id).into(),
-            body: serde_json::from_slice(bytes)?,
-        },
-        ("GET", ["reviews", id]) => Interactive::Show { id: (*id).into() },
-        ("GET", ["reviews", id, "diff"]) => Interactive::Diff {
-            id: (*id).into(),
-            query,
-        },
-        ("PUT", ["reviews", id, "annotations"]) => Interactive::Annotations {
-            id: (*id).into(),
-            body: serde_json::from_slice(bytes)?,
-        },
-        ("PUT", ["reviews", id, "general"]) => Interactive::General {
-            id: (*id).into(),
-            body: serde_json::from_slice(bytes)?,
-        },
-        ("POST", ["reviews", id, "approve"]) => Interactive::Approve {
-            id: (*id).into(),
-            body: serde_json::from_slice(bytes)?,
-        },
-        ("POST", ["reviews", id, "request-changes"]) => {
-            Interactive::RequestChanges { id: (*id).into() }
-        }
-        ("POST", ["attachments"]) => Interactive::Upload {
-            bytes: bytes.to_vec(),
-        },
-        ("GET", ["attachments", name]) => Interactive::Attachment {
-            name: (*name).into(),
-        },
-        _ => return Ok(None),
-    }))
-}
-
-fn owner_reply(reply: super::agents::PeerReply, attachment: Option<&str>) -> Response {
+pub(super) fn owner_reply(reply: super::agents::PeerReply, attachment: Option<&str>) -> Response {
     let status = StatusCode::from_u16(reply.status).unwrap_or(StatusCode::BAD_GATEWAY);
     if let Some(name) = attachment.filter(|_| status == StatusCode::OK) {
         match serde_json::from_value::<Vec<u8>>(reply.body["bytes"].clone()) {
             Ok(bytes) => {
                 return (
-                    [(header::CONTENT_TYPE, super::reviews::image_type(name))],
+                    [(header::CONTENT_TYPE, super::attachments::image_type(name))],
                     bytes,
                 )
                     .into_response();
@@ -432,18 +341,18 @@ fn serve_router() -> Router<Producer> {
 }
 
 /// Answer the producer routes on `listener` until `producer.stop` is cancelled.
-pub async fn run(listener: tokio::net::UnixListener, producer: Producer, state: super::AppState) {
+pub(crate) async fn run(
+    listener: crate::service::accept::Capped<tokio::net::UnixListener>,
+    producer: Producer,
+    state: super::AppState,
+) -> std::io::Result<()> {
     let stop = producer.stop.clone();
     let app = serve_router()
         .with_state(producer)
-        .merge(super::questions::routes().with_state(state.clone()))
-        .merge(super::reviews::routes().with_state(state));
-    if let Err(error) = axum::serve(listener, app)
+        .merge(super::attachments::owner_routes().with_state(state));
+    axum::serve(listener, app)
         .with_graceful_shutdown(stop.cancelled_owned())
         .await
-    {
-        eprintln!("dogsled producer endpoint stopped: {error}");
-    }
 }
 
 fn unauthorized(producer: &Producer, headers: &axum::http::HeaderMap) -> bool {
@@ -690,7 +599,7 @@ async fn settings_requests(
 mod tests {
     use super::*;
     use crate::observation::settings::tests::{Fixture, selection};
-    use std::io::{BufRead as _, Read as _, Write as _};
+    use std::io::{Read as _, Write as _};
 
     /// One HTTP/1.1 exchange over the producer socket, as a Pi session makes it.
     fn exchange(dir: &FsPath, method: &str, path: &str, body: &str) -> (u16, String) {
@@ -720,6 +629,45 @@ mod tests {
         (status, body)
     }
 
+    #[tokio::test]
+    async fn service_fd_producer_connection_cap_releases_on_disconnect() {
+        use crate::test_support::WAIT_DEADLINE;
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        const REQUEST: &[u8] = b"GET /not-found HTTP/1.1\r\nHost: localhost\r\n\r\n";
+        let ledger = crate::ledger::Ledger::temporary();
+        let publisher = crate::observation::Publisher::new().unwrap();
+        let mut server = ipc::Server::new(&ledger.dir).unwrap();
+        let mut budget = crate::fd_budget::FdBudget::current().unwrap();
+        budget.producer = 1;
+        let (events, _receive) = std::sync::mpsc::channel();
+        server.supervise(budget, events);
+        server.bind(publisher.subscribe()).unwrap();
+        let path = crate::observation::socket_path(&ledger.dir, SOCKET).unwrap();
+        let mut first = tokio::net::UnixStream::connect(&path).await.unwrap();
+        let mut status = [0; 12];
+        first.write_all(REQUEST).await.unwrap();
+        tokio::time::timeout(WAIT_DEADLINE, first.read_exact(&mut status))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&status, b"HTTP/1.1 404");
+
+        let mut second = tokio::net::UnixStream::connect(&path).await.unwrap();
+        second.write_all(REQUEST).await.unwrap();
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(100), second.readable())
+                .await
+                .is_err()
+        );
+        drop(first);
+        tokio::time::timeout(WAIT_DEADLINE, second.read_exact(&mut status))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&status, b"HTTP/1.1 404");
+    }
+
     struct InteractiveHost {
         _server: ipc::Server,
         _publisher: crate::observation::Publisher,
@@ -742,11 +690,6 @@ mod tests {
             ipc::Client::at(&self.ledger.dir)
                 .interactive(command)
                 .unwrap()
-        }
-        fn json(&self, method: &str, path: &str, body: &serde_json::Value) -> serde_json::Value {
-            let (status, reply) = exchange(&self.ledger.dir, method, path, &body.to_string());
-            assert_eq!(status, 200, "{reply}");
-            serde_json::from_str(&reply).unwrap()
         }
     }
 
@@ -828,276 +771,24 @@ mod tests {
             let inbox: dogsled_contract::inbox::InboxView = serde_json::from_str(&inbox).unwrap();
             assert_eq!(inbox.gaps[0].host, "offline-host");
             assert_eq!(inbox.gaps[0].error, "connection refused");
-            let body = serde_json::json!({"questions":{"questions":[]}}).to_string();
-            let (status, _) = portal_exchange(port, "POST", "/api/questions", &body, &origin);
+            let (status, body) = portal_exchange(port, "GET", "/api/hosts/local/asks", "", &origin);
+            assert_eq!(status, 200, "{body}");
+            let dismiss = "/api/hosts/local/asks/missing/dismiss";
+            let body = "{\"revision\":1}";
             assert_eq!(
-                status, 403,
-                "legacy producer creation still requires its token"
-            );
-            let (status, body) = exchange(&dir, "POST", "/api/questions", &body);
-            assert_eq!(status, 200);
-            let id = serde_json::from_str::<serde_json::Value>(&body).unwrap()["id"]
-                .as_str()
-                .unwrap()
-                .to_owned();
-            let (status, body) =
-                portal_exchange(port, "GET", "/api/hosts/local/questions", "", &origin);
-            assert_eq!(status, 200);
-            assert!(body.contains(&id));
-            let path = format!("/api/hosts/local/questions/{id}/answer");
-            assert_eq!(
-                portal_exchange(
-                    port,
-                    "POST",
-                    &path,
-                    "{\"responses\":[]}",
-                    "https://foreign.invalid"
-                )
-                .0,
+                portal_exchange(port, "POST", dismiss, body, "https://foreign.invalid").0,
                 403
             );
-            let wait_path = format!("/api/questions/{id}/answer");
-            let poll_dir = dir.clone();
-            let waiting = std::thread::spawn(move || exchange(&poll_dir, "GET", &wait_path, ""));
-            assert_eq!(
-                portal_exchange(port, "POST", &path, "{\"responses\":[]}", &origin).0,
-                200
-            );
-            assert_eq!(waiting.join().unwrap().0, 200);
+            let (status, _) = portal_exchange(port, "POST", dismiss, body, &origin);
+            assert_eq!(status, 410, "serve answers the owner's write");
+            let png = [137, 80, 78, 71, 13, 10, 26, 10];
+            let (status, _) = exchange_bytes(&dir, "POST", "/api/attachments", &png);
+            assert_eq!(status, 200);
         })
         .await
         .unwrap();
         server.abort();
         let _ = server.await;
-    }
-
-    #[test]
-    fn peer_relay_mutates_only_the_owning_serve_even_when_panes_collide() {
-        let local = InteractiveHost::new();
-        let peer = InteractiveHost::new();
-        let ask = serde_json::json!({"pane":"same-pane","session":"same-session","questions":{"questions":[]}});
-        let local_id = local.json("POST", "/api/questions", &ask)["id"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        let peer_id = peer.json("POST", "/api/questions", &ask)["id"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        let operation = super::super::agents::PeerOperation::Interactive(Interactive::Answer {
-            id: peer_id.clone(),
-            body: dogsled_contract::questions::AnswerBody {
-                responses: Vec::new(),
-            },
-        });
-        let reply = super::super::agents::peer_command(
-            String::new(),
-            &serde_json::to_string(&operation).unwrap(),
-            peer.ledger.clone(),
-        )
-        .unwrap();
-        assert_eq!(reply.status, 200);
-        assert_eq!(
-            exchange(
-                &peer.ledger.dir,
-                "GET",
-                &format!("/api/questions/{peer_id}/answer?wait=0"),
-                ""
-            )
-            .0,
-            200
-        );
-        assert_eq!(
-            exchange(
-                &local.ledger.dir,
-                "GET",
-                &format!("/api/questions/{local_id}/answer?wait=0"),
-                ""
-            )
-            .0,
-            204
-        );
-    }
-
-    #[test]
-    fn serve_owns_questions_and_ipc_resolves_long_polls_and_withdrawals() {
-        let host = InteractiveHost::new();
-        let ask = serde_json::json!({"pane":"pane","session":"session","questions":{"questions":[{"id":"q","type":"text","question":"Which?"}]}});
-        for rejected in [false, true] {
-            let created = host.json("POST", "/api/questions", &ask);
-            let id = created["id"].as_str().unwrap().to_owned();
-            let pending = host.json("GET", "/api/questions", &serde_json::Value::Null);
-            assert_eq!(pending["pending"][0]["id"], id);
-            let dir = host.ledger.dir.clone();
-            let path = format!("/api/questions/{id}/answer");
-            let poll = std::thread::spawn(move || exchange(&dir, "GET", &path, ""));
-            let command = if rejected {
-                Interactive::Reject {
-                    id: id.clone(),
-                    body: dogsled_contract::questions::Rejection {
-                        reason: "Use the other plan".into(),
-                    },
-                }
-            } else {
-                Interactive::Answer {
-                    id: id.clone(),
-                    body: dogsled_contract::questions::AnswerBody {
-                        responses: vec![dogsled_contract::questions::ResponseItem {
-                            id: "q".into(),
-                            value: serde_json::json!("B"),
-                            attachments: None,
-                        }],
-                    },
-                }
-            };
-            assert_eq!(host.command(command.clone()).status, 200);
-            let (status, reply) = poll.join().unwrap();
-            assert_eq!(status, 200, "{reply}");
-            assert!(reply.contains(if rejected { "Use the other plan" } else { "B" }));
-            assert_eq!(host.command(command).status, 409);
-            assert_eq!(
-                exchange(
-                    &host.ledger.dir,
-                    "DELETE",
-                    &format!("/api/questions/{id}"),
-                    ""
-                )
-                .0,
-                409
-            );
-        }
-        let id = host.json("POST", "/api/questions", &ask)["id"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        assert_eq!(
-            exchange(
-                &host.ledger.dir,
-                "GET",
-                &format!("/api/questions/{id}/answer?wait=0"),
-                ""
-            )
-            .0,
-            204
-        );
-        assert_eq!(
-            exchange(
-                &host.ledger.dir,
-                "DELETE",
-                &format!("/api/questions/{id}"),
-                ""
-            )
-            .0,
-            200
-        );
-        assert_eq!(
-            exchange(
-                &host.ledger.dir,
-                "GET",
-                &format!("/api/questions/{id}/answer?wait=0"),
-                ""
-            )
-            .0,
-            410
-        );
-    }
-
-    #[test]
-    fn serve_owns_review_edits_decisions_replay_ack_and_attachments() {
-        let host = InteractiveHost::new();
-        let submit = serde_json::json!({"pane":"pane","session":"session","cwd":"/repo","path":"plans/one.md","content":"# Plan\\nFirst\\n"});
-        for approve in [false, true] {
-            let created = host.json("POST", "/api/reviews", &submit);
-            let id = created["id"].as_str().unwrap().to_owned();
-            let mut revised = submit.clone();
-            revised["content"] = serde_json::json!("# Plan\\nSecond\\n");
-            assert_eq!(host.json("POST", "/api/reviews", &revised)["revision"], 2);
-            assert_eq!(host.command(Interactive::Reviews).status, 200);
-            assert_eq!(
-                host.command(Interactive::Show { id: id.clone() }).body["revisions"]
-                    .as_array()
-                    .unwrap()
-                    .len(),
-                2
-            );
-            assert_eq!(
-                host.command(Interactive::Diff {
-                    id: id.clone(),
-                    query: Some("from=1&to=2".into())
-                })
-                .status,
-                200
-            );
-            assert_eq!(
-                host.command(Interactive::Annotations {
-                    id: id.clone(),
-                    body: dogsled_contract::reviews::AnnotationsBody {
-                        annotations: Vec::new()
-                    }
-                })
-                .status,
-                200
-            );
-            assert_eq!(
-                host.command(Interactive::General {
-                    id: id.clone(),
-                    body: dogsled_contract::reviews::GeneralBody {
-                        general: "Please simplify".into()
-                    }
-                })
-                .status,
-                200
-            );
-            let socket = crate::observation::socket_path(&host.ledger.dir, SOCKET).unwrap();
-            let mut stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
-            stream
-                .set_read_timeout(Some(std::time::Duration::from_secs(3)))
-                .unwrap();
-            write!(
-                stream,
-                "GET /api/sessions/session/decisions HTTP/1.1\r\nHost: localhost\r\n\r\n"
-            )
-            .unwrap();
-            let mut reader = std::io::BufReader::new(stream);
-            let mut line = String::new();
-            while reader.read_line(&mut line).unwrap() > 0 {
-                if line == "\r\n" {
-                    break;
-                }
-                line.clear();
-            }
-            let command = if approve {
-                Interactive::Approve {
-                    id: id.clone(),
-                    body: dogsled_contract::reviews::ApproveBody::default(),
-                }
-            } else {
-                Interactive::RequestChanges { id: id.clone() }
-            };
-            assert_eq!(host.command(command).status, 200);
-            loop {
-                line.clear();
-                assert!(reader.read_line(&mut line).unwrap() > 0);
-                if line.starts_with("data:") {
-                    break;
-                }
-            }
-            assert!(line.contains(&id), "{line}");
-            assert!(line.contains(if approve {
-                "approved"
-            } else {
-                "changes_requested"
-            }));
-            drop(reader);
-            assert_eq!(
-                host.json(
-                    "POST",
-                    &format!("/api/decisions/{id}/ack"),
-                    &serde_json::Value::Null
-                )["delivered"],
-                true
-            );
-        }
     }
 
     #[test]

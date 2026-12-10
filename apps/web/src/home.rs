@@ -1,0 +1,392 @@
+//! Home: what needs the owner, what each lead said last, and how much room each host has.
+//!
+//! These components draw the core's `HomeView`. The core decides every count, label
+//! and state. Unknown is `—`, never 0.
+use dioxus::prelude::*;
+use dioxus_icons::lucide::Check;
+
+use dogsled_core::{
+    app::{
+        Event,
+        home::{
+            Bar, Ending, HomeList, HomeView, HostDetails, HostMeter, HostStatus, LegacyLookup,
+            LiveStatus, Pip, Reply, Unread,
+        },
+    },
+    live::{LiveConnection, LiveView},
+    region::{RequestError, Submission, ViewError},
+};
+
+use crate::LeadRegions;
+use crate::components::badge::{Badge, BadgeVariant};
+use crate::components::button::{Button, ButtonVariant};
+use crate::components::item::{Item, ItemContent, ItemDescription, ItemTitle, ItemVariant};
+use crate::components::progress::Progress;
+use crate::routes::Route;
+
+pub mod hosts;
+pub mod leads;
+pub mod leftovers;
+pub mod needs;
+
+/// The regions of the core's view that the frame draws, each in its own signal. The shell
+/// sets a signal only when its region changed, so a new host reading does not draw the
+/// list again.
+#[derive(Clone, Copy)]
+pub struct HomeRegions {
+    pub bar: Signal<Option<Bar>>,
+    pub hosts: Signal<Vec<HostMeter>>,
+    pub list: Signal<Option<HomeList>>,
+    pub legacy_lookup: Signal<Option<LegacyLookup>>,
+    pub details: Signal<Option<HostDetails>>,
+    pub live: Signal<LiveView>,
+}
+
+impl HomeRegions {
+    /// Creates the signals. Call it inside a component scope.
+    pub fn new() -> Self {
+        Self {
+            bar: Signal::new(None),
+            hosts: Signal::new(Vec::new()),
+            list: Signal::new(None),
+            legacy_lookup: Signal::new(None),
+            details: Signal::new(None),
+            live: Signal::new(LiveView::default()),
+        }
+    }
+
+    /// Copies the sections of one view that changed.
+    pub fn update(mut self, home: Option<HomeView>, live: LiveView) {
+        let (bar, hosts, list, details, lookup) = match home {
+            Some(home) => (
+                Some(home.bar),
+                home.hosts,
+                home.list,
+                home.host_details,
+                home.legacy_lookup,
+            ),
+            None => (None, Vec::new(), None, None, None),
+        };
+        set(&mut self.legacy_lookup, lookup);
+        set(&mut self.bar, bar);
+        set(&mut self.hosts, hosts);
+        set(&mut self.list, list);
+        set(&mut self.details, details);
+        set(&mut self.live, live);
+    }
+}
+
+impl Default for HomeRegions {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+pub(crate) fn set<T: PartialEq + 'static>(signal: &mut Signal<T>, value: T) {
+    if *signal.peek() != value {
+        signal.set(value);
+    }
+}
+
+/// What the screens read from the core, and the way back to it. The admitted root
+/// provides it; the frame and its routes consume it.
+#[derive(Clone, Copy)]
+pub struct Screen {
+    pub regions: HomeRegions,
+    /// The inbox detail, Home's inline key feedback and the core's selection.
+    pub inbox: crate::inbox::InboxRegions,
+    pub thread: crate::ThreadRegions,
+    pub team: crate::TeamRegions,
+    pub lead: LeadRegions,
+    /// The host whose details are open, by its meter ID: a meter's popover or the Hosts
+    /// sheet. The frame reports it to the core with `Observe`.
+    pub open_host: Signal<Option<String>>,
+    /// Why an old item link did not open, for Needs you.
+    pub link_error: Signal<Option<String>>,
+    send: Callback<Event>,
+}
+
+impl Screen {
+    /// Creates the context. Call it inside a component scope.
+    pub fn new(
+        regions: HomeRegions,
+        inbox: crate::inbox::InboxRegions,
+        thread: crate::ThreadRegions,
+        team: crate::TeamRegions,
+        lead: LeadRegions,
+        send: Callback<Event>,
+    ) -> Self {
+        Self {
+            regions,
+            inbox,
+            thread,
+            team,
+            lead,
+            open_host: Signal::new(None),
+            link_error: Signal::new(None),
+            send,
+        }
+    }
+
+    /// Sends an event to the core. Never call it while a signal borrow is held.
+    pub fn send(&self, event: Event) {
+        self.send.call(event);
+    }
+}
+
+/// The screen context of the admitted root.
+pub fn use_screen() -> Screen {
+    use_context()
+}
+
+/// The core's error view of a request error.
+pub fn error_view(error: &RequestError) -> &ViewError {
+    match error {
+        RequestError::SignedOut { view, .. }
+        | RequestError::NotFound { view }
+        | RequestError::Denied { view, .. }
+        | RequestError::BadInput { view, .. }
+        | RequestError::RateLimited { view, .. }
+        | RequestError::Unavailable { view, .. }
+        | RequestError::Offline { view }
+        | RequestError::InvalidReply { view } => view,
+    }
+}
+
+/// The visible text of a failed write: the core's title and description.
+pub(crate) fn failure_text(state: &Submission) -> Option<String> {
+    let Submission::Failed(error) = state else {
+        return None;
+    };
+    let view = error_view(error);
+    Some(view.description.as_ref().map_or_else(
+        || view.title.clone(),
+        |description| format!("{} {description}", view.title),
+    ))
+}
+
+/// A problem the owner must see, announced as an alert.
+#[component]
+pub fn Alert(
+    #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
+    children: Element,
+) -> Element {
+    rsx! {
+        Item { variant: ItemVariant::Outline, role: "alert", attributes,
+            ItemContent { ItemTitle { {children} } }
+        }
+    }
+}
+
+/// A request failure, with the core's summary and explanation announced together.
+#[component]
+pub(crate) fn RequestAlert(view: ViewError) -> Element {
+    rsx! {
+        Item { variant: ItemVariant::Outline, role: "alert",
+            ItemContent {
+                ItemTitle { strong { "{view.title}" } }
+                if let Some(text) = view.description { ItemDescription { "{text}" } }
+            }
+        }
+    }
+}
+
+/// A neutral state of the page, announced politely as a status.
+#[component]
+pub fn Status(
+    #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
+    children: Element,
+) -> Element {
+    rsx! {
+        Item { variant: ItemVariant::Muted, role: "status", attributes,
+            ItemContent { ItemTitle { {children} } }
+        }
+    }
+}
+
+/// The Fleet card's counts. A count that has not arrived is `—`.
+#[component]
+pub fn Tally(bar: Option<Bar>) -> Element {
+    let known =
+        |count: Option<u32>| count.map_or_else(|| "—".to_owned(), |count| count.to_string());
+    let working = known(bar.as_ref().and_then(|bar| bar.working));
+    let idle = known(bar.as_ref().and_then(|bar| bar.idle));
+    rsx! {
+        p { class: "console-tally", aria_label: "Fleet",
+            span { class: "tally-working", b { "{working}" } " working" }
+            span { b { "{idle}" } " idle" }
+        }
+    }
+}
+
+/// A read-only synopsis. The Fleet page owns all host and fleet actions.
+#[component]
+pub fn FleetCard() -> Element {
+    let screen = use_screen();
+    let bar = (screen.regions.bar)();
+    let hosts = screen.regions.hosts.read();
+    rsx! {
+        Link { class: "frame-fleet-card", to: Route::Fleet {},
+            div { class: "frame-fleet-summary", strong { "Fleet" } Tally { bar } }
+            for meter in hosts.iter() {
+                div { key: "{meter.id}", class: "frame-fleet-meter", "data-stale": meter.status != HostStatus::Live,
+                    span { class: "host-label", title: "{meter.label}", "{meter.label}" }
+                    if let Some(reading) = &meter.reading {
+                        Progress { value: Some(reading.percent), max: 100.0, aria_label: "{meter.label} CPU load: {hosts::state_label(meter.status)}" }
+                    } else {
+                        Progress { value: None, max: 100.0, aria_label: "{meter.label} CPU load unknown" }
+                    }
+                    span { class: "host-value", "{hosts::value(meter)}" }
+                }
+            }
+        }
+    }
+}
+
+/// The live status of the bar: an ended stream with the core's copy and its
+/// recovery, "Live updates paused", or a polite announcement of delayed hosts.
+#[component]
+pub fn LiveNotice() -> Element {
+    let screen = use_screen();
+    let connection = screen.regions.live.read().connection.clone();
+    let status = screen
+        .regions
+        .bar
+        .read()
+        .as_ref()
+        .map(|bar| bar.live.clone());
+    let announcement = match &status {
+        Some(LiveStatus::Delayed(hosts)) => format!("Updates delayed: {}", hosts.join(", ")),
+        _ => String::new(),
+    };
+    rsx! {
+        if let LiveConnection::Ended(error) = connection {
+            StreamNotice { view: error_view(&error).clone() }
+        } else if matches!(status, Some(LiveStatus::Paused)) {
+            Status { "Live updates paused" }
+        }
+        span { class: "host-health-announcement", role: "status", "{announcement}" }
+    }
+}
+
+/// The core's copy of a stopped stream and its actions, such as Retry.
+#[component]
+fn StreamNotice(view: ViewError) -> Element {
+    let screen = use_screen();
+    let title = view.description.as_ref().map_or_else(
+        || view.title.clone(),
+        |description| format!("{} {description}", view.title),
+    );
+    rsx! {
+        div { class: "frame-live-notice", role: "alert", title: "{title}",
+            span { class: "frame-live-title", "{view.title}" }
+            for action in view.actions {
+                Button { key: "{action.label}", variant: ButtonVariant::Outline, r#type: "button",
+                    onclick: {
+                        let recovery = action.recovery.clone();
+                        move |_| screen.send(Event::Recover(recovery.clone()))
+                    },
+                    "{action.label}"
+                }
+            }
+        }
+    }
+}
+
+/// The serving release, when known.
+#[component]
+pub fn Version() -> Element {
+    let screen = use_screen();
+    let version = screen
+        .regions
+        .bar
+        .read()
+        .as_ref()
+        .and_then(|bar| bar.version.clone());
+    rsx! {
+        if let Some(version) = version {
+            Badge { class: "console-version", variant: BadgeVariant::Outline, title: "Dogsled {version}", "v{version}" }
+        }
+    }
+}
+
+/// How a turn ended: a yellow disc with `?` for ask,
+/// a yellow square with `!` for blocked, a green ring for waiting, an indigo check for
+/// done.
+#[component]
+pub fn EndGlyph(kind: Ending) -> Element {
+    let (name, label) = match kind {
+        Ending::Ask => ("ask", "Asked you a question"),
+        Ending::Blocked => ("blocked", "Blocked"),
+        Ending::Waiting => ("waiting", "Waiting on its workers"),
+        Ending::Done => ("done", "Done"),
+    };
+    rsx! {
+        span { class: "end-state", "data-kind": name, role: "img", aria_label: label, title: label,
+            match kind {
+                Ending::Ask => rsx! { span { aria_hidden: "true", "?" } },
+                Ending::Blocked => rsx! { span { aria_hidden: "true", "!" } },
+                Ending::Waiting => rsx! { span { class: "end-state-centre", aria_hidden: "true" } },
+                Ending::Done => rsx! { Check { size: 9, "aria-hidden": "true" } },
+            }
+        }
+    }
+}
+
+/// The name of a pip, as its CSS and its label say it.
+pub fn pip_name(pip: Pip) -> &'static str {
+    match pip {
+        Pip::NeedsYou => "needs you",
+        Pip::Running => "running",
+        Pip::Idle => "idle",
+        Pip::Done => "done",
+    }
+}
+
+/// The pips of a waiting lead's team, in member order, with their counts as the label.
+#[component]
+pub fn TeamPips(pips: Vec<Pip>) -> Element {
+    if pips.is_empty() {
+        return rsx! {};
+    }
+    let parts: Vec<String> = [Pip::NeedsYou, Pip::Running, Pip::Idle, Pip::Done]
+        .into_iter()
+        .filter_map(|pip| {
+            let count = pips.iter().filter(|other| **other == pip).count();
+            (count > 0).then(|| format!("{count} {}", pip_name(pip)))
+        })
+        .collect();
+    let label = format!("Workers: {}", parts.join(", "));
+    rsx! {
+        span { class: "team-pips", role: "img", aria_label: "{label}", title: "{label}",
+            for (index, pip) in pips.into_iter().enumerate() {
+                span { key: "{index}", class: "team-pip", "data-pip": pip_name(pip), aria_hidden: "true" }
+            }
+        }
+    }
+}
+
+/// The Auto badge of an autonomous lead.
+#[component]
+pub fn AutoBadge() -> Element {
+    rsx! { Badge { class: "auto-badge", variant: BadgeVariant::Outline, title: "Autonomous", "Auto" } }
+}
+
+/// The blue dot of a reply that this browser profile has not read. Until the stored
+/// receipts arrive the core says `Unknown`, and no dot shows.
+#[component]
+pub fn UnreadDot(reply: Option<Reply>) -> Element {
+    rsx! { ReplyDot { unread: reply.map(|r| r.unread) } }
+}
+
+#[component]
+pub(crate) fn ReplyDot(unread: Option<Unread>) -> Element {
+    rsx! {
+        if unread == Some(Unread::Unread) {
+            dogsled-unread-dot { "data-unread": "true", role: "img", aria_label: "Unread reply", title: "Unread reply" }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

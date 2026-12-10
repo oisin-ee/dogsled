@@ -6,9 +6,6 @@ options:
   deploymentTarget:
     iOS: "26.0"
 packages:
-  supabase-swift:
-    url: https://github.com/supabase/supabase-swift
-    exactVersion: 2.55.3
   DogsledCore:
     path: Packages/DogsledCore
   AppTypes:
@@ -19,6 +16,10 @@ packages:
   InjectionLite:
     url: https://github.com/johnno1962/InjectionLite
     exactVersion: 3.0.2
+  # Renders the block Markdown of agent messages in the lead thread.
+  Textual:
+    url: https://github.com/gonzalezreal/textual
+    exactVersion: 0.5.0
 configFiles:
   Debug: Config/Debug.xcconfig
   Release: Config/Release.xcconfig
@@ -40,16 +41,21 @@ targetTemplates:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ee.dogsled.ios
         INFOPLIST_FILE: Info.plist
+        # Momo and Kaya from the Sled Run art (momokaya-brand brand/animation/sled-run/sled-rig.png).
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       configs:
         Release:
           CODE_SIGN_ENTITLEMENTS: Config/Release.entitlements
+          # Empty unless scripts/testflight.sh passes the App Store profile.
+          # The target sets it, because a command-line value also reaches the
+          # Swift packages, which take no profile.
+          PROVISIONING_PROFILE_SPECIFIER: $(DOGSLED_APP_PROFILE)
     dependencies:
-      - package: supabase-swift
-        product: Supabase
       - package: DogsledCore
       - package: AppTypes
         product: app
       - package: Inject
+      - package: Textual
 targets:
   Dogsled:
     templates: [app]

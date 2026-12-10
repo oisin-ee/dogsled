@@ -1,0 +1,200 @@
+package ee.dogsled.android.home
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Badge
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import app.AgentKey
+import app.Ending
+import app.Event
+import app.HomeView
+import app.LeadRow
+import app.ListState
+import app.LiveView
+import app.Unread
+import app.View
+import ee.dogsled.android.LiveFailure
+import ee.dogsled.android.R
+import ee.dogsled.android.designsystem.components.EmptyContent
+import ee.dogsled.android.designsystem.components.LoadingContent
+import ee.dogsled.android.designsystem.components.SectionHeading
+import ee.dogsled.android.designsystem.theme.BrandTheme
+import ee.dogsled.android.designsystem.theme.contentGap
+import ee.dogsled.android.designsystem.theme.running
+import ee.dogsled.android.designsystem.theme.screenGutter
+import ee.dogsled.android.designsystem.theme.waitingText
+import ee.dogsled.android.failures
+import ee.dogsled.android.lead.OpeningStatus
+import ee.dogsled.android.lead.StartPhaseLabel
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun LeadsScreen(
+    home: HomeView,
+    live: LiveView,
+    lead: View?,
+    query: String,
+    newLead: () -> Unit,
+    observeOpening: (ULong) -> Unit,
+    select: (AgentKey) -> Unit,
+    dispatch: (Event) -> Unit,
+) {
+    val list = home.list
+    val repos = list?.repos.orEmpty()
+    val failures = live.failures(live.portal, live.board, live.agents)
+    val hasLeads = repos.any { it.rows.isNotEmpty() || it.starts.isNotEmpty() }
+    val filter = query.trim()
+    val hasMatches =
+        repos.any { section ->
+            section.rows.any { it.title.contains(filter, ignoreCase = true) } ||
+                section.starts.any { it.title.contains(filter, ignoreCase = true) }
+        }
+    // C2: wrap the list in PullToRefreshBox when the refresh intent is projected.
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(BrandTheme.screenGutter),
+        verticalArrangement = Arrangement.spacedBy(BrandTheme.contentGap),
+    ) {
+        item {
+            // C2: enable By state and Unread with their native core views and unread count.
+            val labels = listOf(R.string.by_repository, R.string.by_state, R.string.unread)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                for ((index, label) in labels.withIndex()) {
+                    SegmentedButton(
+                        selected = index == 0,
+                        enabled = index == 0,
+                        onClick = {},
+                        shape = SegmentedButtonDefaults.itemShape(index, labels.size),
+                        icon = {},
+                    ) { Text(stringResource(label)) }
+                }
+            }
+        }
+        items(failures) { LiveFailure(it, hasLeads, dispatch) }
+        if (!hasMatches) {
+            when {
+                hasLeads -> item { EmptyContent(stringResource(R.string.no_matching_leads)) }
+                list?.state == ListState.EMPTY -> item { EmptyContent(stringResource(R.string.no_leads)) }
+                failures.isEmpty() -> item { LoadingContent(stringResource(R.string.loading)) }
+            }
+        }
+        for (repo in repos) {
+            val rows = repo.rows.filter { it.title.contains(filter, ignoreCase = true) }
+            val starts = repo.starts.filter { it.title.contains(filter, ignoreCase = true) }
+            if (rows.isEmpty() && starts.isEmpty()) continue
+            stickyHeader {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    SectionHeading(
+                        stringResource(R.string.tab_count, repo.label.uppercase(), (rows.size + starts.size).toLong()),
+                        Modifier.fillMaxWidth().padding(vertical = BrandTheme.contentGap),
+                    )
+                }
+            }
+            items(starts, key = { "start:${it.handle}" }) { start ->
+                val opening = lead?.opening?.takeIf { it.handle == start.handle }
+                if (lead != null && opening != null) {
+                    OpeningStatus(opening, lead.identity, newLead, select, dispatch)
+                } else {
+                    ListItem(
+                        headlineContent = { Text(start.title, style = MaterialTheme.typography.titleMedium) },
+                        supportingContent = { StartPhaseLabel(start.phase) },
+                        modifier = Modifier.clickable { observeOpening(start.handle) },
+                    )
+                }
+            }
+            items(rows, key = { "lead:${it.key.host}:${it.key.pane}" }) { row ->
+                LeadListItem(row, select)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LeadListItem(
+    row: LeadRow,
+    select: (AgentKey) -> Unit,
+) {
+    val status =
+        when {
+            row.ending == Ending.ASK -> R.string.needs_you
+            row.ending == Ending.WAITING -> R.string.waiting_on_workers
+            row.ending == Ending.BLOCKED -> R.string.blocked
+            row.running -> R.string.working
+            row.ending == Ending.DONE -> R.string.lead_done
+            else -> R.string.idle
+        }
+    val state = stringResource(status)
+    ListItem(
+        headlineContent = { Text(row.title, style = MaterialTheme.typography.titleMedium) },
+        supportingContent = {
+            val summary = row.secondary.takeUnless { it.isBlank() || it == state }
+            Text(
+                if (summary == null) state else stringResource(R.string.lead_repository, state, summary),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        leadingContent = { LeadStateIcon(status) },
+        trailingContent = {
+            val progress = row.progress
+            when {
+                row.reply?.unread == Unread.UNREAD -> {
+                    val unread = stringResource(R.string.unread)
+                    Badge(Modifier.semantics { contentDescription = unread }, containerColor = MaterialTheme.colorScheme.primary)
+                }
+                progress != null ->
+                    Text(
+                        stringResource(R.string.lead_progress_fraction, progress.done.toLong(), progress.total.toLong()),
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+            }
+        },
+        modifier = Modifier.clickable(enabled = !row.stale) { select(row.key) },
+    )
+}
+
+@Composable
+private fun LeadStateIcon(status: Int) {
+    val icon =
+        when (status) {
+            R.string.needs_you -> R.drawable.symbol_ask
+            R.string.waiting_on_workers -> R.drawable.symbol_leads
+            R.string.blocked -> R.drawable.symbol_blocked
+            R.string.working -> R.drawable.symbol_working
+            R.string.lead_done -> R.drawable.symbol_done
+            else -> R.drawable.symbol_idle
+        }
+    val tint =
+        when (status) {
+            R.string.needs_you -> BrandTheme.waitingText
+            R.string.working -> BrandTheme.running
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(36.dp).padding(8.dp), tint = tint)
+    }
+}

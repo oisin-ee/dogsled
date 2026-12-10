@@ -2,6 +2,8 @@
 // stack. The dark theme is a second build (`style-dictionary.dark.config.ts`).
 // The display-font transform writes a Swift string; other transforms and
 // all formats are predefined by Style Dictionary.
+import { fileURLToPath } from "node:url";
+
 import {
   formats,
   transformGroups,
@@ -10,19 +12,23 @@ import {
 } from "style-dictionary/enums";
 import type { Config } from "style-dictionary/types";
 
+import { androidBrandFiles, iosBrandFiles } from "./brand-files.ts";
 import {
   androidPrefix,
   buildPath,
   isDisplayFont,
   isNativeResource,
-  isOwned,
   isOwnedColor,
   isOwnedDimension,
+  isWebToken,
   swiftFontName,
 } from "./style-dictionary.shared.ts";
 
 const styleDictionary: Config = {
-  include: ["tokens/palette.tokens.json"],
+  include: [
+    fileURLToPath(import.meta.resolve("@oisin-ee/momokaya-brand/tokens.json")),
+    "tokens/palette.tokens.json",
+  ],
   source: [
     "tokens/theme.tokens.json",
     "tokens/size.tokens.json",
@@ -30,6 +36,10 @@ const styleDictionary: Config = {
     "tokens/android-material.tokens.json",
   ],
   hooks: {
+    actions: {
+      "dogsled/ios-brand-files": iosBrandFiles,
+      "dogsled/android-brand-files": androidBrandFiles,
+    },
     transforms: {
       "font/swift-name": {
         type: transformTypes.value,
@@ -39,6 +49,17 @@ const styleDictionary: Config = {
     },
   },
   platforms: {
+    // The bundled font and marks. These platforms write no token file.
+    iosBrandFiles: {
+      buildPath: buildPath("ios"),
+      files: [],
+      actions: ["dogsled/ios-brand-files"],
+    },
+    androidBrandFiles: {
+      buildPath: buildPath("android/res"),
+      files: [],
+      actions: ["dogsled/android-brand-files"],
+    },
     iosFonts: {
       transforms: [transforms.nameCamel, "font/swift-name"],
       buildPath: buildPath("ios"),
@@ -58,7 +79,7 @@ const styleDictionary: Config = {
         {
           destination: "theme.css",
           format: formats.cssVariables,
-          filter: isOwned,
+          filter: isWebToken,
           options: { selector: ":root" },
         },
       ],

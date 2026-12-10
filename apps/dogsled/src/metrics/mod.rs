@@ -56,12 +56,7 @@ fn pass(ledger: &Ledger, home: &str, reports: &[crate::hosts::HostReport]) -> Re
         &source.bindings(reports),
         now,
     )?;
-    source.write(
-        &mut connection,
-        &crate::shell::System {
-            budget: ledger.budget,
-        },
-    )?;
+    source.write(&mut connection)?;
     store::retain(&mut connection, now)?;
     store::write(&mut connection, |tx| {
         for host in reports {

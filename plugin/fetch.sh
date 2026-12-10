@@ -5,7 +5,7 @@
 #
 # It downloads the cargo-dist archive for this platform and checks its SHA-256.
 # When the release or platform has no archive, it builds from source: proto's
-# moon builds the two portal bundles the binary embeds
+# moon builds the shell bundle the binary embeds
 # (`moon run workspace:portal-bundles`), then `cargo build --release --locked`
 # builds the binary. A checksum mismatch stops the install.
 # DOGSLED_RELEASES replaces the release download base (a mirror, or file://).
@@ -25,11 +25,10 @@ install_file() {
   say "installed $out ($2)"
 }
 
-# The binary embeds two portal bundles. proto installs the tools that build them
-# from .prototools and web/.prototools: moon, node, pnpm and both dx versions.
+# Proto installs the build tools from the root .prototools.
 # pnpm installs the brand token packages from GitHub Packages, which needs a
 # GitHub token that can read packages.
-build_bundles() {
+build_bundle() {
   if ! command -v proto >/dev/null 2>&1; then
     say "proto is not on PATH. Install it (https://moonrepo.dev/docs/proto/install) and install the plugin again. proto installs moon, node, pnpm and dx from .prototools."
     exit 1
@@ -40,10 +39,6 @@ build_bundles() {
       exit 1
     fi
   done
-  if ! (cd "$root/web" && proto install dx); then
-    say "proto could not install dx at the version of web/.prototools."
-    exit 1
-  fi
   if ! (cd "$root" && proto run moon -- run workspace:install); then
     say "pnpm could not install the dependencies. The @oisin-ee packages come from GitHub Packages (https://npm.pkg.github.com) and need a GitHub token with read:packages, for example in PNPM_CONFIG__AUTH or as '//npm.pkg.github.com/:_authToken=<token>' in ~/.npmrc."
     exit 1
@@ -51,10 +46,10 @@ build_bundles() {
   # A release bundle uses its page's origin, so the service addresses stay unset.
   if ! (
     cd "$root" &&
-      unset WEB_API_URL WEB_AUTH_URL WEB_SUPABASE_PUBLISHABLE_KEY &&
+      unset WEB_API_URL &&
       proto run moon -- run workspace:portal-bundles
   ); then
-    say "the portal bundles did not build ('proto run moon -- run workspace:portal-bundles' in $root)."
+    say "the shell bundle did not build ('proto run moon -- run workspace:portal-bundles' in $root)."
     exit 1
   fi
 }
@@ -65,7 +60,7 @@ build() {
     say "cargo is not on PATH. Install Rust (https://rustup.rs) and install the plugin again."
     exit 1
   fi
-  build_bundles
+  build_bundle
   (cd "$root" && cargo build --release --locked --bin dogsled)
   install_file "$root/target/release/dogsled" "built from source"
   exit 0

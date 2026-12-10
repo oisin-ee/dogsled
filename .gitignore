@@ -13,12 +13,11 @@ packages/pi-guardrails/dist/
 .moon/cache/
 .moon/docker/
 .moon/hooks/
-/web/public
 # The momokaya template projects. Never commit `.env.dev`: it holds this
 # checkout's development credentials.
 .env.dev
 .dev-environment/
-# Cargo target folders of the nested web/ workspace and the template's tools.
+# Cargo target folders.
 target/
 apps/web/generated/
 apps/web/dist/

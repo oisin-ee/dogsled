@@ -6,8 +6,7 @@
 //!
 //! - with a token, the first write after `Opened` is `Authenticate` and nothing else;
 //! - on either entrance, the selection `Open` goes out only after the attempt's first valid
-//!   publication, and it is always the latest selection;
-//! - a refresh writes a new `Authenticate` on the open socket and reopens nothing.
+//!   publication, and it is always the latest selection.
 //!
 //! # One terminal result per attempt
 //!
@@ -16,47 +15,10 @@
 //! loss reason, the selection moves to a fresh ID, and the core decides once. Every later
 //! result for that socket, a close code included, is ignored.
 //!
-//! When the core rejects a frame itself, it retires the socket and asks for `Reconnect` at
-//! once, before any close of that socket can arrive. A refusal that the gateway sent after
-//! that frame is lost this way. The next attempt may find it again; if it does not, the budget
-//! below still ends the stream.
-//!
-//! # The start of a socket
-//!
-//! A socket starts with its first valid publication, a portal or an inbox frame. The core
-//! decides this; the shell sees only text. Before that publication, each of these failures
-//! costs one reconnect of the credential generation's [`MAX_UNPROVEN_RECONNECTS`], with or
-//! without a token: a dial that fails, a loss with or without a close code that no probe
-//! accounts for, a rejected text, a binary frame, and a text that decodes but is not a
-//! publication. That last text also retires the socket. A refusal that probes is charged when
-//! its probe releases the reconnect. Without a token there is no silent refusal: the count
-//! alone decides. When the budget is spent, the stream ends with `Retry(Live)`. A publication
-//! restores the budget. No path reconnects without this bound.
-//!
-//! # Refusal and the probe
-//!
-//! A refusal is close code 4401, close code 4403 on a socket that may have used a superseded
-//! credential, or a loss after `Authenticate` and before the attempt's first publication.
-//! Close code 4403 on a socket that opened with the current credential denies the entrance.
-//!
-//! Every refusal parks the socket and probes: one board read with the current credential. A
-//! 401 asks for sign-in and a 403 denies the entrance. A 200, a 5xx, a transport error or an
-//! unreadable 200 releases one reconnect, unless the credential generation has spent its
-//! [`MAX_UNPROVEN_RECONNECTS`]; then the stream ends with `Retry(Live)`. A refresh replaces a
-//! pending probe read at once, so only an answer for the current credential decides.
-//!
-//! The budget belongs to the credential generation: a publication or a new generation restores
-//! it, so a new token gets its own probe before any stop decision. While the probe is pending,
-//! the connection is `Verifying` and offers `Retry(Board)`, which replaces the probe read.
-//!
-//! With a token, `Retry(Live)` probes first and opens only after a 200. A stream that ended
-//! because it was refused or unverified opens again by itself when a new credential generation
-//! arrives. A stream that the user or the shell stopped does not.
-//!
-//! The core ends the stream itself (sign-in required, denial, a new identity, or a terminal
-//! error): it drops the consumer, so the bridge refuses later deliveries, and asks the shell
-//! to `Close`. A stream that the shell ends without a `Close`, or with `Stopped`, is a terminal
-//! error that offers `Retry(Live)`.
+//! An explicit 4401 requires pairing; 4403 denies access. Neither probes nor reconnects.
+//! Other failures before the first publication spend the bounded reconnect budget. An
+//! accepted publication restores the budget. Loss after admission keeps stale data until
+//! the next publication. After the budget is spent, only an explicit retry opens a stream.
 //!
 //! # The shell's duties
 //!
@@ -97,6 +59,12 @@
 //!
 //! Each reducer step emits at most one `Write`, so a shell that keeps one FIFO writer per
 //! connection sends the frames in the order that the core decided them.
+//!
+//! # Home
+//!
+//! Home reprojects after an accepted board (read or published), an accepted portal event or
+//! inbox frame, and a retired connection, whose lanes go stale. A detail frame does not
+//! reproject it. An accepted inbox anchors the ages of its items at Home's last clock.
 
 use crux_core::Command;
 use dogsled_contract::{
@@ -116,7 +84,7 @@ use crate::{
     api_request::ObservationStamp,
     app::{self, Effect, Entrance, Event, Model, render},
     messages::{self, LiveEnd},
-    region::{RequestError, ViewError},
+    region::RequestError,
 };
 
 mod conversations;
@@ -131,8 +99,7 @@ pub(crate) use selection::Selection;
 /// How long the shell waits after `Reconnect` before it connects again.
 pub const RETRY_MS: u64 = 2_000;
 
-/// How many reconnects the probes of one credential generation may release before an attempt
-/// publishes. Then the stream ends with `Retry(Live)`, which probes again before it opens.
+/// The reconnect budget before the first publication.
 pub const MAX_UNPROVEN_RECONNECTS: u32 = 3;
 
 /// No Debug: a `Write` can hold an `Authenticate` frame with a bearer token.
@@ -172,7 +139,7 @@ pub enum LiveResult {
         text: String,
     },
     /// The connection ended. `code` is the peer's WebSocket close code, if it sent one: the
-    /// gateway uses `CLOSE_UNAUTHENTICATED` (4401) and `CLOSE_FORBIDDEN` (4403).
+    /// server uses `CLOSE_UNAUTHENTICATED` (4401) and `CLOSE_FORBIDDEN` (4403).
     Disconnected {
         socket: u64,
         code: Option<u16>,
@@ -206,9 +173,6 @@ pub enum LiveConnection {
     Connected,
     /// Lost; the shell connects again.
     Reconnecting,
-    /// A refusal parked the stream until a board read checks the credential. The error's
-    /// action, `Retry(Board)`, replaces that read.
-    Verifying(ViewError),
     /// Ended by an error that a retry does not fix by itself.
     Ended(RequestError),
 }
@@ -260,11 +224,6 @@ struct Attempt {
     socket: u64,
     stamp: Stamp,
     published: bool,
-    /// `Authenticate` was its first write.
-    authenticated: bool,
-    /// The credential generation when it opened. A later refresh writes a new
-    /// `Authenticate`, so a close may describe this one or a newer one.
-    credential: u64,
     last_sent: Option<u64>,
 }
 
@@ -277,35 +236,13 @@ struct Stream {
     lost: bool,
 }
 
-/// What a probe releases when it answers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Resume {
-    /// The refused socket of the current stream reconnects.
-    Reconnect(u64),
-    /// `Retry(Live)` opens a new stream.
-    Open,
-}
-
-/// The answer of a board read, for a pending probe. 401 and 403 end the identity instead.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum Probed {
-    /// 200.
-    Accepted,
-    /// 5xx, a transport error or an unreadable 200.
-    Indeterminate,
-}
-
 /// Shared live state that a slice reads. Only this module changes it.
 #[derive(Default)]
 pub(crate) struct State {
     next_stream: u64,
     stream: Option<Stream>,
     ended: Option<LiveEnd>,
-    /// A probe read is pending. It releases what waits for it, if anything still does: `None`
-    /// when a newer socket opened meanwhile.
-    probe: Option<Option<Resume>>,
-    /// Reconnects that probes released for this credential generation since the last
-    /// publication.
+    /// Reconnects since the last publication.
     unproven: u32,
     pub(crate) publications: Publications,
     pub(crate) selection: Selection,
@@ -345,14 +282,12 @@ impl State {
     }
 
     pub(crate) fn view(&self) -> LiveView {
-        // A parked socket, or `Retry(Live)`, waits for its probe.
-        let connection = match (&self.stream, self.ended, self.probe) {
-            (_, _, Some(Some(_))) => LiveConnection::Verifying(messages::verifying()),
-            (None, Some(reason), _) => LiveConnection::Ended(messages::live_ended(reason)),
-            (None, None, _) => LiveConnection::Closed,
-            (Some(stream), _, _) if stream.attempt.is_some() => LiveConnection::Connected,
-            (Some(stream), _, _) if stream.lost => LiveConnection::Reconnecting,
-            (Some(_), _, _) => LiveConnection::Connecting,
+        let connection = match (&self.stream, self.ended) {
+            (None, Some(reason)) => LiveConnection::Ended(messages::live_ended(reason)),
+            (None, None) => LiveConnection::Closed,
+            (Some(stream), _) if stream.attempt.is_some() => LiveConnection::Connected,
+            (Some(stream), _) if stream.lost => LiveConnection::Reconnecting,
+            (Some(_), _) => LiveConnection::Connecting,
         };
         let lanes = self.publications.lanes.clone();
         LiveView {
@@ -366,9 +301,12 @@ impl State {
     }
 }
 
-/// A read's board, ordered with the live boards by its stamp.
+/// A read's board, ordered with the live boards by its stamp. Only an accepted board
+/// reprojects Home: a late, older read changes nothing.
 pub(crate) fn read_board(model: &mut Model, board: BoardView, stamp: ObservationStamp) {
-    model.live.publications.read(board, &stamp);
+    if model.live.publications.read(board, &stamp) {
+        app::home::project(model);
+    }
 }
 
 /// End the stream and forget the identity's live data. Counters stay, to fence late results.
@@ -376,7 +314,6 @@ pub(crate) fn reset(model: &mut Model) -> Command<Effect, Event> {
     let command = close(&mut model.live);
     let live = &mut model.live;
     live.ended = None;
-    live.probe = None;
     live.unproven = 0;
     live.publications = Publications::default();
     live.conversations = Conversations::default();
@@ -447,73 +384,13 @@ fn live_url(api_url: &str) -> String {
     format!("{origin}/api/live")
 }
 
-/// An explicit retry after a terminal error: a new stream. With a token, a probe checks the
-/// credential first, and the stream opens after a 200.
+/// Retry a stream that ended. Its first write authenticates the new connection.
 pub(crate) fn retry(model: &mut Model) -> Command<Effect, Event> {
     if model.live.ended.take().is_none() {
         return Command::done();
     }
     model.live.unproven = 0;
-    if model.session.token().is_none() {
-        return open(model).and(render());
-    }
-    model.live.probe = Some(Some(Resume::Open));
-    app::read_board(model).and(render())
-}
-
-/// A new credential generation of the same identity. Its reconnect budget is full. A stream
-/// that was refused or unverified opens again; an open socket authenticates again.
-pub(crate) fn renewed(model: &mut Model) -> Command<Effect, Event> {
-    model.live.unproven = 0;
-    if matches!(
-        model.live.ended,
-        Some(LiveEnd::Refused | LiveEnd::Unverified | LiveEnd::Unpublished)
-    ) {
-        model.live.ended = None;
-        return open(model);
-    }
-    let (Some(token), Some(stream)) = (model.session.token(), &model.live.stream) else {
-        return Command::done();
-    };
-    let Some(attempt) = &stream.attempt else {
-        // The next connection authenticates with the new token.
-        return Command::done();
-    };
-    write(
-        stream.id,
-        attempt.socket,
-        &[ClientFrame::Authenticate {
-            token: token.to_owned(),
-        }],
-    )
-}
-
-/// A board read answered without asking for sign-in or denying: it settles a pending probe
-/// and releases what waited for it.
-pub(crate) fn probed(model: &mut Model, answer: Probed) -> Command<Effect, Event> {
-    let live = &mut model.live;
-    let Some(resume) = live.probe.take() else {
-        return Command::done();
-    };
-    match (resume, answer) {
-        (None, _) => Command::done(),
-        (Some(Resume::Reconnect(socket)), _) => {
-            let Some(id) = live.stream.as_ref().map(|stream| stream.id) else {
-                return Command::done();
-            };
-            // The credential's budget is spent: stop, with a retry that probes again.
-            if live.unproven >= MAX_UNPROVEN_RECONNECTS {
-                return end(model, LiveEnd::Refused);
-            }
-            live.unproven = live.unproven.saturating_add(1);
-            reconnect(id, socket)
-        }
-        (Some(Resume::Open), Probed::Accepted) => open(model),
-        (Some(Resume::Open), Probed::Indeterminate) => {
-            live.ended = Some(LiveEnd::Unverified);
-            Command::done()
-        }
-    }
+    open(model).and(render())
 }
 
 pub(crate) fn select(model: &mut Model, address: Option<AgentAddress>) -> Command<Effect, Event> {
@@ -611,12 +488,9 @@ fn opened(model: &mut Model, socket: u64) -> Command<Effect, Event> {
         return Command::done();
     }
     stream.last_socket = Some(socket);
-    // A pending probe still settles, but the socket that it would release is gone.
-    if let Some(resume) = &mut live.probe {
-        *resume = None;
-    }
     // A newer connection without a reported loss retires the old one first.
-    if stream.attempt.is_some() {
+    let retired = stream.attempt.is_some();
+    if retired {
         retire(live);
     }
     live.selection.connected();
@@ -628,8 +502,6 @@ fn opened(model: &mut Model, socket: u64) -> Command<Effect, Event> {
         socket,
         stamp: Stamp::default(),
         published: false,
-        authenticated: token.is_some(),
-        credential: model.session.credential(),
         last_sent: None,
     });
     // With a token, the first write is `Authenticate` and nothing else.
@@ -642,11 +514,13 @@ fn opened(model: &mut Model, socket: u64) -> Command<Effect, Event> {
             }],
         )
     });
+    if retired {
+        app::home::project(model);
+    }
     credentials.and(render())
 }
 
 fn disconnected(model: &mut Model, socket: u64, code: Option<u16>) -> Command<Effect, Event> {
-    let current = model.session.credential();
     let live = &mut model.live;
     let Some(stream) = &mut live.stream else {
         return Command::done();
@@ -659,46 +533,27 @@ fn disconnected(model: &mut Model, socket: u64, code: Option<u16>) -> Command<Ef
     if attempt.is_none() && !unseen {
         return Command::done();
     }
-    // Lost after `Authenticate` and before any publication: the gateway may have refused it.
-    let silent_refusal = attempt.is_some_and(|attempt| attempt.authenticated && !attempt.published);
     // A dial that failed, or a socket that never published, proves nothing.
     let proven = attempt.is_some_and(|attempt| attempt.published);
-    // A close code describes the current credential only if the socket opened with it. A
-    // refresh on that socket may have raced the close of an older credential.
-    let current = attempt.is_some_and(|attempt| attempt.credential == current);
     stream.last_socket = Some(stream.last_socket.map_or(socket, |last| last.max(socket)));
     let id = stream.id;
     retire(live);
+    app::home::project(model);
     match code {
-        Some(CLOSE_FORBIDDEN) if current => app::deny(model),
-        Some(CLOSE_FORBIDDEN | CLOSE_UNAUTHENTICATED) => refused(model, socket),
-        _ if silent_refusal => refused(model, socket),
+        Some(CLOSE_FORBIDDEN) => app::deny(model),
+        Some(CLOSE_UNAUTHENTICATED) => app::require_pair(model),
         _ if proven => reconnect(id, socket).and(render()),
         _ => unproven(model, id, socket),
     }
 }
 
-/// A start of `socket` failed before its first publication, and no probe accounts for it:
-/// charge it to the credential generation's budget, with or without a token. When the budget
-/// is spent, the stream ends with `Retry(Live)`.
+/// Charge an ordinary connection failure before the first publication to the retry budget.
 fn unproven(model: &mut Model, stream: u64, socket: u64) -> Command<Effect, Event> {
     if model.live.unproven >= MAX_UNPROVEN_RECONNECTS {
         return end(model, LiveEnd::Unpublished);
     }
     model.live.unproven = model.live.unproven.saturating_add(1);
     reconnect(stream, socket).and(render())
-}
-
-/// The gateway may have refused the credential: park the socket and probe the current
-/// credential, even one that an earlier probe accepted, since it may have expired since. The
-/// answer decides (`probed`).
-fn refused(model: &mut Model, socket: u64) -> Command<Effect, Event> {
-    if model.live.stream.is_none() {
-        return Command::done();
-    }
-    model.live.probe = Some(Some(Resume::Reconnect(socket)));
-    // A pending read was sent with the current credential: it is the probe.
-    app::read_board(model).and(render())
 }
 
 /// A frame that this client rejects: retire the connection and connect again. Before the
@@ -713,6 +568,7 @@ fn reject(model: &mut Model, socket: u64) -> Command<Effect, Event> {
         .as_ref()
         .is_some_and(|attempt| attempt.published);
     retire(&mut model.live);
+    app::home::project(model);
     if proven {
         reconnect(id, socket).and(render())
     } else {
@@ -747,6 +603,7 @@ fn receive_text(model: &mut Model, socket: u64, text: &str) -> Command<Effect, E
         return Command::done();
     };
     let mut board = false;
+    let mut publication = true;
     match frame {
         ServerFrame::Portal { event } => {
             if !attempt.stamp.accept(&event) {
@@ -757,12 +614,53 @@ fn receive_text(model: &mut Model, socket: u64, text: &str) -> Command<Effect, E
         }
         ServerFrame::Inbox { result } => {
             attempt.published = true;
+            if let Ok(inbox) = &result {
+                model.inbox.inbox_received(inbox);
+                model.home.inbox_received();
+            }
             live.publications.inbox(result);
         }
         // Detail answers a selection, which goes out only after a publication: before one,
         // this text did not start the socket.
         _ if !attempt.published => return reject(model, socket),
-        detail => live.selection.receive(detail, &mut live.conversations),
+        detail => {
+            publication = false;
+            // The inbox follows the selected agent's events in order, before they apply.
+            if let ServerFrame::Agent { id, event } = &detail
+                && *id == live.selection.id
+                && let Some(address) = &live.selection.address
+            {
+                let changed = live
+                    .selection
+                    .session
+                    .as_ref()
+                    .is_some_and(|session| *session != event.session);
+                model.inbox.agent_event(address, event, changed);
+            }
+            match &detail {
+                ServerFrame::Agent { id, .. } if *id == live.selection.id => {
+                    model.thread.agent_frame = model.thread.agent_frame.wrapping_add(1)
+                }
+                ServerFrame::Conversation { id, .. } if *id == live.selection.id => {
+                    model.thread.history_frame = model.thread.history_frame.wrapping_add(1)
+                }
+                ServerFrame::Activity { id, view } if *id == live.selection.id => {
+                    if let Some(address) = &live.selection.address {
+                        model.thread.activity_frame(
+                            *id,
+                            Some(view),
+                            &address.pane,
+                            live.selection.session.as_ref(),
+                        );
+                    }
+                }
+                ServerFrame::ActivityUnavailable { id } if *id == live.selection.id => {
+                    model.thread.activity_frame(*id, None, "", None)
+                }
+                _ => {}
+            }
+            live.selection.receive(detail, &mut live.conversations);
+        }
     }
     // A publication proves the credential on this socket: the budget is full again.
     if attempt.published {
@@ -771,6 +669,9 @@ fn receive_text(model: &mut Model, socket: u64, text: &str) -> Command<Effect, E
     if board {
         app::show_board(model);
     }
+    if publication {
+        app::home::project(model);
+    }
     // The first publication of the attempt releases the selection; a history that needed a
     // reset moved it to a fresh ID. Either way the latest selection goes out once.
     send_selection(&mut model.live).and(render())
@@ -778,13 +679,10 @@ fn receive_text(model: &mut Model, socket: u64, text: &str) -> Command<Effect, E
 
 /// End the stream with an error that it does not retry by itself.
 fn end(model: &mut Model, reason: LiveEnd) -> Command<Effect, Event> {
-    // A pending probe still settles, but nothing waits for it any more.
-    if let Some(resume) = &mut model.live.probe {
-        *resume = None;
-    }
     retire(&mut model.live);
     let command = close(&mut model.live);
     model.live.ended = Some(reason);
+    app::home::project(model);
     command.and(render())
 }
 

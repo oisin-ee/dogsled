@@ -2,7 +2,7 @@
 
 use super::{Published, details::Session};
 use dogsled_contract::agents::ProducerEvidence;
-use dogsled_contract::models::{AgentSettings, ModelRef, SettingsChange};
+use dogsled_contract::models::{AgentSettings, ModelRef, SessionCommand, SettingsChange};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -57,7 +57,9 @@ pub(crate) struct Applied {
 pub(crate) struct Request {
     pub id: String,
     pub evidence: ProducerEvidence,
-    pub change: SettingsChange,
+    /// A request without a change asks Pi to report its current settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<SettingsChange>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -71,6 +73,7 @@ pub(crate) enum Command {
     Current,
     Publish(Publication),
     Change(SettingsChange),
+    Refresh,
     Subscribe(ProducerEvidence),
     Result { id: String, result: Applied },
 }
@@ -96,7 +99,18 @@ pub(crate) fn validate_change(change: &SettingsChange) -> Outcome<()> {
     }
     Ok(())
 }
+fn valid_command(command: &SessionCommand) -> bool {
+    bounded(&command.name, 256)
+        && !command.name.chars().any(char::is_whitespace)
+        && command
+            .description
+            .as_ref()
+            .is_none_or(|description| bounded(description, 4096))
+}
 fn validate_settings(settings: &AgentSettings) -> Outcome<()> {
+    if settings.commands.len() > 1000 || !settings.commands.iter().all(valid_command) {
+        return Err(Failure::new("invalid_settings", "invalid command list"));
+    }
     if settings.models.len() > 1000
         || settings
             .model
@@ -213,7 +227,11 @@ impl Authority {
         match command {
             Command::Publish(publication) => self.publish(pane, publication).await,
             Command::Current => Ok(self.state()?.entry(&pane)?.publication.settings.clone()),
-            Command::Change(change) => self.change(pane, change).await,
+            Command::Change(change) => {
+                validate_change(&change)?;
+                self.request(pane, Some(change)).await
+            }
+            Command::Refresh => self.request(pane, None).await,
             Command::Result { id, result } => self.applied(&pane, &id, result),
             Command::Subscribe(_) => Err(Failure::new(
                 "invalid_settings",
@@ -276,8 +294,12 @@ impl Authority {
         Ok(settings)
     }
 
-    async fn change(&self, pane: String, change: SettingsChange) -> Outcome<AgentSettings> {
-        validate_change(&change)?;
+    /// Pi answers each request with its current settings, after the change if one is given.
+    async fn request(
+        &self,
+        pane: String,
+        change: Option<SettingsChange>,
+    ) -> Outcome<AgentSettings> {
         let (id, response) = {
             let mut state = self.state()?;
             state
@@ -287,7 +309,7 @@ impl Authority {
                 return Err(Failure::new("settings_busy", "too many settings requests"));
             }
             let entry = state.entry(&pane)?;
-            if let Some(model) = &change.model
+            if let Some(model) = change.as_ref().and_then(|change| change.model.as_ref())
                 && !entry
                     .publication
                     .settings

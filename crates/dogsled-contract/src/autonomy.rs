@@ -1,7 +1,7 @@
 //! Autonomy: which agents decide without their owner, and the decisions they recorded.
 //!
-//! A review's approval is also called a decision (`reviews`). The types here are the
-//! record an agent writes with `dogsled decide`, never a review's outcome.
+//! An ask's outcome is not a decision. The types here are the record an agent writes with
+//! `dogsled decide`, and the records autonomous mode writes for it.
 
 use serde::{Deserialize, Serialize};
 
@@ -51,9 +51,10 @@ pub struct SwitchBody {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DecisionSource {
-    /// The agent settled a question that Dogsled refused or released.
+    /// The agent settled a question, or Dogsled chose its recommended answer.
     Question,
-    /// Dogsled approved the agent's plan. `review` names the stored review.
+    /// Dogsled approved the agent's plan. `review` names the ask that holds it. Only
+    /// decisions recorded before asks replaced plan reviews have this source.
     Plan,
     /// The agent recorded the decision unprompted.
     Agent,
@@ -133,7 +134,8 @@ pub struct DecisionView {
     pub question: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alternatives: Option<String>,
-    /// The review that holds the approved plan, for a `plan` decision.
+    /// The ask that holds the approved plan, for a `plan` decision. The store moved each
+    /// plan review into an ask with the same ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<String>,
 }

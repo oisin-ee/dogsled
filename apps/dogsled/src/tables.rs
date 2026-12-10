@@ -209,8 +209,56 @@ pub(crate) fn record_lane(
 }
 
 pub(crate) fn tickets(tx: &Transaction<'_>) -> Result<Vec<Ticket>> {
-    let mut statement = tx.prepare_cached("SELECT * FROM tickets ORDER BY seq")?;
-    let mut rows = statement.query([])?;
+    select_tickets(tx, "SELECT * FROM tickets ORDER BY seq", [])
+}
+
+pub(crate) fn history_tickets(
+    tx: &Transaction<'_>,
+    after: Option<&str>,
+    limit: i64,
+    visit: impl FnMut(Ticket, bool) -> Result<bool>,
+) -> Result<()> {
+    let mut statement = tx.prepare_cached(if after.is_some() {
+        "SELECT * FROM tickets WHERE id > ?1 ORDER BY id LIMIT ?2"
+    } else {
+        "SELECT * FROM tickets ORDER BY id LIMIT ?1"
+    })?;
+    let rows = match after {
+        Some(id) => statement.query(rusqlite::params![id, limit])?,
+        None => statement.query([limit])?,
+    };
+    crate::store::history_rows(rows, |row| ticket_row(tx, row), visit)
+}
+
+/// Only tickets in these states, in insertion order.
+pub(crate) fn tickets_in_states(tx: &Transaction<'_>, states: &[&str]) -> Result<Vec<Ticket>> {
+    if states.is_empty() {
+        return Ok(Vec::new());
+    }
+    let parameters = vec!["?"; states.len()].join(", ");
+    select_tickets(
+        tx,
+        &format!("SELECT * FROM tickets WHERE state IN ({parameters}) ORDER BY seq"),
+        rusqlite::params_from_iter(states),
+    )
+}
+
+/// Terminal tickets that can still need an owner notice, in insertion order.
+pub(crate) fn unnotified_tickets(tx: &Transaction<'_>) -> Result<Vec<Ticket>> {
+    select_tickets(
+        tx,
+        "SELECT * FROM tickets WHERE notified = 0 AND state IN ('admitted', 'failed') ORDER BY seq",
+        [],
+    )
+}
+
+fn select_tickets(
+    tx: &Transaction<'_>,
+    sql: &str,
+    parameters: impl rusqlite::Params,
+) -> Result<Vec<Ticket>> {
+    let mut statement = tx.prepare_cached(sql)?;
+    let mut rows = statement.query(parameters)?;
     let mut tickets = Vec::new();
     while let Some(row) = rows.next()? {
         tickets.push(ticket_row(tx, row)?);
@@ -254,7 +302,7 @@ pub(crate) fn sync_tickets(tx: &Transaction<'_>, tickets: &[Ticket]) -> Result<(
         &stored,
         tickets,
         |ticket| &ticket.id,
-        save_ticket,
+        put_ticket,
     )
 }
 
@@ -266,6 +314,47 @@ pub(crate) fn items(tx: &Transaction<'_>) -> Result<Vec<Item>> {
         items.push(item_row(tx, row)?);
     }
     Ok(items)
+}
+
+/// Shortlist ordinary closes that may need either completion record reconciled.
+/// The caller checks message provenance before using any candidate as evidence.
+pub(crate) fn finished_item_candidates(tx: &Transaction<'_>) -> Result<Vec<Item>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT i.* FROM items i
+         JOIN admissions a ON a.id = i.id
+         LEFT JOIN launch_progress l
+           ON l.id = i.id AND l.host = i.host AND l.pane = i.pane AND l.confirmed = 1
+         WHERE i.closed_ms IS NOT NULL AND i.resource_closed_ms IS NULL
+           AND (i.kind <> 'job' OR i.job_ended_ms IS NOT NULL)
+           AND a.unit_tool_call_id IS NULL AND a.placement_version IS NULL
+           AND a.launch_message IS NOT NULL AND a.result_message IS NOT NULL
+           AND (a.finished_ms IS NULL OR (l.id IS NOT NULL AND l.closed_ms IS NOT i.closed_ms))
+         ORDER BY i.seq",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut items = Vec::new();
+    while let Some(row) = rows.next()? {
+        items.push(item_row(tx, row)?);
+    }
+    Ok(items)
+}
+
+pub(crate) fn history_items(
+    tx: &Transaction<'_>,
+    after: Option<&str>,
+    limit: i64,
+    visit: impl FnMut(Item, bool) -> Result<bool>,
+) -> Result<()> {
+    let mut statement = tx.prepare_cached(if after.is_some() {
+        "SELECT * FROM items WHERE id > ?1 ORDER BY id LIMIT ?2"
+    } else {
+        "SELECT * FROM items ORDER BY id LIMIT ?1"
+    })?;
+    let rows = match after {
+        Some(id) => statement.query(rusqlite::params![id, limit])?,
+        None => statement.query([limit])?,
+    };
+    crate::store::history_rows(rows, |row| item_row(tx, row), visit)
 }
 
 /// One item by its id, using the same decoder as the full list.
@@ -309,7 +398,8 @@ fn sync<T: Serialize>(
     Ok(())
 }
 
-fn save_ticket(tx: &Transaction<'_>, ticket: &Ticket) -> Result<()> {
+/// Save one ticket without reading or rewriting other tickets.
+pub(crate) fn put_ticket(tx: &Transaction<'_>, ticket: &Ticket) -> Result<()> {
     let mut columns = Columns::default();
     columns.text("id", Some(&ticket.id));
     let args = rows::request_columns(&mut columns, &ticket.request)?;
@@ -568,7 +658,7 @@ mod targeted_read_tests {
                 "waiting_until_ms": 1, "notified": false, "result": {"id": id}, "error": null
             }))
             .unwrap();
-            save_ticket(tx, &ticket).unwrap();
+            put_ticket(tx, &ticket).unwrap();
             save_item(
                 tx,
                 &Item {
@@ -634,6 +724,49 @@ mod targeted_read_tests {
         assert!(item(&tx, "missing").unwrap().is_none());
         assert!(ticket_by_request(&tx, "unrelated").is_err());
         assert!(item(&tx, "unrelated").is_err());
+    }
+
+    #[test]
+    fn ticket_lists_decode_only_matching_rows_in_insertion_order() {
+        let mut db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(SCHEMA).unwrap();
+        let tx = db.transaction().unwrap();
+        records(&tx);
+        let mut ticket = tickets(&tx).unwrap().remove(0);
+        for (id, state, notified) in [
+            ("z-admitting", "admitting", false),
+            ("z-failed", "failed", false),
+            ("cancelled", "cancelled", false),
+            ("a-admitted", "admitted", false),
+            ("a-pending", "pending", false),
+            ("already-notified", "admitted", true),
+        ] {
+            ticket.id = format!("ticket-{id}");
+            ticket.request.id = id.into();
+            ticket.state = state.into();
+            ticket.notified = notified;
+            put_ticket(&tx, &ticket).unwrap();
+        }
+        tx.execute(
+            "UPDATE tickets SET retry_attempts = -1 WHERE request_id IN ('cancelled', 'already-notified')",
+            [],
+        )
+        .unwrap();
+        let ids = |tickets: Vec<Ticket>| -> Vec<String> {
+            tickets.into_iter().map(|t| t.request.id).collect()
+        };
+        assert_eq!(
+            ids(tickets_in_states(&tx, &["admitting", "pending"]).unwrap()),
+            ["target", "unrelated", "z-admitting", "a-pending"]
+        );
+        assert_eq!(
+            ids(tickets_in_states(&tx, &["failed"]).unwrap()),
+            ["z-failed"]
+        );
+        assert_eq!(
+            ids(unnotified_tickets(&tx).unwrap()),
+            ["z-failed", "a-admitted"]
+        );
     }
 
     #[test]

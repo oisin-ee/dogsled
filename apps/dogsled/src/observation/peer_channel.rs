@@ -24,7 +24,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 const VERSION: u32 = 1;
-const CAPABILITIES: [&str; 4] = ["export", "read", "follow", "metrics"];
+const CAPABILITIES: [&str; 6] = ["export", "read", "follow", "metrics", "history", "asks"];
 const IN_FLIGHT: usize = 16;
 const FOLLOW_QUEUE: usize = 4;
 const START_TIMEOUT: Duration = Duration::from_secs(5);
@@ -88,11 +88,9 @@ fn read_name(operation: &PeerOperation) -> Option<&'static str> {
         PeerOperation::Settings => "settings",
         PeerOperation::Inbox => "inbox",
         PeerOperation::Metrics(_) => "metrics",
+        PeerOperation::History(_) => "history",
         PeerOperation::Interactive(operation) => match operation {
-            Interactive::Questions => "questions",
-            Interactive::Reviews => "reviews",
-            Interactive::Show { .. } => "question",
-            Interactive::Diff { .. } => "review diff",
+            Interactive::Ask(command) if command.is_read() => "asks",
             Interactive::Attachment { .. } => "attachment",
             _ => return None,
         },
@@ -178,6 +176,7 @@ fn read_limit(operation: &PeerOperation) -> usize {
     match operation {
         PeerOperation::Interactive(_) => crate::web::producer::INTERACTIVE_LIMIT,
         PeerOperation::Activity => super::live_activity::MAX_FRAME,
+        PeerOperation::History(_) => super::history::EXACT_LIMIT_BYTES + ipc::MAX_FRAME_BYTES,
         _ => details::CODEC.wire_limit(),
     }
 }
@@ -684,11 +683,12 @@ impl Registry {
     ) -> Routed<PeerReply> {
         let name = read_name(&operation)
             .ok_or_else(|| Problem::new(Cause::Invalid, "peer operation is not a read"))?;
-        // A channel from before the metrics variant cannot decode that request.
-        let capability = if matches!(operation, PeerOperation::Metrics(_)) {
-            "metrics"
-        } else {
-            "read"
+        // Older channels cannot decode read variants that they do not advertise.
+        let capability = match &operation {
+            PeerOperation::Metrics(_)
+            | PeerOperation::History(_)
+            | PeerOperation::Interactive(Interactive::Ask(_)) => name,
+            _ => "read",
         };
         let link = self.find(host, name, capability)?;
         link.read(pane, operation).await
@@ -1162,6 +1162,9 @@ impl Drop for Session {
 
 struct Process {
     child: Child,
+    /// The child's status once it is reaped. Its group ID is then free for reuse, so the
+    /// group is never signalled again.
+    status: Option<std::process::ExitStatus>,
     stderr: Option<JoinHandle<Vec<u8>>>,
 }
 
@@ -1175,21 +1178,32 @@ impl Process {
                 first
             })
         });
-        Self { child, stderr }
+        Self {
+            child,
+            status: None,
+            stderr,
+        }
     }
 
     fn older(&mut self) -> bool {
         // EOF can arrive just before waitpid sees exit; wait briefly, never wait
         // indefinitely for a process that only closed its stdout.
         let deadline = Instant::now() + Duration::from_millis(250);
-        let status = loop {
-            match self.child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+        let Ok(mut exit) = crate::shell::Exit::watch(self.child.id()) else {
+            return false;
+        };
+        loop {
+            match exit.exited() {
+                Ok(true) => break,
+                Ok(false) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
                 _ => return false,
             }
+        }
+        // The exited child is not reaped yet, so its group ID still names its own group.
+        self.reap();
+        let Some(status) = self.status else {
+            return false;
         };
-        let _ = crate::shell::kill_group(self.child.id());
         status.code() == Some(2)
             && self
                 .stderr
@@ -1202,9 +1216,16 @@ impl Process {
                 })
     }
 
+    /// Kill the child's group while the unreaped child reserves its ID, then reap it.
+    fn reap(&mut self) {
+        if self.status.is_none() {
+            let _ = crate::shell::kill_group(self.child.id());
+            self.status = self.child.wait().ok();
+        }
+    }
+
     fn stop(&mut self) {
-        let _ = crate::shell::kill_group(self.child.id());
-        let _ = self.child.wait();
+        self.reap();
         if let Some(thread) = self.stderr.take() {
             let _ = thread.join();
         }

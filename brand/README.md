@@ -5,12 +5,12 @@ The brand tokens are the only source of the app colors, the corner radius, the s
 | File | Contents |
 | --- | --- |
 | `palette.tokens.json` | The palette. The theme roles and the Android Material roles refer to it. |
-| `theme.tokens.json` | The light roles: background, surface, text, muted text, border, primary, on-primary, focus, error. The `portal` roles of the dark Dogsled console, which the web `console.css` reads as `--console-*`. |
+| `theme.tokens.json` | The light Trailhead roles: `background`, `surface`, `sunken`, `raised`, `selected`, `line`, `border`, `text`, `text-muted`, `text-dim`, `primary`, `on-primary`, `primary-soft`, `focus`, `waiting`, `on-waiting`, `waiting-text`, `waiting-soft`, `running`, `on-running`, `running-soft`, and `error`. |
 | `theme.dark.tokens.json` | The dark value of each role. |
 | `android-material.tokens.json` | The Material 3 color roles of the Android light theme. Only Android uses them. |
 | `android-material.dark.tokens.json` | The same roles for the Android dark theme. |
-| `size.tokens.json` | The radius and the spacing steps, and the console radius and spacing scales. |
-| `font.tokens.json` | The web system font stack, the console font stacks, and the iOS display-font name. |
+| `size.tokens.json` | The radius and the spacing steps. |
+| `font.tokens.json` | The web faces (`heading` Nunito, `body` Inter, `mono` Geist Mono) and the iOS display-font name (`display`). |
 
 `moon run brand:tokens` runs Style Dictionary. It writes the git-ignored `generated/` directory. Never edit `generated/`. Change a token, then run the task again.
 
@@ -20,7 +20,8 @@ The brand tokens are the only source of the app colors, the corner radius, the s
 | `generated/web/theme-dark.css` | The dark roles, inside `prefers-color-scheme: dark`. |
 | `generated/android/res/values/` | The Android light colors, the Material roles, and the dimensions. |
 | `generated/android/res/values-night/` | The Android dark colors and Material roles. |
-| `generated/ios/` | `BrandLight`, `BrandDark`, `BrandMetrics`, and `BrandFonts` for SwiftUI. |
+| `generated/android/res/font/`, `generated/android/res/drawable-nodpi/` | The Nunito display face and the five Momo and Kaya marks, from the brand packages. |
+| `generated/ios/` | `BrandLight`, `BrandDark`, `BrandMetrics`, and `BrandFonts` for SwiftUI, the Nunito display face (`Nunito.ttf`), and the five marks (`BrandMarks.xcassets`). |
 
 Style Dictionary 5 has no themes, so the dark theme is a second build: `style-dictionary.dark.config.ts`. Every consumer task depends on `brand:tokens`. The Android Gradle build also runs it.
 
@@ -31,4 +32,6 @@ Style Dictionary 5 has no themes, so the dark theme is a second build: `style-di
 
 Run `moon run brand:test` after you change a color. The test includes native tint on iOS system surfaces in light, dark, and Increase Contrast.
 
-The iOS display font defaults to `system-ui`; body text and controls always use system styles. For a custom display face, follow [ADR 0002](../docs/adr/0002-native-ios-design-system.md).
+The iOS display font is Nunito ExtraBold (`font.display`); body text and controls always use system styles ([ADR 0002](../docs/adr/0002-native-ios-design-system.md)).
+
+The font file and the marks come from `@oisin-ee/momokaya-brand` and `@oisin-ee/momokaya-brand-illustrations` at the versions in `package.json`. The light build copies them with the actions in `brand-files.ts`.

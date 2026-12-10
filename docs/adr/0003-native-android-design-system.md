@@ -2,7 +2,9 @@
 
 ## Decision
 
-The theme is static Material 3. Dynamic color is off. The theme follows the system light or dark setting through Android resources, and it uses the system font and the Material type scale. There is no `MaterialExpressiveTheme`.
+The theme is static Material 3. Dynamic color is off. The theme follows the system light or dark setting through Android resources. There is no `MaterialExpressiveTheme`.
+
+On 2026-12-09 the owner chose Nunito as the Trailhead display face for headings, with the limits in [ADR 0002](0002-native-ios-design-system.md). Body text and controls keep the system font and the Material type scale. Unit N3 of the [Trailhead plan](../../plans/trailhead-redesign.md) bundles Nunito from `@oisin-ee/momokaya-brand`.
 
 `brand/tokens/android-material.tokens.json` and `android-material.dark.tokens.json` hold the 47 Material color roles. The roles that the shared theme already has (primary, text, background, border, error) refer to it, so one change moves web, iOS, and Android. The Style Dictionary filters write these roles only into the Android `values` and `values-night` `brand.xml` files. The web and iOS outputs do not change.
 
@@ -20,7 +22,7 @@ The account action opens a menu with Sign out and its status. A failed sign-out 
 
 ## Components and connectors
 
-`designsystem/components` has four pieces: `SectionHeading`, `InlineFailure`, `LoadingContent`, and `EmptyContent`. They take plain values and slots, never core types. A component earns a place only when it owns layout or content policy; there are no aliases over Material controls.
+`designsystem/components` has five pieces: `SectionHeading`, `InlineFailure`, `LoadingContent`, `LoadingLabel`, and `EmptyContent`. The two loading pieces draw the Sled Run loaders of `DESIGN.md` (`Sled.kt`) instead of a Material progress indicator (owner, 2026-12-09). They take plain values and slots, never core types. A component earns a place only when it owns layout or content policy; there are no aliases over Material controls.
 
 `RegionError.kt` holds the connectors that know the core: `RegionError`, `RegionFailure`, `RefreshNotice`, and `SubmissionStatus`. They follow [ADR 0001](0001-typed-errors-and-region-state.md). The core supplies the title, the description, and the recovery actions. `RegionFailure` picks a mark from the `RequestError` case with an exhaustive `when`.
 

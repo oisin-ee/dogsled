@@ -3,6 +3,7 @@
 mod activity;
 mod address;
 mod admissions;
+mod asks;
 mod autonomy;
 mod backoff;
 mod board;
@@ -22,6 +23,7 @@ mod done;
 mod drop;
 mod error;
 mod facts;
+mod fd_budget;
 mod gate;
 mod git_status;
 mod herdr_socket;
@@ -34,8 +36,10 @@ mod items;
 mod job_store;
 mod jobs;
 mod launch;
+mod launch_files;
 mod launch_store;
 mod lead_history;
+mod lead_prune;
 mod lead_receipts;
 mod lead_store;
 #[cfg_attr(not(test), expect(dead_code, reason = "wired by lead lifetime in L2"))]
@@ -50,6 +54,7 @@ mod mcp;
 mod metrics;
 mod node;
 mod observation;
+mod pairing;
 mod plan;
 mod preparation_retirement;
 mod preparation_store;
@@ -237,21 +242,26 @@ fn turn_command(ledger: &Ledger, shell: &System, json: bool, command: Command) -
         Command::EndTurn {
             kind,
             message,
+            document,
             questions,
         } => {
             let questions = questions.as_deref().map(questions_arg).transpose()?;
+            let input = asks::Input::optional(document.as_deref(), questions)?;
             let ended = done::end_turn(
                 ledger,
                 shell,
                 inbox::own_pane(None),
                 kind,
                 &message,
-                questions,
+                input,
                 now_ms(),
             )?;
             return print(json, &ended, || format!("{}\n", ended.note));
         }
-        Command::Ask { question } => (lifecycle::Signal::Ask, question),
+        Command::Ask {
+            question: Some(question),
+            ..
+        } => (lifecycle::Signal::Ask, question),
         Command::Blocked { reason } => (lifecycle::Signal::Blocked, reason),
         _ => return Err(Error::Invalid("not a turn signal command".into())),
     };
@@ -398,12 +408,16 @@ fn run(cli: Cli, budget: budget::Budget) -> Result<ExitCode> {
         Command::Inbox(cmd) => inbox_command(cmd, &ledger, &shell, cli.json)?,
         Command::Sidebar { owner } => sidebar::command(shell, &ledger, &policy, &home, owner)?,
         Command::Web { port } => web::serve(&ledger, &policy, &home, port, &config_path)?,
+        Command::Pair { name, list, revoke } => {
+            pairing::command(&shell, &ledger, &policy.web, &name, list, revoke.as_deref())?;
+        }
         Command::Update { check } => update_command(&shell, &policy, &ledger, check, cli.json)?,
-        command @ (Command::Interview { .. } | Command::Review { .. }) => {
+        command @ Command::Ask { question: None, .. } => {
             return web::oneshot::command(&shell, &ledger, command);
         }
         Command::Unit(command) => return unit_request::run(&fleet, command),
-        Command::Mcp => mcp::serve(policy, ledger, home, config_path)?,
+        Command::Mcp { worker: true } => mcp::serve(policy, ledger, home, config_path)?,
+        Command::Mcp { worker: false } => mcp::supervise()?,
 
         Command::Transfer(command) => transfer_command(&fleet, command, cli.json)?,
         Command::Drop { id, host } => {
@@ -460,15 +474,23 @@ fn lead_command(
     })
 }
 
-/// The peer side of a transfer: the envelope arrives on stdin, and the reply is one JSON value.
-fn host_transfer_put(node: &Node<'_>, launch: Option<&str>) -> Result<()> {
+/// Both kinds of file delivery take an envelope on stdin and return one JSON reply.
+fn host_file_put(node: &Node<'_>, command: HostCommand) -> Result<()> {
     let mut input = Vec::new();
     std::io::Read::read_to_end(&mut std::io::stdin().lock(), &mut input)?;
-    print(
-        true,
-        &transfer::peer::receive(node.shell, node.ledger, &input, launch),
-        String::new,
-    )
+    match command {
+        HostCommand::TransferPut { launch, .. } => print(
+            true,
+            &transfer::peer::receive(node.shell, node.ledger, &input, launch.as_deref()),
+            String::new,
+        ),
+        HostCommand::LaunchFilesPut { request, .. } => print(
+            true,
+            &launch_files::receive(node.ledger, &request, &input)?,
+            String::new,
+        ),
+        _ => Err(Error::Invalid("not a file delivery command".into())),
+    }
 }
 
 fn host_lead(node: &Node<'_>, config_path: &std::path::Path) -> Result<()> {
@@ -552,11 +574,28 @@ impl Shape {
             Shape::Grouped
         }
     }
+
+    /// The views that this shape reads.
+    fn views(self) -> &'static [&'static str] {
+        match self {
+            Shape::Line | Shape::Brief => &["status_display"],
+            Shape::Grouped => &["status_display", "status"],
+            Shape::All => &["status_display", "status", "jobs"],
+        }
+    }
 }
 
 /// The status command: the fleet's state, printed once or watched.
 fn status_command(client: &observation::ipc::Client, ask: Watch, json: bool) -> Result<()> {
-    let select = observation::ipc::Select::views(["status", "status_display"]);
+    let select = observation::ipc::Select::views(
+        if json {
+            &observation::read::STATUS
+        } else {
+            ask.shape.views()
+        }
+        .iter()
+        .copied(),
+    );
     let mut subscription = ask.watch.then(|| client.subscribe(&select)).transpose()?;
     let mut published = match &subscription {
         Some(subscription) => (*subscription.current().publication).clone(),
@@ -564,23 +603,27 @@ fn status_command(client: &observation::ipc::Client, ask: Watch, json: bool) -> 
     };
     loop {
         observation::read::report(&published, None);
-        let status: commands::Status = observation::read::view(&published, "status")?;
         if ask.watch && !json && matches!(ask.shape, Shape::Grouped | Shape::All) {
             print!("\x1b[2J\x1b[H");
         }
-        let text = if json {
-            String::new()
+        if json {
+            print(true, &observation::read::status(&published)?, String::new)?;
         } else {
             let display: observation::display::Display =
                 observation::read::view(&published, "status_display")?;
-            match ask.shape {
+            let text = match ask.shape {
                 Shape::Line => display.line(),
                 Shape::Brief => display.brief(now_ms()),
-                Shape::Grouped => display.render(now_ms(), false),
-                Shape::All => display.render(now_ms(), true),
-            }
-        };
-        print(json, &status, || text)?;
+                Shape::Grouped | Shape::All => {
+                    let status: commands::Status = observation::read::view(&published, "status")?;
+                    let jobs: Option<Vec<jobs::Job>> = (ask.shape == Shape::All)
+                        .then(|| observation::read::view(&published, "jobs"))
+                        .transpose()?;
+                    display.render(now_ms(), &status.holds, jobs.as_deref())
+                }
+            };
+            print(false, &(), || text)?;
+        }
         if !ask.watch {
             break;
         }
@@ -1123,6 +1166,7 @@ fn child(cmd: HostCommand, node: &Node<'_>) -> Result<()> {
             watchdog::register_parent(node.ledger, node.shell, &pane)?;
             print(true, &true, String::new)?;
         }
+        HostCommand::CloseLead { pane } => print_host_lead_close(node, &pane)?,
         HostCommand::Drop { item } => print(
             true,
             &drop::local(node.shell, node.ledger, &serde_json::from_str(&item)?)?,
@@ -1400,6 +1444,12 @@ fn print_tail(node: &Node<'_>, kind: &str, id: &str) -> Result<()> {
     print(true, &tail, String::new)
 }
 
+/// The owner's close of a lead on this host, from the portal on another host.
+fn print_host_lead_close(node: &Node<'_>, pane: &str) -> Result<()> {
+    let closing = lead_prune::owner_close_pane(node.shell, node.ledger, pane)?;
+    print(true, &closing, String::new)
+}
+
 fn print_host_repo_open(node: &Node<'_>, repo: &str) -> Result<()> {
     let opened = checkout::open(node.shell, node.ledger, node.home, hosts::LOCAL, repo)?;
     print(true, &opened, String::new)
@@ -1522,7 +1572,7 @@ fn state(cmd: StateCommand, ledger: &ledger::Ledger) -> Result<()> {
             print(true, &host_store::run(command, ledger)?, String::new)?;
         }
         StateCommand::DoneIdentity { pane } => {
-            print(true, &done::identity(ledger, &pane)?, String::new)?;
+            print(true, &done::identity(ledger, &pane, None)?, String::new)?;
         }
         StateCommand::Admissions => print(true, &admissions::values(ledger)?, String::new)?,
         command @ (StateCommand::Jobs
@@ -1558,8 +1608,7 @@ fn state(cmd: StateCommand, ledger: &ledger::Ledger) -> Result<()> {
         | StateCommand::Todo { .. }
         | StateCommand::Sidebar { .. }
         | StateCommand::Dock { .. }
-        | StateCommand::Question { .. }
-        | StateCommand::Review { .. }
+        | StateCommand::Ask { .. }
         | StateCommand::Attachment { .. }) => {
             print(
                 true,
@@ -1744,6 +1793,9 @@ fn route_host(
             &drop::drop_recorded(fleet, &item, &branch)?,
             String::new,
         )?,
+        cmd @ (HostCommand::LaunchFilesPut { .. } | HostCommand::TransferPut { .. }) => {
+            host_file_put(&node, cmd)?;
+        }
         cmd => return host(cmd, &node),
     }
     Ok(ExitCode::SUCCESS)
@@ -1751,14 +1803,13 @@ fn route_host(
 
 fn host(cmd: HostCommand, node: &Node<'_>) -> Result<ExitCode> {
     match cmd {
-        HostCommand::TransferPut { launch, .. } => host_transfer_put(node, launch.as_deref())?,
         HostCommand::Lead { .. }
         | HostCommand::DropRecorded { .. }
         | HostCommand::AgentDetail { .. }
+        | HostCommand::TransferPut { .. }
+        | HostCommand::LaunchFilesPut { .. }
         | HostCommand::Channel => {
-            return Err(Error::Invalid(
-                "this host command is dispatched before host routing".into(),
-            ));
+            return Err(Error::Invalid("host routing is required".into()));
         }
         HostCommand::InboxPut { .. } | HostCommand::InboxState { .. } => {
             inbox::host(node.ledger, node.shell, cmd)?;
@@ -1809,6 +1860,7 @@ fn host(cmd: HostCommand, node: &Node<'_>) -> Result<ExitCode> {
         | HostCommand::ReferenceReleaseStatus { .. }
         | HostCommand::Drop { .. }
         | HostCommand::RefreshBranches { .. }
+        | HostCommand::CloseLead { .. }
         | HostCommand::Parent { .. } => {
             child(cmd, node)?;
         }

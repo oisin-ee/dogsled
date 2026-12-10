@@ -81,8 +81,10 @@ fn backoff(row: &Row<'_>) -> Result<Backoff> {
 }
 
 pub(crate) fn records(tx: &Transaction<'_>, id: &str) -> Result<Vec<Record>> {
-    let mut statement =
-        tx.prepare_cached("SELECT * FROM inbox_records WHERE terminal = ?1 ORDER BY position")?;
+    let mut statement = tx.prepare_cached(
+        "SELECT r.*, a.reference FROM inbox_records r LEFT JOIN inbox_ask_refs a ON a.record = r.id
+         WHERE r.terminal = ?1 ORDER BY r.position",
+    )?;
     let mut rows = statement.query([id])?;
     let mut records = Vec::new();
     while let Some(row) = rows.next()? {
@@ -93,6 +95,7 @@ pub(crate) fn records(tx: &Transaction<'_>, id: &str) -> Result<Vec<Record>> {
             from: sender(row)?,
             kind: required(row, "kind")?,
             text: required(row, "text")?,
+            ask: rows::decoded(row, "reference")?,
             created_ms: rows::unsigned(row.get("created_ms")?)?,
             state: rows::variant(required(row, "state")?)?,
             lease: backoff(row)?,
@@ -121,7 +124,8 @@ pub(crate) fn put_records(tx: &Transaction<'_>, id: &str, records: &[Record]) ->
             ));
         }
         let mut columns = Columns::default();
-        columns.text("id", Some(&format!("{id}:{}", record.id)));
+        let key = format!("{id}:{}", record.id);
+        columns.text("id", Some(&key));
         columns.text("record_id", Some(&record.id));
         columns.text("terminal", Some(id));
         columns.number("position", Some(position as u64))?;
@@ -136,6 +140,12 @@ pub(crate) fn put_records(tx: &Transaction<'_>, id: &str, records: &[Record]) ->
         columns.text("reason", record.reason.as_deref());
         columns.number("done_ms", record.done_ms)?;
         columns.upsert(tx, "inbox_records", "id")?;
+        if let Some(reference) = &record.ask {
+            tx.execute(
+                "INSERT INTO inbox_ask_refs (record, reference) VALUES (?1, ?2)",
+                rusqlite::params![key, rows::message(reference)?],
+            )?;
+        }
     }
     Ok(())
 }

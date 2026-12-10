@@ -36,7 +36,6 @@ tasks:
       - "$DEVELOPER_DIR"
       - "$SDKROOT"
       - "$MOMOKAYA_APPLE_VARIANT"
-      - "$SUPABASE_PUBLISHABLE_KEY"
     checks:
       - check: fingerprint
         script: |

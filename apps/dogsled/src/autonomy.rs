@@ -229,11 +229,10 @@ pub(crate) fn cause_of(ledger: &Ledger, pane: &str) -> Result<Option<AutonomyCau
 
 pub(crate) type Panes = BTreeMap<String, AutonomyCause>;
 
-/// Settle requests and notify only on effective changes, not on a change of cause.
+/// Settle open asks and notify only on effective changes, not on a change of cause.
 pub(crate) fn apply_changes(
     ledger: &Ledger,
     shell: &dyn Shell,
-    questions: &crate::web::store::Store,
     before: Option<&Panes>,
     after: &Panes,
     now: u64,
@@ -252,32 +251,22 @@ pub(crate) fn apply_changes(
     }
     let mut requested = std::collections::BTreeSet::new();
     let agents = ledger.with_lock(REQUEST_LOCK, || {
-        // List after taking the same lock as create and submit_plan. They cannot insert
-        // a request based on the previous publication after this point.
-        if !enabled.is_empty() {
-            for question in crate::web::store::pending(ledger)? {
-                if enabled.contains(&&question.pane) && questions.release(&question.id, now)? {
-                    requested.insert(question.pane);
-                }
-            }
-        }
-        let reviews = if enabled.is_empty() {
+        // List after taking the same lock as `end_turn` ask. It cannot save an ask based on
+        // the previous publication after this point.
+        let open = if enabled.is_empty() {
             Vec::new()
         } else {
-            crate::web::reviews::pending(ledger)?
+            crate::web_store::asks::pending(ledger)?
         };
-        if before.is_none() && reviews.is_empty() {
+        if before.is_none() && open.is_empty() {
             return Ok(Vec::new());
         }
         let agents = crate::probe::agent_list(shell)?;
-        for review in reviews
-            .iter()
-            .filter(|review| enabled.contains(&&review.pane))
-        {
-            if let Some(agent) = agents.iter().find(|agent| agent.pane == review.pane)
-                && crate::web::reviews::approve_autonomous(ledger, review, agent, now)?
+        for ask in open.iter().filter(|ask| enabled.contains(&&ask.pane)) {
+            if let Some(agent) = agents.iter().find(|agent| agent.pane == ask.pane)
+                && crate::asks::settle_autonomously(ledger, &ask.id, agent, now)?
             {
-                requested.insert(review.pane.clone());
+                requested.insert(ask.pane.clone());
             }
         }
         Ok(agents)
@@ -308,6 +297,7 @@ pub(crate) fn apply_changes(
             from: inbox::Sender::dogsled(),
             kind: "message".into(),
             text,
+            ask: None,
             created_ms: now,
             state: inbox::State::Pending,
             lease: crate::backoff::Backoff::default(),
@@ -359,7 +349,19 @@ pub(crate) fn prepare_record(
     if let Some(reason) = body.refusal() {
         return Err(Error::Invalid(reason));
     }
-    let agent = observe()?;
+    prepare_agent_record(ledger, body, source, review, now, &observe()?)
+}
+
+/// Record the whole recommendation from an ask. Unlike a manual decide body, it is
+/// derived from an already validated question and answer, not free-form decision fields.
+pub(crate) fn prepare_agent_record(
+    ledger: &Ledger,
+    body: &DecideBody,
+    source: DecisionSource,
+    review: Option<&str>,
+    now: u64,
+    agent: &crate::probe::Agent,
+) -> Result<(DecisionView, String)> {
     let session = agent
         .agent_session
         .as_deref()
@@ -367,7 +369,7 @@ pub(crate) fn prepare_record(
         .ok_or_else(|| {
             Error::Invalid(format!("Herdr reports no agent session for {}", agent.pane))
         })?;
-    let (name, owner_host, owner_pane) = match crate::launch::observed_agent_launch(ledger, &agent)?
+    let (name, owner_host, owner_pane) = match crate::launch::observed_agent_launch(ledger, agent)?
     {
         Some(crate::work::Launch {
             action: crate::work::Action::Agent { name, .. },
@@ -384,7 +386,7 @@ pub(crate) fn prepare_record(
     let decision = DecisionView {
         id: crate::ledger::new_id(),
         host: inbox::hostname(),
-        pane: agent.pane,
+        pane: agent.pane.clone(),
         name,
         owner_host,
         owner_pane,
@@ -491,12 +493,11 @@ pub(crate) fn test_publication(
 
 #[cfg(test)]
 mod tests {
-    use dogsled_contract::questions::{Pending, ResponseItem};
+    use dogsled_contract::asks::OutcomeKind;
     use serde_json::json;
 
     use super::*;
-    use crate::web::store::Entry;
-    use crate::web_store::questions;
+    use crate::web_store::asks;
 
     #[test]
     fn autonomy_resolve_fleet_agent_owner_and_cycles() {
@@ -572,70 +573,43 @@ mod tests {
     }
 
     #[test]
-    fn autonomy_upgrades_v8_without_losing_questions_or_answers() -> Result<()> {
+    fn autonomy_upgrades_v8_and_moves_questions_and_answers_into_asks() -> Result<()> {
         let ledger = Ledger::temporary();
         std::fs::create_dir_all(&ledger.dir)?;
-        let mut conn = rusqlite::Connection::open(ledger.dir.join("state.db"))?;
+        let conn = rusqlite::Connection::open(ledger.dir.join("state.db"))?;
         let v8 = store::schema()
             .replace(SCHEMA, "")
             .replace(crate::leads::requests::SCHEMA, "")
             .replace(crate::lead_history::SCHEMA, "")
             .replace(store::REVISION_SCHEMA, "")
             .replace(
-                "'pending','answered','rejected','released'",
+                "'pending','answered','rejected','released','dismissed'",
                 "'pending','answered','rejected'",
             );
         conn.execute_batch(&v8)?;
         // Version 8 predates every store revision; today's schema text already holds them.
+        conn.execute_batch(store::DISMISSALS_LAYOUT_REMOVAL)?;
         conn.execute_batch(store::REVISION_15_LAYOUT_REMOVAL)?;
         conn.execute_batch(store::REVISION_14_LAYOUT_REMOVAL)?;
         conn.execute_batch(store::REVISION_13_LAYOUT_REMOVAL)?;
         conn.execute_batch(store::REVISION_12_LAYOUT_REMOVAL)?;
         conn.pragma_update(None, "user_version", 8)?;
-        let pending = Entry {
-            pending: Pending {
-                id: "pending".into(),
-                host: "local".into(),
-                pane: "p1".into(),
-                session: "session".into(),
-                cwd: "/repo".into(),
-                created_ms: 1,
-                questions: serde_json::from_value(json!({
-                    "questions": [{"id":"q","type":"text","question":"Which format?"}]
-                }))?,
-            },
-            answers: None,
-            rejection: None,
-            answered_ms: None,
-            released: false,
-            asked: None,
-        };
-        let answered = Entry {
-            pending: Pending {
-                id: "answered".into(),
-                ..pending.pending.clone()
-            },
-            answers: Some(vec![ResponseItem {
-                id: "q".into(),
-                value: json!("CSV"),
-                attachments: Some(vec!["/example.csv".into()]),
-            }]),
-            rejection: None,
-            answered_ms: Some(2),
-            released: false,
-            asked: None,
-        };
-        let tx = conn.transaction()?;
-        questions::put(&tx, &pending)?;
-        questions::put(&tx, &answered)?;
-        tx.commit()?;
-        assert!(
-            conn.execute(
-                "UPDATE web_questions SET state='released', answered_ms=3 WHERE id='pending'",
-                []
-            )
-            .is_err()
-        );
+        let form = rows::message(&json!({
+            "questions": [{"id":"q","type":"text","question":"Which format?"}]
+        }))?;
+        conn.execute(
+            "INSERT INTO web_questions (id, pane, session, cwd, created_ms, state, answered_ms,
+                rejection_reason, form_message)
+             VALUES ('pending','p1','session','/repo',1,'pending',NULL,NULL,?1),
+                    ('answered','p1','session','/repo',1,'answered',2,NULL,?1)",
+            [&form],
+        )?;
+        conn.execute_batch(
+            "INSERT INTO web_answers (id, question, position, response_id, value_message,
+                has_attachments) VALUES ('answered:0','answered',0,'q',CAST('\"CSV\"' AS BLOB),1);
+             INSERT INTO web_answer_attachments (answer, position, path)
+                VALUES ('answered:0',0,'/example.csv');",
+        )?;
         drop(conn);
 
         assert!(!fleet(&ledger)?);
@@ -644,31 +618,21 @@ mod tests {
         store::read(&ledger, |tx| {
             let version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
             // Version 8 upgrades through 9 to the current schema.
-            assert_eq!(version, 10);
+            assert_eq!(version, 19);
+            // The interview question no turn waits for is withdrawn; the answer stays.
+            let pending = asks::get(tx, "pending")?.expect("migrated question").ask;
+            assert!(pending.withdrawn_ms.is_some() && pending.outcome.is_none());
+            let answered = asks::get(tx, "answered")?.expect("migrated answer").ask;
+            assert_eq!(answered.answers[0].value, json!("CSV"));
             assert_eq!(
-                questions::pending(tx)?,
-                std::slice::from_ref(&pending.pending)
+                answered.answers[0].attachments,
+                Some(vec!["/example.csv".to_owned()])
             );
             assert_eq!(
-                serde_json::to_value(questions::get(tx, "pending")?)?,
-                json!(pending)
-            );
-            assert_eq!(
-                serde_json::to_value(questions::get(tx, "answered")?)?,
-                json!(answered)
+                answered.outcome.map(|outcome| outcome.kind),
+                Some(OutcomeKind::SendAnswers)
             );
             assert!(!tx.prepare("PRAGMA foreign_key_check")?.exists([])?);
-            Ok(())
-        })?;
-        store::write(&ledger, |tx| {
-            assert_eq!(
-                tx.execute(
-                    "UPDATE web_questions SET state='released', answered_ms=3 WHERE id='pending'",
-                    []
-                )?,
-                1
-            );
-            assert_eq!(questions::pending(tx)?, []);
             Ok(())
         })
     }
@@ -700,10 +664,9 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
-    async fn autonomy_switch_on_releases_requests_and_queues_one_notice() -> Result<()> {
+    #[test]
+    fn autonomy_switch_on_settles_open_asks_and_queues_one_notice() -> Result<()> {
         let ledger = Ledger::temporary();
-        let questions = crate::web::store::Store::new(ledger.clone());
         let shell = crate::shell::Fake::new();
         shell.on("herdr agent list", r#"{"result":{"agents":[{"pane_id":"w1:p1","terminal_id":"term_a","agent":"pi","agent_status":"idle","agent_session":{"kind":"path","value":"session"}}]}}"#);
         crate::host_store::put_snapshot(
@@ -728,48 +691,48 @@ mod tests {
             },
             1,
         )?;
-        let body: dogsled_contract::questions::AskBody =
-            serde_json::from_value(serde_json::json!({
-                "pane": "w1:p1", "session": "session", "cwd": "/repo",
-                "questions": { "questions": [{ "id": "q", "type": "text", "question": "Which?" }] },
-            }))?;
-        let startup = questions.create(body.clone()).await?;
+        // At startup, a question with no recommendation is withdrawn, and nothing is said.
+        asks::fixture::open(&ledger, "startup", "w1:p1", None, false)?;
         let on = Panes::from([("w1:p1".into(), AutonomyCause::Agent)]);
-        apply_changes(&ledger, &shell, &questions, None, &on, 2)?;
-        assert_eq!(
-            questions.wait(&startup, std::time::Duration::ZERO).await?,
-            crate::web::store::Poll::Released
-        );
+        apply_changes(&ledger, &shell, None, &on, 2)?;
+        let ask = |id: &str| {
+            store::read(&ledger, |tx| asks::get(tx, id)).map(|entry| entry.expect("saved ask").ask)
+        };
+        let startup = ask("startup")?;
+        assert!(startup.withdrawn_ms.is_some() && startup.outcome.is_none());
         assert_eq!(inbox::received(&ledger, "term_a")?, []);
 
-        let id = questions.create(body).await?;
-        let plan = crate::web::reviews::submit_plan(
-            &ledger,
-            &shell,
-            &dogsled_contract::reviews::SubmitBody {
-                pane: "w1:p1".into(),
-                session: "session".into(),
-                cwd: "/repo".into(),
-                path: "plans/one.md".into(),
-                content: "a plan".into(),
-            },
-        )?;
+        // Turning it on closes a plan with Approve and a form with its recommendations.
+        asks::fixture::open(&ledger, "plan", "w1:p1", Some("plans/one.md"), false)?;
+        asks::fixture::open(&ledger, "form", "w1:p1", None, true)?;
         let off = Panes::new();
-        apply_changes(&ledger, &shell, &questions, Some(&off), &on, 3)?;
-        apply_changes(&ledger, &shell, &questions, Some(&on), &on, 4)?;
+        apply_changes(&ledger, &shell, Some(&off), &on, 3)?;
+        apply_changes(&ledger, &shell, Some(&on), &on, 4)?;
+        assert_eq!(asks::pending(&ledger)?, []);
+        let plan = ask("plan")?.outcome.expect("approved");
+        assert_eq!((plan.kind, plan.autonomous), (OutcomeKind::Approve, true));
+        let form = ask("form")?;
+        assert_eq!(form.answers[0].value, json!("A"));
         assert_eq!(
-            questions.wait(&id, std::time::Duration::ZERO).await?,
-            crate::web::store::Poll::Released
+            form.outcome.map(|outcome| outcome.kind),
+            Some(OutcomeKind::SendAnswers)
         );
-        assert_eq!(questions.list().await?, []);
-        assert_eq!(crate::web::reviews::pending(&ledger)?, []);
         let decisions = decisions(&ledger, Some("w1:p1"))?;
-        assert_eq!(decisions.len(), 1);
-        assert_eq!(decisions[0].review.as_deref(), Some(plan.id.as_str()));
+        assert_eq!(decisions.len(), 2);
+        assert!(
+            decisions
+                .iter()
+                .any(|decision| decision.source == DecisionSource::Plan
+                    && decision.review.as_deref() == Some("plan"))
+        );
         let messages = inbox::received(&ledger, "term_a")?;
-        assert_eq!(messages.len(), 1);
-        assert_eq!(messages[0].from.name.as_deref(), Some("dogsled"));
-        assert!(messages[0].text.starts_with("Autonomous mode is now on. "));
+        let notices: Vec<_> = messages
+            .iter()
+            .filter(|message| message.text.starts_with("Autonomous mode is now on. "))
+            .collect();
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].from.name.as_deref(), Some("dogsled"));
+        assert_eq!(messages.len(), 3, "two outcomes and one notice");
         Ok(())
     }
 

@@ -13,6 +13,7 @@ dogsled unit prepared
 dogsled unit prepare --input '{"origin":<UnitRef>,"placement":{}}' --tool-call-id <invocation-id>
 dogsled unit commit --input '{"execution":<ExecutionRef>,"binding":<TaskBinding>,"exported":<TaskExport>}'
 dogsled unit observe --input '{"execution":<ExecutionRef>}'
+dogsled unit latest --input '{"unitId":"<unit-id>","sessionId":"<session-id>"}'
 dogsled unit abandon-prepared --input '{"execution":<ExecutionRef>}'
 ```
 
@@ -23,6 +24,11 @@ Prepare records the originating session and tool-call ID. Retries retain the ori
 Prepare returns `{executor:"dogsled",ownerId,requestId}`. Commit returns `{execution,origin,disposition,ticket?,host?,pane?}`. Disposition is `queued`, `launched`, or `unresolved`.
 
 Observe returns `{execution,origin,phase,receipt,settlement}`. It reads existing execution facts without dispatch. A launch receipt with an open item and no captured reply projects `running`.
+
+Latest returns the owner's newest saved attempt as `{execution,origin,phase,ticket?}`, or `null` when no attempt exists.
+It uses the same phase names as observe and includes a ticket only for a queued attempt.
+For a unit child, JSON `read` includes `previous` and `next` request IDs when adjacent attempts exist.
+Dogsled finds these links by revision for the same owner, session, and unit. It does not store the links.
 
 A captured reply is prose, not terminal evidence. Without a terminal receipt, a reply, closed item, or missing item projects `unresolved`. Only the execution-specific protocol below permits `returned`.
 
@@ -41,6 +47,15 @@ The existing admission service recovers committed records without tickets. Queue
 Commit enters `runtime::start_locked`, which shares the normal start machinery and calls `work::perform_locked`. It does not reacquire its admission lock. Existing standalone commands still use the locking entry point.
 
 New admission fields are optional when reading old records. Existing host-selected records, launch receipts, retry policy, terminal identity checks, and cleanup rules remain intact.
+
+## Retry a unit
+
+Use `spawn {unit: {id}, retry: true}` in Pi. With no saved attempt, it behaves like plain `spawn`.
+Dogsled cancels a queued attempt only for future admission and requires proof that it did not start.
+It can abandon a prepared attempt if no active call in this bridge owns it.
+A live or unresolved attempt blocks retry. Use `send`, `close`, or `dogsled unit observe` as the refusal directs.
+A timeout or failure alone never proves that an attempt stopped.
+Once any held binding settles, the provider uses the next unused revision of the same unit.
 
 ## Abandonment and claim recovery
 

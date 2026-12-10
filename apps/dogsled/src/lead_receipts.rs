@@ -185,26 +185,80 @@ pub(crate) fn refresh(
 pub(crate) fn list(ledger: &Ledger, lead_id: &str) -> Result<Vec<LeadReceipt>> {
     store::read(ledger, |tx| {
         let mut query = tx.prepare_cached(
-            "SELECT repository, number, head_ref, merge_oid, merged_ms, branch_removed,
-                 workers_closed, jobs_closed, recorded_ms
-             FROM lead_receipts WHERE lead_id = ?1 ORDER BY merged_ms, repository, number",
+            "SELECT * FROM lead_receipts WHERE lead_id = ?1 ORDER BY merged_ms, repository, number",
         )?;
         let mut rows = query.query([lead_id])?;
         let mut receipts = Vec::new();
         while let Some(row) = rows.next()? {
-            receipts.push(LeadReceipt {
-                repository: row.get(0)?,
-                number: unsigned(row.get(1)?)?,
-                head_ref: row.get(2)?,
-                merge_oid: row.get(3)?,
-                merged_ms: number(row, "merged_ms")?,
-                branch_removed: row.get(5)?,
-                workers_closed: unsigned(row.get(6)?)?,
-                jobs_closed: unsigned(row.get(7)?)?,
-                recorded_ms: unsigned(row.get(8)?)?,
-            });
+            receipts.push(receipt_row(row)?);
         }
         Ok(receipts)
+    })
+}
+
+pub(crate) fn history_receipts(
+    tx: &Transaction<'_>,
+    lead: Option<&str>,
+    after: Option<(&str, &str, u64)>,
+    limit: i64,
+    mut visit: impl FnMut(String, LeadReceipt, bool) -> Result<bool>,
+) -> Result<()> {
+    let mut statement = tx.prepare_cached(match (lead, after) {
+        (None, None) => "SELECT * FROM lead_receipts ORDER BY lead_id, repository, number LIMIT ?1",
+        (None, Some(_)) => {
+            "SELECT * FROM lead_receipts WHERE (lead_id, repository, number) > (?1, ?2, ?3)
+             ORDER BY lead_id, repository, number LIMIT ?4"
+        }
+        (Some(_), None) => {
+            "SELECT * FROM lead_receipts WHERE lead_id = ?1
+             ORDER BY lead_id, repository, number LIMIT ?2"
+        }
+        (Some(_), Some(_)) => {
+            "SELECT * FROM lead_receipts WHERE lead_id = ?1 AND (repository, number) > (?2, ?3)
+             ORDER BY lead_id, repository, number LIMIT ?4"
+        }
+    })?;
+    let rows = match (lead, after) {
+        (None, None) => statement.query([limit])?,
+        (Some(lead), None) => statement.query(params![lead, limit])?,
+        (lead, Some((anchor, repo, number))) => statement.query(params![
+            lead.unwrap_or(anchor),
+            repo,
+            integer(number)?,
+            limit
+        ])?,
+    };
+    store::history_rows(
+        rows,
+        |row| Ok((row.get("lead_id")?, receipt_row(row)?)),
+        |(lead, receipt), more| visit(lead, receipt, more),
+    )
+}
+
+pub(crate) fn history_receipt(
+    tx: &Transaction<'_>,
+    lead: &str,
+    repo: &str,
+    number: u64,
+) -> Result<Option<LeadReceipt>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT * FROM lead_receipts WHERE lead_id = ?1 AND repository = ?2 AND number = ?3",
+    )?;
+    let mut rows = statement.query(params![lead, repo, integer(number)?])?;
+    rows.next()?.map(receipt_row).transpose()
+}
+
+fn receipt_row(row: &rusqlite::Row<'_>) -> Result<LeadReceipt> {
+    Ok(LeadReceipt {
+        repository: row.get("repository")?,
+        number: unsigned(row.get("number")?)?,
+        head_ref: row.get("head_ref")?,
+        merge_oid: row.get("merge_oid")?,
+        merged_ms: number(row, "merged_ms")?,
+        branch_removed: row.get("branch_removed")?,
+        workers_closed: unsigned(row.get("workers_closed")?)?,
+        jobs_closed: unsigned(row.get("jobs_closed")?)?,
+        recorded_ms: unsigned(row.get("recorded_ms")?)?,
     })
 }
 

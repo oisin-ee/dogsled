@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::State;
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use dogsled_contract::agents::{ActivityView, AgentAddress, Conversation, DetailSession};
@@ -27,8 +27,8 @@ pub(super) async fn upgrade(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
-    // Browser WebSocket reads do not have CORS protection. The gateway already required a token.
-    if state.entrance == Entrance::Loopback
+    // Browser WebSocket reads do not have CORS protection.
+    if matches!(state.entrance, Entrance::Loopback)
         && headers.contains_key(header::ORIGIN)
         && !super::guard::origin_allowed(
             &Method::POST,
@@ -40,14 +40,80 @@ pub(super) async fn upgrade(
     {
         return StatusCode::FORBIDDEN.into_response();
     }
+    let pending = if let Entrance::Direct(direct) = &state.entrance {
+        let Ok(slot) = direct.pending.clone().try_acquire_owned() else {
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        };
+        Some((direct.clone(), slot))
+    } else {
+        None
+    };
     ws.max_message_size(1024)
         .max_frame_size(1024)
-        .on_upgrade(move |socket| async move {
-            tokio::select! {
-                () = state.stop.cancelled() => {},
-                () = serve(&state, socket) => {},
+        .on_upgrade(move |mut socket| async move {
+            if let Some((direct, slot)) = pending {
+                tokio::select! {
+                    biased;
+                    () = direct.stop.cancelled() => {},
+                    () = paired(&state, &direct, slot, &mut socket) => {},
+                }
+            } else {
+                let mut sending = false;
+                tokio::select! {
+                    () = state.stop.cancelled() => {},
+                    () = serve(&state, &mut socket, &mut sending) => {},
+                }
             }
         })
+}
+
+async fn paired(
+    state: &AppState,
+    direct: &super::direct::Direct,
+    slot: tokio::sync::OwnedSemaphorePermit,
+    socket: &mut WebSocket,
+) {
+    use dogsled_contract::live::CLOSE_UNAUTHENTICATED;
+
+    let admission = async {
+        let Some(Ok(Message::Text(text))) = socket.recv().await else {
+            return Ok(None);
+        };
+        let Ok(ClientFrame::Authenticate { token }) = serde_json::from_str(&text) else {
+            return Ok(None);
+        };
+        let Some(id) = super::direct::verify(&state.web, token).await? else {
+            return Ok(None);
+        };
+        Ok::<_, crate::error::Error>(Some(direct.admitted(id).await))
+    };
+    let admission = tokio::time::timeout(Duration::from_secs(10), admission).await;
+    drop(slot);
+    let code = match admission {
+        Ok(Ok(Some(mut revoked))) => {
+            let mut sending = false;
+            let code = tokio::select! {
+                biased;
+                _ = revoked.changed() => *revoked.borrow(),
+                () = serve(state, socket, &mut sending) => return,
+            };
+            // A close would flush the rest of a partially written private frame.
+            if sending {
+                return;
+            }
+            code
+        }
+        Ok(Err(_)) => 1011,
+        Err(_) | Ok(Ok(None)) => CLOSE_UNAUTHENTICATED,
+    };
+    let _ = tokio::time::timeout(
+        Duration::from_secs(1),
+        socket.send(Message::Close(Some(CloseFrame {
+            code,
+            reason: "".into(),
+        }))),
+    )
+    .await;
 }
 
 fn portal(current: PortalState) -> ServerFrame {
@@ -65,7 +131,7 @@ fn portal(current: PortalState) -> ServerFrame {
     ServerFrame::Portal { event }
 }
 
-async fn serve(state: &AppState, mut socket: WebSocket) {
+async fn serve(state: &AppState, socket: &mut WebSocket, sending: &mut bool) {
     use tokio_stream::{StreamExt as _, wrappers::WatchStream};
 
     let mut portal = WatchStream::new(state.portal.clone()).map(portal);
@@ -109,7 +175,7 @@ async fn serve(state: &AppState, mut socket: WebSocket) {
                 }
             } => frame,
             _ = heartbeat.tick() => {
-                if !send(&mut socket, Message::Ping(axum::body::Bytes::new())).await {
+                if !send(socket, Message::Ping(axum::body::Bytes::new())).await {
                     return;
                 }
                 continue;
@@ -118,9 +184,11 @@ async fn serve(state: &AppState, mut socket: WebSocket) {
         let Ok(text) = serde_json::to_string(&frame) else {
             return;
         };
-        if !send(&mut socket, Message::Text(text.into())).await {
+        *sending = true;
+        if !send(socket, Message::Text(text.into())).await {
             return;
         }
+        *sending = false;
     }
 }
 

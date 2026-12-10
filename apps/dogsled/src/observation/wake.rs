@@ -8,7 +8,7 @@ use crate::service::Event;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::net::UnixDatagram;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
@@ -207,6 +207,8 @@ pub(super) struct Herdr {
     panes: mpsc::Sender<BTreeSet<String>>,
     interests: BTreeSet<String>,
     stopped: Arc<AtomicBool>,
+    /// The subscriptions opened so far. Each one counts after its reconcile wake is marked.
+    opened: Arc<AtomicU64>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -237,6 +239,8 @@ impl Herdr {
         let (panes, receive) = mpsc::channel();
         let stopped = Arc::new(AtomicBool::new(false));
         let done = Arc::clone(&stopped);
+        let opened = Arc::new(AtomicU64::new(0));
+        let count = Arc::clone(&opened);
         let thread = std::thread::spawn(move || {
             let mut interests = BTreeSet::new();
             let mut subscription = None;
@@ -257,6 +261,7 @@ impl Herdr {
                             diagnostic = None;
                             // Reconcile changes lost during disconnection or interest replacement.
                             dirty.mark(LOCAL);
+                            count.fetch_add(1, Ordering::Release);
                         }
                         Err(error) => {
                             let error = error.to_string();
@@ -300,8 +305,15 @@ impl Herdr {
             panes,
             interests: BTreeSet::new(),
             stopped,
+            opened,
             thread: Some(thread),
         }
+    }
+
+    /// Read this before a pending check: a subscription counted here has its reconcile
+    /// wake marked, so nothing pending means a pass took that wake.
+    pub(super) fn opened(&self) -> u64 {
+        self.opened.load(Ordering::Acquire)
     }
 
     pub(super) fn interests(&mut self, panes: BTreeSet<String>) {

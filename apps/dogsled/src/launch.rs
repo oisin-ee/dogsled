@@ -1265,6 +1265,9 @@ pub(crate) fn expire_request(ledger: &Ledger, id: &str, now: u64) -> Result<bool
                         if now.saturating_sub(release.accepted_ms) > crate::jobs::RECORD_KEEP_MS
                             && work::references_released(ledger, id)?
                         {
+                            if !remove_files(ledger, id)? {
+                                return Ok(false);
+                            }
                             crate::launch_store::remove(
                                 ledger,
                                 crate::launch_store::Record::Release,
@@ -1277,7 +1280,10 @@ pub(crate) fn expire_request(ledger: &Ledger, id: &str, now: u64) -> Result<bool
                 } else if let Some(progress) = &progress {
                     seeded_retention_completion(ledger, id, progress, now)?.ok()
                 } else {
-                    return Ok(crate::launch_store::receipt(ledger, id)?.is_none());
+                    if crate::launch_store::receipt(ledger, id)?.is_some() {
+                        return Ok(false);
+                    }
+                    return remove_files(ledger, id);
                 };
                 if finished.is_none_or(|finished| {
                     now.saturating_sub(finished) <= crate::jobs::RECORD_KEEP_MS
@@ -1352,6 +1358,9 @@ fn remove_family(ledger: &Ledger, id: &str) -> Result<bool> {
             Err(error) => return Err(error.into()),
         }
     }
+    if !remove_files(ledger, id)? {
+        return Ok(false);
+    }
     for transcript in transcripts {
         crate::jobs::remove(&transcript)?;
     }
@@ -1362,6 +1371,30 @@ fn remove_family(ledger: &Ledger, id: &str) -> Result<bool> {
         crate::jobs::remove(&launches.dir.join(format!("{id}.{extension}")))?;
     }
     crate::launch_store::remove_family(ledger, id)?;
+    Ok(true)
+}
+
+/// Refuse the whole directory before removing anything if it contains unexpected entries.
+pub(crate) fn remove_files(ledger: &Ledger, id: &str) -> Result<bool> {
+    let files = crate::launch_files::path(ledger, id);
+    match std::fs::symlink_metadata(&files) {
+        Ok(metadata) if metadata.is_dir() => (),
+        Ok(_) => return Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(true),
+        Err(error) => return Err(error.into()),
+    }
+    let mut entries = Vec::new();
+    for entry in std::fs::read_dir(&files)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() {
+            return Ok(false);
+        }
+        entries.push(entry.path());
+    }
+    for entry in entries {
+        crate::jobs::remove(&entry)?;
+    }
+    std::fs::remove_dir(&files)?;
     Ok(true)
 }
 
@@ -1812,7 +1845,7 @@ pub(crate) fn observed_agent_launch(
     let Some(terminal) = agent.terminal_id.as_deref().filter(|id| !id.is_empty()) else {
         return Ok(None);
     };
-    let mut candidates = recovery::candidates(ledger, Some(&agent.pane))?
+    let mut candidates = recovery::owned_candidates(ledger, &agent.pane, Some(terminal))?
         .into_iter()
         .filter(|(_, progress)| progress.closed_ms.is_none());
     let Some((id, progress)) = candidates.next() else {
@@ -1838,17 +1871,31 @@ pub(crate) fn has_owned_launch(ledger: &Ledger, agent: &crate::probe::Agent) -> 
         .any(|(_, progress)| {
             progress.closed_ms.is_none()
                 && !progress.request.owner.is_empty()
-                && progress
-                    .terminal
-                    .as_ref()
-                    .zip(agent.terminal_id.as_ref())
-                    .is_none_or(|(saved, live)| saved == live)
+                && recovery::owns_pane(&progress, agent.terminal_id.as_deref())
         }))
 }
 
-/// Find the durable launch identity for a pane, independent of Herdr's terminal ids.
-pub fn identity(ledger: &Ledger, pane: &str) -> Result<Option<String>> {
-    let found = recovery::candidates(ledger, Some(pane))?;
+/// A saved launch can disprove an item's claim to the live pane. Without a mismatch the
+/// item still needs the ordinary close or handoff checks.
+pub fn item_owns_pane(
+    ledger: &Ledger,
+    id: &str,
+    pane: &str,
+    terminal: Option<&str>,
+) -> Result<bool> {
+    if terminal.is_none_or(str::is_empty) {
+        return Ok(true);
+    }
+    Ok(
+        crate::launch_store::progress(ledger, id)?.is_none_or(|progress| {
+            progress.pane.as_deref() != Some(pane) || recovery::owns_pane(&progress, terminal)
+        }),
+    )
+}
+
+/// Find the durable launch identity for the observed pane terminal.
+pub fn identity(ledger: &Ledger, pane: &str, terminal: Option<&str>) -> Result<Option<String>> {
+    let found = recovery::owned_candidates(ledger, pane, terminal)?;
     match found.as_slice() {
         [] => Ok(None),
         [(id, _)] => Ok(Some(id.clone())),
@@ -1891,8 +1938,8 @@ impl LaunchProgress {
 }
 
 /// The launch progress this host recorded for `pane`.
-pub fn progress(ledger: &Ledger, pane: &str) -> Result<LaunchProgress> {
-    let found = recovery::candidates(ledger, Some(pane))?;
+pub fn progress(ledger: &Ledger, pane: &str, terminal: Option<&str>) -> Result<LaunchProgress> {
+    let found = recovery::owned_candidates(ledger, pane, terminal)?;
     Ok(match found.as_slice() {
         [(_, progress)] => {
             if progress.confirmed {
@@ -1915,8 +1962,8 @@ pub fn progress(ledger: &Ledger, pane: &str) -> Result<LaunchProgress> {
 
 /// A seeded worker's end-of-turn hook must persist its immutable terminal evidence before
 /// its process closes. This is host-local and does not wait for the owner's acknowledgement.
-pub fn handoff_ready(ledger: &Ledger, pane: &str) -> Result<bool> {
-    Ok(recovery::candidates(ledger, Some(pane))?
+pub fn handoff_ready(ledger: &Ledger, pane: &str, terminal: Option<&str>) -> Result<bool> {
+    Ok(recovery::owned_candidates(ledger, pane, terminal)?
         .iter()
         .all(|(_, progress)| {
             progress.request.unit.is_none() || progress.terminal_receipt.is_some()
@@ -1942,10 +1989,11 @@ pub fn execution(
     item: Option<&str>,
     agent: &crate::probe::Agent,
 ) -> Result<Execution> {
-    let seeded: Vec<_> = recovery::candidates(ledger, Some(&agent.pane))?
-        .into_iter()
-        .filter(|(_, progress)| progress.request.unit.is_some())
-        .collect();
+    let seeded: Vec<_> =
+        recovery::owned_candidates(ledger, &agent.pane, agent.terminal_id.as_deref())?
+            .into_iter()
+            .filter(|(_, progress)| progress.request.unit.is_some())
+            .collect();
     let [(id, progress)] = seeded.as_slice() else {
         if !seeded.is_empty() {
             return Err(crate::unit_transport::conflict(&format!(
@@ -2060,8 +2108,12 @@ pub fn with_legacy_unreturned<T>(
 }
 
 /// A seeded result uses the acknowledged transcript branch, not its newest message.
-pub fn handoff_reply(ledger: &Ledger, pane: &str) -> Result<Option<String>> {
-    Ok(recovery::candidates(ledger, Some(pane))?
+pub fn handoff_reply(
+    ledger: &Ledger,
+    pane: &str,
+    terminal: Option<&str>,
+) -> Result<Option<String>> {
+    Ok(recovery::owned_candidates(ledger, pane, terminal)?
         .into_iter()
         .find_map(|(_, progress)| progress.terminal_receipt.map(|receipt| receipt.text)))
 }
@@ -2120,7 +2172,7 @@ pub fn checkout_for_request(
 #[derive(Debug, thiserror::Error)]
 pub enum CheckoutOwnerError {
     #[error("refuse: {0}; nothing was closed")]
-    Refused(&'static str),
+    Refused(String),
     #[error(transparent)]
     Evidence(#[from] Error),
 }
@@ -2128,7 +2180,7 @@ pub enum CheckoutOwnerError {
 impl From<CheckoutOwnerError> for Error {
     fn from(error: CheckoutOwnerError) -> Self {
         match error {
-            CheckoutOwnerError::Refused(reason) => crate::worktree::refuse(reason),
+            CheckoutOwnerError::Refused(reason) => crate::worktree::refuse(&reason),
             CheckoutOwnerError::Evidence(error) => error,
         }
     }
@@ -2141,14 +2193,21 @@ pub fn validate_checkout_owner(
     request: Option<&str>,
     terminal: Option<&str>,
 ) -> std::result::Result<(), CheckoutOwnerError> {
-    let captured: Vec<_> = recovery::candidates(ledger, Some(pane))?
+    let captured: Vec<_> = recovery::owned_candidates(ledger, pane, terminal)?
         .into_iter()
         .filter(|(_, progress)| progress.result.get("checkout").is_some())
         .collect();
     let [(id, progress)] = captured.as_slice() else {
-        return Err(CheckoutOwnerError::Refused(
-            "checkout has no unique saved launch owner",
-        ));
+        let ids: Vec<&str> = captured.iter().map(|(id, _)| id.as_str()).collect();
+        return Err(CheckoutOwnerError::Refused(if ids.is_empty() {
+            format!("pane {pane} has no saved launch with a checkout")
+        } else {
+            format!(
+                "pane {pane} has {} saved launches with a checkout ({}), so its checkout has no unique owner",
+                ids.len(),
+                ids.join(", ")
+            )
+        }));
     };
     if request.is_some_and(|request| request != id)
         || terminal.is_some_and(|terminal| progress.terminal.as_deref() != Some(terminal))
@@ -2159,18 +2218,22 @@ pub fn validate_checkout_owner(
                 && item.id != *id
         })
     {
-        return Err(CheckoutOwnerError::Refused(
-            "pane or item belongs to another checkout owner",
-        ));
+        return Err(CheckoutOwnerError::Refused(format!(
+            "pane {pane} or its item belongs to another checkout owner than launch {id}"
+        )));
     }
     Ok(())
 }
 
 /// Saved administrative identity survives checkout and preparation retirement.
-pub fn checkout_for_pane(ledger: &Ledger, pane: &str) -> Result<Option<crate::cleanup::Tree>> {
-    let candidates = recovery::candidates(ledger, Some(pane))?;
-    let mut captured = None;
-    for (_, progress) in candidates {
+pub fn checkout_for_pane(
+    ledger: &Ledger,
+    pane: &str,
+    terminal: Option<&str>,
+) -> Result<Option<crate::cleanup::Tree>> {
+    let candidates = recovery::owned_candidates(ledger, pane, terminal)?;
+    let mut captured: Option<(String, crate::cleanup::Tree)> = None;
+    for (id, progress) in candidates {
         if let Some(value) = progress.result.get("checkout") {
             let tree: crate::cleanup::Tree = serde_json::from_value(value.clone())?;
             if tree
@@ -2180,15 +2243,17 @@ pub fn checkout_for_pane(ledger: &Ledger, pane: &str) -> Result<Option<crate::cl
             {
                 continue;
             }
-            if captured.as_ref().is_some_and(|old| old != &tree) {
-                return Err(crate::worktree::refuse(
-                    "pane has conflicting checkout identities",
-                ));
+            if let Some((other, old)) = captured.as_ref().filter(|(_, old)| *old != tree) {
+                // Name both launches: the reader can tell which one still runs in the pane.
+                return Err(crate::worktree::refuse(&format!(
+                    "pane {pane} has conflicting checkout identities: launch {other} saved {} and launch {id} saved {}, and no later launch in another terminal replaced either",
+                    old.path, tree.path
+                )));
             }
-            captured = Some(tree);
+            captured = Some((id, tree));
         }
     }
-    Ok(captured)
+    Ok(captured.map(|(_, tree)| tree))
 }
 
 #[cfg(test)]
@@ -3601,20 +3666,23 @@ mod receipt_tests {
             .unwrap();
         }
         assert_eq!(
-            progress(&ledger, "w2:p2").unwrap(),
+            progress(&ledger, "w2:p2", Some("term_shell")).unwrap(),
             LaunchProgress::Ambiguous
         );
         // One record names the pane: the launch is proved.
         crate::launch_store::remove(&ledger, crate::launch_store::Record::Progress, "second")
             .unwrap();
         assert_eq!(
-            progress(&ledger, "w2:p2").unwrap(),
+            progress(&ledger, "w2:p2", Some("term_shell")).unwrap(),
             LaunchProgress::Confirmed
         );
         // No record names the pane: no launch is proved.
         crate::launch_store::remove(&ledger, crate::launch_store::Record::Progress, "first")
             .unwrap();
-        assert_eq!(progress(&ledger, "w2:p2").unwrap(), LaunchProgress::None);
+        assert_eq!(
+            progress(&ledger, "w2:p2", Some("term_shell")).unwrap(),
+            LaunchProgress::None
+        );
         std::fs::remove_dir_all(dir).ok();
     }
 

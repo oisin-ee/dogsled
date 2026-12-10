@@ -3,7 +3,7 @@ import UIKit
 
 extension Font {
     /// Selected content headings and numbers only. Body and controls use
-    /// semantic system styles. No bundled display font is required.
+    /// semantic system styles. A custom token names the bundled face by PostScript name.
     static func brandDisplay(_ style: Font.TextStyle) -> Font {
         if BrandFonts.fontDisplay == "system-ui" {
             return .system(style)

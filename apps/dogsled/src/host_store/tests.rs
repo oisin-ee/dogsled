@@ -6,10 +6,299 @@ use super::{
     put_watchdog, quota, quota_refresh, quota_request, replace_gate, report, repositories,
     snapshot, sweep_request, trees, watchdog,
 };
+use super::{
+    LEGACY_MARK_ON_PANE_SQL, MARK_BY_ITEM_SQL, MARK_WITH_SESSION_ON_PANE_SQL, MARKS_OWNER,
+    NATIVE_DONE_MARK_SQL, OPERATIONS_OWNER, PENDING_OWNER_CLOSE_SQL, mark_for_item,
+    mark_with_session_on_pane, native_done_mark, pending_owner_close,
+};
+use crate::done::Mark;
+use crate::preservation::{CloseMode, Operation, Stage};
+use crate::store;
 use serde_json::{Value, json};
 
 fn ledger() -> Ledger {
     Ledger::temporary()
+}
+
+fn handoff(pane: &str, item: Option<&str>, session: Option<&str>) -> Mark {
+    serde_json::from_value(json!({
+        "pane": pane, "item": item, "session": session, "marked_ms": 1,
+    }))
+    .unwrap()
+}
+
+fn save_handoffs(ledger: &Ledger, handoffs: impl IntoIterator<Item = Mark>) {
+    let marks = handoffs
+        .into_iter()
+        .map(|mark| (crate::done::key(&mark), mark))
+        .collect();
+    put_marks(ledger, &marks).unwrap();
+}
+
+fn close_operation(id: &str, pane: &str, item: Option<&str>, launch: &str) -> Operation {
+    let request = item.map(|item| {
+        json!({
+            "item": item, "created_ms": 1, "owner_pane": "owner", "host": "local",
+        })
+    });
+    serde_json::from_value(json!({
+        "id": id,
+        "expectation": {
+            "pane": pane,
+            "request": request,
+            "launch": launch,
+            "owners": [],
+            "tree": {"repo": "repo", "path": "/tmp/work", "branch": "work", "head": "head"},
+            "mode": {"kind": "owner"},
+            "caller": {},
+        },
+        "initial_id": "initial",
+        "stage": "intent",
+    }))
+    .unwrap()
+}
+
+fn save_closes(ledger: &Ledger, operations: impl IntoIterator<Item = Operation>) {
+    let entries = operations
+        .into_iter()
+        .map(|operation| (operation.id.clone(), operation))
+        .collect();
+    put_operations(ledger, &entries).unwrap();
+}
+
+#[test]
+fn p2_a1_mark_with_session_requires_the_pane_and_a_session() {
+    let ledger = ledger();
+    save_handoffs(
+        &ledger,
+        [
+            handoff("with-session", None, Some("session")),
+            handoff("without-session", Some("item"), None),
+        ],
+    );
+    store::history(&ledger, |tx| {
+        assert!(mark_with_session_on_pane(tx, "with-session")?);
+        assert!(!mark_with_session_on_pane(tx, "without-session")?);
+        assert!(!mark_with_session_on_pane(tx, "another-pane")?);
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn p2_a1_mark_for_item_prefers_id_even_on_another_pane() {
+    let ledger = ledger();
+    let exact = handoff("old-pane", Some("item"), None);
+    save_handoffs(&ledger, [handoff("pane", None, None), exact.clone()]);
+    let result = store::history(&ledger, |tx| mark_for_item(tx, "pane", "item")).unwrap();
+    assert_eq!(result, Some(exact));
+}
+
+#[test]
+fn p2_a1_mark_for_item_falls_back_to_null_only_on_the_same_pane() {
+    let ledger = ledger();
+    let legacy = handoff("pane", None, Some("legacy"));
+    save_handoffs(
+        &ledger,
+        [
+            legacy.clone(),
+            handoff("pane", Some(""), Some("empty")),
+            handoff("other", Some("unrelated"), None),
+        ],
+    );
+    store::history(&ledger, |tx| {
+        assert_eq!(mark_for_item(tx, "pane", "missing")?, Some(legacy));
+        assert_eq!(mark_for_item(tx, "other", "missing")?, None);
+        assert!(mark_for_item(tx, "pane", "").is_err());
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn p2_a1_mark_for_item_counts_duplicate_matches_in_the_winning_read() {
+    let ledger = ledger();
+    save_handoffs(
+        &ledger,
+        [
+            handoff("one", Some("item"), None),
+            handoff("two", Some("item"), None),
+            handoff("three", Some("item"), None),
+            handoff("pane", None, Some("before")),
+            handoff("pane", None, Some("after")),
+        ],
+    );
+    for (item, count) in [("item", 3), ("missing", 2)] {
+        let error = store::history(&ledger, |tx| mark_for_item(tx, "pane", item)).unwrap_err();
+        assert!(error.to_string().contains(&format!("{count} matches")));
+    }
+}
+
+#[test]
+fn p2_a1_native_done_mark_requires_native_done_and_a_saved_reply() {
+    let ledger = ledger();
+    let mut sealed = handoff("sealed", Some("item"), None);
+    sealed.sealed = Some(1);
+    sealed.reply = Some(crate::items::Reply::default());
+    let mut no_reply = handoff("no-reply", Some("item"), None);
+    no_reply.native_done = true;
+    save_handoffs(&ledger, [sealed, no_reply]);
+    store::history(&ledger, |tx| {
+        assert_eq!(native_done_mark(tx, "sealed", "item")?, None);
+        assert_eq!(native_done_mark(tx, "no-reply", "item")?, None);
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn p2_a1_native_done_mark_matches_the_pane_and_exact_or_null_item() {
+    let ledger = ledger();
+    let mut exact = handoff("pane", Some("item"), None);
+    exact.native_done = true;
+    exact.reply = Some(crate::items::Reply::default());
+    let mut legacy = exact.clone();
+    legacy.pane = "legacy".into();
+    legacy.item = None;
+    save_handoffs(&ledger, [exact.clone(), legacy.clone()]);
+    store::history(&ledger, |tx| {
+        assert_eq!(native_done_mark(tx, "pane", "item")?, Some(exact));
+        assert_eq!(native_done_mark(tx, "legacy", "item")?, Some(legacy));
+        assert_eq!(native_done_mark(tx, "pane", "other")?, None);
+        assert_eq!(native_done_mark(tx, "other", "item")?, None);
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn p2_a1_pending_owner_close_prefers_request_and_falls_back_to_launch() {
+    let ledger = ledger();
+    save_closes(
+        &ledger,
+        [
+            close_operation("requested", "pane", Some("item"), "not-a-fallback"),
+            close_operation("legacy", "pane", None, "launch"),
+        ],
+    );
+    store::history(&ledger, |tx| {
+        assert_eq!(
+            pending_owner_close(tx, "pane", "item")?.as_deref(),
+            Some("requested")
+        );
+        assert_eq!(
+            pending_owner_close(tx, "pane", "launch")?.as_deref(),
+            Some("legacy")
+        );
+        assert_eq!(pending_owner_close(tx, "pane", "not-a-fallback")?, None);
+        assert_eq!(pending_owner_close(tx, "other", "item")?, None);
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn p2_a1_pending_owner_close_ignores_finished_or_stopped_orphan_operations() {
+    let ledger = ledger();
+    let mut finished = close_operation("finished", "pane", Some("item"), "launch");
+    finished.stage = Stage::Finished;
+    let mut stopped = close_operation("stopped", "pane", Some("item"), "launch");
+    stopped.expectation.mode = serde_json::from_value::<CloseMode>(json!({
+        "kind": "stopped_orphan",
+        "episode": {"pane": "pane", "agent_session": "session", "turn": {"state_change_seq": 1}},
+    }))
+    .unwrap();
+    save_closes(
+        &ledger,
+        [
+            finished,
+            stopped,
+            close_operation("unrelated", "pane", Some("other"), "launch"),
+        ],
+    );
+    let pending = store::history(&ledger, |tx| pending_owner_close(tx, "pane", "item")).unwrap();
+    assert_eq!(pending, None);
+}
+
+#[test]
+fn p2_a1_pending_owner_close_returns_an_error_for_an_undecodable_row() {
+    let ledger = ledger();
+    save_closes(
+        &ledger,
+        [close_operation("broken", "pane", Some("item"), "launch")],
+    );
+    store::write(&ledger, |tx| {
+        tx.execute("UPDATE host_operations_entries SET expectation_request_message = X'00' WHERE id = 'broken'", [])?;
+        Ok(())
+    })
+    .unwrap();
+    assert!(store::history(&ledger, |tx| pending_owner_close(tx, "pane", "item")).is_err());
+    let other = store::history(&ledger, |tx| {
+        pending_owner_close(tx, "another-pane", "item")
+    });
+    assert_eq!(other.unwrap(), None);
+}
+
+#[test]
+fn p2_a1_exact_checks_do_not_initialize_a_missing_store() {
+    let ledger = ledger();
+    let database = ledger.dir.join("state.db");
+    assert!(!database.exists());
+    assert!(store::history(&ledger, |tx| mark_with_session_on_pane(tx, "pane")).is_err());
+    assert!(store::history(&ledger, |tx| mark_for_item(tx, "pane", "item")).is_err());
+    assert!(store::history(&ledger, |tx| native_done_mark(tx, "pane", "item")).is_err());
+    assert!(store::history(&ledger, |tx| pending_owner_close(tx, "pane", "item")).is_err());
+    assert!(!database.exists());
+}
+
+#[test]
+fn p2_a1_exact_checks_use_their_indexes() {
+    let ledger = ledger();
+    save_handoffs(&ledger, []);
+    let marks = "host_marks_entries";
+    let identity: &[&str] = &["host_marks_identity"];
+    let pane_indexes: &[&str] = &["host_marks_identity", "host_marks_entries_owner"];
+    let pane: &[&str] = &[MARKS_OWNER, "pane"];
+    let queries = [
+        (MARK_WITH_SESSION_ON_PANE_SQL, pane, marks, pane_indexes),
+        (MARK_BY_ITEM_SQL, &[MARKS_OWNER, "item"], marks, identity),
+        (LEGACY_MARK_ON_PANE_SQL, pane, marks, pane_indexes),
+        (
+            NATIVE_DONE_MARK_SQL,
+            &[MARKS_OWNER, "pane", "item"],
+            marks,
+            pane_indexes,
+        ),
+        (
+            PENDING_OWNER_CLOSE_SQL,
+            &[OPERATIONS_OWNER, "pane"],
+            "host_operations_entries",
+            &["host_operation_pane"],
+        ),
+    ];
+    store::history(&ledger, |tx| {
+        for (sql, params, table, indexes) in queries {
+            let mut statement = tx.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+            let details = statement
+                .query_map(rusqlite::params_from_iter(params), |row| {
+                    row.get::<_, String>(3)
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            assert!(!details.is_empty(), "no query plan for {sql}");
+            for detail in details {
+                assert!(
+                    !detail.starts_with(&format!("SCAN {table}")),
+                    "{sql}: {detail}"
+                );
+                assert!(
+                    indexes.iter().any(|&index| detail.contains(index)),
+                    "{sql}: {detail}"
+                );
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
 }
 fn clear_lists(value: &mut Value) {
     match value {
@@ -43,7 +332,7 @@ fn populate(ledger: &Ledger) {
         serde_json::to_value(snapshot(ledger).unwrap().unwrap()).unwrap(),
         serde_json::to_value(&snapshot_value).unwrap()
     );
-    let watchdog_value: crate::watchdog::State = serde_json::from_str(r#"{"last_scan_ms":7,"sent":{"key":7},"events":{"key":{"signature":"value","last_ms":7,"urgent":true}},"marks":{"key":"value"},"notified":{"key":7},"stopped":{"key":{"pane":"value","agent_session":"value","turn":{"state_change_seq":7,"state_since_ms":7},"message_id":"value","attempts":7,"delivered":true,"prompted_after":7}},"prompted_after":{"key":{"prompted_after":7,"turn":{"state_change_seq":7,"state_since_ms":7},"working_turn":{"state_change_seq":7,"state_since_ms":7},"last_observed_working":true,"last_observed_ms":7}}}"#).unwrap();
+    let watchdog_value: crate::watchdog::State = serde_json::from_str(r#"{"last_scan_ms":7,"sent":{"key":7},"events":{"key":{"signature":"value","last_ms":7,"urgent":true}},"marks":{"key":"value"},"notified":{"key":7},"stopped":{"key":{"pane":"value","agent_session":"value","turn":{"state_change_seq":7,"state_since_ms":7},"message_id":"value","attempts":7,"delivered":true,"prompted_after":7}},"prompted_after":{"key":{"prompted_after":7,"turn":{"state_change_seq":7,"state_since_ms":7},"working_turn":{"state_change_seq":7,"state_since_ms":7},"last_observed_working":true}}}"#).unwrap();
     put_watchdog(ledger, &watchdog_value).unwrap();
     assert_eq!(
         serde_json::to_value(watchdog(ledger).unwrap().unwrap()).unwrap(),
@@ -207,6 +496,41 @@ fn clear(ledger: &Ledger) {
     consume_sweep_request(ledger, "token").unwrap();
     consume_quota_request(ledger, "token").unwrap();
 }
+/// Storing a value equal to the stored one changes no row, so it neither grows the WAL
+/// nor wakes observation.
+fn rewrite_unchanged(ledger: &Ledger, signatures: &Gate) {
+    let watchdog = watchdog(ledger).unwrap();
+    let (quota, refresh) = (quota(ledger).unwrap(), quota_refresh(ledger).unwrap());
+    let (marks, trees, repositories) = (
+        marks(ledger).unwrap(),
+        trees(ledger).unwrap(),
+        repositories(ledger).unwrap(),
+    );
+    let (custodies, parents, landing) = (
+        custodies(ledger).unwrap(),
+        parents(ledger).unwrap(),
+        landing(ledger).unwrap(),
+    );
+    let (orphans, operations) = (orphans(ledger).unwrap(), operations(ledger).unwrap());
+    let changes = crate::store::write(ledger, |tx| {
+        let before = tx.total_changes();
+        super::replace_watchdog(tx, watchdog.as_ref().unwrap())?;
+        super::replace_quota(tx, quota.as_ref().unwrap())?;
+        super::replace_quota_refresh(tx, refresh.as_ref().unwrap())?;
+        super::replace_marks(tx, &marks)?;
+        super::replace_trees(tx, &trees)?;
+        super::replace_repositories(tx, &repositories)?;
+        super::replace_custodies(tx, &custodies)?;
+        super::replace_parents(tx, &parents)?;
+        super::replace_landing(tx, &landing)?;
+        super::replace_orphans(tx, &orphans)?;
+        super::replace_operations(tx, &operations)?;
+        replace_gate(tx, signatures)?;
+        Ok(tx.total_changes() - before)
+    })
+    .unwrap();
+    assert_eq!(changes, 0);
+}
 #[test]
 fn every_host_table_round_trips_and_replacement_clears_its_children() {
     let ledger = ledger();
@@ -224,6 +548,7 @@ fn every_host_table_round_trips_and_replacement_clears_its_children() {
     )]);
     crate::store::write(&ledger, |tx| replace_gate(tx, &signatures)).unwrap();
     assert_eq!(crate::store::read(&ledger, gate).unwrap(), signatures);
+    rewrite_unchanged(&ledger, &signatures);
     let tables: Vec<String> = crate::store::read(&ledger,|tx|Ok(tx.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE 'host_%' ORDER BY name")?.query_map([],|row|row.get(0))?.collect::<rusqlite::Result<_>>()?)).unwrap();
     for table in &tables {
         let count: i64 = crate::store::read(&ledger, |tx| {

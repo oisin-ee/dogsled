@@ -24,6 +24,10 @@ pub const MAX_TEXT: usize = 64 * 1024;
 const MAX_ATTEMPTS: u32 = 8;
 /// Delivered and failed records stay this long, so their senders can read the outcome.
 const KEEP_MS: u64 = 24 * 60 * 60 * 1000;
+/// The file in the host's state directory that readers watch. A commit that makes a record
+/// pending rewrites it. Other writes to the host database leave it alone, so readers do not
+/// claim again for every write the service makes.
+pub const SIGNAL: &str = "inbox.signal";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -80,9 +84,12 @@ pub struct Record {
     pub pane: String,
     pub from: Sender,
     /// `message` or `task` from an agent; `reply`, `blocked`, `check-in`, or `failed` from
-    /// dogsled; `answer` from the owner, for a form the agent asked with `end_turn` ask.
+    /// dogsled; `answer` for the outcome of an ask or a legacy question.
     pub kind: String,
     pub text: String,
+    /// A structured outcome for the ask that sent this record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<dogsled_contract::asks::AskRef>,
     pub created_ms: u64,
     pub state: State,
     /// Claims so far, and when the current lease ends.
@@ -264,15 +271,38 @@ fn update<T>(
     change: impl FnOnce(&mut Vec<Record>) -> Result<T>,
 ) -> Result<T> {
     validate_terminal(terminal)?;
-    crate::store::write(ledger, |tx| {
+    let (result, pending) = crate::store::write(ledger, |tx| {
         let before = records_store::records(tx, terminal)?;
         let mut all = before.clone();
         let result = change(&mut all)?;
         if all != before {
             records_store::put_records(tx, terminal, &all)?;
         }
-        Ok(result)
-    })
+        let pending = all.iter().any(|record| {
+            record.state == State::Pending
+                && !before
+                    .iter()
+                    .any(|old| old.id == record.id && old.state == State::Pending)
+        });
+        Ok((result, pending))
+    })?;
+    if pending {
+        signal(ledger);
+    }
+    Ok(result)
+}
+
+/// Wake this host's inbox readers after a commit that made a record pending. A reader that
+/// misses the signal still claims on its periodic refresh, so a failed write only delays
+/// delivery; the committed record stays.
+pub(crate) fn signal(ledger: &Ledger) {
+    let path = ledger.dir.join(SIGNAL);
+    if let Err(error) = std::fs::write(&path, crate::ledger::now_ms().to_string()) {
+        eprintln!(
+            "dogsled inbox: cannot write {}: {error}; readers claim on their next refresh",
+            path.display()
+        );
+    }
 }
 
 pub fn reader(ledger: &Ledger, terminal: &str) -> Result<Option<Reader>> {
@@ -331,9 +361,16 @@ fn put(ledger: &Ledger, record: Record) -> Result<Record> {
 }
 
 /// Put a record from dogsled in the caller's transaction. A record with the same id stays
-/// as it is. The reader of the terminal claims it like every other record.
+/// as it is. The reader of the terminal claims it like every other record. The caller calls
+/// [`signal`] after its commit.
 pub(crate) fn put_in(tx: &rusqlite::Transaction<'_>, record: Record) -> Result<()> {
     validate_terminal(&record.terminal)?;
+    if record.text.len() > MAX_TEXT {
+        return Err(Error::Invalid(format!(
+            "the message has {} bytes; the limit is {MAX_TEXT}",
+            record.text.len()
+        )));
+    }
     let mut all = records_store::records(tx, &record.terminal)?;
     if all.iter().any(|existing| existing.id == record.id) {
         return Ok(());
@@ -353,6 +390,7 @@ pub(crate) fn put_continuation(ledger: &Ledger, record: Record) -> Result<Record
                 || existing.from != record.from
                 || existing.kind != record.kind
                 || existing.text != record.text
+                || existing.ask != record.ask
             {
                 return Err(crate::unit_transport::conflict(
                     "a different record has this continuation ID",
@@ -399,6 +437,11 @@ pub(crate) fn deliverable(ledger: &Ledger, record: &Record) -> Result<()> {
     Ok(())
 }
 
+/// A record a claim takes: pending, or claimed with its lease ended.
+fn claimable(record: &Record, now: u64) -> bool {
+    record.state == State::Pending || (record.state == State::Claimed && record.lease.ready(now))
+}
+
 /// Register the reader for `terminal` and claim its deliverable records: pending ones, and
 /// claimed ones whose lease ended. Each claim starts a lease of the backoff delay.
 pub fn claim(ledger: &Ledger, terminal: &str, reader: &Reader, now: u64) -> Result<Vec<Record>> {
@@ -412,9 +455,7 @@ pub fn claim(ledger: &Ledger, terminal: &str, reader: &Reader, now: u64) -> Resu
     })?;
     let claimed = update(ledger, terminal, |all| {
         let mut claimed = Vec::new();
-        for record in all.iter_mut().filter(|r| {
-            r.state == State::Pending || (r.state == State::Claimed && r.lease.ready(now))
-        }) {
+        for record in all.iter_mut().filter(|r| claimable(r, now)) {
             record.state = State::Claimed;
             record.lease.fail(now, &record.id);
             claimed.push(record.clone());
@@ -646,6 +687,7 @@ pub fn send(
         from: from.clone(),
         kind: kind.into(),
         text,
+        ask: None,
         created_ms: now,
         state: State::Pending,
         lease: Backoff::default(),
@@ -794,6 +836,7 @@ fn report(ledger: &Ledger, shell: &dyn crate::shell::Shell, s: &Sent, now: u64) 
         pane: pane.clone(),
         from: Sender::dogsled(),
         kind: "failed".into(),
+        ask: None,
         text: format!(
             "Your {} to {} ({} on {}) was not delivered: {}.",
             s.kind,
@@ -872,6 +915,12 @@ pub fn claim_for(
         pane: pane.into(),
         registered_ms: now,
     };
+    // Most claims find nothing, because a reader claims on every signal and on a timer.
+    // Answer those from one read, with no done lock and no write transaction, so idle
+    // readers never queue behind the service's handoff or behind each other.
+    if quiet(ledger, &agent, &terminal, &reader, now)? {
+        return Ok(Vec::new());
+    }
     crate::done::input(ledger, &agent, crate::done::Input::Claim, || {
         let records = claim(ledger, &terminal, &reader, now)?;
         let received = !records.is_empty();
@@ -881,6 +930,28 @@ pub fn claim_for(
             .map(|record| record.id.clone())
             .collect();
         Ok((records, received, delivered))
+    })
+}
+
+/// Whether a claim would change nothing: the reader is registered as it is, no record is
+/// claimable, and the pane holds no done mark to seal or refuse. A record put after this
+/// read signals the reader, which claims again.
+fn quiet(
+    ledger: &Ledger,
+    agent: &Agent,
+    terminal: &str,
+    reader: &Reader,
+    now: u64,
+) -> Result<bool> {
+    validate_terminal(terminal)?;
+    crate::store::read(ledger, |tx| {
+        let registered = records_store::reader(tx, terminal)?
+            .is_some_and(|known| known.harness == reader.harness && known.pane == reader.pane);
+        Ok(registered
+            && !records_store::records(tx, terminal)?
+                .iter()
+                .any(|record| claimable(record, now))
+            && !crate::done::marked(tx, agent)?)
     })
 }
 
@@ -894,9 +965,8 @@ pub fn ack_for(
     ack(ledger, &terminal_of(&local_agent(shell, pane)?)?, ids, now)
 }
 
-/// The host database a reader watches for committed inbox writes.
-/// Short-lived store connections checkpoint their WAL on close. Watch that checkpoint,
-/// not WAL creation: opening a reader must not wake itself.
+/// The file a reader watches: [`SIGNAL`] in the host's state directory. The file may not
+/// exist until the first record is put, so a reader watches the directory.
 pub fn path_for(
     ledger: &Ledger,
     shell: &dyn crate::shell::Shell,
@@ -904,7 +974,7 @@ pub fn path_for(
 ) -> Result<(String, String)> {
     let terminal = terminal_of(&local_agent(shell, pane)?)?;
     validate_terminal(&terminal)?;
-    Ok((ledger.dir.display().to_string(), "state.db".into()))
+    Ok((ledger.dir.display().to_string(), SIGNAL.into()))
 }
 
 /// What `pane` received and sent.
@@ -1465,6 +1535,57 @@ pub fn notify_child(
     }
 }
 
+/// Tell a job's owner its result without adding a hold if the owner cannot receive it.
+/// The exact item and unchanged custody grant authority, never an ID prefix.
+pub(crate) fn notify_job_ended(
+    fleet: &Fleet,
+    reports: &[crate::hosts::HostReport],
+    item: &crate::items::Item,
+    expected_custody: Option<&crate::custody::Custody>,
+    text: String,
+    now: u64,
+) -> Result<bool> {
+    crate::custody::locked(fleet.ledger, &item.id, |custody| {
+        let items = crate::items::list(fleet.ledger)?;
+        let mut matches = items.iter().filter(|current| current.id == item.id);
+        let Some(current) = matches.next() else {
+            return Ok(false);
+        };
+        if matches.next().is_some()
+            || item.kind != "job"
+            || current.kind != item.kind
+            || current.host != item.host
+            || current.pane != item.pane
+            || current.created_ms != item.created_ms
+            || current.owner_pane != item.owner_pane
+            || current.owner_session != item.owner_session
+            || custody != expected_custody
+        {
+            return Ok(false);
+        }
+        let mut custodian = custodian_of(
+            custody.map(std::slice::from_ref).unwrap_or_default(),
+            current,
+        );
+        if custody.is_none() {
+            // Jobs normally have no custody row, but can still name their origin session.
+            custodian.session.clone_from(&current.owner_session);
+        }
+        match notify_custodian(
+            fleet,
+            reports,
+            &custodian,
+            &format!("job-ended-{}", item.id),
+            "check-in",
+            text,
+            now,
+        ) {
+            Err(Error::Invalid(_) | Error::Refused { .. }) => Ok(false),
+            other => other,
+        }
+    })
+}
+
 /// The terminal of `owner`, an agent pane on this host, when a reader reads its inbox.
 pub fn readable(
     ledger: &Ledger,
@@ -1537,6 +1658,7 @@ fn notify_custodian(
         from: Sender::dogsled(),
         kind: kind.into(),
         text,
+        ask: None,
         created_ms: now,
         state: State::Pending,
         lease: Backoff::default(),
@@ -1589,6 +1711,7 @@ mod tests {
                 },
                 kind: "message".into(),
                 text: "hello".into(),
+                ask: None,
                 created_ms: 1,
                 state: State::Pending,
                 lease: Backoff::default(),

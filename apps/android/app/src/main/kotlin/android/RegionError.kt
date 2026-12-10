@@ -18,13 +18,16 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import app.Event
+import app.Freshness
+import app.LiveConnection
+import app.LiveView
 import app.Refresh
 import app.RequestError
 import app.Submission
 import app.ViewError
 import ee.dogsled.android.designsystem.components.EmptyContent
 import ee.dogsled.android.designsystem.components.InlineFailure
-import ee.dogsled.android.designsystem.components.LoadingContent
+import ee.dogsled.android.designsystem.components.LoadingLabel
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.contentGap
 
@@ -34,7 +37,7 @@ import ee.dogsled.android.designsystem.theme.contentGap
 
 /** A failed write, refresh, or validation, beside the content it concerns. */
 @Composable
-fun RegionError(
+fun InlineErrorNotice(
     error: ViewError,
     dispatch: (Event) -> Unit,
     enabled: Boolean = true,
@@ -97,7 +100,7 @@ fun RequestErrorNotice(
     dispatch: (Event) -> Unit,
     enabled: Boolean = true,
 ) {
-    RegionError(error.view(), dispatch, enabled)
+    InlineErrorNotice(error.view(), dispatch, enabled)
 }
 
 @Composable
@@ -108,7 +111,7 @@ fun RefreshNotice(
 ) {
     when (refresh) {
         Refresh.Idle -> Unit
-        Refresh.Refreshing -> LoadingContent(stringResource(R.string.loading))
+        Refresh.Refreshing -> LoadingLabel(stringResource(R.string.refreshing))
         is Refresh.Failed -> RequestErrorNotice(refresh.value, dispatch, enabled)
     }
 }
@@ -121,7 +124,7 @@ fun SubmissionStatus(
 ) {
     when (submission) {
         Submission.Idle -> Unit
-        Submission.Pending -> LoadingContent(stringResource(R.string.loading))
+        Submission.Pending -> LoadingLabel(stringResource(R.string.loading))
         is Submission.Failed -> RequestErrorNotice(submission.value, dispatch, enabled)
     }
 }
@@ -140,7 +143,29 @@ private fun RecoveryActions(
     }
 }
 
-private fun RequestError.view(): ViewError =
+/** One connection loss can affect several visible lanes. Announce the same error only once. */
+internal fun LiveView.failures(vararg lanes: Freshness): List<RequestError> =
+    buildList {
+        (connection as? LiveConnection.Ended)?.let { add(it.value) }
+        for (lane in lanes) {
+            when (lane) {
+                is Freshness.Stale -> add(lane.value)
+                is Freshness.Unavailable -> add(lane.value)
+                Freshness.Waiting, Freshness.Current -> Unit
+            }
+        }
+    }.distinct()
+
+@Composable
+internal fun LiveFailure(
+    error: RequestError,
+    retained: Boolean,
+    dispatch: (Event) -> Unit,
+) {
+    if (retained) RequestErrorNotice(error, dispatch) else RegionFailure(error, dispatch)
+}
+
+internal fun RequestError.view(): ViewError =
     when (this) {
         is RequestError.SignedOut -> view
         is RequestError.NotFound -> view

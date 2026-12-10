@@ -3,8 +3,7 @@ members = ["cargo:."]
 
 # Config for 'dist'
 [dist]
-# Release only the packages that opt in: apps/dogsled sets `dist = true`. The
-# momokaya template's sample binaries (api, dogsled-core) are not released.
+# Only apps/dogsled opts in to release.
 dist = false
 # The preferred dist version to use in CI (Cargo.toml SemVer syntax)
 cargo-dist-version = "0.32.0"
@@ -25,20 +24,14 @@ github-release = "announce"
 targets = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"]
 # Where to host releases
 hosting = "github"
-# Build both portal bundles once, before any binary build. dist makes
-# build-local-artifacts wait for each plan job, and the build setup downloads the
-# two bundles on each runner.
+# Build the shell once. Each binary build waits for the plan job and downloads
+# its bundle through github-build-setup.
 plan-jobs = ["./build-portal-bundles"]
 github-build-setup = "../build-setup.yml"
-# After the binaries are built, publish the Pi packages to npm, push the gateway image
-# to GHCR and move the `release` branch to the new tag. All finish before `announce`
-# makes the release the latest one, so a host that sees the release finds every plugin
-# channel and the gateway image already on it. Prereleases publish none of them.
-publish-jobs = ["./publish-npm", "./publish-gateway-image", "./advance-release-branch"]
-# Checkout needs contents; npm trusted publishing needs the OIDC token. The bundle
-# build installs the brand token packages from GitHub Packages. The gateway image
-# pushes to GHCR with the job token.
-github-custom-job-permissions = { "publish-npm" = { contents = "read", id-token = "write", packages = "read" }, "publish-gateway-image" = { contents = "read", packages = "write" }, "advance-release-branch" = { contents = "write" }, "build-portal-bundles" = { contents = "read", packages = "read" } }
+# Publish the Pi packages and advance the release branch before announcement.
+publish-jobs = ["./publish-npm", "./advance-release-branch"]
+# npm uses OIDC. The bundle build reads brand packages from GitHub Packages.
+github-custom-job-permissions = { "publish-npm" = { contents = "read", id-token = "write", packages = "read" }, "advance-release-branch" = { contents = "write" }, "build-portal-bundles" = { contents = "read", packages = "read" } }
 # Service templates for a host that runs `dogsled serve` and `dogsled web` at login.
 include = ["plugin/services/dogsled.service", "plugin/services/dev.dogsled.plist", "plugin/services/dev.dogsled.web.plist"]
 

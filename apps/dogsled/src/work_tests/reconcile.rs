@@ -1,6 +1,278 @@
 use super::*;
 use serde_json::json;
 
+#[test]
+fn tick_admits_pending_without_locking_finished_tickets() {
+    let ledger = Ledger::temporary();
+    let _service = service(&ledger);
+    let finished = [
+        settlement_ticket("old-admitted", "admitted"),
+        settlement_ticket("old-failed-agent", "failed"),
+        settlement_ticket("old-cancelled", "cancelled"),
+    ];
+    crate::store::put_tickets(&ledger, &finished).unwrap();
+    let pending = work::enqueue(&ledger, place_request(&ledger, "new-place"), false, 100).unwrap();
+    crate::host_store::put_snapshot(&ledger, &snapshot(100)).unwrap();
+    let shell = Fake::new();
+    let policy = Policy {
+        memory_reserve_bytes: 0,
+        ..Policy::default()
+    };
+    let fleet = Fleet::cold(&shell, &ledger, &policy, "/".into(), vec![Host::local()]);
+
+    work::tick(
+        &actions(&fleet, 100),
+        &crate::launch::ReleaseRetries::default(),
+        100,
+    )
+    .unwrap();
+
+    assert_eq!(
+        work::queued(&ledger, &pending).unwrap().unwrap().state,
+        "admitted"
+    );
+    let admissions = ledger.child("admissions");
+    for ticket in finished {
+        assert!(!admissions.lock_path(&ticket.request.id).exists());
+    }
+}
+
+fn save_close_candidate(
+    ledger: &Ledger,
+    item: Item,
+    admitted_ms: Option<u64>,
+    admission_pane: &str,
+) -> work::Launch {
+    let id = &item.id;
+    settlement_admission(ledger, id, false, false);
+    let mut attempt = crate::admissions::get(ledger, id).unwrap().unwrap();
+    attempt.finished_ms = admitted_ms;
+    attempt.result = Some(json!({"pane": admission_pane}));
+    crate::admissions::put(ledger, id, &attempt).unwrap();
+    items::record(ledger, item).unwrap();
+    attempt.launch.unwrap()
+}
+
+fn save_confirmed_progress(ledger: &Ledger, launch: &work::Launch, closed_ms: Option<u64>) {
+    crate::launch_store::put_progress_value(
+        ledger,
+        &launch.id,
+        &json!({
+            "request": launch, "pane": "child", "attempted": true, "confirmed": true,
+            "result": {}, "closed_ms": closed_ms, "finished_ms": closed_ms
+        }),
+    )
+    .unwrap();
+}
+
+#[test]
+fn finished_reconciliation_only_locks_candidates_and_stops_after_completion() {
+    let ledger = Ledger::temporary();
+    let closed = |id: &str| Item {
+        id: id.into(),
+        kind: "agent".into(),
+        host: "local".into(),
+        pane: "child".into(),
+        owner_pane: "owner".into(),
+        created_ms: 100,
+        closed_ms: Some(500),
+        ..Item::default()
+    };
+    let attempt_only = "attempt-only";
+    save_close_candidate(&ledger, closed(attempt_only), None, "child");
+    let launch_only = "launch-only";
+    let launch = save_close_candidate(&ledger, closed(launch_only), Some(400), "child");
+    save_confirmed_progress(&ledger, &launch, None);
+    let settled = "settled";
+    let launch = save_close_candidate(&ledger, closed(settled), Some(400), "child");
+    save_confirmed_progress(&ledger, &launch, Some(500));
+    items::record(&ledger, closed("no-admission")).unwrap();
+    save_close_candidate(&ledger, closed("remote-finished"), Some(400), "child");
+    save_close_candidate(&ledger, closed("wrong-pane"), None, "other-pane");
+    save_close_candidate(
+        &ledger,
+        Item {
+            resource_closed_ms: Some(500),
+            ..closed("resource-close")
+        },
+        None,
+        "child",
+    );
+    save_close_candidate(
+        &ledger,
+        Item {
+            kind: "job".into(),
+            ..closed("unproven-job")
+        },
+        None,
+        "child",
+    );
+
+    work::reconcile_finished(&ledger).unwrap();
+
+    let admissions = ledger.child("admissions");
+    for (id, finished) in [(attempt_only, 500), (launch_only, 400)] {
+        assert!(admissions.lock_path(id).exists(), "{id}");
+        assert_eq!(
+            crate::admissions::get(&ledger, id)
+                .unwrap()
+                .unwrap()
+                .finished_ms,
+            Some(finished),
+            "{id}"
+        );
+        std::fs::remove_file(admissions.lock_path(id)).unwrap();
+    }
+    let progress = crate::launch_store::progress(&ledger, launch_only)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (progress.closed_ms, progress.finished_ms),
+        (Some(500), Some(500))
+    );
+    assert!(!ledger.child("launches").lock_path(attempt_only).exists());
+
+    let before = crate::store::transaction_counts();
+    work::reconcile_finished(&ledger).unwrap();
+    assert_eq!(crate::store::transaction_counts().1, before.1);
+    for id in [
+        attempt_only,
+        launch_only,
+        settled,
+        "no-admission",
+        "remote-finished",
+        "wrong-pane",
+        "resource-close",
+        "unproven-job",
+    ] {
+        assert!(!admissions.lock_path(id).exists(), "{id}");
+    }
+}
+
+#[test]
+fn finished_reconciliation_refuses_conflicting_execution_close_time() {
+    let ledger = Ledger::temporary();
+    let id = "conflicting-close";
+    let launch = save_close_candidate(
+        &ledger,
+        Item {
+            id: id.into(),
+            kind: "agent".into(),
+            host: "local".into(),
+            pane: "child".into(),
+            owner_pane: "owner".into(),
+            created_ms: 100,
+            closed_ms: Some(500),
+            ..Item::default()
+        },
+        Some(400),
+        "child",
+    );
+    save_confirmed_progress(&ledger, &launch, Some(400));
+
+    let error = work::reconcile_finished(&ledger).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("closed execution provenance changed")
+    );
+    let progress = crate::launch_store::progress(&ledger, id).unwrap().unwrap();
+    assert_eq!(progress.closed_ms, Some(400));
+}
+
+fn save_finished_with_cancellation(ledger: &Ledger, notified: bool) -> work::Ticket {
+    let mut ticket = settlement_ticket("finished", "admitted");
+    ticket.notified = notified;
+    crate::store::put_tickets(ledger, &[&ticket]).unwrap();
+    let saved = work::Cancellation {
+        version: 1,
+        completion_version: Some(1),
+        finished_ms: Some(1000),
+        operation_id: new_id(),
+        ticket: work::Ticket {
+            state: "pending".into(),
+            finished_ms: None,
+            ..ticket.clone()
+        },
+        admission: None,
+        preparation: None,
+        placement: None,
+        outcome: crate::prepare::disposition::Outcome::NotStarted,
+        release: "not_needed".into(),
+        intent: None,
+        acknowledgement: None,
+        error: None,
+        held: None,
+    };
+    crate::job_store::put_cancellation(ledger, &saved).unwrap();
+    ticket
+}
+
+#[test]
+fn tick_projects_saved_cancellation_before_sending_an_admitted_notice() {
+    let ledger = Ledger::temporary();
+    let _service = service(&ledger);
+    let ticket = save_finished_with_cancellation(&ledger, false);
+    // Prove the inbox can receive a notice in this pass for a ticket without cancellation.
+    let mut control = settlement_ticket("other-finished", "admitted");
+    control.notified = false;
+    crate::store::write(&ledger, |tx| crate::tables::put_ticket(tx, &control)).unwrap();
+    crate::host_store::put_snapshot(&ledger, &snapshot(100)).unwrap();
+    crate::inbox::claim(
+        &ledger,
+        "term_owner",
+        &crate::inbox::Reader {
+            harness: "claude".into(),
+            pane: "owner".into(),
+            registered_ms: 100,
+        },
+        100,
+    )
+    .unwrap();
+    let shell = Fake::new();
+    shell.on("herdr agent list", r#"{"result":{"agents":[{"pane_id":"owner","agent":"claude","agent_status":"working","terminal_id":"term_owner"}]}}"#);
+    let policy = Policy::default();
+    let fleet = Fleet::cold(&shell, &ledger, &policy, "/".into(), vec![Host::local()]);
+
+    work::tick(
+        &actions(&fleet, 101),
+        &crate::launch::ReleaseRetries::default(),
+        101,
+    )
+    .unwrap();
+
+    assert_eq!(
+        work::queued(&ledger, &ticket.id).unwrap().unwrap().state,
+        "cancelled"
+    );
+    let received = crate::inbox::received(&ledger, "term_owner").unwrap();
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].id, format!("ticket-{}", control.id));
+}
+
+#[test]
+fn tick_repairs_saved_cancellation_for_an_already_notified_ticket() {
+    let ledger = Ledger::temporary();
+    let _service = service(&ledger);
+    let ticket = save_finished_with_cancellation(&ledger, true);
+    crate::host_store::put_snapshot(&ledger, &snapshot(100)).unwrap();
+    let shell = Fake::new();
+    let policy = Policy::default();
+    let fleet = Fleet::cold(&shell, &ledger, &policy, "/".into(), vec![Host::local()]);
+
+    work::tick(
+        &actions(&fleet, 100),
+        &crate::launch::ReleaseRetries::default(),
+        100,
+    )
+    .unwrap();
+
+    assert_eq!(
+        work::queued(&ledger, &ticket.id).unwrap().unwrap().state,
+        "cancelled"
+    );
+}
+
 fn capable_snapshot(current: &Snapshot) -> String {
     let mut value = serde_json::to_value(current).unwrap();
     value["request_validity"] = json!(1);

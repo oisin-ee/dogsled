@@ -15,7 +15,9 @@ You may edit plans, briefs, and docs that you own.
 
 ## 0. Do the work yourself unless it needs parallel writers
 
-Plan, edit, and test the change in this session. Fix review and integration findings yourself.
+Plan, edit, and exercise the change in this session. Review the diff yourself. Fix review, check, and integration findings yourself.
+A request for review means you do the review. Start a reviewer only if the user explicitly requests a separate reviewer.
+Keep all review gates the repository requires.
 Start writers only when all of these are true:
 
 - The work splits into two or more units that can run at the same time.
@@ -24,9 +26,13 @@ Start writers only when all of these are true:
 - The units together do not fit in one session.
 
 Never split a plan from its implementation, an implementation from its tests, or review fixes from the change.
-A `research` worker for an independent question, or for a review of the finished diff, does not need these conditions (step 2).
+For an independent research question, see step 2.
 If the user tells you to delegate, or not to delegate, do that. Never cite this skill to refuse.
-If every host refuses or fails the spawn, do the units yourself, one at a time.
+If the spawn definitively fails and no worker started, do the units yourself, one at a time.
+A queued ticket is not a failure. If the launch is uncertain, keep its ID and follow the reported recovery.
+
+Let Dogsled place jobs. Attach job inputs with `run(files)` and send files to existing agents with `transfer`.
+Do not substitute SSH or SCP. See `references/commands.md` for host constraints and examples.
 
 When you do the work yourself, keep the scope of the request. Run the repository's checks as a writer would. Then go to step 6.
 Otherwise, follow steps 1 to 5.
@@ -41,11 +47,13 @@ You can keep one unit for yourself with a `self` assignment.
 
 ## 2. Pick the profile
 
-Use only these two worker profiles:
+Choose an installed profile that matches the unit. Use `dogsled profiles` to check the available names.
 
 | The unit is | Profile |
 | --- | --- |
-| Read-only investigation, diagnosis, design analysis, or review | `research` |
+| Read-only investigation of a bounded question | `scout` |
+| A separate review explicitly requested by the user | `reviewer` |
+| Read-only architecture analysis | `architect` |
 | A specified change: you know what to edit and why | `writer` |
 
 Investigate ordinary questions in the lead session.
@@ -63,11 +71,13 @@ Before you write your first brief in a session, read `references/brief.md`.
 
 Start each worker from its unit.
 For a writer, use `spawn {unit: {id}, branch, base: "origin/main"}`.
-For research, use `spawn {unit: {id}}` without a branch or base.
+For a read-only unit, use `spawn {unit: {id}}` without a branch or base.
 A bare `spawn` with a name does not link the unit, so the unit can never close.
 Start independent units in the same turn.
 Start a dependent unit only after its prerequisite is accepted and any prerequisite code changes are merged.
-Then work on your `self` unit, if you kept one, or end your turn. Replies arrive in your inbox. Do not wait or poll.
+Before ending your turn, do the next ready, authorized action. Check unit prerequisites, including your own `self` units.
+For example, inspect a returned diff or mark a checked draft PR ready while another job is queued.
+If nothing authorized is ready, end the turn on the outstanding dependency. Resume on its inbox event. Do not poll.
 
 ## 5. Check each reply
 

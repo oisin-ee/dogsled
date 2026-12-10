@@ -1,7 +1,7 @@
 /* Keep Markdown above late-loaded component sheets without styling controls. */
 .console-provider .console-shell .markdown-body {
   min-width: 0;
-  color: var(--console-text);
+  color: var(--text);
   line-height: 1.75;
   overflow-wrap: anywhere;
 }
@@ -16,7 +16,7 @@
 
 .console-provider .console-shell .markdown-body :is(h1, h2, h3, h4, h5, h6) {
   margin: 1.5em 0 0.5em;
-  color: var(--console-text);
+  color: var(--text);
   font-weight: 600;
   text-wrap: pretty;
 }
@@ -73,25 +73,25 @@
   width: 1em;
   height: 1em;
   margin: 0 0.5em 0 -1.5em;
-  accent-color: var(--console-running);
+  accent-color: var(--primary);
   vertical-align: middle;
 }
 
 .console-provider .console-shell .markdown-body del {
-  color: var(--console-muted);
+  color: var(--text-muted);
   text-decoration: line-through;
 }
 
 .console-provider .console-shell .markdown-body blockquote {
   padding-left: 1em;
-  border-left: 1px solid var(--console-line);
-  color: var(--console-muted);
+  border-left: 1px solid var(--line);
+  color: var(--text-muted);
 }
 
 .console-provider .console-shell .markdown-body a {
-  color: var(--console-accent);
+  color: var(--primary);
   text-decoration: underline;
-  text-decoration-color: var(--console-accent-soft);
+  text-decoration-color: var(--primary-soft);
   text-underline-offset: 0.2em;
 }
 
@@ -107,22 +107,22 @@
 .console-provider .console-shell .markdown-body code {
   padding: 0.1em 0.3em;
   border-radius: 4px;
-  background: var(--console-raised);
-  color: var(--console-text);
+  background: light-dark(var(--sunken), var(--raised));
+  color: var(--text);
 }
 
 .console-provider .console-shell .markdown-body pre {
   max-width: 100%;
   padding: 12px 16px;
-  border: 1px solid var(--console-line);
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--console-raised);
-  color: var(--console-text);
+  background: light-dark(var(--sunken), var(--raised));
+  color: var(--text);
   line-height: 1.6;
   white-space: pre;
   overflow-x: auto;
   overflow-wrap: normal;
-  scrollbar-color: var(--console-dim) var(--console-raised);
+  scrollbar-color: var(--text-dim) light-dark(var(--sunken), var(--raised));
 }
 
 .console-provider .console-shell .markdown-body pre code {
@@ -139,13 +139,13 @@
   width: 100%;
   border-collapse: collapse;
   overflow-x: auto;
-  scrollbar-color: var(--console-dim) var(--console-bg);
+  scrollbar-color: var(--text-dim) var(--background);
 }
 
 .console-provider .console-shell .markdown-body :is(th, td) {
   padding: 8px 12px;
   overflow-wrap: break-word;
-  border-bottom: 1px solid var(--console-line);
+  border-bottom: 1px solid var(--line);
 }
 
 .console-provider .console-shell .markdown-body th {
@@ -162,35 +162,44 @@
 .console-provider .console-shell .markdown-body hr {
   margin-block: 1.5em;
   border: 0;
-  border-top: 1px solid var(--console-line);
+  border-top: 1px solid var(--line);
 }
 
 .console-provider .console-shell .markdown-body mark {
-  background: var(--console-waiting);
-  color: var(--console-bg);
+  background: var(--primary-soft);
+  color: var(--text);
+}
+
+/* Keep the conversation at the Trailhead prose measure without changing Ask. */
+.console-provider .console-shell .conversation-body .markdown-body {
+  font: 15px/1.6 var(--console-ui);
+}
+.console-provider .console-shell .conversation-body .markdown-body :is(h1, h2, h3, h4, h5, h6) {
+  font-family: var(--console-display);
+  font-weight: 800;
 }
 
 /* syntect scopes use separate prefixed classes for each scope atom. */
 .console-provider .console-shell .markdown-body .syn-comment {
-  color: var(--console-muted);
+  color: var(--text-muted);
 }
 
 .console-provider .console-shell .markdown-body :is(.syn-keyword, .syn-storage) {
-  color: color-mix(in srgb, var(--console-accent) 55%, var(--console-text));
+  color: color-mix(in srgb, var(--primary) 55%, var(--text));
 }
 
 .console-provider .console-shell .markdown-body :is(.syn-string, .syn-markup.syn-inserted) {
-  color: var(--console-running);
+  color: var(--text);
 }
 
 .console-provider
   .console-shell
   .markdown-body
   :is(.syn-constant, .syn-entity.syn-name, .syn-support.syn-function) {
-  color: var(--console-waiting);
+  color: var(--primary);
 }
 
 .console-provider .console-shell .markdown-body :is(.syn-invalid, .syn-markup.syn-deleted) {
-  color: var(--console-muted);
-  text-decoration: underline wavy var(--console-waiting);
+  color: var(--text-muted);
+  text-decoration: underline wavy var(--error);
 }

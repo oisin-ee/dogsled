@@ -325,8 +325,7 @@ fn input(socket: &Client, ledger: &Ledger) -> Publication {
     );
     let inbox = crate::web::inbox::view(
         &board,
-        &crate::web::reviews::pending(ledger).unwrap(),
-        &crate::web::store::pending(ledger).unwrap(),
+        &crate::web_store::asks::pending(ledger).unwrap(),
         &agents,
         7,
     );

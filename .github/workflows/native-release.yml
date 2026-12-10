@@ -1,0 +1,179 @@
+name: Native release proof
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: native-release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read # Check out the candidate and its history.
+  pull-requests: read # Match the open release PR to this run.
+  packages: read # Install private npm and Maven packages.
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  MOON_CACHE: 'off'
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  ios:
+    name: iOS release proof
+    runs-on: macos-26
+    timeout-minutes: 120
+    environment: native-release
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
+      # ios:test starts another moon process from a different working directory.
+      MOON_EXEC_PLAN: ${{ github.workspace }}/.github/native-ios.moon.json
+    steps:
+      - &checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - &candidate
+        name: Verify the release PR head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch=release-please--branches--main
+          [[ "$GITHUB_REF" == "refs/heads/$branch" ]]
+          gh pr list --repo "$GITHUB_REPOSITORY" --state open --base main --head "$branch" \
+            --json headRefOid,isCrossRepository |
+            jq -e --arg sha "$GITHUB_SHA" 'map(select(.isCrossRepository == false) | .headRefOid) == [$sha]' >/dev/null
+          git merge-base --is-ancestor origin/main "$GITHUB_SHA"
+      - name: Check Xcode SDKs and simulator runtime
+        run: |
+          set -euo pipefail
+          [[ "$(xcrun --sdk iphoneos --show-sdk-version)" == 26.5 ]]
+          [[ "$(xcrun --sdk iphonesimulator --show-sdk-version)" == 26.5 ]]
+          xcrun simctl list runtimes --json |
+            jq -e 'any(.runtimes[]; .identifier == "com.apple.CoreSimulator.SimRuntime.iOS-26-5" and .isAvailable)' >/dev/null
+      - &rust
+        name: Install Rust and the targets in rust-toolchain.toml
+        run: rustup toolchain install
+      - &toolchain
+        uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
+        with:
+          auto-install: true
+          cache: false
+      - &install
+        name: Install dependencies
+        env:
+          PNPM_CONFIG__AUTH: &pnpm_auth '{"https://npm.pkg.github.com":{"@oisin-ee":{"authToken":"${{ github.token }}"}}}'
+        run: pnpm install --frozen-lockfile
+      - name: Install XcodeGen and SwiftLint
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          mkdir native-ios-tools
+          cd native-ios-tools
+          curl -fsSLo xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/xcodegen.zip
+          curl -fsSLo swiftlint.zip https://github.com/realm/SwiftLint/releases/download/0.65.1/portable_swiftlint.zip
+          shasum -a 256 -c <<'SUMS'
+          ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53  xcodegen.zip
+          c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0  swiftlint.zip
+          SUMS
+          unzip -q xcodegen.zip
+          unzip -q swiftlint.zip swiftlint -d xcodegen/bin
+          echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Generate the project, lint, and test
+        env:
+          PNPM_CONFIG__AUTH: *pnpm_auth
+        run: moon run ios:project-files ios:lint ios:test
+      - name: Check the unsigned iOS release
+        env:
+          DOGSLED_APPROVED_ORIGIN: ${{ secrets.DOGSLED_APPROVED_ORIGIN }}
+          PNPM_CONFIG__AUTH: *pnpm_auth
+        run: &release_check |
+          set +x
+          set -euo pipefail
+          umask 077
+          task="$GITHUB_JOB:release-check"
+          fail() { echo "$task failed" >&2; exit 1; }
+          octet='(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
+          format="^http://($octet(\\.$octet){3}):[1-9][0-9]{0,4}$"
+          [[ "$DOGSLED_APPROVED_ORIGIN" =~ $format ]] || fail
+          host=${BASH_REMATCH[1]}
+          port=${DOGSLED_APPROVED_ORIGIN##*:}
+          (( port <= 65535 )) || fail
+          printf '::add-mask::%s\n' "$DOGSLED_APPROVED_ORIGIN" "$host"
+          case "$GITHUB_JOB" in
+            ios)
+              export DEPLOY_API_URL="$DOGSLED_APPROVED_ORIGIN" DEPLOY_API_HOST="$host"
+              unset DOGSLED_APPROVED_ORIGIN
+              ;;
+            android) export ANDROID_API_URL="$DOGSLED_APPROVED_ORIGIN" ;;
+            *) fail ;;
+          esac
+          unset GITHUB_ENV GITHUB_OUTPUT GITHUB_STEP_SUMMARY
+          # On failure, print the tail only after replacing the host and port.
+          # The origin is http://<host>:<port>, so no origin text remains.
+          if ! out=$(moon run "$task" 2>&1); then
+            out=$(tail -n 200 <<<"$out")
+            out=${out//"$host"/<host>}
+            out=${out//"$port"/<port>}
+            printf '%s\n' "$out" >&2
+            fail
+          fi
+      - name: Delete native products, DerivedData, reports, and moon state
+        if: always()
+        run: |
+          git clean -ffdxq
+          rm -rf "$HOME/Library/Developer/Xcode/DerivedData" "$RUNNER_TEMP/native-ios-tools"
+
+  android:
+    name: Android release proof
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment: native-release
+    steps:
+      - *checkout
+      - *candidate
+      - name: Free disk space for both native builds
+        run: sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /usr/share/swift /usr/local/share/powershell
+      - *rust
+      - *toolchain
+      - *install
+      - name: Select the pinned JDK
+        run: |
+          home="$(proto exec --tools-from-config -- printenv JAVA_HOME)"
+          "$home/bin/java" -version
+          echo "JAVA_HOME=$home" >> "$GITHUB_ENV"
+      - name: Install the Android SDK packages and select the pinned NDK
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          pin=$(python3 -c 'import tomllib; print(tomllib.load(open("crates/dogsled-core/boltffi.toml", "rb"))["targets"]["android"]["ndk_version"])')
+          "$tools/sdkmanager" --install 'platforms;android-37.0' 'build-tools;37.0.0' platform-tools "ndk;$pin"
+          test -x "$tools/apkanalyzer"
+          test -f "$ANDROID_HOME/ndk/$pin/source.properties"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$pin" >> "$GITHUB_ENV"
+      - name: Disable Gradle build and configuration caches
+        run: |
+          gradle_home="$RUNNER_TEMP/native-gradle"
+          mkdir -m 700 "$gradle_home"
+          printf '%s\n' org.gradle.caching=false org.gradle.configuration-cache=false > "$gradle_home/gradle.properties"
+          echo "GRADLE_USER_HOME=$gradle_home" >> "$GITHUB_ENV"
+      - name: Test and check Android
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PNPM_CONFIG__AUTH: *pnpm_auth
+        run: moon run android:test android:check
+      - name: Check the Android release
+        env:
+          DOGSLED_APPROVED_ORIGIN: ${{ secrets.DOGSLED_APPROVED_ORIGIN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PNPM_CONFIG__AUTH: *pnpm_auth
+        run: *release_check
+      - name: Delete native products, reports, Gradle home, and moon state
+        if: always()
+        run: |
+          git clean -ffdxq
+          rm -rf "$RUNNER_TEMP/native-gradle"

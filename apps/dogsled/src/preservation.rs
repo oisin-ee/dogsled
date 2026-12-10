@@ -181,7 +181,7 @@ pub const TEARDOWN_FAILED: &str = "failed teardown: ";
 const TEARDOWN_RERUN: &str = "teardown rerun requested: ";
 
 /// Kept by this store, not item retention. Incomplete operations must never expire.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Operation {
     /// The original store key stays stable when an origin request is adopted.
     #[serde(skip)]
@@ -270,7 +270,11 @@ pub fn hold(
 ) -> crate::error::Result<Option<String>> {
     Ok(pending_for(ledger, tree)?.first().map(|operation| {
         operation
-            .refusal("unfinished preservation operation; checkout retained")
+            .refusal(format!(
+                "unfinished preservation operation; checkout retained; {} resumes it, or withdraws it once pane {} is gone",
+                operation.resume_command(),
+                operation.expectation.pane
+            ))
             .to_string()
     }))
 }
@@ -306,21 +310,32 @@ impl Operation {
         ledger: &crate::ledger::Ledger,
         expectation: CloseExpectation,
     ) -> crate::error::Result<Self> {
-        if pending_for(ledger, &expectation.tree)?
-            .iter()
-            .any(|operation| !operation.matches_expectation(&expectation))
+        // This close's own operation first, so a changed close hears what changed.
+        let saved = operation(ledger, &expectation.pane, expectation.request.as_ref())?;
+        if let Some(saved) = saved
+            .as_ref()
+            .filter(|saved| !saved.matches_expectation(&expectation))
         {
-            return Err(crate::worktree::refuse(
-                "another unfinished preservation operation owns this checkout; inspect its recovery before retrying",
-            ));
+            return Err(saved.refusal(format_args!(
+                "refuse: preservation close expectation changed ({}) since this close began, so nothing was closed; {} from the original caller {} resumes it, or withdraws it once pane {} is gone",
+                saved.changed(&expectation).join(", "),
+                saved.resume_command(),
+                saved.expectation.caller.pane.as_deref().unwrap_or("outside Herdr"),
+                saved.expectation.pane,
+            )));
         }
-        if let Some(mut saved) = operation(ledger, &expectation.pane, expectation.request.as_ref())?
+        if let Some(other) = pending_for(ledger, &expectation.tree)?
+            .into_iter()
+            .find(|operation| !operation.matches_expectation(&expectation))
         {
-            if !saved.matches_expectation(&expectation) {
-                return Err(crate::worktree::refuse(
-                    "preservation close expectation changed",
-                ));
-            }
+            // Only the close that started the other operation can finish it: name that close.
+            return Err(other.refusal(format_args!(
+                "refuse: an unfinished preservation operation of pane {pane} owns this checkout, so nothing was closed; finish its close with {command}",
+                pane = other.expectation.pane,
+                command = other.resume_command(),
+            )));
+        }
+        if let Some(mut saved) = saved {
             if saved.expectation.request != expectation.request {
                 saved.expectation.request = expectation.request;
                 saved.save(ledger)?;
@@ -349,6 +364,27 @@ impl Operation {
         crate::store::write(ledger, |tx| {
             let mut operations = crate::host_store::operations_rows(tx)?;
             operations.insert(self.key.clone(), self.clone());
+            crate::host_store::replace_operations(tx, &operations)
+        })
+    }
+
+    /// Teardown never ran, so the live checkout still holds the original content.
+    pub(crate) fn untouched(&self) -> bool {
+        self.stage < Stage::TeardownEntered
+    }
+
+    /// End this operation without a close result. Its recovery refs stay pinned. Only the
+    /// same operation at the same stage is withdrawn, so a concurrent close keeps its record.
+    pub fn withdraw(&self, ledger: &crate::ledger::Ledger) -> crate::error::Result<()> {
+        crate::store::write(ledger, |tx| {
+            let mut operations = crate::host_store::operations_rows(tx)?;
+            if operations
+                .get(&self.key)
+                .is_none_or(|saved| saved.id != self.id || saved.stage != self.stage)
+            {
+                return Err(self.refusal("preservation operation changed; nothing was withdrawn"));
+            }
+            operations.remove(&self.key);
             crate::host_store::replace_operations(tx, &operations)
         })
     }
@@ -383,6 +419,40 @@ impl Operation {
             crate::shell::quote(id),
             crate::shell::quote(&self.expectation.tree.repo)
         ))
+    }
+
+    /// The parts of a new close that differ from the close that began this operation.
+    fn changed(&self, expectation: &CloseExpectation) -> Vec<&'static str> {
+        let saved = &self.expectation;
+        [
+            (saved.terminal != expectation.terminal, "pane terminal"),
+            (!self.accepts_request(expectation.request.as_ref()), "item"),
+            (saved.launch != expectation.launch, "launch"),
+            (saved.owners != expectation.owners, "owners"),
+            (saved.tree != expectation.tree, "checkout"),
+            (saved.mode != expectation.mode, "close mode"),
+            (saved.caller != expectation.caller, "caller"),
+        ]
+        .into_iter()
+        .filter_map(|(changed, part)| changed.then_some(part))
+        .collect()
+    }
+
+    /// The close that resumes this operation. An operation for an item accepts only a close
+    /// that carries the item's request, and only its owner's host records the item. A close
+    /// of a vanished pane withdraws the operation and keeps its recovery.
+    fn resume_command(&self) -> String {
+        match &self.expectation.request {
+            Some(request) => format!(
+                "`dogsled close {}` on the host of its owner {}",
+                crate::shell::quote(&request.item),
+                request.owner_pane
+            ),
+            None => format!(
+                "`dogsled close {}` on this host",
+                crate::shell::quote(&self.expectation.pane)
+            ),
+        }
     }
 
     fn live_content(&self) -> &'static str {
@@ -1547,8 +1617,8 @@ impl VerifiedRemoval {
             let pin = tree.pin()?;
             let checkout = Path::new(&tree.path);
             let saved = &self.snapshot;
-            let captured = manifest(shell, checkout, &saved.worktree_tree)?;
-            let target = manifest(
+            let captured = listing(shell, checkout, &saved.worktree_tree)?;
+            let target = listing(
                 shell,
                 checkout,
                 saved.head.commit().ok_or(Refusal::VerificationFailed)?,
@@ -1566,6 +1636,10 @@ impl VerifiedRemoval {
             } else {
                 verify(shell, checkout, saved)?;
             }
+            let (clear, rewrite) =
+                normalization_entries(checkout, &captured, &target, self.resumed)?;
+            let captured = manifest_entries(shell, checkout, clear)?;
+            let target = manifest_entries(shell, checkout, rewrite)?;
             pin.validate(tree)?;
             clear_captured(tree, &pin, &captured, &target)?;
             pin.validate(tree)?;
@@ -1592,6 +1666,33 @@ impl VerifiedRemoval {
         };
         normalize().map_err(close_error)
     }
+}
+
+/// Only a difference in path, mode, or object ID needs a rewrite. Older interrupted runs
+/// could also have cleared an unchanged path, so restore those paths if they are missing.
+fn normalization_entries(
+    checkout: &Path,
+    captured: &[Listed],
+    target: &[Listed],
+    resumed: bool,
+) -> Result<(Vec<Listed>, Vec<Listed>)> {
+    use std::collections::BTreeSet;
+    let captured_set: BTreeSet<_> = captured.iter().collect();
+    let target_set: BTreeSet<_> = target.iter().collect();
+    let clear = captured
+        .iter()
+        .filter(|entry| !target_set.contains(entry))
+        .cloned()
+        .collect();
+    let mut rewrite = Vec::new();
+    for entry in target {
+        if !captured_set.contains(&entry)
+            || (resumed && worktree_metadata(checkout, &entry.path)?.is_none())
+        {
+            rewrite.push(entry.clone());
+        }
+    }
+    Ok((clear, rewrite))
 }
 
 /// An interrupted normalization can leave each captured path gone, or rebuilt as its HEAD
@@ -1655,6 +1756,11 @@ fn holds(path: &Path, metadata: &fs::Metadata, file: &FileEntry) -> Result<bool>
     })
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static AFTER_NORMALIZE_WRITE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+}
+
 fn materialize_head(
     tree: &crate::worktree::Linked,
     pin: &crate::worktree::Pin,
@@ -1662,31 +1768,34 @@ fn materialize_head(
 ) -> Result<()> {
     let checkout = Path::new(&tree.path);
     let root = DirectoryPin::capture(checkout)?;
-    let mut parents = std::collections::BTreeMap::new();
+    let mut parents: BTreeMap<PathBuf, DirectoryPin> = BTreeMap::new();
     for file in target {
         pin.validate(tree)?;
         root.validate()?;
-        for parent in parents.values() {
-            DirectoryPin::validate(parent)?;
-        }
         let mut parent = checkout.to_path_buf();
         if let Some(relative) = file.path.parent() {
             for component in relative.components() {
                 parent.push(component);
-                if let std::collections::btree_map::Entry::Vacant(entry) =
-                    parents.entry(parent.clone())
-                {
-                    match fs::create_dir(&parent) {
-                        Ok(()) => (),
-                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
-                        Err(e) => return Err(e.into()),
+                match parents.entry(parent.clone()) {
+                    std::collections::btree_map::Entry::Occupied(entry) => {
+                        entry.get().validate()?;
                     }
-                    entry.insert(DirectoryPin::capture(&parent)?);
+                    std::collections::btree_map::Entry::Vacant(entry) => {
+                        match fs::create_dir(&parent) {
+                            Ok(()) => (),
+                            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+                            Err(e) => return Err(e.into()),
+                        }
+                        entry.insert(DirectoryPin::capture(&parent)?);
+                    }
                 }
             }
         }
-        for parent in parents.values() {
-            parent.validate()?;
+        for ancestor in parent.ancestors().take_while(|path| *path != checkout) {
+            parents
+                .get(ancestor)
+                .ok_or(Refusal::VerificationFailed)?
+                .validate()?;
         }
         let path = checkout.join(&file.path);
         // An interrupted normalization can have written this entry already.
@@ -1711,6 +1820,16 @@ fn materialize_head(
                 0o644
             }))?;
         }
+        #[cfg(test)]
+        AFTER_NORMALIZE_WRITE.with(|hook| {
+            if let Some(action) = hook.take() {
+                action();
+            }
+        });
+    }
+    root.validate()?;
+    for parent in parents.values() {
+        parent.validate()?;
     }
     Ok(())
 }
@@ -1925,7 +2044,7 @@ fn batch_blob<'a>(output: &'a [u8], oid: &str) -> Result<(&'a [u8], &'a [u8])> {
 }
 
 /// One `ls-tree -r` entry. A gitlink stays listed, but its object is not a blob.
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Listed {
     path: PathBuf,
     mode: String,
@@ -1984,7 +2103,14 @@ fn listing(shell: &dyn Shell, repo: &Path, tree: &str) -> Result<Vec<Listed>> {
 }
 
 fn manifest(shell: &dyn Shell, repo: &Path, tree: &str) -> Result<Vec<FileEntry>> {
-    let entries = listing(shell, repo, tree)?;
+    manifest_entries(shell, repo, listing(shell, repo, tree)?)
+}
+
+fn manifest_entries(
+    shell: &dyn Shell,
+    repo: &Path,
+    entries: Vec<Listed>,
+) -> Result<Vec<FileEntry>> {
     let names = entries.iter().filter(|entry| entry.mode != "160000").fold(
         String::new(),
         |mut names, entry| {
@@ -2395,7 +2521,7 @@ impl Destination {
 mod tests {
     use super::*;
     use crate::shell::System;
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 
     struct Repo {
         scratch: Scratch,
@@ -2425,6 +2551,15 @@ mod tests {
 
         fn git(&self, args: &[&str]) -> String {
             checked(&System::default(), &self.path, None, args).unwrap()
+        }
+
+        fn linked(&self, shell: &System) -> crate::worktree::Linked {
+            let ledger = crate::ledger::Ledger::new(self.scratch.0.join("state"));
+            crate::worktree::with_lifecycle(shell, &ledger, &self.path, |guard| {
+                guard.discover(shell, self.path.to_str().unwrap())
+            })
+            .unwrap()
+            .unwrap()
         }
 
         fn round_trip(&self) -> Snapshot {
@@ -2528,6 +2663,79 @@ mod tests {
             interrupted.advance(&ledger, Stage::Normalizing).unwrap();
             interrupted.check_retry(&CloseMode::Owner).unwrap();
         }
+    }
+
+    /// A close that an unfinished operation refuses names the close that finishes it.
+    #[test]
+    fn a_refused_close_names_the_close_that_finishes_the_unfinished_one() {
+        let repo = Repo::new(true);
+        let ledger = crate::ledger::Ledger::new(repo.scratch.0.join("state"));
+        let request = CloseRequest {
+            item: "child".into(),
+            created_ms: 1,
+            owner_pane: "w1:p1".into(),
+            owner_session: None,
+            host: "local".into(),
+        };
+        let expected = CloseExpectation {
+            pane: "w2:p2".into(),
+            terminal: Some("terminal".into()),
+            request: Some(request.clone()),
+            launch: Some(request.item.clone()),
+            owners: vec![request],
+            tree: crate::worktree::with_lifecycle(
+                &System::default(),
+                &ledger,
+                &repo.path,
+                |guard| {
+                    Ok(guard
+                        .discover(&System::default(), repo.path.to_str().unwrap())?
+                        .unwrap()
+                        .tree())
+                },
+            )
+            .unwrap(),
+            mode: CloseMode::Owner,
+            caller: crate::close::Caller::default(),
+        };
+        Operation::begin(&ledger, expected.clone()).unwrap();
+
+        let other_pane = Operation::begin(
+            &ledger,
+            CloseExpectation {
+                pane: "w3:p3".into(),
+                request: None,
+                launch: None,
+                owners: Vec::new(),
+                ..expected.clone()
+            },
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            other_pane.contains("unfinished preservation operation of pane w2:p2")
+                && other_pane.contains("`dogsled close child` on the host of its owner w1:p1")
+                && other_pane.contains("dogsled recovery show"),
+            "{other_pane}"
+        );
+
+        let other_caller = Operation::begin(
+            &ledger,
+            CloseExpectation {
+                caller: crate::close::Caller {
+                    pane: Some("w4:p4".into()),
+                    ..Default::default()
+                },
+                ..expected
+            },
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            other_caller.contains("preservation close expectation changed (caller)")
+                && other_caller.contains("withdraws it once pane w2:p2 is gone"),
+            "{other_caller}"
+        );
     }
 
     fn tree_files(root: &Path) -> std::collections::BTreeMap<PathBuf, (u32, Vec<u8>)> {
@@ -3470,6 +3678,159 @@ mod tests {
                 .starts_with("160000 commit ")
         );
         verify(&System::default(), &repo.path, &saved).unwrap();
+    }
+
+    #[test]
+    fn normalize_rewrites_only_changed_paths() {
+        let shell = System::default();
+        let repo = Repo::new(false);
+        for path in ["a/changed", "a/unchanged", "b/unchanged"] {
+            let path = repo.path.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, b"base\n").unwrap();
+        }
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-m", "base"]);
+        let tree = repo.linked(&shell);
+        let unchanged = ["a/unchanged", "b/unchanged"].map(|path| {
+            let path = repo.path.join(path);
+            let original = fs::File::open(&path).unwrap();
+            (path, original)
+        });
+        fs::write(repo.path.join("a/changed"), b"edited\n").unwrap();
+        fs::write(repo.path.join("b/draft"), b"untracked\n").unwrap();
+        let saved = snapshot(&shell, &repo.path).unwrap();
+
+        VerifiedRemoval::capture(&shell, &tree, &saved)
+            .unwrap()
+            .normalize(&shell, &tree)
+            .unwrap();
+
+        assert_eq!(repo.git(&["status", "--porcelain"]), "");
+        for (path, original) in unchanged {
+            assert_eq!(
+                fs::metadata(path).unwrap().ino(),
+                original.metadata().unwrap().ino()
+            );
+        }
+    }
+
+    #[test]
+    fn normalize_recreates_deleted_file_without_rewriting_sibling() {
+        let shell = System::default();
+        let repo = Repo::new(true);
+        let sibling = repo.path.join("sibling");
+        fs::write(&sibling, b"unchanged\n").unwrap();
+        repo.git(&["add", "sibling"]);
+        repo.git(&["commit", "-m", "sibling"]);
+        let original = fs::File::open(&sibling).unwrap();
+        let tree = repo.linked(&shell);
+        let deleted = repo.path.join("file");
+        fs::remove_file(&deleted).unwrap();
+        let saved = snapshot(&shell, &repo.path).unwrap();
+
+        VerifiedRemoval::capture(&shell, &tree, &saved)
+            .unwrap()
+            .normalize(&shell, &tree)
+            .unwrap();
+
+        assert_eq!(fs::read(deleted).unwrap(), b"base\n");
+        assert_eq!(
+            fs::metadata(sibling).unwrap().ino(),
+            original.metadata().unwrap().ino()
+        );
+    }
+
+    #[test]
+    fn normalize_refuses_edit_to_previously_unchanged_path() {
+        let shell = System::default();
+        let repo = Repo::new(true);
+        let tree = repo.linked(&shell);
+        let draft = repo.path.join("draft");
+        fs::write(&draft, b"captured\n").unwrap();
+        let saved = snapshot(&shell, &repo.path).unwrap();
+        let removal = VerifiedRemoval::capture(&shell, &tree, &saved).unwrap();
+        let unchanged = repo.path.join("file");
+        fs::write(&unchanged, b"late edit\n").unwrap();
+
+        assert!(removal.normalize(&shell, &tree).is_err());
+        assert_eq!(fs::read(unchanged).unwrap(), b"late edit\n");
+        assert_eq!(fs::read(draft).unwrap(), b"captured\n");
+    }
+
+    #[test]
+    fn normalize_refuses_replaced_directory_between_writes() {
+        let shell = System::default();
+        let repo = Repo::new(false);
+        for dir in ["a", "b"] {
+            let dir = repo.path.join(dir);
+            fs::create_dir(&dir).unwrap();
+            fs::write(dir.join("file"), b"base\n").unwrap();
+        }
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-m", "base"]);
+        let tree = repo.linked(&shell);
+        let first = Path::new(&tree.path).join("a");
+        let second = repo.path.join("b/file");
+        fs::remove_file(first.join("file")).unwrap();
+        fs::remove_file(&second).unwrap();
+        let saved = snapshot(&shell, &repo.path).unwrap();
+        let removal = VerifiedRemoval::capture(&shell, &tree, &saved).unwrap();
+        let moved = repo.scratch.0.join("moved");
+        let outside = repo.scratch.0.join("outside");
+        fs::create_dir(&outside).unwrap();
+        AFTER_NORMALIZE_WRITE.with(|hook| {
+            let (first, moved, outside) = (first.clone(), moved.clone(), outside.clone());
+            hook.replace(Some(Box::new(move || {
+                fs::rename(&first, moved).unwrap();
+                symlink(outside, first).unwrap();
+            })));
+        });
+
+        let result = removal.normalize(&shell, &tree);
+        AFTER_NORMALIZE_WRITE.with(|hook| {
+            hook.take();
+        });
+
+        let error = result.unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains(&Refusal::Destination(first.clone()).to_string())
+        );
+        assert_eq!(fs::read_link(first).unwrap(), outside);
+        assert_eq!(fs::read(moved.join("file")).unwrap(), b"base\n");
+        assert_eq!(fs::read(second).unwrap(), b"base\n");
+        assert!(!outside.join("file").exists());
+    }
+
+    #[test]
+    fn normalize_resume_restores_missing_unchanged_path_only() {
+        let shell = System::default();
+        let repo = Repo::new(true);
+        let sibling = repo.path.join("sibling");
+        fs::write(&sibling, b"unchanged\n").unwrap();
+        repo.git(&["add", "sibling"]);
+        repo.git(&["commit", "-m", "sibling"]);
+        let original = fs::File::open(&sibling).unwrap();
+        let tree = repo.linked(&shell);
+        let draft = repo.path.join("draft");
+        fs::write(&draft, b"captured\n").unwrap();
+        let saved = snapshot(&shell, &repo.path).unwrap();
+        let missing = repo.path.join("file");
+        fs::remove_file(&missing).unwrap();
+        fs::remove_file(draft).unwrap();
+
+        VerifiedRemoval::resume(&shell, &tree, &saved)
+            .unwrap()
+            .normalize(&shell, &tree)
+            .unwrap();
+
+        assert_eq!(fs::read(missing).unwrap(), b"base\n");
+        assert_eq!(
+            fs::metadata(sibling).unwrap().ino(),
+            original.metadata().unwrap().ino()
+        );
     }
 
     #[test]

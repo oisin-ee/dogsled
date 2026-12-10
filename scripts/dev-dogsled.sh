@@ -10,15 +10,14 @@
 # They never read or write the operator's Dogsled state or reach their Herdr.
 #
 # Modes:
-#   up [process…]  Run `dev-stack up` without the caller's Herdr and SSH agent.
+#   up [process…]  Run the supervisor without the caller's Herdr and SSH agent.
 #   herdr          Prepare the private files, run `herdr server`, print a
 #                  ready line once it answers on its socket, then reap the
 #                  stack's processes and remove its private files when it
 #                  stops.
 #   serve | web    Run `dogsled serve` or `dogsled web`.
 #   observed       Wait until `dogsled observation current` succeeds.
-#   ready          Wait for the token, the gateway entrance and a published
-#                  board on the loopback entrance.
+#   ready          Wait for a published board on the loopback entrance.
 #
 # The waits are one-shot processes or log lines, not process-compose
 # readiness probes (see process-compose.yaml). The reset at exit also runs
@@ -32,7 +31,7 @@ die() {
 	exit 1
 }
 
-# `dev-stack up` for the whole stack. The stack's processes inherit this
+# Start the supervisor for this checkout. The stack's processes inherit this
 # environment, so the caller's Herdr identity and SSH agent go first.
 up() {
 	local name
@@ -41,7 +40,10 @@ up() {
 		HERDR_* | SSH_AUTH_SOCK | SSH_AGENT_PID | DOGSLED_STATE | DOGSLED_CONFIG) unset "$name" ;;
 		esac
 	done
-	exec pnpm exec dev-stack up "$@"
+	local environment=$root/.dev-environment/.env port
+	port=$(awk -F= '$1 == "DOGSLED_SUPERVISOR_PORT" {print $2}' "$environment")
+	[[ $port =~ ^[0-9]+$ ]] || die "missing supervisor port in $environment"
+	exec process-compose up --tui=false --ordered-shutdown --port "$port" --env "$environment" -- "$@"
 }
 
 # The stack's private paths, checked against the checkout before any use.
@@ -53,7 +55,7 @@ layout() {
 	fi
 	[[ ${DOGSLED_STATE:-} == "$serve/state" ]] || die "DOGSLED_STATE must be $serve/state"
 	[[ ${DOGSLED_CONFIG:-} == "$serve/config.toml" ]] || die "DOGSLED_CONFIG must be $serve/config.toml"
-	: "${DOGSLED_DEV_WEB_PORT:?}" "${DOGSLED_GATEWAY_PORT:?}"
+	: "${DOGSLED_DEV_WEB_PORT:?}"
 	# Unix socket paths hold at most 103 bytes on macOS. Dogsled puts its
 	# observation sockets below XDG_RUNTIME_DIR when the state path is too
 	# long; the longest is `dogsled/<32 hex>-producer.sock` (54 bytes with
@@ -139,7 +141,6 @@ prepare() {
 
 	reap
 	reset
-	mkdir -p "$root/target/dev-serve"
 	directory "$serve"
 	directory "$runtime"
 	local sub
@@ -156,7 +157,6 @@ prepare() {
 
 			[web]
 			port = $DOGSLED_DEV_WEB_PORT
-			gateway_port = $DOGSLED_GATEWAY_PORT
 		EOF
 	)
 	echo "dev-dogsled: $("$herdr" --version) at $herdr; socket $socket; state $serve/state"
@@ -177,15 +177,19 @@ cleanup() {
 	stop_herdr
 	reap
 	reset
+	rmdir -- "$serve.lock"
 }
 
 herdr_server() {
-	prepare
+	mkdir -p "$root/target/dev-serve"
+	directory "$serve.lock" || die "cannot own $serve.lock; check for a running stack"
+	herdr_pid=
 	trap cleanup EXIT
 	trap 'exit 129' HUP
 	trap 'exit 130' INT
 	trap 'exit 141' PIPE
 	trap 'exit 143' TERM
+	prepare
 	# Not exec: the traps reap the stack and reset its files after Herdr stops.
 	private "$serve/bin/herdr" server &
 	herdr_pid=$!
@@ -213,23 +217,17 @@ observed() {
 }
 
 ready() {
-	local token=$serve/state/web/token board gateway
+	local board
 	for _ in $(seq 1 120); do
-		if [[ -r $token && -s $token ]]; then
-			gateway=$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' \
-				"http://127.0.0.1:$DOGSLED_GATEWAY_PORT/api/board" || true)
-			# The token goes to curl on stdin, never on a command line.
-			board=$(printf 'Authorization: Bearer %s\n' "$(<"$token")" |
-				curl --noproxy '*' -s -o /dev/null -w '%{http_code}' -H @- \
-					"http://127.0.0.1:$DOGSLED_DEV_WEB_PORT/api/board" || true)
-			if [[ $gateway == 401 && $board == 200 ]]; then
-				echo "dev-dogsled: board published; gateway 127.0.0.1:$DOGSLED_GATEWAY_PORT refuses no token (401)"
-				return 0
-			fi
+		board=$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' \
+			"http://127.0.0.1:$DOGSLED_DEV_WEB_PORT/api/board" || true)
+		if [[ $board == 200 ]]; then
+			echo "dev-dogsled: board published on loopback port $DOGSLED_DEV_WEB_PORT"
+			return 0
 		fi
 		sleep 0.5
 	done
-	die "no published board: gateway ${gateway:-none}, loopback board ${board:-none}"
+	die "no published board: loopback board ${board:-none}"
 }
 
 mode=${1:-}

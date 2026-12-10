@@ -73,6 +73,7 @@ The CLI exposes the same signals:
 ```sh
 dogsled end-turn --kind done --message "Merged in #12."
 dogsled end-turn --kind ask --message "I need one choice." --questions questions.json
+dogsled end-turn --kind ask --message "Please review the plan." --document plans/plan.md
 dogsled done
 dogsled ask "Which API owns this operation?"
 dogsled blocked "The required host is unavailable."
@@ -83,7 +84,7 @@ For managed agents, use the native `end_turn` tool, not the shell commands, for 
 If the worker has an imported unit, close the unit with `todo` first. Until then, Pi refuses `end_turn` with kind `done`.
 Call `end_turn` with kind `done` as the last action of the final turn, with the final reply as its message.
 
-`done` refuses open children, pending or admitting child tickets, and uncommitted work in a managed agent checkout.
+`done` refuses open children, pending or admitting child tickets, closed children whose branches are not merged, gone or dropped, and uncommitted work in a managed agent checkout.
 A local retained branch protects commits during normal handoff.
 The child host captures the final reply and closes eligible resources after the turn ends.
 Closure can still refuse when a safety condition changes.
@@ -99,26 +100,35 @@ For a signal with no form, such as `dogsled ask`, the owner answers through `sen
 The next positively identified turn clears the visible signal, but not an undelivered event.
 Questions and blockers never replace the final reply.
 
-### Ask with a form
+### Ask
 
-`end_turn` kind `ask` needs `questions`: the form that the owner answers on the portal.
-The form has the schema of the `interview` form. The other kinds refuse `questions`.
-Dogsled saves the question, the turn that asked it, and the ask signal in one transaction.
+`end_turn` kind `ask` needs exactly one of these:
+
+- `document`: a Markdown plan file in the working directory. Each fenced `question` block in it holds one question as JSON.
+- `questions`: a form with no plan, as `{ title?, description?, questions: [...] }`.
+
+The other kinds refuse both.
+Dogsled saves the ask, the turn that asked it, and the ask signal in one transaction.
 If the transaction fails, Dogsled saves none of them.
-Local image paths in the form go into the attachment store.
+Local image paths in the ask go into the attachment store.
 
-Dogsled refuses `ask` in these conditions, and records nothing:
+A new ask from the same session with the same document is the next revision of that ask.
+The owner's notes move to the matching lines of the new revision.
 
-- The agent's terminal has no dogsled inbox reader, so the answer cannot get to the agent.
-- Autonomous mode is on for the agent. The agent decides, records the decision with `decide`, and continues.
+Dogsled refuses `ask` when the agent's terminal has no dogsled inbox reader, so the outcome cannot get to the agent.
+It records nothing.
 
-A retry in the same turn returns the question that is already open.
-A lead can end with `ask`. Dogsled posts the form and records no signal for the lead.
+In autonomous mode, Dogsled closes the ask itself. It approves a plan and sends the recommended answers.
+It records each choice as a decision. If a question has no recommended answer, Dogsled refuses the ask.
 
-When the owner answers or rejects the form, Dogsled puts one inbox record of kind `answer` for the agent.
-It does this in the same transaction as the answer.
-The record text is the text that the `interview` tool returns.
-The form stays open until the owner answers or rejects it, someone withdraws it, or a later `end_turn ask` from the same pane replaces it.
+A retry in the same turn returns the ask that is already open.
+A lead can end with `ask`. Dogsled posts the ask and records no signal for the lead.
+
+The owner chooses one outcome: **Approve**, **Request changes**, **Send answers**, or **Reject**.
+Dogsled then puts one inbox record of kind `answer` for the agent, in the same transaction as the outcome.
+The record text gives the outcome, the answers, and the owner's notes.
+**Dismiss** closes the ask and sends nothing to the agent.
+Withdrawal or a later `end_turn ask` from the same pane also closes the ask.
 
 ### End states on the portal
 
@@ -137,7 +147,20 @@ The published agent has an `ending` field with the kind.
 Dogsled sets it from the lifecycle state: asking, blocked by a signal, waiting, finishing or done.
 For a turn with no signal, such as a lead's `ask`, it uses the kind of the `end_turn` call that pinned the final reply.
 The field is absent while the agent works.
-A `blocked` ending is also a Needs you item of kind `blocked`, with the message as its title.
+A `blocked` ending also adds a Needs you item with the message as its title.
+
+### Dismiss from Needs you
+
+**Dismiss** sends no reply to the agent.
+
+| Item | Effect |
+| --- | --- |
+| Ask | Closes the ask without an outcome. A new ask with the same plan opens a new ask. |
+| Blocked | Hides this blocker from Needs you. The Workers tab still shows the agent as blocked. |
+| Idle | Hides the item for this worker message without marking the message as read. |
+
+A new blocker or worker message can add a new item.
+A terminal prompt has no **Dismiss** action. It leaves Needs you when it leaves the terminal.
 
 Source: [`src/done.rs`](../src/done.rs), [`src/items.rs`](../src/items.rs), and [`src/inbox.rs`](../src/inbox.rs).
 
@@ -161,8 +184,9 @@ If preservation cannot prove that content is saved, the checkout remains.
 The orphan rule protects `working`, `waiting`, `asking`, `blocked`, `finishing`, `unknown`, and `lost` agents.
 Ordinary recorded `done` handoffs use their own closure rules.
 
-When free disk space is below the admission gate, the sweep removes tagged build output from unused linked worktrees.
-Before removal, it checks that the checkout is still unused and the tag is still present.
+The sweep removes tagged build output from unused linked worktrees whose branches have landed, but only after 24 hours without a write.
+If free disk space is below the admission gate, the sweep removes tagged build output from every unused linked worktree without an age check.
+Before removal, it checks the checkout and tag again. It also checks the age again for build output that it selected by the 24-hour rule.
 It does not remove build output from the main checkout. Doctor reports untagged `target/` directories without offering removal.
 
 Source: [`src/watchdog.rs`](../src/watchdog.rs), [`src/sweep.rs`](../src/sweep.rs), and [`src/close.rs`](../src/close.rs).
@@ -235,6 +259,37 @@ It does not select another host or fall back to local recovery after a peer erro
 
 Source: [`src/preservation.rs`](../src/preservation.rs), [`src/runtime.rs`](../src/runtime.rs), and [`src/cli.rs`](../src/cli.rs).
 
+## Close a lead
+
+```sh
+dogsled close LEAD_NAME
+```
+
+Who closes the lead sets what closes:
+
+| Close | What closes |
+| --- | --- |
+| An agent: the `close` tool, or `dogsled close` in an agent's pane | The lead's pane only, and only when the lead is idle. Its repository, children, and branches stay. |
+| The owner: **Close** on the portal, the sidebar, or `dogsled close` in a terminal that runs no agent | The lead's pane, all its children, and their branches. |
+
+When you close a lead, Dogsled:
+
+1. Closes the lead's pane, also when the lead is in a turn. The lead cannot start new work after this step.
+2. Records the prune, and cancels the queued launches of the lead and its children.
+3. On each service pass, on every host:
+   - stops each running job of the lead;
+   - closes each child whose turn has ended, as your own `dogsled close` does, and saves uncommitted work as a pinned recovery;
+   - drops each closed child's retained branch, locally and on origin, as `dogsled drop` does.
+
+A child in a turn finishes that turn first. Dogsled then closes it and drops its branch, with no action from you.
+If a child cannot close, for example because its host is unavailable or its checkout is held, the service log names the reason. The next pass tries again.
+The lead's name, pane, or `lead-<id>` selects the lead.
+
+A lead that disappears without a close, for example in a crash or a restart, is not pruned.
+Its leftover branches show in the portal's toolbar list, where **Drop** deletes each one.
+
+Source: [`src/lead_prune.rs`](../src/lead_prune.rs), [`src/close.rs`](../src/close.rs), and [`src/runtime.rs`](../src/runtime.rs).
+
 ## Repository lock and checkout identity
 
 Repository lifecycle operations share a lock in the canonical Git common directory.
@@ -245,6 +300,18 @@ A path alone does not identify a checkout.
 The identity includes the Git common directory, administrative directory, and a write-once checkout generation.
 A replacement checkout at the same path does not inherit removal authority.
 Verified absence permits record reconciliation. An unreadable or changed identity does not prove absence.
+
+Herdr reuses pane IDs, for example after its server restarts, so a pane ID alone does not identify a launch either.
+A launch record claims its pane until Dogsled records its close.
+It also stops claiming the pane when its host confirmed a later launch in a different terminal of that pane.
+The later start proves that another terminal ran there, also when the pane is now gone.
+Without both terminals and both confirmation times, the earlier record keeps its claim, and a close of that pane refuses.
+The refusal names each launch and the checkout it saved.
+
+When an unfinished close of another pane owns a checkout, a new close of that checkout refuses.
+The refusal names the close that finishes the other one: `dogsled close <item>` on the host of the item's owner, or `dogsled close <pane>` on this host for a close without an item.
+It also names the recovery and the `dogsled recovery show` command for it.
+A close of the same pane whose terminal, checkout, or caller changed also refuses, names what changed, and names the same close.
 
 The outer lock order is admission, preparation receipt, repository lifecycle, `done`, launch, then launch pane.
 Short store locks come last. Callers skip unused levels.
@@ -296,6 +363,11 @@ For each preparation with an `origin/<branch>` base, Dogsled fetches that branch
 If the fetch fails, Dogsled refuses preparation instead of using a cached ref.
 A local branch or commit does not trigger a fetch.
 
+The host records the preparation intent before it waits for the repository lifecycle lock.
+If the lock wait fails, or the request is refused before setup, that failure is the recorded outcome.
+A later call for the same request replays the failure. It does not prepare the branch again.
+A receipt with only its intent shows that the host stopped before it recorded an outcome.
+
 A disposition records what happens to one preparation claim.
 The versioned receipt binds the request, checkout identity, claim, policy, and execution outcome.
 The host validates that identity before it writes a startup fence.
@@ -344,13 +416,21 @@ After admission, cancellation returns `status: "too_late"` with the saved result
 Cancellation never stops a process.
 An unreachable host leaves release pending.
 The service retries a pending release after admission, outside the admission lock, at most 16 per pass.
-A cancellation with no saved preparation identity is held as `cancellation_held`. Its release stays pending.
+Some releases cannot progress until an operator acts. The service holds these as `cancellation_held`, and their release stays pending:
+
+- The cancellation saved no preparation identity.
+- The host answers that the preparation was interrupted, and nothing is preparing it.
+- The host answers that its preparation records do not match the request.
+
 The service retries a held release only when its admission, preparation, or retirement records change.
 An acknowledged `retire-preparation` for the same request releases it with `release: "retired"`.
 A saved launch remains possibly executed until durable evidence proves otherwise.
 Only no-launch proof permits `not_started`.
 
 `retire-preparation` prohibits future dispatch for one historical request claim.
+It also retires a preparation that stopped before it claimed a checkout.
+That retirement records a disposition with no claim, and it releases nothing.
+An older release cannot read that disposition, so it refuses only that request.
 After host acknowledgement, it reports `outcome: "unknown"`, `future_dispatch: "prohibited"`, and `ownership: "released"`.
 It also reports `task: "unresolved"`.
 Retirement never removes a checkout, kills a process, or settles a task.
@@ -446,6 +526,8 @@ Source: [`src/jobs.rs`](../src/jobs.rs), [`src/runtime.rs`](../src/runtime.rs), 
 ## Migration
 
 The current CLI can read legacy records for inspection.
+The dismiss action upgrades the state database to schema version 19 on first open.
+Older binaries cannot open the upgraded database.
 Legacy records without execution-validity evidence do not authorize new job execution.
 Old peers cannot safely accept unsupported preparation, placement, or job protocols.
 
@@ -454,13 +536,19 @@ After retirement fences exist, the plan prohibits downgrade to versions that ign
 Deployment and cleanup of existing host state require separate approval.
 Rollback must retain receipts, fences, and recovery refs.
 
+## Socket limits
+
+At startup, `dogsled serve` raises its soft open file limit toward the hard limit, up to the macOS per-process ceiling. It caps observation and producer connections to leave file descriptors for other service work. The portal and gateway also cap their connections. If a socket cannot bind or a server exits before a stop request, the command exits with an error. Accept errors cause a retry, not an exit. The observation and producer lanes show accept failures, and the timing logs show connection and accept-error counts.
+
 ## In progress
 
 Service retention expires eligible finished records after 30 days. It keeps records with unresolved references.
 
 A retained branch is **gone** only if its execution host finds no local head and the configured origin confirms that the same head is absent. A **landed** branch has merge evidence.
 
-For a closed item without a done mark, the origin host saves the matching branch observation. A later observation of a present head clears the proof. A stale report or failed probe does not create proof. Retention waits until the item has no unresolved references or retained execution.
+The execution host probes the branch of each closed done mark, including a mark saved before items had IDs. For a closed item without a closed done mark, the origin host saves the matching branch observation. A mark that was never closed keeps the branch as its done turn saw it, so it never replaces that observation. A later observation of a present head clears the proof. A stale report or failed probe does not create proof. Retention waits until the item has no unresolved references or retained execution.
+
+A landed or gone branch has nothing to land. The board, `dogsled status`, the portal and the stop gate do not report it, even while retention waits.
 
 The retention pass retires only the matching branch record. It does not delete Git refs, worktrees, or recovery snapshots, and does not record a merge.
 

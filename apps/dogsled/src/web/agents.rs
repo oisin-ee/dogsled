@@ -59,7 +59,7 @@ const ALLOWED_KEYS: &[&str] = &[
 /// The lines of a screen the portal reads.
 const SCREEN_LINES: u32 = 200;
 
-/// SSH carries only published detail or a bounded activity command, never foreign paths.
+/// Peer operations carry bounded requests, never foreign paths.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(
     tag = "operation",
@@ -75,11 +75,13 @@ pub(crate) enum PeerOperation {
     Activity,
     Settings,
     ChangeSettings(dogsled_contract::models::SettingsChange),
+    RefreshSettings,
     SetFleetAutonomy(dogsled_contract::autonomy::SwitchBody),
     SetAgentAutonomy(dogsled_contract::autonomy::SwitchBody),
     Interactive(super::producer::Interactive),
     Inbox,
     Metrics(crate::metrics::Options),
+    History(crate::observation::history::Query),
     Register(dogsled_contract::agents::RegisterProducer),
     Publish(dogsled_contract::agents::PublishActivity),
 }
@@ -241,6 +243,21 @@ pub(crate) fn event_reply(
     })
 }
 
+async fn local_history(
+    client: ipc::Client,
+    query: crate::observation::history::Query,
+) -> crate::error::Result<PeerReply> {
+    tokio::task::spawn_blocking(move || {
+        let reply = ipc::HistoryReply::from(client.history(&query));
+        Ok(PeerReply {
+            status: 200,
+            body: serde_json::to_value(reply)?,
+        })
+    })
+    .await
+    .map_err(|error| crate::error::Error::Invalid(error.to_string()))?
+}
+
 /// Execute on the named peer, with the same serve-owned read boundary as local HTTP.
 pub(crate) async fn peer_read(
     state: AppState,
@@ -254,6 +271,7 @@ pub(crate) async fn peer_read(
                 .await
                 .map_err(|error| crate::error::Error::Invalid(error.to_string()))?;
         }
+        PeerOperation::History(query) => return local_history(client, query).await,
         PeerOperation::Inbox => Json(super::inbox::published(client).await?).into_response(),
         PeerOperation::Metrics(options) => {
             Json(crate::metrics::local(&state.web, &options)?).into_response()
@@ -311,6 +329,10 @@ pub(crate) async fn peer_read(
             )
             .await
         }
+        PeerOperation::RefreshSettings => {
+            super::settings::local(state, pane, crate::observation::settings::Command::Refresh)
+                .await
+        }
         PeerOperation::SetFleetAutonomy(body) => {
             super::autonomy::local_fleet(state.web, body).await
         }
@@ -360,6 +382,7 @@ pub(super) fn send_peer_command(
 ) -> crate::error::Result<PeerReply> {
     let write = match operation {
         PeerOperation::ChangeSettings(_)
+        | PeerOperation::RefreshSettings
         | PeerOperation::SetFleetAutonomy(_)
         | PeerOperation::SetAgentAutonomy(_)
         | PeerOperation::Register(_)
@@ -604,7 +627,17 @@ async fn machine_action(state: AppState, host: String, action: MachineAction) ->
                 command.extend(keys);
             }
             MachineAction::Focus { pane } => command.extend(["focus".into(), pane]),
-            MachineAction::Close { pane } => command.extend(["close".into(), pane]),
+            MachineAction::Close { pane } => {
+                // The lead's host proves the lead, closes it, and prunes its work.
+                if published_lead(&state, &target.label, &pane) {
+                    let closed: Option<Value> =
+                        fleet.remote(target, &["close-lead".into(), pane.clone()])?;
+                    if closed.is_some() {
+                        return Ok(StatusCode::ACCEPTED.into_response());
+                    }
+                }
+                command.extend(["close".into(), pane]);
+            }
         }
         launch.shell.run_ok("herdr", &command)?;
         Ok(StatusCode::ACCEPTED.into_response())
@@ -684,11 +717,7 @@ async fn create_lead(
     use crate::leads::requests::{self, AcceptFailure};
 
     let Some(launch) = state.leads else {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"error": "this server cannot start leads"})),
-        )
-            .into_response();
+        return lead_not_accepted();
     };
     let mut keys = headers.get_all("idempotency-key").iter();
     let Some(key) = keys.next().and_then(|value| value.to_str().ok()) else {
@@ -713,17 +742,9 @@ async fn create_lead(
             home: &launch.home,
             herdr: None,
         };
-        requests::accept(
-            &context,
-            &key,
-            &body.repo,
-            &body.prompt,
-            body.model,
-            body.thinking,
-            body.host.as_deref(),
-        )?
-        .view()
-        .map_err(AcceptFailure::Store)
+        requests::accept(&context, &key, &body)?
+            .view()
+            .map_err(AcceptFailure::Store)
     })
     .await;
     match outcome {
@@ -735,10 +756,10 @@ async fn create_lead(
             .into_response(),
         Ok(Err(error)) => {
             let status = match error {
-                AcceptFailure::InvalidKey => StatusCode::BAD_REQUEST,
+                AcceptFailure::InvalidKey | AcceptFailure::Images(_) => StatusCode::BAD_REQUEST,
                 AcceptFailure::Conflict => StatusCode::CONFLICT,
                 AcceptFailure::Store(_) => StatusCode::INTERNAL_SERVER_ERROR,
-                AcceptFailure::Placement(failure) => return lead_error_response(&failure),
+                AcceptFailure::Placement(failure) => return lead_placement_failure(&failure),
             };
             (status, Json(json!({"error": error.to_string()}))).into_response()
         }
@@ -750,14 +771,22 @@ async fn create_lead(
     }
 }
 
-fn lead_error_response(failure: &crate::leads::Failure) -> Response {
-    let status = match failure.kind {
-        crate::leads::FailureKind::Invalid => StatusCode::BAD_REQUEST,
-        crate::leads::FailureKind::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
-        crate::leads::FailureKind::Launch => StatusCode::BAD_GATEWAY,
-    };
+fn lead_not_accepted() -> Response {
+    use dogsled_contract::endpoints::{LeadNotAccepted, LeadStartError};
+
     (
-        status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(LeadStartError::LeadNotAccepted(LeadNotAccepted::new())),
+    )
+        .into_response()
+}
+
+fn lead_placement_failure(failure: &crate::leads::Failure) -> Response {
+    if failure.kind != crate::leads::FailureKind::Invalid {
+        return lead_not_accepted();
+    }
+    (
+        StatusCode::BAD_REQUEST,
         Json(json!({
             "error": failure.error.to_string(),
             "id": failure.id,
@@ -1048,13 +1077,59 @@ async fn focus(
     }
 }
 
-/// Close the selected terminal, not its Dogsled work or sibling panes.
+/// Whether the portal shows this pane as a lead. The lead's host proves it before any close.
+fn published_lead(state: &AppState, host: &str, pane: &str) -> bool {
+    state
+        .portal
+        .borrow()
+        .snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.lead_teams.as_ref())
+        .is_some_and(|teams| {
+            teams.iter().any(|team| {
+                team.address
+                    .as_ref()
+                    .is_some_and(|address| address.host == host && address.pane == pane)
+            })
+        })
+}
+
+/// The owner's close of a local lead: its pane closes, and Dogsled prunes all its work.
+/// `false` when the pane's terminal does not run an open lead.
+fn close_local_lead(state: &AppState, pane: &str) -> crate::error::Result<bool> {
+    let launch = state.leads.as_ref().ok_or_else(|| {
+        crate::error::Error::Invalid("lead close is unavailable on this server".into())
+    })?;
+    Ok(crate::lead_prune::owner_close_pane(launch.shell.as_ref(), &state.web, pane)?.is_some())
+}
+
+/// Close the selected terminal, not its Dogsled work or sibling panes. The owner's close of
+/// a lead is the exception: it also closes and prunes the lead's work.
 async fn close(
     State(state): State<AppState>,
     Path((host, pane)): Path<(String, String)>,
 ) -> Response {
     if host != crate::hosts::LOCAL {
         return machine_action(state, host, MachineAction::Close { pane }).await;
+    }
+    if published_lead(&state, crate::hosts::LOCAL, &pane) {
+        let lead = state.clone();
+        let target = pane.clone();
+        match tokio::task::spawn_blocking(move || close_local_lead(&lead, &target)).await {
+            Ok(Ok(true)) => return StatusCode::ACCEPTED.into_response(),
+            Ok(Ok(false)) => {}
+            Ok(Err(error @ crate::error::Error::Refused { .. })) => {
+                return refuse(&error.to_string());
+            }
+            Ok(Err(error)) => return error_response(&error),
+            Err(error) => {
+                return (
+                    StatusCode::BAD_GATEWAY,
+                    Json(json!({"error": error.to_string()})),
+                )
+                    .into_response();
+            }
+        }
     }
     let Some(socket) = socket(&state) else {
         return no_socket();
@@ -1267,10 +1342,18 @@ mod tests {
     }
 
     async fn post_lead(state: AppState, body: &str) -> (StatusCode, serde_json::Value) {
+        post_keyed_lead(state, "test-key", body).await
+    }
+
+    async fn post_keyed_lead(
+        state: AppState,
+        key: &str,
+        body: &str,
+    ) -> (StatusCode, serde_json::Value) {
         let mut request = request(Method::POST, "/api/leads", Some(body));
         request
             .headers_mut()
-            .insert("idempotency-key", "test-key".parse().unwrap());
+            .insert("idempotency-key", key.parse().unwrap());
         let response = super::test_request(state, request).await;
         let status = response.status();
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
@@ -1297,6 +1380,7 @@ mod tests {
         // A one-shot server has no lead capability.
         let (status, body) = post_lead(with_socket(&server), r#"{"repo":"r","prompt":"go"}"#).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+        assert_eq!(body, json!({"LeadNotAccepted": {}}));
         let leads = || launch(with_socket(&server), "");
         let no_key = super::test_request(
             leads(),
@@ -1347,15 +1431,7 @@ mod tests {
         assert!(!server.methods().iter().any(|m| m == "agent.prompt"));
     }
 
-    #[tokio::test]
-    async fn lead_route_accepts_without_launching_and_replays_the_saved_receipt() {
-        let herdr = fake::Server::start(|_, _| json!({"result":{}}));
-        let shell = Arc::new(crate::shell::Fake::new());
-        let state = with_socket(&herdr).with_leads(crate::web::LeadLaunch {
-            config_path: "unused".into(),
-            home: "/".into(),
-            shell: shell.clone(),
-        });
+    fn published_lead_hosts(state: &AppState) -> (ipc::Server, crate::observation::Publisher) {
         let mut publisher = crate::observation::Publisher::new().unwrap();
         publisher.replace(crate::observation::Publication {
             published_ms: crate::ledger::now_ms(),
@@ -1363,17 +1439,43 @@ mod tests {
             local: crate::observation::Domains::new(),
             views: crate::observation::Domains::from([("hosts".into(), json!({"data":[{
                 "id":"local", "label":"local", "service":"running", "reachable":true,
-                "jobs":[], "headroom":{"host":"local","headroom":5.0,"eligible":true,"live_agents":0}
+                "headroom":{"host":"local","headroom":5.0,"eligible":true,"live_agents":0}
             },{
                 "id":"peer-id", "label":"peer", "target":"dev@peer", "service":"running", "reachable":true,
-                "jobs":[], "headroom":{"host":"peer-id","headroom":1.0,"eligible":false,"live_agents":3}
+                "headroom":{"host":"peer-id","headroom":8.0,"eligible":false,"live_agents":3}
             },{
-                "id":"down", "label":"down", "service":"down", "reachable":false, "jobs":[]
-            }],"gaps":[]}))]).into(),
+                "id":"down", "label":"down", "service":"down", "reachable":false
+            }],"gaps":[]})),
+                ("jobs".into(), json!({"data":[],"gaps":[]})),
+                ("handoffs".into(), json!({"data":{},"gaps":[]})),
+                ("holds".into(), json!({"data":{},"gaps":[]})),
+            ]).into(),
             gaps: vec![],
         }).unwrap();
         let mut server = ipc::Server::new(&state.web.dir).unwrap();
         server.bind(publisher.subscribe()).unwrap();
+        (server, publisher)
+    }
+
+    async fn upload_png(state: &AppState, bytes: &'static [u8]) -> String {
+        let mut req = request(Method::POST, "/api/lead-attachments", None);
+        *req.body_mut() = Body::from(bytes);
+        let response = super::test_request(state.clone(), req).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        body_json(response).await["name"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    #[tokio::test]
+    async fn lead_route_accepts_without_launching_and_replays_the_saved_receipt() {
+        let state = state(None).with_leads(crate::web::LeadLaunch {
+            config_path: "unused".into(),
+            home: "/".into(),
+            shell: Arc::new(crate::shell::System::default()),
+        });
+        let (server, _publisher) = published_lead_hosts(&state);
         for (host, expected) in [
             ("missing", StatusCode::BAD_REQUEST),
             ("down", StatusCode::SERVICE_UNAVAILABLE),
@@ -1381,6 +1483,9 @@ mod tests {
             let input = json!({"repo":"owner/repo","prompt":"first","host":host});
             let (status, error) = post_lead(state.clone(), &input.to_string()).await;
             assert_eq!(status, expected, "{error}");
+            if expected == StatusCode::SERVICE_UNAVAILABLE {
+                assert_eq!(error, json!({"LeadNotAccepted": {}}));
+            }
         }
         let input = r#"{"repo":"owner/repo","prompt":"first","host":"peer"}"#;
         let (status, accepted) = post_lead(state.clone(), input).await;
@@ -1396,15 +1501,63 @@ mod tests {
                 .as_deref(),
             Some("peer")
         );
+        let png = include_bytes!("../../../../plans/portal-connection-status/meters.png");
+        let first = upload_png(&state, png).await;
+        let second = upload_png(&state, png).await;
+        let source = super::super::attachments::attachments(&state.web);
+        let images = |names: [&str; 2]| {
+            json!({"repo":"owner/repo","prompt":"","attachments":names}).to_string()
+        };
+        for bad in ["missing.png", "../wrong.png"] {
+            let (status, _) =
+                post_keyed_lead(state.clone(), "images", &images([bad, &second])).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+        }
+        // A registered image with the right length but wrong bytes is not accepted.
+        let damaged = upload_png(&state, png).await;
+        std::fs::write(source.join(&damaged), vec![0; png.len()]).unwrap();
+        let (status, _) =
+            post_keyed_lead(state.clone(), "images", &images([&damaged, &second])).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let image_input = images([&second, &first]);
+        let (status, image_receipt) = post_keyed_lead(state.clone(), "images", &image_input).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{image_receipt}");
+        let image_id = image_receipt["id"].as_str().unwrap();
+        assert_eq!(
+            crate::job_store::selection(&state.web, image_id)
+                .unwrap()
+                .as_deref(),
+            Some("peer")
+        );
+        let dir =
+            crate::launch_files::directory(&crate::launch_files::lead_images(&state.web), image_id)
+                .unwrap()
+                .unwrap();
+        for name in [&first, &second] {
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), png.as_slice());
+            std::fs::remove_file(source.join(name)).unwrap();
+        }
+
         drop(server);
-        assert_eq!(post_lead(state.clone(), input).await, (status, accepted));
+        assert_eq!(
+            post_lead(state.clone(), input).await,
+            (StatusCode::ACCEPTED, accepted)
+        );
+        assert_eq!(
+            post_keyed_lead(state.clone(), "images", &image_input).await,
+            (StatusCode::ACCEPTED, image_receipt),
+        );
+        let (status, _) =
+            post_keyed_lead(state.clone(), "images", &images([&first, &second])).await;
+        assert_eq!(status, StatusCode::CONFLICT);
         let (status, _) =
             post_lead(state.clone(), r#"{"repo":"owner/repo","prompt":"first"}"#).await;
         assert_eq!(status, StatusCode::CONFLICT);
-        let (status, _) = post_lead(state, r#"{"repo":"owner/repo","prompt":"second"}"#).await;
+        let (status, _) =
+            post_lead(state.clone(), r#"{"repo":"owner/repo","prompt":"second"}"#).await;
         assert_eq!(status, StatusCode::CONFLICT);
-        assert!(shell.calls.lock().unwrap().is_empty());
-        assert_eq!(herdr.methods(), Vec::<String>::new());
+        assert!(crate::lead_store::list(&state.web).unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -1648,6 +1801,70 @@ mod tests {
         assert_eq!(local.methods(), Vec::<String>::new());
     }
 
+    /// The owner's portal Close of a lead in a turn closes its pane and records the prune of
+    /// its work, which the children sweep settles.
+    #[tokio::test]
+    async fn the_portal_close_of_a_local_lead_prunes_its_work() {
+        let shell = Arc::new(crate::shell::Fake::new());
+        shell
+            .on(
+                "herdr pane list",
+                &json!({"result":{"panes":[{"pane_id":"w1:p1","workspace_id":"w1",
+                    "agent":"pi","agent_status":"working","terminal_id":"lead-terminal"}]}})
+                .to_string(),
+            )
+            .on("herdr workspace list", r#"{"result":{"workspaces":[]}}"#)
+            .on("herdr pane close w1:p1", r#"{"result":{}}"#);
+        let mut state = state(None).with_leads(crate::web::LeadLaunch {
+            config_path: "/missing/config.toml".into(),
+            home: "/home/test".into(),
+            shell: shell.clone(),
+        });
+        let lead: crate::leads::Record = serde_json::from_value(json!({
+            "id":"lead","name":"tidy-lead",
+            "repository":{"path":"/home/repo","origin":"https://github.com/oisin-ee/dogsled",
+                "relative":"repo","working_root":"/home/repo"},
+            "prompt":"go","validity":{"version":1,"created_ms":100},"created_ms":100,
+            "phase":"ready","pane":"w1:p1","terminal":"lead-terminal","workspace":"w1",
+            "updated_ms":100,"error":null,"close_requested_ms":null,"closed_ms":null
+        }))
+        .unwrap();
+        crate::lead_store::insert(&state.web, &lead).unwrap();
+        let mut portal = crate::web::test_support::empty(&state.web);
+        portal.snapshot.as_mut().unwrap().lead_teams =
+            Some(vec![dogsled_contract::lead_work::LeadTeam {
+                lead_id: "lead".into(),
+                host: crate::hosts::LOCAL.into(),
+                pane: Some("w1:p1".into()),
+                address: Some(AgentAddress::local("w1:p1")),
+                members: vec![],
+                receipts: vec![],
+            }]);
+        state.portal = watch::channel(portal).1;
+
+        let response = call(
+            state.clone(),
+            request(Method::POST, "/api/agents/local/w1:p1/close", None),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        assert!(
+            shell
+                .calls
+                .lock()
+                .unwrap()
+                .contains(&"herdr pane close w1:p1".to_owned())
+        );
+        let record = crate::lead_store::get(&state.web, "lead").unwrap().unwrap();
+        assert!(record.closed_ms.is_some());
+        assert_eq!(
+            crate::lead_prune::state(&state.web, "lead").unwrap(),
+            Some((false, None))
+        );
+        std::fs::remove_dir_all(&state.web.dir).unwrap();
+    }
+
     #[tokio::test]
     async fn close_local_working_and_blocked_agents_without_cleanup() {
         struct Checkout(std::path::PathBuf);
@@ -1869,17 +2086,16 @@ mod tests {
         }
     }
 
-    fn peer_detail_routes() -> [&'static str; 10] {
+    fn peer_detail_routes() -> [&'static str; 9] {
         [
             "/api/agents/netcup/w1:p1/conversation",
             "/api/agents/netcup/w1:p1/screen",
             "/api/agents/netcup/w1:p1/files",
             "/api/agents/netcup/w1:p1/activity",
             "/api/agents/netcup/w1:p1/settings",
-            "/api/hosts/netcup/questions",
-            "/api/hosts/netcup/reviews",
-            "/api/hosts/netcup/reviews/missing",
-            "/api/hosts/netcup/reviews/missing/diff?from=1&to=2",
+            "/api/hosts/netcup/asks",
+            "/api/hosts/netcup/asks/missing",
+            "/api/hosts/netcup/asks/missing/diff?from=1&to=2",
             "/api/hosts/netcup/attachments/missing.png",
         ]
     }
@@ -1891,12 +2107,21 @@ mod tests {
             let fixture = PeerFixture::with_channel(older.then_some(&ledger), older);
             for path in peer_detail_routes() {
                 let response = call(fixture.state.clone(), request(Method::GET, path, None)).await;
-                assert_eq!(response.status(), StatusCode::BAD_GATEWAY, "{path}");
+                // The ask list keeps its shape and reports the host as a gap.
+                let list = path.ends_with("/asks");
+                let status = if list {
+                    StatusCode::OK
+                } else {
+                    StatusCode::BAD_GATEWAY
+                };
+                assert_eq!(response.status(), status, "{path}");
                 let body = body_json(response).await;
-                assert!(
-                    body["error"].as_str().unwrap().contains(message),
-                    "{path}: {body}"
-                );
+                let error = if list {
+                    &body["gaps"][0]["error"]
+                } else {
+                    &body["error"]
+                };
+                assert!(error.as_str().unwrap().contains(message), "{path}: {body}");
             }
             let response = call(
                 fixture.state.clone(),
@@ -2090,10 +2315,10 @@ mod tests {
             .next()
             .unwrap();
         let attachment = format!("/api/hosts/netcup/attachments/{name}");
-        for (path, status) in paths[5..9]
+        for (path, status) in paths[5..8]
             .iter()
             .copied()
-            .zip([200, 200, 404, 404])
+            .zip([200, 404, 404])
             .chain([(&*attachment, 200)])
         {
             let response = call(state.clone(), request(Method::GET, path, None)).await;
