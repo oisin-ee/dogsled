@@ -209,7 +209,7 @@ private enum RowState {
 }
 
 private extension StartPhase {
-    @ViewBuilder var label: some View {
+    @MainActor @ViewBuilder var label: some View {
         switch self {
         case .saving: SledLabel("Saving")
         case .accepted, .dispatching: SledLabel("Starting")

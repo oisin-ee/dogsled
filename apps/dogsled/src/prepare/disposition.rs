@@ -139,14 +139,25 @@ pub struct Historical {
     pub disposition: Option<Receipt>,
 }
 
-pub fn historical(ledger: &Ledger, id: &str) -> Result<Historical> {
+/// The request tuple that the origin offers, for a host with no record of the request.
+type Offered = Option<(PathBuf, String, Option<String>)>;
+
+pub fn historical(
+    ledger: &Ledger,
+    id: &str,
+    offered: impl FnOnce() -> Result<Offered>,
+) -> Result<Historical> {
     crate::jobs::validate_id(id)?;
     ledger
         .child("preparation-receipts")
-        .with_lock(id, || historical_guarded(ledger, id))
+        .with_lock(id, || historical_guarded(ledger, id, offered))
 }
 
-fn historical_guarded(ledger: &Ledger, id: &str) -> Result<Historical> {
+fn historical_guarded(
+    ledger: &Ledger,
+    id: &str,
+    offered: impl FnOnce() -> Result<Offered>,
+) -> Result<Historical> {
     let records = crate::preparation_store::pending_for(ledger, id)?;
     let claims: Vec<_> = records.iter().filter(|p| p.request_id == *id).collect();
     let provenance = crate::preparation_store::receipts::value(ledger, id)?;
@@ -208,7 +219,13 @@ fn historical_guarded(ledger: &Ledger, id: &str) -> Result<Historical> {
         }
         [] => {
             let Some(saved) = disposition.as_ref() else {
-                return interrupted(provenance.as_ref(), id).map(|binding| Historical {
+                let binding = if provenance.is_none() {
+                    // The host never prepared the request. A retirement fences it here.
+                    Binding::unclaimed(id, offered()?.ok_or_else(conflict)?)
+                } else {
+                    interrupted(provenance.as_ref(), id)?
+                };
+                return Ok(Historical {
                     binding,
                     provenance,
                     disposition,
@@ -309,7 +326,9 @@ fn retirement_guarded(
             .child("launches")
             .with_lock(&request.binding.request_id, || {
                 if fresh {
-                    let captured = historical_guarded(ledger, &request.binding.request_id)?;
+                    let captured = historical_guarded(ledger, &request.binding.request_id, || {
+                        Ok(Some(request.binding.request.clone()))
+                    })?;
                     if captured.binding != request.binding {
                         return Err(conflict());
                     }

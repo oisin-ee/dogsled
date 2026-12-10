@@ -2236,6 +2236,7 @@ fn launch_owned(ledger: &Ledger, shell: &dyn Shell, launch: &Launch) -> Result<V
                         .because(Cause::CheckoutIdentityMismatch),
                 );
             }
+            guard.check_removal(&live)?;
             Some(live)
         } else if let Some(before) = &before {
             let pin = pin.as_ref().ok_or_else(|| {

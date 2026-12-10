@@ -45,8 +45,11 @@ case "$*" in
  if ! test -f "$RIG/removed"; then printf 'worktree %s\0HEAD %s\0branch refs/heads/feature\0\0' "$RIG/home/repo/$tree" "$head"; fi ;;
  *'worktree list --porcelain')
  printf 'worktree %s\n\n' "$RIG/home/repo"
- if ! test -f "$RIG/removed"; then printf 'worktree %s\nlocked agent:worktree\n\n' "$RIG/home/repo/tree"; fi ;;
- *'worktree unlock '*) ;;
+ if ! test -f "$RIG/removed"; then printf 'worktree %s\n' "$RIG/home/repo/tree"; test -f "$RIG/unlocked" || printf 'locked %s\n' "$(cat "$RIG/lock-reason" 2>/dev/null || printf agent:worktree)"; printf '\n'; fi ;;
+ *'worktree unlock '*) touch "$RIG/unlocked" ;;
+ *'worktree lock --reason '*) printf '%s' "$6" > "$RIG/lock-reason"; rm -f "$RIG/unlocked" ;;
+ *'status --porcelain --ignore-submodules=none') ;;
+ *'worktree move '*) mv "$5" "$6" ;;
  *'worktree remove '*) touch "$RIG/removed"; rm -rf "$RIG/home/repo/tree" "$RIG/home/repo/.git/worktrees/tree" ;;
  *'branch -D feature') touch "$RIG/deleted" ;;
  *'show-ref --verify --quiet refs/heads/feature') if test -f "$RIG/deleted"; then exit 1; fi ;;
@@ -547,7 +550,7 @@ fn prune_confirmation_and_native_removal() {
         .find(&format!("worktree unlock {}", tree.display()))
         .unwrap();
     let remove = git
-        .find(&format!("worktree remove {}", tree.display()))
+        .find(&format!("worktree move {} ", tree.display()))
         .unwrap();
     assert!(unlock < remove, "{git}");
     // Integrated by ancestry, so the branch goes too; never a forced worktree removal.

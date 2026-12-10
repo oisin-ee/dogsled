@@ -305,6 +305,24 @@ The claim keeps cleanup away from the worktree while setup runs.
 Another request does not reuse a worktree whose preparation has not recorded an outcome.
 It refuses with `workspace_occupied`.
 
+A repository's teardown command does not hold this lock either.
+Under the lock, removal takes a removal lock for the checkout in `.git/dogsled-removing/`.
+It then changes the checkout's Git lock reason from `agent:worktree` to the removal mark `agent:removing`.
+A checkout that had no lock gets the mark `agent:removing-unlocked`.
+Removal releases the lock and runs teardown in the checkout.
+It then takes the lock again, checks the checkout's identity, and puts back the previous lock reason.
+While the teardown runs, other work in the repository continues.
+Close, cleanup, preparation, handoff, jobs, launches, and continuations do not use the checkout while its removal runs.
+If a removal stops during teardown, its removal lock is free and the mark stays.
+The next close, preparation, or sweep that reads the checkout's lock reason puts back the previous reason.
+
+Removal deletes a checkout's files without this lock, because ignored build output can take minutes to delete.
+Under the lock, Dogsled makes the same checks as `git worktree remove` without `--force`.
+It then moves the checkout to `.git/dogsled-removing/` in the Git common directory, and Git forgets the checkout.
+After Dogsled releases the lock, it deletes the files.
+If a removal stops before its files are deleted, the next sweep deletes them.
+A checkout on a different file system from the Git common directory cannot move there, so it is deleted under the lock.
+
 A path alone does not identify a checkout.
 The identity includes the Git common directory, administrative directory, and a write-once checkout generation.
 A replacement checkout at the same path does not inherit removal authority.
@@ -324,6 +342,7 @@ A close of the same pane whose terminal, checkout, or caller changed also refuse
 
 The outer lock order is admission, preparation receipt, repository lifecycle, `done`, launch, then launch pane.
 Short store locks come last. Callers skip unused levels.
+Dogsled only tries a checkout's removal lock and never waits for it.
 Callers release queue locks before they acquire admission locks or make peer requests.
 
 Source: [`src/worktree.rs`](../src/worktree.rs), [`src/close.rs`](../src/close.rs), and [`src/cleanup.rs`](../src/cleanup.rs).
@@ -441,6 +460,11 @@ Only no-launch proof permits `not_started`.
 It also retires a preparation that stopped before it claimed a checkout.
 That retirement records a disposition with no claim, and it releases nothing.
 An older release cannot read that disposition, so it refuses only that request.
+A request can fail before the host prepares it, for example at reservation.
+So the retirement query carries the preparation that the origin sent or would send, when the origin admitted the request.
+If the host has no claim, receipt, or disposition for the request, it records the retirement for that preparation.
+The disposition refuses a later preparation of the request.
+An older host refuses a retirement query that carries a preparation.
 After host acknowledgement, it reports `outcome: "unknown"`, `future_dispatch: "prohibited"`, and `ownership: "released"`.
 It also reports `task: "unresolved"`.
 Retirement never removes a checkout, kills a process, or settles a task.

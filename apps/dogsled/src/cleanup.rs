@@ -737,6 +737,8 @@ fn porcelain(shell: &dyn Shell, repo: &str) -> Result<Vec<(Tree, bool)>> {
             tree.head.clear();
         }
     }
+    // A parked checkout belongs to its removal, which a sweep finishes.
+    result.retain(|(tree, _)| !crate::worktree::parked(&tree.path));
     Ok(result)
 }
 
@@ -921,11 +923,13 @@ pub fn doctor(node: &Node<'_>, now: u64) -> Result<Plan> {
 }
 
 /// The readable repositories with their worktrees and fresh loss evidence. A missing or
-/// unreadable repository becomes a warning, and the survey continues with the others.
+/// unreadable repository becomes a warning, and the survey continues with the others. A sweep
+/// also finishes removals that stopped after they parked a checkout.
 fn readable(
     node: &Node<'_>,
     repos: BTreeSet<String>,
     plan: &mut Plan,
+    scope: Scope,
 ) -> (
     BTreeSet<String>,
     Vec<Tree>,
@@ -939,6 +943,9 @@ fn readable(
     for repo in repos {
         let discovered =
             crate::worktree::with_lifecycle(node.shell, node.ledger, Path::new(&repo), |guard| {
+                if scope == Scope::Sweep {
+                    finish_removals(node, guard, &repo, plan);
+                }
                 let mut found = porcelain(node.shell, &repo)?;
                 let mut refused = BTreeSet::new();
                 for (tree, prunable) in found.iter_mut().skip(1) {
@@ -1023,6 +1030,33 @@ fn readable(
         }
     }
     (usable, trees, evidence)
+}
+
+/// Finish removals in `repo` that stopped after they parked a checkout. A failure is a warning,
+/// and the sweep goes on with the repository.
+/// Finish what stopped removals left in `repo`: put back the lock reason of a checkout whose
+/// teardown stopped, and delete parked files. A failure is reported, and the survey goes on.
+fn finish_removals(node: &Node<'_>, guard: &crate::worktree::Guard, repo: &str, plan: &mut Plan) {
+    let checkout = Path::new(repo);
+    for (what, finished) in [
+        (
+            "stopped teardowns",
+            crate::worktree::restore_stopped(guard, node.shell, checkout),
+        ),
+        (
+            "parked checkouts",
+            crate::worktree::collect_parked(guard, node.shell, checkout),
+        ),
+    ] {
+        if let Err(error) = finished {
+            plan.entries.push(entry(
+                "repositories",
+                repo.into(),
+                format!("{what}: {error}"),
+                false,
+            ));
+        }
+    }
 }
 
 /// Ownership evidence is loaded once per survey, then shared by all candidate lookups.
@@ -1130,7 +1164,7 @@ pub fn survey(node: &Node<'_>, scope: Scope, now: u64) -> Result<Plan> {
     let mut seen = Seen::load(node, cwds, BTreeMap::new())?;
     let mut plan = Plan::default();
     let repos = repositories(node, &seen.panes, &seen.workspaces, &mut plan)?;
-    let (repos, trees, evidence) = readable(node, repos, &mut plan);
+    let (repos, trees, evidence) = readable(node, repos, &mut plan, scope);
     seen.evidence = evidence;
     let ownership = (scope == Scope::Sweep)
         .then(|| Ownership::load(node.ledger))
@@ -3655,7 +3689,7 @@ mod tests {
             })
             .collect();
         assert!(resolved.is_subset(&repos));
-        readable(&rig.node(), repos, &mut plan);
+        readable(&rig.node(), repos, &mut plan, Scope::Prune);
         for path in &resolved {
             assert!(plan.entries.iter().any(|e| e.id == *path && !e.removable));
             assert!(!plan.entries.iter().any(|e| e.id == *path && e.removable));

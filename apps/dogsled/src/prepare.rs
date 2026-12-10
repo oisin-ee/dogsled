@@ -771,6 +771,10 @@ pub struct HistoricalQuery {
     pub version: u32,
     pub retirement: String,
     pub host: Host,
+    /// The preparation that the origin sent or would send. A host with no record of the
+    /// request binds the retirement to it. Older hosts refuse a query with this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preparation: Option<Envelope>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -782,17 +786,44 @@ pub struct HistoricalReply {
 
 pub fn historical_on_host(
     ledger: &crate::ledger::Ledger,
+    shell: &dyn Shell,
+    home: &str,
     query: &HistoricalQuery,
 ) -> Result<HistoricalReply> {
     require_protocol(Some(query.version))?;
+    // Resolved like `on_host` resolves a preparation, and only when the host has no record.
+    let offered = || {
+        query
+            .preparation
+            .as_ref()
+            .map(|envelope| {
+                if envelope.version != ENVELOPE_VERSION || envelope.request_id != query.retirement {
+                    return Err(crate::unit_transport::conflict(
+                        "retirement preparation changed",
+                    ));
+                }
+                let repo = Path::new(home).join(&envelope.repo);
+                Ok((
+                    main_checkout(shell, &repo.display().to_string())?,
+                    envelope.branch.clone(),
+                    envelope.base.clone(),
+                ))
+            })
+            .transpose()
+    };
     Ok(HistoricalReply {
         version: disposition::VERSION,
         query: query.clone(),
-        historical: disposition::historical(ledger, &query.retirement)?,
+        historical: disposition::historical(ledger, &query.retirement, offered)?,
     })
 }
 
-pub fn lookup_historical(fleet: &Fleet, host: &Host, id: &str) -> Result<disposition::Historical> {
+pub fn lookup_historical(
+    fleet: &Fleet,
+    host: &Host,
+    id: &str,
+    preparation: Option<Envelope>,
+) -> Result<disposition::Historical> {
     if crate::hosts::command_host(fleet, &host.id)? != *host {
         return Err(worktree::refuse("retirement host changed"));
     }
@@ -800,9 +831,10 @@ pub fn lookup_historical(fleet: &Fleet, host: &Host, id: &str) -> Result<disposi
         version: disposition::VERSION,
         retirement: id.into(),
         host: host.clone(),
+        preparation,
     };
     let reply: HistoricalReply = if host.is_local() {
-        historical_on_host(fleet.ledger, &query)?
+        historical_on_host(fleet.ledger, fleet.shell, &fleet.home, &query)?
     } else {
         fleet.remote_setup(
             host,
@@ -1810,7 +1842,10 @@ fn make(
     let (guard, shell, ledger, checkout, settings, request_id) =
         (*guard, *shell, *ledger, *checkout, *settings, *request_id);
     let (path, created) = if let Some(found) = existing {
-        (reuse(shell, ledger, checkout, found, request_id)?, false)
+        (
+            reuse(guard, shell, ledger, checkout, found, request_id)?,
+            false,
+        )
     } else {
         let path = checkout
             .join(&settings.worktree.dir)
@@ -1947,6 +1982,7 @@ fn used(ledger: &crate::ledger::Ledger, claim: &disposition::Claim, resume: bool
 /// main checkout, is someone else's. So is a worktree that another request has not finished
 /// preparing: its setup may still be running.
 fn reuse(
+    guard: &worktree::Guard,
     shell: &dyn Shell,
     ledger: &crate::ledger::Ledger,
     checkout: &Path,
@@ -1978,13 +2014,31 @@ fn reuse(
                 .occupied(Occupancy::Path),
         )));
     }
-    match found.lock.as_deref() {
+    let lock = match found.lock.as_deref() {
+        Some(reason) if worktree::removing(reason) => {
+            guard.lock_reason(shell, checkout, &found.path)?
+        }
+        _ => found.lock.clone(),
+    };
+    match lock.as_deref() {
         None => git(
             checkout,
             &["worktree", "lock", "--reason", AGENT_LOCK, &found.path],
         )
         .run_ok(shell)?,
         Some(AGENT_LOCK) => (),
+        Some(reason) if worktree::removing(reason) => {
+            return Err(Error::Invalid(format!(
+                "{} is being removed; its teardown runs",
+                found.path
+            ))
+            .with_diagnostic(Diagnostic::new(
+                Operation::Prepare,
+                Cause::WorkspaceOccupied,
+                Context::new(found.branch.as_deref(), None, Some(&found.path))
+                    .occupied(Occupancy::Path),
+            )));
+        }
         Some(other) => {
             return Err(Error::Invalid(format!(
                 "{} is locked ({other}); it is not an agent worktree",

@@ -426,7 +426,7 @@ fn serve_sweeps_a_clean_integrated_worktree_only_when_nothing_holds_it() {
         "{git}"
     );
     assert!(
-        git.contains(&format!("worktree remove {}", tree.display())),
+        git.contains(&format!("worktree move {} ", tree.display())),
         "{git}"
     );
     assert!(git.contains("branch -D feature"), "{git}");

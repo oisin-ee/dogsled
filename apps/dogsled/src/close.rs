@@ -388,7 +388,11 @@ fn remove_stale(
     {
         return Err(operation.refusal("worktree identity changed"));
     }
-    if worktree::lock_reason(shell, &tree.checkout, &tree.path)?.as_deref() != Some(AGENT_LOCK) {
+    if lifecycle
+        .lock_reason(shell, &tree.checkout, &tree.path)?
+        .as_deref()
+        != Some(AGENT_LOCK)
+    {
         return Err(operation.refusal("checkout is not a locked agent worktree"));
     }
     outside(&tree, caller)?;
@@ -757,7 +761,11 @@ fn remove_without_pane(
     }
     let tree = validate_checkout(shell, None, &planned)?;
     directory.validate(&tree)?;
-    if worktree::lock_reason(shell, &tree.checkout, &tree.path)?.as_deref() != Some(AGENT_LOCK) {
+    if lifecycle
+        .lock_reason(shell, &tree.checkout, &tree.path)?
+        .as_deref()
+        != Some(AGENT_LOCK)
+    {
         return Err(refuse("checkout is not a locked agent worktree"));
     }
     outside(&tree, caller)?;
@@ -1213,9 +1221,10 @@ fn remove_target(
     };
     // Dogsled locks every worktree it makes. An unlocked one is someone's own checkout that
     // the child only ran in, such as its owner's: closing the child closes its pane alone.
-    let lock = match &tree {
-        Some(tree) => worktree::lock_reason(shell, &tree.checkout, &tree.path)?,
-        None => None,
+    let lock = match (&tree, lifecycle) {
+        (Some(tree), Some((guard, _))) => guard.lock_reason(shell, &tree.checkout, &tree.path)?,
+        (Some(tree), None) => worktree::lock_reason(shell, &tree.checkout, &tree.path)?,
+        (None, _) => None,
     };
     let automatic = guard != Guard::Clean;
     let Some(tree) =
