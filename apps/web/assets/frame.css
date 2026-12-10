@@ -3,10 +3,10 @@
  */
 
 .start-ready {
-  color: var(--console-running);
+  color: var(--running);
 }
 .start-warning {
-  color: var(--console-waiting);
+  color: var(--waiting-text);
 }
 
 .launch-toasts {
@@ -30,18 +30,18 @@
   align-items: flex-start;
   gap: 12px;
   padding: 10px 12px;
-  border: 1px solid var(--console-line-strong);
-  border-inline-start: 3px solid var(--console-running);
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--running);
   border-radius: 8px;
-  background: var(--console-raised);
-  color: var(--console-text);
+  background: var(--raised);
+  color: var(--text);
   overflow-wrap: anywhere;
 }
 .launch-toasts [role="alert"] > :first-child {
   font-weight: 600;
 }
 .launch-toasts button {
-  color: var(--console-muted);
+  color: var(--text-muted);
   cursor: pointer;
 }
 
@@ -58,7 +58,7 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  color: var(--console-muted);
+  color: var(--text-muted);
 }
 .console-provider
   .console-shell
@@ -101,15 +101,15 @@
   grid-template-columns: minmax(0, 1fr);
   padding: 5px 8px;
   border-radius: 6px;
-  color: var(--console-text);
+  color: var(--text);
   text-decoration: none;
 }
 .console-provider .console-shell .lead-catch-up a:is(:hover, :focus-visible) {
-  background: var(--console-selected);
+  background: var(--selected);
 }
 .console-provider .console-shell .catch-up-preview {
   overflow: hidden;
-  color: var(--console-muted);
+  color: var(--text-muted);
   font-size: 12px;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -128,10 +128,10 @@
   gap: 0;
   padding: 8px 16px 16px;
   overflow: auto;
-  border-top: 1px solid var(--console-line-strong);
+  border-top: 1px solid var(--line);
   border-radius: 12px 12px 0 0;
-  background: var(--console-raised);
-  color: var(--console-text);
+  background: var(--raised);
+  color: var(--text);
   font-family: var(--console-ui);
 }
 .console-provider .console-shell .frame-sheet[data-side="bottom"]::before {
@@ -142,7 +142,7 @@
   height: 4px;
   margin-bottom: 10px;
   border-radius: 2px;
-  background: var(--console-line-strong);
+  background: var(--border);
 }
 .console-provider .console-shell .frame-sheet [data-slot="sheet-header"] {
   display: flex;
@@ -156,7 +156,7 @@
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  color: var(--console-text);
+  color: var(--text);
   font-size: 15px;
   font-weight: 600;
   white-space: nowrap;
@@ -178,7 +178,7 @@
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--console-muted);
+  color: var(--text-muted);
 }
 .console-provider .console-shell .frame-sheet-body {
   display: flex;
@@ -190,7 +190,7 @@
 .console-provider .console-shell .frame-hosts[data-side="bottom"] {
   /* The Hosts sheet stops above the screen's footer, which stays in view. */
   bottom: var(--frame-footer-height, 0px);
-  border-bottom: 1px solid var(--console-line-strong);
+  border-bottom: 1px solid var(--border);
 }
 .console-provider .console-shell [data-slot="sheet-root"]:has(> .frame-hosts) {
   bottom: var(--frame-footer-height, 0px);
@@ -208,11 +208,12 @@
   margin: 0;
   padding: 6px;
   gap: 4px;
-  border: 1px solid var(--console-line-strong);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--console-raised);
-  box-shadow: 0 6px 24px #060b1877;
-  color: var(--console-text);
+  background: var(--raised);
+  box-shadow: 0 8px 24px
+    color-mix(in srgb, light-dark(var(--text), var(--sunken)) 12%, transparent);
+  color: var(--text);
   text-align: left;
   transform: none;
 }
@@ -225,7 +226,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--console-text);
+  color: var(--text);
   font-size: 14px;
   font-weight: 400;
 }
@@ -275,10 +276,10 @@
   margin: 0;
   padding: 12px;
   overflow: auto;
-  border: 1px solid var(--console-line-strong);
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--console-raised);
-  color: var(--console-text);
+  background: var(--raised);
+  color: var(--text);
   text-align: left;
   transform: none;
   overflow-wrap: anywhere;
@@ -299,7 +300,7 @@
   display: grid;
   gap: 6px;
   padding-top: 8px;
-  border-top: 1px solid var(--console-line);
+  border-top: 1px solid var(--line);
 }
 .console-provider .console-shell .frame-leftovers-menu li > button {
   justify-self: start;
@@ -309,7 +310,7 @@
   gap: 2px;
 }
 .console-provider .console-shell .frame-leftover-facts span {
-  color: var(--console-muted);
+  color: var(--text-muted);
   font-size: 12.5px;
 }
 
@@ -320,7 +321,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  color: var(--console-waiting);
+  color: var(--waiting-text);
   font-size: 12.5px;
 }
 .console-provider .console-shell .frame-live-notice .frame-live-title {
@@ -420,8 +421,8 @@
   .console-provider .console-shell .frame-need-count b {
     padding: 0 7px;
     border-radius: 9px;
-    background: var(--console-waiting);
-    color: var(--console-on-waiting);
+    background: var(--waiting);
+    color: var(--on-waiting);
     font-size: 12px;
     font-weight: 600;
   }
@@ -458,7 +459,7 @@
     border: 0;
     border-radius: 8px;
     background: transparent;
-    color: var(--console-text);
+    color: var(--text);
     font-size: 13px;
   }
   .console-provider .console-shell .frame-menu-button {
@@ -471,7 +472,7 @@
     border: 0;
     border-radius: 8px;
     background: transparent;
-    color: var(--console-muted);
+    color: var(--text-muted);
   }
 
   /* The list is Home, not a sidebar beside every screen. */
@@ -519,8 +520,8 @@
   }
   .console-provider .console-shell[data-view="home"] .new-lead-composer {
     padding: 12px 12px 18px;
-    border-top: 1px solid var(--console-line);
-    background: var(--console-bg);
+    border-top: 1px solid var(--line);
+    background: var(--background);
   }
   .console-provider
     .console-shell[data-view="home"]
@@ -664,7 +665,7 @@
     width: 32px;
     height: 32px;
     border-radius: 8px;
-    color: var(--console-muted);
+    color: var(--text-muted);
   }
   .console-provider .console-shell .lead-header > .frame-back {
     grid-column: 1;
