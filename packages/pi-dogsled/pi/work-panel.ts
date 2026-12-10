@@ -165,7 +165,13 @@ function safeOutput(value: string): string {
 
 export async function inspectEntry(entry: WorkEntry, exec: WorkExec): Promise<string> {
 	if (entry.kind === "todo") return entry.detail ?? "";
-	if (entry.kind === "queued") return `${entry.label}\n${entry.description ?? ""}\nWaiting for placement. Cancel explicitly to remove this ticket.`;
+	if (entry.kind === "queued") {
+		return [
+			entry.description && `Host: ${entry.description}`,
+			entry.row?.activity,
+			"Dogsled retries placement automatically. Keep this ticket instead of submitting another request.",
+		].filter(Boolean).join("\n");
+	}
 	if (!entry.id) return "This record is unavailable.";
 	const output = await exec(["read", entry.kind === "job" ? entry.id : entry.pane ?? entry.id, "--host", entry.host ?? "local"]);
 	const hint = entry.kind === "job" ? `Recent job output (Dogsled's bounded tail).\nFull log: dogsled logs ${clean(entry.id)}\n\n` : "";
