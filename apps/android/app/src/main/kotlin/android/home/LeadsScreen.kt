@@ -133,7 +133,7 @@ internal fun LeadsScreen(
                                 onClick = { dispatch(Event.Home(HomeEvent.SetGrouping(mode))) },
                                 shape = SegmentedButtonDefaults.itemShape(index, choices.size),
                                 icon = {},
-                            ) { Text(label, maxLines = 1) }
+                            ) { Text(label, maxLines = 1, softWrap = false) }
                         }
                     }
                 }
