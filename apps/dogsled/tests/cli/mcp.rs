@@ -338,6 +338,36 @@ fn review_plain_preparation_error_contains_resumable_request_id() {
     assert!(!rig.dir.join("setup.log").exists());
 }
 
+/// A peer's worktree setup can take minutes, so MCP placement gives it the setup budget, not
+/// the 30-second call budget.
+#[test]
+fn mcp_place_gives_peer_preparation_the_setup_budget() {
+    let (rig, repo) = place::place_rig("mcp-place-setup-budget");
+    place::real_preparation_peer(&rig);
+    drop(place::peer_observer(&rig));
+    let _publisher = super::observation::seeded(&rig);
+    let mut client = Client::start(&rig);
+    let (result, failed) = client.call(
+        "place",
+        &json!({"host":"netcup","cwd":repo,"branch":"slow-setup","base":"main"}),
+    );
+    assert!(!failed, "{result}");
+    let log = rig.log("ssh.log");
+    let call = log
+        .lines()
+        .find(|line| line.contains("host prepare "))
+        .unwrap();
+    let budget: u64 = call
+        .split(" --budget-ms ")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .unwrap()
+        .trim_matches('\'')
+        .parse()
+        .unwrap();
+    assert!(budget > 30_000 && budget <= 600_000, "{call}");
+}
+
 #[test]
 fn mcp_place_initial_and_resume_share_branchless_result() {
     let rig = Rig::short("mcp-place-resume");

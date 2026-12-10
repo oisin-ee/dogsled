@@ -1008,7 +1008,9 @@ If a repeat `spawn` refuses a placement change for the same revision, follow the
 The service owns startup confirmation outside the MCP call budget. `dogsled agent` still starts synchronously under `--max`.
 Startup errors include recent pane output in the launch record and ticket when the pane read succeeds.
 A failed pane read preserves the original error. Native refusals and unknown startup outcomes keep their existing recovery rules.
-`run` returns the item or queued ticket at once.
+`run` and `place` return the item or queued ticket without waiting for capacity.
+Their worktree preparation has the 10-minute setup limit, as `close` and `lead` have, because setup can take minutes.
+The bundled Pi and Codex configs wait 660 seconds for these tools.
 The caller is the harness's `HERDR_PANE_ID`. Pi registers the server from its extension (tools `mcp__dogsled__*`); Claude Code reads `packages/pi-dogsled/plugins/dogsled/.mcp.json`; Codex reads `packages/pi-dogsled/plugins/dogsled/codex-mcp.json`, which forwards the Herdr and `DOGSLED_*` variables.
 
 ### Pi
