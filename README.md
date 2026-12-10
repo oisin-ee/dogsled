@@ -120,7 +120,8 @@ dogsled run --branch land/pr-N-ATTEMPT --base BASE_SHA --cwd "$PWD" -- \
   proto run python -- scripts/land-pr.py N HEAD_SHA
 ```
 
-Use the current `origin/main` commit for `BASE_SHA`. To check a specific Pi or brand test on the candidate, append `--test path/to/file.test.ts`.
+Use the current `origin/main` commit for `BASE_SHA`. After admission, the job fetches main again. It stops if the landing command changed while queued.
+To check a specific Pi or brand test on the candidate, append `--test path/to/file.test.ts`.
 Inspect the job result with `dogsled read JOB`. For iOS, add `--host` with the Mac host label.
 Use `dogsled prune worktrees --path PATH --yes` on the execution host to remove an eligible, finished job checkout.
 

@@ -135,9 +135,12 @@ def land(args):
     }, "Unexpected origin repository.")
     clean()
     require(pull(args.pr, args.head)["headRefName"] != branch, "Do not use the PR branch as the job worktree.")
-    base = output("git", "rev-parse", "HEAD")
-    require(output("git", "ls-remote", "origin", "refs/heads/main").split()[0] == base,
-            "The job base is stale. Start a fresh landing job.")
+    # Admission can take time. Pin live main when this job starts, without
+    # moving the branch Dogsled created or discarding any local commit.
+    run("git", "fetch", "--no-tags", "origin", "refs/heads/main")
+    base = output("git", "rev-parse", "FETCH_HEAD")
+    run("git", "merge-base", "--is-ancestor", "HEAD", base)
+    run("git", "diff", "--quiet", "HEAD", base, "--", "scripts/land-pr.py")
     run("git", "fetch", "--no-tags", "origin", f"refs/pull/{args.pr}/head")
     head = output("git", "rev-parse", "FETCH_HEAD")
     require(head == args.head, "The PR head changed. Inspect the new revision.")
