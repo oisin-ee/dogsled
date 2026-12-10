@@ -48,20 +48,56 @@ def changed(base, commit):
     return [Path(name.decode()) for name in names.split(b"\0") if name]
 
 
+def owner_of(path, projects):
+    return max((p for p in projects if path.is_relative_to(p["source"])),
+               key=lambda p: len(Path(p["source"]).parts))
+
+
+def targets_for(paths, projects):
+    # The workspace owns both the CLI and the Pi shim. A workspace script or
+    # guide must not schedule either build. Moon owns each project's task DAG.
+    targets = set()
+    for path in paths:
+        if path.suffix == ".py" and path.is_file():
+            compile(path.read_bytes(), str(path), "exec")
+        if path.suffix == ".md":
+            continue
+        owner = owner_of(path, projects)["id"]
+        if owner == "workspace":
+            if path.is_relative_to("apps/dogsled"):
+                targets.add("workspace:lint")
+            if path.is_relative_to("packages/pi-dogsled/pi") or path == Path("tsconfig.json"):
+                targets.add("workspace:typecheck")
+            if str(path) in {"Cargo.toml", "Cargo.lock", "clippy.toml", "crates/clippy.toml", "rust-toolchain.toml"} or path.is_relative_to(".cargo"):
+                targets.add("workspace:lint")
+                targets.update(p["id"] + ":lint" for p in projects if p["language"] == "rust")
+            if str(path) in {"package.json", "packages/pi-dogsled/package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.base.json", "packages/.oxlintrc.json", "oxlint.config.ts"}:
+                targets.add("workspace:typecheck")
+                targets.update(p["id"] + ":lint" for p in projects if p["language"] == "typescript")
+        elif owner == "android":
+            targets.add("android:check")
+        elif owner == "ios":
+            require(platform.system() == "Darwin", "iOS changes need a macOS landing job.")
+            targets.update({"ios:lint", "ios:build"})
+        else:
+            targets.add(f"{owner}:clippy" if owner == "web" else f"{owner}:lint")
+            if owner.endswith("-wasm"):
+                targets.add(f"{owner}:clippy-wasm")
+            if owner == "brand":
+                targets.add("brand:check")
+    return sorted(targets)
+
+
 def checks(base, commit, tests):
     run("git", "diff", "--check", base, commit)
+    projects = json.loads(output(*MOON, "query", "projects"))["projects"]
     paths = changed(base, commit)
-    if any(path.suffix != ".md" for path in paths):
-        targets = [":lint", ":clippy-wasm", "web:clippy", "workspace:typecheck", "brand:check"]
-        # Compile native shells only for edits to that shell, not a platform matrix.
-        if any(path.is_relative_to("apps/ios") and path.suffix != ".md" for path in paths):
-            require(platform.system() == "Darwin", "iOS changes need a macOS landing job.")
-            targets.append("ios:build")
-        if any(path.is_relative_to("apps/android") and path.suffix != ".md" for path in paths):
-            targets.append("android:check")
-        run(*MOON, "run", *targets, "--affected", "remote", "--base", base, "--head", commit, "--concurrency", "1")
+    targets = targets_for(paths, projects)
+    if targets:
+        run(*MOON, "run", *targets, "--concurrency", "1")
+    else:
+        print("No application compile or lint target for the changed paths.", flush=True)
     if tests:
-        projects = json.loads(output(*MOON, "query", "projects"))["projects"]
         grouped = {}
         for test in tests:
             path = Path(test)
@@ -69,8 +105,7 @@ def checks(base, commit, tests):
                     and not path.is_absolute() and ".." not in path.parts,
                     f"Expected a repository-relative .test.ts file: {test}")
             run("git", "ls-files", "--error-unmatch", "--", test)
-            owner = max((p for p in projects if path.is_relative_to(p["source"])),
-                        key=lambda p: len(Path(p["source"]).parts))
+            owner = owner_of(path, projects)
             if owner["id"] == "workspace":
                 require(path.parent == Path("packages/pi-dogsled/pi"), f"No test runner for {test}")
             grouped.setdefault(owner["id"], []).append(str(path.relative_to(owner["source"])))
@@ -80,7 +115,7 @@ def checks(base, commit, tests):
                 run("proto", "run", "node", "--", "--test", *files)
             else:
                 require(project.startswith("pi-") or project == "brand", f"No Vitest task for {project}")
-                run(*MOON, "run", f"{project}:test", "--", *files)
+                run(*MOON, "run", f"{project}:test", "--output-style", "stream", "--", *files)
     clean()
     require(output("git", "rev-parse", "HEAD") == commit, "A check changed the checkout revision.")
 
