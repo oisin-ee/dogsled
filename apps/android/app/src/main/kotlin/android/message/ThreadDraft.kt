@@ -3,6 +3,7 @@ package ee.dogsled.android.message
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -47,6 +48,7 @@ internal fun ThreadDraft(
     composer: ThreadComposer,
     draft: MessageDraft,
     title: String?,
+    identity: ULong,
     dispatch: (Event) -> Unit,
 ) {
     key(draft.generation) {
@@ -113,7 +115,12 @@ internal fun ThreadDraft(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // C2: model and effort chips for reading and changing the current lead settings.
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
+                ) {
+                    composer.settings?.let { SessionSettingChips(it, identity, dispatch) }
+                }
                 IconButton(
                     enabled = composer.writable && !composer.uploading && !photo.busy,
                     onClick = photo.pick,
@@ -123,6 +130,7 @@ internal fun ThreadDraft(
                     onClick = { act(ThreadIntent.Send(draft.revision)) },
                 ) { Icon(painterResource(R.drawable.symbol_send), stringResource(R.string.send)) }
             }
+            composer.settings?.let { SessionSettingsStatus(it, dispatch) }
         }
     }
 }

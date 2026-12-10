@@ -1,5 +1,6 @@
 package ee.dogsled.android.message
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import app.AskKey
 import app.Body
 import app.Event
 import app.FileStatus
+import app.MemberRole
 import app.Panel
 import app.Pip
 import app.TeamEvent
@@ -94,8 +96,17 @@ internal fun TeamPanel(
                                 }
                             },
                             leadingContent = {
-                                // C2: use Builder/Reviewer artwork once the worker's role is projected.
-                                Icon(painterResource(R.drawable.symbol_account), contentDescription = null)
+                                val artwork =
+                                    when (row.role) {
+                                        MemberRole.WRITER -> R.drawable.brand_momo_avatar_builder
+                                        MemberRole.REVIEWER -> R.drawable.brand_kaya_avatar_reviewer
+                                        MemberRole.WORKER, MemberRole.SCOUT, MemberRole.ARCHITECT, MemberRole.JOB -> null
+                                    }
+                                if (artwork == null) {
+                                    Icon(painterResource(R.drawable.symbol_account), contentDescription = null)
+                                } else {
+                                    Image(painterResource(artwork), contentDescription = null, modifier = Modifier.size(36.dp))
+                                }
                             },
                             trailingContent = {
                                 if (row.pip == Pip.RUNNING) {

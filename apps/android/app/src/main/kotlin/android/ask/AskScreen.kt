@@ -61,7 +61,6 @@ import ee.dogsled.android.message.NeedsYouLabel
 @Composable
 internal fun AskScreen(
     view: AskView,
-    age: String?,
     dispatch: (Event) -> Unit,
 ) {
     // Echo the displayed control. Core ties its generation to the document revision.
@@ -102,7 +101,7 @@ internal fun AskScreen(
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.contentGap)) {
                             if (!plan) {
-                                QuestionLead(data, view, age)
+                                QuestionLead(data, view)
                             } else if (view.tab == Tab.PLAN && !questions) {
                                 SectionHeading(data.title)
                                 data.description?.let { Text(it) }
@@ -158,7 +157,6 @@ internal fun AskScreen(
 private fun QuestionLead(
     data: AskData,
     view: AskView,
-    age: String?,
 ) {
     Row(
         Modifier.fillMaxWidth(),
@@ -170,7 +168,7 @@ private fun QuestionLead(
         }
         Column(Modifier.weight(1f)) {
             Text(view.lead ?: data.pane, style = MaterialTheme.typography.titleMedium)
-            val metadata = listOfNotNull(view.repository, age?.let { stringResource(R.string.asked_age, it) })
+            val metadata = listOfNotNull(view.repository, view.age)
             if (metadata.isNotEmpty()) {
                 Text(
                     metadata.joinToString(stringResource(R.string.thread_summary_separator)),

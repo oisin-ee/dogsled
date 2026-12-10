@@ -57,6 +57,25 @@ internal fun OpeningStatus(
     dispatch: (Event) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap)) {
+        StartStatus(opening, select, dispatch)
+        if (opening.canRestore) {
+            TextButton(
+                onClick = {
+                    dispatch(Event.Lead(LeadEvent.RestoreDraft(identity, opening.handle)))
+                    restore()
+                },
+            ) { Text(stringResource(R.string.restore_lead_draft)) }
+        }
+    }
+}
+
+@Composable
+internal fun StartStatus(
+    opening: StartView,
+    select: (AgentKey) -> Unit,
+    dispatch: (Event) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap)) {
         Text(opening.title, style = MaterialTheme.typography.titleMedium)
         when (opening.phase) {
             StartPhase.Saving, StartPhase.Accepted, StartPhase.Dispatching -> LoadingLabel(opening.status)
@@ -81,14 +100,6 @@ internal fun OpeningStatus(
         }
         opening.bound?.let { target ->
             TextButton(onClick = { select(target) }) { Text(stringResource(R.string.open_thread)) }
-        }
-        if (opening.canRestore) {
-            TextButton(
-                onClick = {
-                    dispatch(Event.Lead(LeadEvent.RestoreDraft(identity, opening.handle)))
-                    restore()
-                },
-            ) { Text(stringResource(R.string.restore_lead_draft)) }
         }
     }
 }

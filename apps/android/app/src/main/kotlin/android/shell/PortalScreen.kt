@@ -166,16 +166,6 @@ internal fun PortalScreen(
             view.ask?.takeIf { it.control.key.host == route.host && it.control.key.id == route.id }
         }
     val askData = (activeAsk?.document as? AskDocument.Ready)?.data
-    val askAge =
-        askDemand?.let { route ->
-            list
-                ?.needs
-                ?.asSequence()
-                ?.flatMap { it.items.asSequence() }
-                ?.firstOrNull {
-                    it.kind == NeedKind.ASK && it.host == route.host && it.id == route.id
-                }?.age
-        }
     val detailOpen = demand != InboxDemand.None || thread != null || newLead
     val fleetVisible = !detailOpen && destination == Destination.FLEET
     val leadsVisible = !detailOpen && destination == Destination.LEADS
@@ -183,7 +173,7 @@ internal fun PortalScreen(
     HomeObservation(
         listVisible = askOpen || thread != null || (!detailOpen && !fleetVisible),
         detailHost = host?.id?.takeIf { fleetVisible },
-        showsAge = askOpen || thread != null || (fleetVisible && host != null) || (!detailOpen && destination == Destination.INBOX),
+        showsAge = askOpen || thread != null || !detailOpen,
         thread = thread,
         panel = panel,
         lead = LeadDemand(newLead, opening?.toULong()?.takeIf { leadsVisible }, null, fleetVisible, false),
@@ -225,7 +215,7 @@ internal fun PortalScreen(
                 listOfNotNull(
                     stringResource(R.string.plan_review),
                     stringResource(R.string.revision_number, askData.revision.toLong()),
-                    askAge,
+                    activeAsk?.age,
                 ).joinToString(stringResource(R.string.thread_summary_separator))
             repo != null && todos != null -> stringResource(R.string.lead_repository, repo.label, todos)
             else -> repo?.label ?: todos
@@ -259,7 +249,7 @@ internal fun PortalScreen(
                         Icon(painterResource(R.drawable.symbol_search), label)
                     }
                 }
-                OwnerAvatar(Modifier.padding(end = BrandTheme.screenGutter))
+                OwnerAvatar(home?.owner?.initials, home?.owner?.name, Modifier.padding(end = BrandTheme.screenGutter))
             }
         },
         floatingAction = {
@@ -292,7 +282,7 @@ internal fun PortalScreen(
             }
             when {
                 demand != InboxDemand.None -> {
-                    InboxDetail(demand, view, askAge, dispatch)
+                    InboxDetail(demand, view, dispatch)
                 }
 
                 thread != null -> {
@@ -330,7 +320,7 @@ internal fun PortalScreen(
                         }
 
                         Destination.FLEET -> {
-                            HostLoadScreen(home, view.live, lead, host, { detailHost = it }, dispatch, forget)
+                            HostLoadScreen(home, view.live, lead, host, { detailHost = it }, ::select, dispatch, forget)
                         }
                     }
                 }

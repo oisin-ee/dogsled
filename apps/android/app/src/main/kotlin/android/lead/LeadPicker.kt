@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -26,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import app.DraftIntent
 import app.LeadComposer
+import app.Picker
 import app.PickerWindow
 import app.Selection
 import ee.dogsled.android.R
@@ -131,43 +133,16 @@ internal fun LeadPickerSheet(
                 }
 
                 LeadPicker.MODEL -> {
-                    val page = composer.picker
-                    item {
-                        OutlinedTextField(
-                            value = modelQuery,
-                            onValueChange = {
-                                modelQuery = it
-                                browse(it, 0u)
-                            },
-                            label = { Text(stringResource(R.string.filter_models)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    item {
-                        PickerChoice(stringResource(R.string.picker_default), page.model == null) {
-                            choose(DraftIntent.DefaultModel)
-                        }
-                    }
-                    if (page.offset > 0u) {
-                        item {
-                            TextButton(onClick = { browse(modelQuery, page.offset - minOf(page.offset, MODEL_PAGE_SIZE)) }) {
-                                Text(stringResource(R.string.previous_models))
-                            }
-                        }
-                    }
-                    items(page.choices) { choice ->
-                        PickerChoice(choice.name, choice.selected, detail = choice.model.provider) {
-                            choose(DraftIntent.Select(Selection.Model(choice.model)))
-                        }
-                    }
-                    if (page.offset + page.choices.size.toUInt() < page.total) {
-                        item {
-                            TextButton(onClick = { browse(modelQuery, page.offset + MODEL_PAGE_SIZE) }) {
-                                Text(stringResource(R.string.more_models))
-                            }
-                        }
-                    }
+                    modelChoices(
+                        page = composer.picker,
+                        query = modelQuery,
+                        browse = { query, offset ->
+                            modelQuery = query
+                            browse(query, offset)
+                        },
+                        choose = { choose(DraftIntent.Select(it)) },
+                        default = { choose(DraftIntent.DefaultModel) },
+                    )
                 }
 
                 LeadPicker.EFFORT -> {
@@ -192,8 +167,48 @@ internal fun LeadPickerSheet(
     }
 }
 
+internal fun LazyListScope.modelChoices(
+    page: Picker,
+    query: String,
+    browse: (String, UInt) -> Unit,
+    choose: (Selection.Model) -> Unit,
+    default: (() -> Unit)? = null,
+) {
+    item {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { browse(it, 0u) },
+            label = { Text(stringResource(R.string.filter_models)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    if (default != null) {
+        item { PickerChoice(stringResource(R.string.picker_default), page.model == null, choose = default) }
+    }
+    if (page.offset > 0u) {
+        item {
+            TextButton(onClick = { browse(query, page.offset - minOf(page.offset, MODEL_PAGE_SIZE)) }) {
+                Text(stringResource(R.string.previous_models))
+            }
+        }
+    }
+    items(page.choices) { choice ->
+        PickerChoice(choice.name, choice.selected, detail = choice.model.provider) {
+            choose(Selection.Model(choice.model))
+        }
+    }
+    if (page.offset + page.choices.size.toUInt() < page.total) {
+        item {
+            TextButton(onClick = { browse(query, page.offset + MODEL_PAGE_SIZE) }) {
+                Text(stringResource(R.string.more_models))
+            }
+        }
+    }
+}
+
 @Composable
-private fun PickerChoice(
+internal fun PickerChoice(
     label: String,
     selected: Boolean,
     enabled: Boolean = true,

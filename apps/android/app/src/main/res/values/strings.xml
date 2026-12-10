@@ -23,6 +23,7 @@
     <string name="no_leads">No leads are running.</string>
     <string name="filter_leads">Filter lead titles</string>
     <string name="no_matching_leads">No matching leads.</string>
+    <string name="no_unread_leads">No unread leads.</string>
     <string name="lead_done">Done</string>
     <string name="waiting_on_workers">Waiting on workers</string>
     <string name="todo_total">%1$d to-dos</string>
@@ -175,6 +176,7 @@
     <string name="fleet_autonomous">Autonomous for the fleet</string>
     <string name="autonomy_unsupported">Autonomy unavailable on %1$s</string>
     <string name="applying_autonomy">Applying</string>
+    <string name="applying_session_settings">Applying settings</string>
     <string name="awaiting_autonomy">Awaiting publication</string>
     <string name="drop_branch">Drop leftover branch?</string>
     <string name="drop">Drop</string>
@@ -230,10 +232,7 @@
     <string name="no_matching_asks">No matching inbox items.</string>
     <string name="inbox_need_you">need you</string>
     <string name="unread">Unread</string>
-    <string name="by_repository">By repository</string>
-    <string name="by_state">By state</string>
     <string name="lead_progress_fraction">%1$d/%2$d</string>
-    <string name="asked_age">asked %1$s</string>
     <string name="plan_review">Plan review</string>
     <string name="ask_plan">Plan</string>
     <string name="ask_questions_count">Questions %1$d</string>
