@@ -25,11 +25,13 @@ abstract class NativeGenerator
         abstract val fixtureIncludes: ListProperty<String>
         abstract val fixtureDestination: Property<FixtureDestination>
         abstract val resourceSubdirectory: Property<String>
+        abstract val resourceIncludes: ListProperty<String>
 
         init {
             kotlinIncludes.convention(emptyList())
             fixtureIncludes.convention(emptyList())
             fixtureDestination.convention(FixtureDestination.HOST_TEST)
+            resourceIncludes.convention(listOf("**/*.xml"))
         }
     }
 

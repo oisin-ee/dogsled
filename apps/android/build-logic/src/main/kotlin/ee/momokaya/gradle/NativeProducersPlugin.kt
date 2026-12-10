@@ -121,12 +121,16 @@ class NativeProducersPlugin
                 }
             val resources =
                 generator.resourceSubdirectory.orNull?.let { subdirectory ->
+                    val includes = generator.resourceIncludes.get()
+                    if (includes.isEmpty()) {
+                        throw GradleException("resourceIncludes must select resource files for ${generator.name}")
+                    }
                     stage(
                         project,
                         prefix + "Resources",
                         producer,
                         generator.sourceDirectory.map { it.dir(relativePath(subdirectory)) },
-                        listOf("**/*.xml"),
+                        includes,
                         "generators/${generator.name}/res",
                     )
                 }

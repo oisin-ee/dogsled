@@ -73,6 +73,8 @@ momokayaNative {
         moonTarget.set("brand:tokens")
         sourceDirectory.set(workspace.dir("brand/generated/android"))
         resourceSubdirectory.set("res")
+        // `brand:tokens` writes the Nunito font and the brand marks beside the XML.
+        resourceIncludes.set(listOf("**/*.xml", "font/*.ttf", "drawable-nodpi/*.webp"))
     }
     packs.register("debug") {
         moonTarget.set("core:pack-android-debug")
