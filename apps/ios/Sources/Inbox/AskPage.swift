@@ -22,7 +22,7 @@ struct AskPage: View {
     @State private var questionJump: String?
     @Environment(\.dynamicTypeSize) private var textSize
 
-    var largeText: Bool { textSize.isAccessibilitySize }
+    @ScaledMetric(relativeTo: .headline) private var avatarSize = 24.0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -39,10 +39,10 @@ struct AskPage: View {
                             send(.tab(.plan))
                         }
                     }
-                    if largeText, ask.writable {
+                    if ask.writable {
                         Section { generalNote }
                     }
-                    if largeText, data.total > 0, !ask.outcomes.isEmpty { Section { answerProgress } }
+                    if data.total > 0, !ask.outcomes.isEmpty { Section { answerProgress } }
                     if !ask.writable, !data.general.isEmpty {
                         Section(data.path == nil ? "Note for the agent" : "Note for the whole plan") { Text(data.general) }
                     }
@@ -60,8 +60,8 @@ struct AskPage: View {
         }
         .background(.regularMaterial)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !ask.outcomes.isEmpty {
-                decisionBar { if !largeText { generalNote } }
+            if showsDecisionBar {
+                decisionBar
             }
         }
         .toolbar { actionsMenu }
@@ -83,7 +83,7 @@ struct AskPage: View {
 
     private var tabs: some View {
         Group {
-            if largeText { tabPicker.pickerStyle(.menu) }
+            if textSize.isAccessibilitySize { tabPicker.pickerStyle(.menu) }
             else { tabPicker.pickerStyle(.segmented) }
         }
         .accessibilityIdentifier("ask-tabs")
@@ -102,21 +102,37 @@ struct AskPage: View {
     @ViewBuilder private var header: some View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
-                Text(data.title).font(Font.brandDisplay(.title2).weight(.semibold))
+                if let lead = ask.lead {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image("momo-head")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: avatarSize)
+                            .accessibilityHidden(true)
+                        Text(lead).font(.headline).foregroundStyle(.primary)
+                    }
+                }
+                if hasPendingAsk {
+                    Label("Needs you", systemImage: "bell")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.brandWaitingText)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.brandWaitingSoft, in: .capsule)
+                }
+                Text(data.title).font(.brandDisplay(.title2))
                     .foregroundStyle(.primary).accessibilityAddTraits(.isHeader)
                 if let path = data.path {
                     let open = data.total - min(data.total, data.answered)
                     Text("Revision \(data.revision)")
                     if open == 1 { Text("1 open question") }
                     if open > 1 { Text("\(open) open questions") }
-                    if let lead = ask.lead { Text(lead) }
                     Text(path).textSelection(.enabled)
                 } else {
                     if data.total == 1 { Text("1 question") }
                     else { Text("\(data.total) questions") }
-                    if let lead = ask.lead { Text(lead) }
-                    if let repository = ask.repository { Text(repository) }
                 }
+                if let repository = ask.repository { Text(repository) }
             }
             .foregroundStyle(.secondary)
             if let description = data.description { Text(description) }
@@ -130,7 +146,6 @@ struct AskPage: View {
         TextField(data.path == nil ? "Note for the agent" : "Note for the whole plan",
                   text: Binding(get: { data.general }, set: { send(.editGeneral(text: $0)) }), axis: .vertical)
             .textFieldStyle(.roundedBorder)
-            .lineLimit(2...3)
             .accessibilityIdentifier("ask-general-note")
     }
 
@@ -167,18 +182,12 @@ struct AskPage: View {
     }
 
     @ToolbarContentBuilder private var actionsMenu: some ToolbarContent {
-        if !ask.outcomes.isEmpty || ask.dismiss?.allowed == true {
+        if ask.writable || ask.outcomes.contains(where: { $0.kind == .reject }) {
             ToolbarItem(placement: .primaryAction) {
                 Menu("Ask actions", systemImage: "ellipsis.circle") {
                     if ask.writable {
                         if data.total > 0 { Button("Save draft answers") { send(.saveAnswers) } }
                         Button("Save draft note") { send(.saveGeneral) }
-                    }
-                    if let dismiss = ask.dismiss, dismiss.allowed, dismiss.key.item.revision == UInt64(data.revision) {
-                        Button("Dismiss without replying") {
-                            guard core.view?.ask?.control == ask.control else { return }
-                            core.dispatch(.inbox(.dismiss(item: dismiss.key)))
-                        }
                     }
                     if let reject = ask.outcomes.first(where: { $0.kind == .reject }) {
                         Button("Reject ask", role: .destructive) { rejection = ask.control }

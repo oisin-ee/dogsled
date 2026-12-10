@@ -38,9 +38,12 @@ struct HostLoadScreen: View {
                     if let id = detailHost, !ids.contains(id) { detailHost = nil }
                 }
             }
+            Section("This device") {
+                Button("Forget this device", role: .destructive, action: core.forget)
+            }
         }
         .accessibilityIdentifier("host-load")
-        .navigationTitle("Host load")
+        .navigationTitle("Fleet")
     }
 
     private func expanded(_ id: String) -> Binding<Bool> {

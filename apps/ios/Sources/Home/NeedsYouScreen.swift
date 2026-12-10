@@ -9,6 +9,7 @@ struct NeedsYouScreen: View {
     var body: some View {
         List {
             if let view = core.view, let home = view.home {
+                InboxCounts(needCount: home.bar.needCount, working: home.bar.working, idle: home.bar.idle)
                 liveStatus(home.bar.live)
                 switch view.board {
                 case let .ready(_, refresh): RefreshNotice(refresh: refresh, recover: core.recover)
@@ -17,27 +18,14 @@ struct NeedsYouScreen: View {
                 }
                 if let list = home.list {
                     needs(list, live: view.live, count: home.bar.needCount)
-                    ForEach(list.repos, id: \.repository) { repo in
-                        if !repo.rows.isEmpty {
-                            Section(repo.label) {
-                                ForEach(repo.rows, id: \.key) { lead in
-                                    NavigationLink(value: HomeDestination.message(lead.key)) {
-                                        VStack(alignment: .leading) {
-                                            Text(lead.title).font(.headline)
-                                            Text(lead.secondary).foregroundStyle(.secondary)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
                 } else {
                     SledRunView("Loading Needs you")
                 }
             }
         }
         .accessibilityIdentifier("needs-you")
-        .navigationTitle("Needs you")
+        .navigationTitle("Inbox")
+        .navigationBarTitleDisplayMode(.large)
     }
 
     private func needs(_ list: HomeList, live: LiveView, count: UInt32?) -> some View {
@@ -46,7 +34,7 @@ struct NeedsYouScreen: View {
             if let failure {
                 RequestErrorView(error: failure, presentation: list.needs.isEmpty ? .region : .inline, recover: core.recover)
             }
-            ForEach(list.notices, id: \.kind) { notice in
+            ForEach(list.notices, id: .kind) { notice in
                 if notice.alert {
                     if notice.text != failure?.viewError.title {
                         InlineErrorView(title: notice.text) { EmptyView() }
@@ -65,9 +53,10 @@ struct NeedsYouScreen: View {
                     }
                 }
             }
-            ForEach(list.needs, id: \.owner) { card in
-                ForEach(card.items, id: \.itemKey) { item in
-                    NeedRow(lead: card.title, item: item, core: core)
+            ForEach(list.needs, id: .owner) { card in
+                let repo = list.repos.first { $0.repository != nil && $0.rows.contains { $0.key == card.owner } }
+                ForEach(card.items, id: .itemKey) { item in
+                    NeedRow(lead: card.title, repository: repo?.label, item: item, core: core)
                 }
             }
         } header: {
