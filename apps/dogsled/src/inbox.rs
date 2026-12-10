@@ -1304,9 +1304,8 @@ fn put_peer_launch(
     if budget.deadline.is_some() {
         args.extend(["--budget-ms".into(), timeout.as_millis().to_string()]);
     }
-    let output = fleet
-        .shell
-        .run_bounded("ssh", &fleet.remote_argv(host, &args), timeout)?;
+    let output =
+        crate::hosts::ssh::run(fleet.shell, &fleet.remote_argv(host, &args), None, timeout)?;
     if launch_flag_unsupported(&output) {
         return Err(older_launch_peer(pane, &host.label));
     }

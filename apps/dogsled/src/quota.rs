@@ -685,8 +685,7 @@ fn push(shell: &dyn Shell, peers: &[Vec<String>], snapshot: &Snapshot) -> Result
     let input = serde_json::to_vec(snapshot)?;
     let mut failed = false;
     for args in peers {
-        failed |= !shell
-            .run_input_bounded("ssh", args, &input, crate::budget::CALL_LIMIT)
+        failed |= !crate::hosts::ssh::run(shell, args, Some(&input), crate::budget::CALL_LIMIT)
             .is_ok_and(|output| output.ok());
     }
     if failed {

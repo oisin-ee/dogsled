@@ -1,5 +1,7 @@
 //! Fleet discovery, parallel snapshot reads, and the shared SSH transport.
 
+pub(crate) mod ssh;
+
 use crate::config::{Policy, Thresholds};
 use crate::error::{Error, Result};
 use crate::ledger::Ledger;
@@ -682,10 +684,13 @@ impl<'a> Fleet<'a> {
         if self.shell.budget().deadline.is_some() {
             bounded_args.extend(["--budget-ms".into(), timeout.as_millis().to_string()]);
         }
-        let out = self
-            .shell
-            .run_bounded("ssh", &self.remote_argv(host, &bounded_args), timeout)
-            .map_err(report_deadline)?;
+        let out = ssh::run(
+            self.shell,
+            &self.remote_argv(host, &bounded_args),
+            None,
+            timeout,
+        )
+        .map_err(report_deadline)?;
         Self::parse_remote(host, args, &out)
     }
 

@@ -447,6 +447,16 @@ impl Branches {
             }
             self.attempted
                 .insert(check.item.clone(), (check.branch.clone(), now));
+            // A deleted checkout has no local refs to inspect. Its absence is
+            // not evidence that the branch landed or disappeared from origin.
+            if matches!(
+                std::path::Path::new(&check.branch.repo).try_exists(),
+                Ok(false)
+            ) {
+                self.failures.remove(&check.item);
+                self.results.remove(&check.item);
+                continue;
+            }
             let key = (check.branch.repo.clone(), check.branch.name.clone());
             let result = sampled.entry(key).or_insert_with(|| {
                 crate::done::observe_branch(node.ledger, node.shell, check.branch.clone(), now)

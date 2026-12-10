@@ -557,7 +557,8 @@ impl Driver<'_> {
     ) -> bool {
         use std::time::Instant;
         let mut due = Instant::now();
-        let mut first = true;
+        let mut received = Instant::now();
+        let mut awaiting_reply = true;
         let mut requested = false;
         while !self.stopped() && !session.is_closed() {
             if let Some(token) = self.dirty.take_peer(&self.host.id) {
@@ -580,13 +581,14 @@ impl Driver<'_> {
                     result,
                     if requested { retry.take() } else { None },
                 );
-                if first {
-                    due = Instant::now();
+                received = Instant::now();
+                if awaiting_reply {
+                    due = received;
                 }
-                first = false;
+                awaiting_reply = false;
             }
             if Instant::now() >= due || (retry.is_some() && !requested) {
-                if (first || retry.is_some()) && requested {
+                if (awaiting_reply || retry.is_some()) && requested {
                     return true;
                 }
                 let now = now_ms();
@@ -603,9 +605,19 @@ impl Driver<'_> {
                 } else {
                     Vec::new()
                 };
-                if !session.export(interests, ingestion.cursor(), !requested) {
+                // A healthy TCP connection is not proof that the export stream
+                // still advances. Ask for the current export without a cursor
+                // after silence; only a missing reply warrants reconnecting.
+                let silent = received.elapsed() >= Duration::from_millis(crate::node::STALE_MS);
+                let cursor = if silent || !requested {
+                    None
+                } else {
+                    ingestion.cursor()
+                };
+                if !session.export(interests, cursor, !requested || silent) {
                     return true;
                 }
+                awaiting_reply |= silent;
                 requested = true;
                 due = Instant::now() + CADENCE;
             }

@@ -325,16 +325,11 @@ fn send(fleet: &Fleet<'_>, host: &Host, id: &str, envelope: &[u8]) -> Result<()>
         .budget()
         .with_limit("ssh", crate::budget::SETUP_LIMIT)?;
     let ssh = fleet.remote_argv(host, &args);
-    let output = match fleet
-        .shell
-        .run_input_bounded("ssh", &ssh, envelope, timeout)
-    {
+    let output = match crate::hosts::ssh::run(fleet.shell, &ssh, Some(envelope), timeout) {
         Err(Error::Io(error)) if error.kind() == io::ErrorKind::BrokenPipe => {
             // An old peer can exit while SSH still writes a large envelope. An empty
             // input cannot store anything, but lets us recover the parser's refusal.
-            if fleet
-                .shell
-                .run_bounded("ssh", &ssh, timeout)
+            if crate::hosts::ssh::run(fleet.shell, &ssh, None, timeout)
                 .is_ok_and(|out| older_peer(&out))
             {
                 return Err(unsupported(host));
