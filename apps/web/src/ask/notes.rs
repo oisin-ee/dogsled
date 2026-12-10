@@ -20,19 +20,26 @@ pub(super) fn Notes(notes: Vec<Note>, editable: bool, send: Callback<Intent>) ->
         section { class: "ask-notes",
             h2 { "Your notes" span { "{notes.len()}" } }
             for note in notes {
-                article { class: "review-note", key: "{note.id}",
-                    blockquote { "{note.quote}" }
-                    p { "{note.comment}" }
-                    Images { paths: note.images }
-                    div { class: "review-note-actions",
-                        Button { class: "icon-button", variant: ButtonVariant::Ghost, aria_label: "Edit note", disabled: !editable,
-                            onclick: { let id = note.id.clone(); move |_| send.call(Intent::EditNote { id: id.clone() }) }, Pencil { size: 16, "aria-hidden": "true" } }
-                        Button { class: "icon-button", variant: ButtonVariant::Ghost, aria_label: "Delete note", disabled: !editable,
-                            onclick: move |_| send.call(Intent::DeleteNote { id: note.id.clone() }), Trash { size: 16, "aria-hidden": "true" } }
-                    }
-                }
+                NoteCard { key: "{note.id}", note, editable, send }
             }
             p { class: "review-empty", "Select plan text to add a note." }
+        }
+    }
+}
+
+#[component]
+pub(super) fn NoteCard(note: Note, editable: bool, send: Callback<Intent>) -> Element {
+    rsx! {
+        article { class: "review-note",
+            blockquote { "{note.quote}" }
+            p { "{note.comment}" }
+            Images { paths: note.images }
+            div { class: "review-note-actions",
+                Button { class: "icon-button", variant: ButtonVariant::Ghost, aria_label: "Edit note", disabled: !editable,
+                    onclick: { let id = note.id.clone(); move |_| send.call(Intent::EditNote { id: id.clone() }) }, Pencil { size: 16, "aria-hidden": "true" } }
+                Button { class: "icon-button", variant: ButtonVariant::Ghost, aria_label: "Delete note", disabled: !editable,
+                    onclick: move |_| send.call(Intent::DeleteNote { id: note.id.clone() }), Trash { size: 16, "aria-hidden": "true" } }
+            }
         }
     }
 }

@@ -17,20 +17,27 @@ use crate::routes::{LeadTab, Route};
 pub mod prompt;
 
 #[component]
-pub(crate) fn DismissButton(control: DismissControl, #[props(default)] compact: bool) -> Element {
+pub(crate) fn DismissButton(
+    control: DismissControl,
+    #[props(default)] compact: bool,
+    #[props(default)] phone_plan: bool,
+) -> Element {
     use crate::components::button::{Button, ButtonSize, ButtonVariant};
     use dogsled_core::region::Submission;
 
     let screen = use_screen();
     let label = if control.state == Submission::Pending {
         "Dismissing…"
+    } else if phone_plan {
+        "Dismiss without a reply"
     } else {
         "Dismiss"
     };
     rsx! {
         Button {
             r#type: "button",
-            variant: if compact { ButtonVariant::Ghost } else { ButtonVariant::Outline },
+            class: if phone_plan { "decision-dismiss-plan" } else { "" },
+            variant: if compact || phone_plan { ButtonVariant::Ghost } else { ButtonVariant::Outline },
             size: if compact { ButtonSize::Sm } else { ButtonSize::Default },
             disabled: !control.allowed,
             title: "No reply is sent",

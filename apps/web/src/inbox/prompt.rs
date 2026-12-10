@@ -2,7 +2,6 @@
 //! The core orders the keys and decides which ones the owner can send. Each key
 //! reaches only the prompt's own host and pane.
 use dioxus::prelude::*;
-use dioxus_icons::lucide::ArrowUp;
 
 use dogsled_core::{
     app::{
@@ -55,9 +54,17 @@ pub fn PromptPanel(prompt: PromptView, generation: u64) -> Element {
     let error = failure_text(&prompt.key_write).or_else(|| failure_text(&prompt.reply_write));
     rsx! {
         section { class: "prompt-panel", aria_label: "Blocked agent",
-            div { class: "prompt-body console-scroll",
-                div { class: "prompt-measure",
+            header { class: "ask-header prompt-header",
+                div { class: "ask-heading",
                     h2 { "{prompt.title}" }
+                    div { class: "ask-kinds",
+                        span { class: "ask-kind", "Terminal prompt" }
+                        span { class: "ask-waiting", "Needs you" }
+                    }
+                }
+            }
+            div { class: "prompt-body console-scroll", tabindex: "0", aria_label: "Terminal prompt",
+                div { class: "prompt-measure",
                     match prompt.screen_refresh {
                         Refresh::Failed(error) => rsx! { super::ReadFailure { error, generation } },
                         Refresh::Refreshing => rsx! { Sledding { "Loading agent screen" } },
@@ -65,15 +72,15 @@ pub fn PromptPanel(prompt: PromptView, generation: u64) -> Element {
                     }
                     if let Some(note) = prompt.screen_note { Status { "{note}" } }
                     if let Some(text) = prompt.screen {
-                            pre { tabindex: "0", aria_label: "Agent screen",
-                                onkeydown: move |event: KeyboardEvent| {
-                                    if disabled || event.is_composing() { return; }
-                                    let Some(key) = screen_key(&event.key()) else { return };
-                                    event.prevent_default();
-                                    on_screen_key(key.to_owned());
-                                },
-                                "{text}"
-                            }
+                        pre { tabindex: "0", aria_label: "Agent screen",
+                            onkeydown: move |event: KeyboardEvent| {
+                                if disabled || event.is_composing() { return; }
+                                let Some(key) = screen_key(&event.key()) else { return };
+                                event.prevent_default();
+                                on_screen_key(key.to_owned());
+                            },
+                            "{text}"
+                        }
                     }
                     div { class: "prompt-keys", role: "group", aria_label: "Prompt options and terminal keys",
                         for (index, key) in prompt.keys.iter().cloned().enumerate() {
@@ -88,26 +95,23 @@ pub fn PromptPanel(prompt: PromptView, generation: u64) -> Element {
                             }
                         }
                     }
-                    if let Some(message) = error { Alert { "{message}" } }
                 }
             }
-            form { class: "console-composer prompt-composer", "data-frame-footer": "true",
+            form { class: "decision-bar prompt-composer", "data-frame-footer": "true",
                 onsubmit: move |event: FormEvent| {
                     event.prevent_default();
                     if disabled || blank { return; }
                     screen.send(Event::Inbox(InboxEvent::SendReply { target: send_target.clone(), generation }));
                 },
-                div { class: "composer-field",
-                    Input { r#type: "text", name: "reply", aria_label: "Reply to the prompt",
+                if let Some(message) = error { Alert { "{message}" } }
+                div { class: "decision-bar-row",
+                    Input { class: "decision-field", r#type: "text", name: "reply", aria_label: "Reply to the prompt",
                         value: "{prompt.reply}", disabled,
                         oninput: move |event: FormEvent| {
                             screen.send(Event::Inbox(InboxEvent::EditReply { target: edit_target.clone(), text: event.value(), generation }));
                         },
                     }
-                    Button { class: "icon-button send-button", r#type: "submit", aria_label: "Send reply",
-                        disabled: disabled || blank,
-                        ArrowUp { size: 16, "aria-hidden": "true" }
-                    }
+                    Button { class: "send-button", r#type: "submit", disabled: disabled || blank, "Send reply" }
                 }
             }
         }

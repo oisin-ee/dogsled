@@ -1,14 +1,14 @@
-//! The ask's document: its prose, its questions, the margin and the revision diff.
+//! The plan prose, question cards and revision diff of an ask.
 //! Browser selections supply only the line range of a note, never a URL or a revision.
 use dioxus::prelude::*;
-use dogsled_core::app::ask::{AskBlock, AskData, Change, Diff, FieldView, Intent, Note, Tab};
+use dogsled_core::app::ask::{AskBlock, AskData, Change, Diff, FieldView, Intent, Note};
 use web_sys::wasm_bindgen::{JsCast, closure::Closure};
 
 use super::{
     Retry,
     form::{FieldEdit, QuestionField},
     media::AnswerImages,
-    notes::Notes,
+    notes::{NoteCard, Notes},
 };
 use crate::{
     components::button::{Button, ButtonVariant},
@@ -49,9 +49,6 @@ fn selection(selector: &str) -> Option<Passage> {
     })
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct QuestionJump(pub Signal<Option<u32>>);
-
 #[component]
 pub(super) fn Document(
     data: AskData,
@@ -59,44 +56,40 @@ pub(super) fn Document(
     draft_note: Option<Note>,
     send: Callback<Intent>,
 ) -> Element {
-    let mut jump = use_context::<QuestionJump>().0;
-    use_effect(move || {
-        let Some(number) = jump() else { return };
-        let id = format!("ask-question-{number}");
-        if let Some(element) = web_sys::window()
-            .and_then(|window| window.document())
-            .and_then(|document| document.get_element_by_id(&id))
-        {
-            element.scroll_into_view();
-            if let Some(element) = element.dyn_ref::<web_sys::HtmlElement>() {
-                let _ = element.focus();
-            }
-            jump.set(None);
-        }
-    });
-    let notes = data
+    let unplaced: Vec<_> = data
         .notes
         .iter()
-        .chain(draft_note.iter())
+        .filter(|note| {
+            !data.blocks.iter().any(|block| match block {
+                AskBlock::Prose {
+                    start_line,
+                    end_line,
+                    ..
+                } => (*start_line..=*end_line).contains(&note.start_line),
+                AskBlock::Question { .. } => false,
+            })
+        })
+        .cloned()
+        .collect();
+    let highlights = data
+        .notes
+        .iter()
+        .cloned()
+        .chain(draft_note)
         .collect::<Vec<_>>();
     rsx! {
-        div { class: "ask-measure",
-            if data.path.is_none() {
-                header { class: "ask-intro", h2 { "{data.title}" }
-                    if let Some(description) = &data.description { p { "{description}" } }
-                }
-            }
-            for block in data.blocks {
-                match block {
-                    AskBlock::Prose { start_line, text, .. } => rsx! {
-                        Prose { key: "{start_line}", start_line, text, notes: notes.iter().copied().cloned().collect(), editable, send }
-                    },
-                    AskBlock::Question { field, image_answer, .. } => rsx! {
-                        Question { key: "{field.id}", field: *field, image_answer, total: data.total, editable, send }
-                    },
+        if let Some(description) = data.description { p { class: "ask-description", "{description}" } }
+        for block in data.blocks {
+            if let AskBlock::Prose { start_line, end_line, text } = block {
+                div { key: "{start_line}", class: "ask-passage",
+                    Prose { start_line, text, notes: highlights.clone(), editable, send }
+                    for note in data.notes.iter().filter(|note| (start_line..=end_line).contains(&note.start_line)) {
+                        NoteCard { key: "{note.id}", note: note.clone(), editable, send }
+                    }
                 }
             }
         }
+        if !unplaced.is_empty() { Notes { notes: unplaced, editable, send } }
     }
 }
 
@@ -163,11 +156,10 @@ fn Question(
     send: Callback<Intent>,
 ) -> Element {
     let id = field.id.clone();
-    let number = field.number;
     let images =
         image_answer.map(|paths| rsx! { AnswerImages { field: id.clone(), paths, editable } });
     rsx! {
-        div { id: "ask-question-{number}", class: "ask-question", tabindex: "-1",
+        div { class: "ask-question",
             QuestionField { form: "ask".to_owned(), field, total, disabled: !editable, image_answer: images,
                 on_edit: move |edit| {
                     let field = id.clone();
@@ -184,26 +176,18 @@ fn Question(
 }
 
 #[component]
-pub(super) fn Margin(data: AskData, editable: bool, send: Callback<Intent>) -> Element {
-    let mut jump = use_context::<QuestionJump>().0;
+pub(super) fn Questions(data: AskData, editable: bool, send: Callback<Intent>) -> Element {
     rsx! {
-        div { class: "ask-margin-content",
+        div { class: "ask-questions",
             if data.total > 0 {
-                section { class: "ask-index",
-                    h2 { "Open questions" span { "{data.answered} of {data.total}" } }
-                    ul {
-                        for block in &data.blocks {
-                            if let AskBlock::Question { field, answered, .. } = block {
-                                li { key: "{field.id}",
-                                    button { r#type: "button", class: "ask-question-link", "data-answered": *answered,
-                                        onclick: { let number = field.number; move |_| { jump.set(Some(number)); send.call(Intent::Tab(Tab::Plan)); } },
-                                        span { aria_hidden: "true", if *answered { "✓" } else { "○" } }
-                                        span { "{field.number} · {field.question}" small { if *answered { "Answered" } else { "Not answered" } } }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                header { class: "ask-questions-heading",
+                    h2 { "Questions" }
+                    p { class: "ask-count", "{data.answered} of {data.total} answered" }
+                }
+            }
+            for block in data.blocks {
+                if let AskBlock::Question { field, image_answer, .. } = block {
+                    Question { key: "{field.id}", field: *field, image_answer, total: data.total, editable, send }
                 }
             }
             if !data.settled.is_empty() {
@@ -218,7 +202,6 @@ pub(super) fn Margin(data: AskData, editable: bool, send: Callback<Intent>) -> E
                     }
                 }
             }
-            if data.path.is_some() { Notes { notes: data.notes, editable, send } }
         }
     }
 }
@@ -230,7 +213,7 @@ pub(super) fn Changes(diff: Diff, send: Callback<Intent>) -> Element {
         Diff::Loading => rsx! { SledRun { "Loading changes" } },
         Diff::Failed(error) => rsx! { Alert { "{error_view(&error).title}" } Retry { send } },
         Diff::Ready { from, to, lines } => rsx! {
-            div { class: "ask-measure ask-changes",
+            div { class: "ask-changes",
                 h2 { "Changes from revision {from} to revision {to}" }
                 ol { aria_label: "Revision changes",
                     for (index, line) in lines.into_iter().enumerate() {
