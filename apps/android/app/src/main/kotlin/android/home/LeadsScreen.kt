@@ -2,6 +2,7 @@ package ee.dogsled.android.home
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -56,6 +58,7 @@ import ee.dogsled.android.designsystem.components.LoadingLabel
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.compactGap
 import ee.dogsled.android.designsystem.theme.contentGap
+import ee.dogsled.android.designsystem.theme.largeText
 import ee.dogsled.android.designsystem.theme.running
 import ee.dogsled.android.designsystem.theme.screenGutter
 import ee.dogsled.android.designsystem.theme.waitingSoft
@@ -118,7 +121,11 @@ internal fun LeadsScreen(
                             LeadGrouping.STATE to grouping.stateLabel,
                             LeadGrouping.UNREAD to grouping.unreadLabel,
                         )
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    // At the largest text sizes the labels keep their words and the row scrolls.
+                    val large = BrandTheme.largeText
+                    SingleChoiceSegmentedButtonRow(
+                        if (large) Modifier.horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth(),
+                    ) {
                         for ((index, choice) in choices.withIndex()) {
                             val (mode, label) = choice
                             SegmentedButton(
@@ -126,7 +133,7 @@ internal fun LeadsScreen(
                                 onClick = { dispatch(Event.Home(HomeEvent.SetGrouping(mode))) },
                                 shape = SegmentedButtonDefaults.itemShape(index, choices.size),
                                 icon = {},
-                            ) { Text(label) }
+                            ) { Text(label, maxLines = 1) }
                         }
                     }
                 }
@@ -242,7 +249,7 @@ private fun LeadListItem(
 private fun LeadStateIcon(status: Int) {
     val icon =
         when (status) {
-            R.string.needs_you -> R.drawable.symbol_ask
+            R.string.needs_you -> R.drawable.symbol_bell
             R.string.waiting_on_workers -> R.drawable.symbol_leads
             R.string.blocked -> R.drawable.symbol_blocked
             R.string.working -> R.drawable.symbol_working

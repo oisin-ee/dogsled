@@ -57,6 +57,7 @@ import ee.dogsled.android.designsystem.components.LoadingLabel
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.compactGap
 import ee.dogsled.android.designsystem.theme.contentGap
+import ee.dogsled.android.designsystem.theme.largeText
 import ee.dogsled.android.designsystem.theme.onWaiting
 import ee.dogsled.android.designsystem.theme.screenGutter
 import ee.dogsled.android.designsystem.theme.waiting
@@ -148,7 +149,8 @@ private fun InboxCounts(
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
         verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
-        maxItemsInEachRow = 3,
+        // At the largest text sizes each tile takes its own row, as on iOS.
+        maxItemsInEachRow = if (BrandTheme.largeText) 1 else 3,
     ) {
         val count = badge?.full ?: if (empty) "0" else unknown
         CountTile(count, stringResource(R.string.inbox_need_you), Modifier.weight(1f), waiting = badge?.positive == true)

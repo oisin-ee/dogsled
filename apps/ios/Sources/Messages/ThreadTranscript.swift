@@ -41,6 +41,11 @@ struct ThreadTranscript<Status: View, Dock: View>: View {
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.bottom, for: .alignment)
         .scrollPosition($position)
+        // A lazy stack measures its rows after the first offset, so the content height changes
+        // after the scroll view pins it. Keep the newest row in view while the transcript is pinned.
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, _ in
+            if position.edge == .bottom { position.scrollTo(edge: .bottom) }
+        }
         .onScrollPhaseChange { _, phase, context in
             guard phase == .idle, position.isPositionedByUser else { return }
             let geometry = context.geometry

@@ -50,6 +50,7 @@ struct LeadsResults: View {
     @Binding var opening: UInt64?
     let newLead: () -> Void
     let search: String
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         if let view = core.view, let list = view.home?.list {
@@ -104,7 +105,11 @@ struct LeadsResults: View {
 
     private func leadRow(_ lead: LeadRow, needsYou: Bool) -> some View {
         let state = RowState(lead, needsYou: needsYou)
-        return HStack(alignment: .top, spacing: 12) {
+        // At accessibility sizes the state tile sits above the title, so the title keeps the width.
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        return layout {
             Image(systemName: state.symbol)
                 .foregroundStyle(state.color)
                 .padding(8)
@@ -115,7 +120,7 @@ struct LeadsResults: View {
                 Text(lead.secondary).font(.subheadline).foregroundStyle(.secondary)
                 WorkerPips(pips: lead.pips)
             }
-            Spacer(minLength: 4)
+            if !textSize.isAccessibilitySize { Spacer(minLength: 4) }
             if lead.reply?.unread == .unread {
                 Image(systemName: "circle.fill").font(.caption2).foregroundStyle(Color.brandPrimary)
                     .accessibilityLabel("Unread reply")
