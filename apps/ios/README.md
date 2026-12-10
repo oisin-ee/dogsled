@@ -40,7 +40,7 @@ The protected macOS release job supplies `DEPLOY_API_URL` and derives `DEPLOY_AP
 
 `ios:archive` signs the Release app with the Apple Distribution identity and the App Store profile. It uploads the app for internal TestFlight testing only. Run it only through `scripts/testflight.sh` in the `ios-testflight` workflow (see the root README). That script makes a temporary keychain and installs the profile through the App Store Connect API (`scripts/app-store-connect.mjs`). After the upload, it waits until the internal group can test the build.
 
-The app icon in `Sources/Assets.xcassets/AppIcon.appiconset` shows Momo and Kaya from `assets/loader/sled-rig.png`. It is 1024 by 1024 pixels and has no alpha channel, as App Store Connect requires.
+The app icon in `Sources/Assets.xcassets/AppIcon.appiconset` shows Momo and Kaya from the Sled Run art, `brand/animation/sled-run/sled-rig.png` in momokaya-brand. It is 1024 by 1024 pixels and has no alpha channel, as App Store Connect requires.
 
 ## Theme
 

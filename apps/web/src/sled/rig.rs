@@ -1,4 +1,4 @@
-//! The Sled Run rig. assets/loader/derive.py writes this file from assets/loader/rig.toml. Edit those, not this file.
+//! The Sled Run rig. momokaya-brand brand/animation/sled-run/derive.py writes this file from rig.toml beside it. Edit those, not this file.
 use dioxus::prelude::*;
 
 use super::{Art, Node, Spray, Wave};
