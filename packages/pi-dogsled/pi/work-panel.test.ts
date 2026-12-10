@@ -130,6 +130,16 @@ test("history toggle stays inside the panel and todo rows never offer mutation a
 	assert.equal(closed, false);
 });
 
+test("queued inspection shows the board's reason and explains automatic placement without another read", async () => {
+	const d = data();
+	const ticket = d.board.rows.find(row => row.id === "ticket")!;
+	ticket.activity = "for momokaya-2: memory\t2.1 GiB free < 3.0 GiB";
+	const entry = workEntries(d, "jobs", false).find(row => row.id === ticket.id)!;
+	const detail = await inspectEntry(entry, () => assert.fail("queued inspection must use the published row"));
+	assert.match(detail, /momokaya-2: memory 2\.1 GiB free < 3\.0 GiB/);
+	assert.match(detail, /retries placement automatically/);
+});
+
 test("inspection uses existing commands and sanitizes output without losing line breaks", async () => {
 	const calls: string[][] = [];
 	const exec = async (args: string[]) => { calls.push(args); return "\x1b[31mline one\x1b[0m\nline two"; };
