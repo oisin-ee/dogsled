@@ -66,14 +66,14 @@ pub(crate) fn Launch(phone: bool) -> Element {
     if phone {
         rsx! {
             Sheet { class: "new-lead new-lead-sheet", "data-side": "bottom", open: true, is_modal: true,
-                on_open_change: move |open| if !open { close(); },
+                on_open_change: move |open: bool| if !open { close(); },
                 {body}
             }
         }
     } else {
         rsx! {
             Dialog { class: "new-lead new-lead-dialog", open: true, is_modal: true,
-                on_open_change: move |open| if !open { close(); },
+                on_open_change: move |open: bool| if !open { close(); },
                 DialogTitle { class: "new-lead-title", "New lead" }
                 DialogDescription { class: "new-lead-lede", "Describe the task. Choose a host or let Dogsled pick one." }
                 {body}
