@@ -771,6 +771,10 @@ pub struct HistoricalQuery {
     pub version: u32,
     pub retirement: String,
     pub host: Host,
+    /// The preparation that the origin sent or would send. A host with no record of the
+    /// request binds the retirement to it. Older hosts refuse a query with this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preparation: Option<Envelope>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -782,17 +786,44 @@ pub struct HistoricalReply {
 
 pub fn historical_on_host(
     ledger: &crate::ledger::Ledger,
+    shell: &dyn Shell,
+    home: &str,
     query: &HistoricalQuery,
 ) -> Result<HistoricalReply> {
     require_protocol(Some(query.version))?;
+    // Resolved like `on_host` resolves a preparation, and only when the host has no record.
+    let offered = || {
+        query
+            .preparation
+            .as_ref()
+            .map(|envelope| {
+                if envelope.version != ENVELOPE_VERSION || envelope.request_id != query.retirement {
+                    return Err(crate::unit_transport::conflict(
+                        "retirement preparation changed",
+                    ));
+                }
+                let repo = Path::new(home).join(&envelope.repo);
+                Ok((
+                    main_checkout(shell, &repo.display().to_string())?,
+                    envelope.branch.clone(),
+                    envelope.base.clone(),
+                ))
+            })
+            .transpose()
+    };
     Ok(HistoricalReply {
         version: disposition::VERSION,
         query: query.clone(),
-        historical: disposition::historical(ledger, &query.retirement)?,
+        historical: disposition::historical(ledger, &query.retirement, offered)?,
     })
 }
 
-pub fn lookup_historical(fleet: &Fleet, host: &Host, id: &str) -> Result<disposition::Historical> {
+pub fn lookup_historical(
+    fleet: &Fleet,
+    host: &Host,
+    id: &str,
+    preparation: Option<Envelope>,
+) -> Result<disposition::Historical> {
     if crate::hosts::command_host(fleet, &host.id)? != *host {
         return Err(worktree::refuse("retirement host changed"));
     }
@@ -800,9 +831,10 @@ pub fn lookup_historical(fleet: &Fleet, host: &Host, id: &str) -> Result<disposi
         version: disposition::VERSION,
         retirement: id.into(),
         host: host.clone(),
+        preparation,
     };
     let reply: HistoricalReply = if host.is_local() {
-        historical_on_host(fleet.ledger, &query)?
+        historical_on_host(fleet.ledger, fleet.shell, &fleet.home, &query)?
     } else {
         fleet.remote_setup(
             host,

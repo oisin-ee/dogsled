@@ -628,6 +628,64 @@ fn a_preparation_interrupted_before_its_claim_retires() {
 }
 
 #[test]
+fn a_request_its_host_never_prepared_retires_there() {
+    let (rig, repo) = place::place_rig("retire-unsent");
+    // The request failed at reservation, so the host has no record of it.
+    let request = json!({"id":"a","action":{"type":"job","cmd":["true"],"timeout_ms":null,"idle_timeout_ms":null,"validity":rig.job_validity()},"host":"netcup","branch":"retire","base":null,"cwd":repo,"repository":{"path":repo,"origin":rig.dir.join("place-origin.git"),"relative":"repo space","working_root":repo},"workspace":"w1","workspace_name":"caller","owner":"w1:p1"});
+    rig.put_admission(
+        "a",
+        &json!({"request":request,"launch":null,"error":"local-mac: Reserve: unavailable"}),
+    );
+    remote(&rig);
+    let _publisher = rig.serve();
+    wait_publication(&rig, |frame| {
+        frame["views"]["hosts"]["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|host| host["id"] == "8103" && host["target"] == "netcup-dev")
+    });
+    let (code, result) = remote_retire(&rig);
+    assert_eq!(code, 0, "{result}");
+    retired(&result);
+    let fence = rig
+        .preparation_record("peer-state", "disposition", "a")
+        .read();
+    let binding = &fence["request"]["binding"];
+    assert!(binding["claim"].is_null(), "{fence}");
+    assert_eq!(
+        binding["request"],
+        json!([repo.canonicalize().unwrap(), "retire", null])
+    );
+    // The fence refuses a preparation that arrives later.
+    let output = rig
+        .cmd(&[
+            "host",
+            "prepare",
+            "--preparation-protocol",
+            "1",
+            "--repo",
+            "repo space",
+            "--branch",
+            "retire",
+            "--request-id",
+            "a",
+        ])
+        .env("DOGSLED_STATE", rig.dir.join("peer-state"))
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("preparation disposition remains held"),
+        "{output:?}"
+    );
+    assert!(
+        !rig.preparation_record("peer-state", "receipt", "a")
+            .exists()
+    );
+    assert_eq!(remote_retire(&rig), (0, result));
+}
+
+#[test]
 fn unknown_and_duplicate_claims_refuse() {
     let (rig, _) = prepared("retire-refusals", "a");
     let original = rig.preparations();

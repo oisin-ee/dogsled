@@ -448,6 +448,11 @@ Only no-launch proof permits `not_started`.
 It also retires a preparation that stopped before it claimed a checkout.
 That retirement records a disposition with no claim, and it releases nothing.
 An older release cannot read that disposition, so it refuses only that request.
+A request can fail before the host prepares it, for example at reservation.
+So the retirement query carries the preparation that the origin sent or would send, when the origin admitted the request.
+If the host has no claim, receipt, or disposition for the request, it records the retirement for that preparation.
+The disposition refuses a later preparation of the request.
+An older host refuses a retirement query that carries a preparation.
 After host acknowledgement, it reports `outcome: "unknown"`, `future_dispatch: "prohibited"`, and `ownership: "released"`.
 It also reports `task: "unresolved"`.
 Retirement never removes a checkout, kills a process, or settles a task.

@@ -1260,7 +1260,7 @@ fn host_preparation(cmd: HostCommand, node: &Node<'_>) -> Result<()> {
             match serde_json::from_str(&input)? {
                 prepare::LookupQuery::Historical(query) => print(
                     true,
-                    &prepare::historical_on_host(node.ledger, &query)?,
+                    &prepare::historical_on_host(node.ledger, node.shell, node.home, &query)?,
                     String::new,
                 )?,
                 prepare::LookupQuery::Placement(query) => print(
