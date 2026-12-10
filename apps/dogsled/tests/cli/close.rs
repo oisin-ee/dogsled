@@ -540,6 +540,62 @@ fn close_deletes_the_checkout_files_after_it_releases_the_repository_lock() {
     assert!(!branch_exists(&rig, "feat/x"));
 }
 
+/// The teardown runs without the repository's lifecycle lock. Other work in the repository goes
+/// on, and the removal's mark holds the checkout. A removal that stops during its teardown
+/// leaves a checkout that the next close puts back and can remove.
+#[test]
+fn close_runs_the_teardown_without_the_repository_lock() {
+    let (rig, tree) = close_rig("close-teardown-unlocked");
+    advance_main(&rig);
+    panes(&rig, "done", &tree);
+    item(&rig, "local");
+    let repo = rig.dir.join("home/repo");
+    let ready = Fifo::new(&rig.dir, "teardown.ready");
+    let go = Fifo::new(&rig.dir, "teardown.go");
+    let _ready = ready.hold();
+    let _go = go.hold();
+    let mut command = rig.cmd(&["close", "worker", "--json"]);
+    command.env(
+        "DOGSLED_TEST_LAUNCH_REMOVAL_TEARDOWN",
+        rig.dir.join("teardown"),
+    );
+    let closing = Owned::spawn(&mut command);
+    read_fifo(ready.path(), "teardown without the lifecycle lock");
+    // Doctor takes the repository's lifecycle lock, and finds the checkout held.
+    rig.put_state(&["state", "repositories", "--put"], &json!([repo]));
+    let (code, plan) = rig.json(&["doctor"]);
+    assert_eq!(code, 0, "{plan}");
+    let held = plan["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["class"] == "worktrees")
+        .unwrap_or_else(|| panic!("{plan}"));
+    assert!(
+        held.to_string()
+            .contains("a removal is running its teardown"),
+        "{plan}"
+    );
+    drop(closing);
+    let listed = git(&repo, &["worktree", "list", "--porcelain"]);
+    assert!(listed.contains("locked agent:removing"), "{listed}");
+    // The stopped teardown's outcome is unknown, so only an explicit close runs it again.
+    let (code, closed) = rig.json(&["close", "worker"]);
+    assert_eq!(code, 2, "{closed}");
+    assert!(
+        closed["error"]
+            .as_str()
+            .unwrap()
+            .contains("unknown teardown outcome"),
+        "{closed}"
+    );
+    let (code, closed) = rig.json(&["close", "worker", "--rerun-teardown"]);
+    assert_eq!(code, 0, "{closed}");
+    assert!(!tree.exists());
+    assert!(!branch_exists(&rig, "feat/x"));
+    assert_eq!(rig.log("hook.log"), hook_log(&rig, &tree));
+}
+
 #[test]
 fn close_finishes_a_child_tab_in_the_callers_workspace_but_not_the_callers_worktree() {
     let (rig, tree) = close_rig("close-own-workspace");

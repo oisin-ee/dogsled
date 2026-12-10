@@ -305,6 +305,17 @@ The claim keeps cleanup away from the worktree while setup runs.
 Another request does not reuse a worktree whose preparation has not recorded an outcome.
 It refuses with `workspace_occupied`.
 
+A repository's teardown command does not hold this lock either.
+Under the lock, removal takes a removal lock for the checkout in `.git/dogsled-removing/`.
+It then changes the checkout's Git lock reason from `agent:worktree` to the removal mark `agent:removing`.
+A checkout that had no lock gets the mark `agent:removing-unlocked`.
+Removal releases the lock and runs teardown in the checkout.
+It then takes the lock again, checks the checkout's identity, and puts back the previous lock reason.
+While the teardown runs, other work in the repository continues.
+Close, cleanup, preparation, handoff, jobs, launches, and continuations do not use the checkout while its removal runs.
+If a removal stops during teardown, its removal lock is free and the mark stays.
+The next close, preparation, or sweep that reads the checkout's lock reason puts back the previous reason.
+
 Removal deletes a checkout's files without this lock, because ignored build output can take minutes to delete.
 Under the lock, Dogsled makes the same checks as `git worktree remove` without `--force`.
 It then moves the checkout to `.git/dogsled-removing/` in the Git common directory, and Git forgets the checkout.
@@ -331,6 +342,7 @@ A close of the same pane whose terminal, checkout, or caller changed also refuse
 
 The outer lock order is admission, preparation receipt, repository lifecycle, `done`, launch, then launch pane.
 Short store locks come last. Callers skip unused levels.
+Dogsled only tries a checkout's removal lock and never waits for it.
 Callers release queue locks before they acquire admission locks or make peer requests.
 
 Source: [`src/worktree.rs`](../src/worktree.rs), [`src/close.rs`](../src/close.rs), and [`src/cleanup.rs`](../src/cleanup.rs).

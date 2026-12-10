@@ -1842,7 +1842,10 @@ fn make(
     let (guard, shell, ledger, checkout, settings, request_id) =
         (*guard, *shell, *ledger, *checkout, *settings, *request_id);
     let (path, created) = if let Some(found) = existing {
-        (reuse(shell, ledger, checkout, found, request_id)?, false)
+        (
+            reuse(guard, shell, ledger, checkout, found, request_id)?,
+            false,
+        )
     } else {
         let path = checkout
             .join(&settings.worktree.dir)
@@ -1979,6 +1982,7 @@ fn used(ledger: &crate::ledger::Ledger, claim: &disposition::Claim, resume: bool
 /// main checkout, is someone else's. So is a worktree that another request has not finished
 /// preparing: its setup may still be running.
 fn reuse(
+    guard: &worktree::Guard,
     shell: &dyn Shell,
     ledger: &crate::ledger::Ledger,
     checkout: &Path,
@@ -2010,13 +2014,31 @@ fn reuse(
                 .occupied(Occupancy::Path),
         )));
     }
-    match found.lock.as_deref() {
+    let lock = match found.lock.as_deref() {
+        Some(reason) if worktree::removing(reason) => {
+            guard.lock_reason(shell, checkout, &found.path)?
+        }
+        _ => found.lock.clone(),
+    };
+    match lock.as_deref() {
         None => git(
             checkout,
             &["worktree", "lock", "--reason", AGENT_LOCK, &found.path],
         )
         .run_ok(shell)?,
         Some(AGENT_LOCK) => (),
+        Some(reason) if worktree::removing(reason) => {
+            return Err(Error::Invalid(format!(
+                "{} is being removed; its teardown runs",
+                found.path
+            ))
+            .with_diagnostic(Diagnostic::new(
+                Operation::Prepare,
+                Cause::WorkspaceOccupied,
+                Context::new(found.branch.as_deref(), None, Some(&found.path))
+                    .occupied(Occupancy::Path),
+            )));
+        }
         Some(other) => {
             return Err(Error::Invalid(format!(
                 "{} is locked ({other}); it is not an agent worktree",
