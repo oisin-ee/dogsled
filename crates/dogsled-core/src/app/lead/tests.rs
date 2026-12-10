@@ -229,10 +229,20 @@ fn only_the_ready_address_of_a_start_can_seed_history() {
         let t = key(host, "w1");
         let id = select(&mut s, &t);
         none(s.text(1, agent_event(id, "w1", "native", None)));
-        none(s.event(AppEvent::Thread(thread::Event::Observe {
+        // The composer reads the Pi session's model and effort, and sends nothing.
+        let reads = requests(s.event(AppEvent::Thread(thread::Event::Observe {
             target: Some(t),
             regions: vec![thread::Region::Composer],
         })));
+        assert_eq!(reads.len(), 1, "one session settings read");
+        assert_eq!(
+            summary(&reads[0]),
+            (
+                "GET".into(),
+                format!("/api/agents/{host}/w1/settings"),
+                Value::Null
+            )
+        );
         let out = s.core.view().thread.unwrap().composer.unwrap().outbox;
         assert_eq!(out.len(), count);
         if count > 0 {
