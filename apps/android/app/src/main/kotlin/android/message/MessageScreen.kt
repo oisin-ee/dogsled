@@ -142,7 +142,10 @@ private fun PendingAskCard(
     OutlinedCard(Modifier.fillMaxWidth()) {
         ListItem(
             headlineContent = { Text(need.title, style = MaterialTheme.typography.titleMedium) },
-            overlineContent = { Text(stringResource(R.string.lead_repository, stringResource(label), need.age)) },
+            // The approved card age is compact ("12m"), as on the web phone.
+            overlineContent = {
+                Text(stringResource(R.string.lead_repository, stringResource(label), need.age.filterNot { it.isWhitespace() }))
+            },
             leadingContent = { Icon(painterResource(icon), contentDescription = null) },
             colors =
                 ListItemDefaults.colors(

@@ -571,7 +571,10 @@ dogsled-read-edge { display: block; height: 1px; }
   background: var(--sunken);
 }
 .console-provider .console-shell .lead-tabs [role="tab"] {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: 6px;
   min-height: 28px;
   padding: 0 9px;
   border-radius: 6px;
@@ -657,6 +660,18 @@ dogsled-read-edge { display: block; height: 1px; }
   color: var(--text);
   font-size: 12.5px;
   font-weight: 600;
+}
+/* The approved agent byline is one line: the name truncates, the time stays. */
+.console-provider .console-shell .conversation-assistant .conversation-meta {
+  flex-wrap: nowrap;
+}
+.console-provider .console-shell .conversation-assistant .conversation-meta strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.console-provider .console-shell .conversation-assistant .conversation-meta > :not(strong) {
+  flex: none;
 }
 .console-provider .console-shell .conversation-owner .markdown-body,
 .console-provider .console-shell .conversation-pending-text {
@@ -1712,6 +1727,24 @@ dogsled-read-edge { display: block; height: 1px; }
   justify-content: space-between;
   padding: 0 12px 8px;
 }
+/* The desktop Inbox mocks show no inline actions at rest; Dismiss shows on hover or focus. */
+.console-provider[data-phone="false"] .console-shell .waiting-agent {
+  position: relative;
+}
+.console-provider[data-phone="false"] .console-shell .waiting-agent > .inbox-primary-action {
+  position: absolute;
+  inset-block-end: 6px;
+  inset-inline-end: 8px;
+  padding: 0;
+  border-radius: 7px;
+  background: var(--surface);
+}
+.console-provider[data-phone="false"]
+  .console-shell
+  .waiting-agent:not(:hover, :focus-within)
+  > .inbox-primary-action {
+  display: none;
+}
 .console-provider .console-shell .console-agents [data-slot="sidebar-menu-button"][data-lead-row] {
   grid-template-columns: 34px minmax(0, 1fr) auto;
   border-radius: 12px;
@@ -1744,15 +1777,17 @@ dogsled-read-edge { display: block; height: 1px; }
   color: var(--text-muted);
   font-family: var(--console-mono);
 }
-.console-provider .console-shell [role="progressbar"].lead-progress-ring {
+/* The copied Progress keeps its own class, so select the ring by its place in the row. */
+.console-provider .console-shell .lead-row-progress > [role="progressbar"] {
   width: 16px;
+  min-width: 0;
   height: 16px;
   flex: none;
   border-radius: 50%;
   background: conic-gradient(var(--primary) var(--todo-fraction), var(--line) 0);
   mask-image: radial-gradient(transparent 46%, var(--text) 47%);
 }
-.console-provider .console-shell .lead-progress-ring > * {
+.console-provider .console-shell .lead-row-progress > [role="progressbar"] > * {
   visibility: hidden;
 }
 .console-provider .console-shell .lead-tabs {
@@ -1761,9 +1796,14 @@ dogsled-read-edge { display: block; height: 1px; }
   overflow: auto;
 }
 .console-provider .console-shell .lead-ask-tab {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: 6px;
   padding: 8px;
   color: var(--primary);
+  font-size: 12px;
+  text-decoration: none;
 }
 .console-provider .console-shell .lead-meta :is(.lead-repo, .lead-branch) {
   display: inline-flex;
@@ -1809,6 +1849,7 @@ dogsled-read-edge { display: block; height: 1px; }
 }
 .console-provider .console-shell .activity-progress [role="progressbar"] {
   flex: 1;
+  min-width: 0;
   height: 4px;
 }
 .console-provider .console-shell .activity-sled {
@@ -2089,6 +2130,7 @@ dogsled-read-edge { display: block; height: 1px; }
   background: var(--waiting);
   color: var(--on-waiting);
   font-weight: 600;
+  text-decoration: none;
 }
 .console-provider .console-shell .lead-ask-answer:hover {
   text-decoration: underline;
@@ -2151,9 +2193,13 @@ dogsled-read-edge { display: block; height: 1px; }
 .console-provider .console-shell .decisions-list [data-part="decision-trigger"] {
   border-bottom: 1px solid var(--line);
 }
+/* The approved phone header: the title truncates, Needs you stays at its trailing edge. */
 .console-provider[data-phone="true"] .console-shell .lead-heading .lead-title-line {
-  flex-wrap: wrap;
+  justify-content: space-between;
   gap: 3px 6px;
+}
+.console-provider[data-phone="true"] .console-shell .lead-heading .lead-title-line > .lead-state {
+  flex: none;
 }
 .console-provider[data-phone="true"] .console-shell .lead-heading .lead-meta {
   order: 1;
@@ -2172,4 +2218,57 @@ dogsled-read-edge { display: block; height: 1px; }
 }
 .console-provider[data-phone="true"] .console-shell .lead-header > .lead-tabs [role="tablist"] {
   justify-content: flex-start;
+}
+/* The approved state pill: rounded, with a bell while the lead needs the owner. The copied
+   dx badge loses its own class to the caller's, so the app styles the pill. */
+.console-provider .console-shell .lead-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+}
+/* The approved fleet card counts are pills: working in the running colours with a spinner,
+   idle in the sunken ones. */
+.console-provider .console-shell .console-tally {
+  gap: 6px;
+}
+.console-provider .console-shell .console-tally > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sunken);
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.console-provider .console-shell .console-tally > .tally-working {
+  background: var(--running-soft);
+  color: var(--running);
+}
+.console-provider .console-shell .console-tally > span b {
+  margin-right: 0;
+  color: inherit;
+}
+/* The approved phone header: a folder, the repository, then the todo count. */
+.console-provider[data-phone="true"] .console-shell .lead-meta .lead-repo {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.console-provider[data-phone="true"] .console-shell .lead-meta .lead-repo + .lead-mobile-todos::before {
+  content: "· ";
+}
+/* The approved phone tab row shows the icon of the selected tab only. */
+.console-provider[data-phone="true"]
+  .console-shell
+  .lead-tabs
+  [role="tab"]:not([data-state="active"])
+  svg {
+  display: none;
 }

@@ -3,7 +3,7 @@ use super::{
     activity::{Edge, count, elapsed},
     ask_card::AskCard,
     composer::Dock,
-    events::{Message, RecordTime, assembled},
+    events::{Message, assembled},
 };
 use crate::sled::{SledRun, SledWords};
 use crate::{
@@ -271,7 +271,7 @@ fn Work(
         div {
             class: "conversation-event conversation-work",
             "data-record-id": "{fold.first}",
-            RecordTime { ms: fold.first_ms, meaning: None }
+            // The approved work row is the summary alone, with no time beside it.
             Collapsible {
                 class: "conversation-body",
                 open: Some(page.is_some()),

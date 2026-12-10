@@ -1,7 +1,10 @@
 //! The owner’s document and questions share one core-controlled review surface.
 use crate::components::avatar::{Avatar, AvatarFallback, AvatarImage};
 use dioxus::prelude::*;
-use dioxus_icons::lucide::{ChevronLeft, Ellipsis, ExternalLink, GitBranch, X};
+use dioxus_icons::lucide::{
+    BellRing, Check, ChevronLeft, CircleQuestionMark, ClipboardCheck, CornerUpLeft, Ellipsis,
+    ExternalLink, Folder, GitBranch, Pencil, Send, X,
+};
 use dogsled_core::{
     app::{
         AgentKey, Event,
@@ -170,10 +173,7 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
     });
     let branch = header.as_ref().and_then(|h| h.branch.as_deref());
     let age = view.age.as_deref();
-    let repository = view
-        .repository
-        .as_deref()
-        .map(|name| name.rsplit('/').next().unwrap_or(name));
+    let repository = view.repository.as_deref();
     let lead = view.lead.as_deref();
     let phone = width < crate::frame::PHONE;
     let core_tab = view.tab;
@@ -213,14 +213,21 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
             header { class: "ask-header", Back { close }
                 div { class: "ask-heading",
                     if !phone { div { class: "ask-meta ask-context",
-                        if let Some(repo) = repository { code { "{repo}" } }
+                        if let Some(repo) = repository { code { Folder { size: 14, "aria-hidden": "true" } "{repo}" } }
                         if let Some(branch) = branch { code { GitBranch { size: 14, "aria-hidden": "true" } "{branch}" } }
                         if let Some(age) = age { span { class: "ask-age", "{age}" } }
                     } }
                     h1 { if phone && !plan { "Question" } else if let Some(lead) = lead { "{lead}" } else { "{data.title}" } }
+                    // The approved header has one pill: the kind, in the waiting colours while
+                    // the ask waits on the owner.
                     if !phone || plan { div { class: "ask-kinds",
-                        span { class: "ask-kind", "{kind}" if phone && let Some(age) = age { " · {compact_age(age)}" } }
-                        if view.dismiss.is_some() && open && !plan { span { class: "ask-waiting", "Needs you" } }
+                        span { class: "ask-kind", "data-waiting": view.dismiss.is_some() && open,
+                            if !phone {
+                                if plan { ClipboardCheck { size: 12, "aria-hidden": "true" } }
+                                else { CircleQuestionMark { size: 12, "aria-hidden": "true" } }
+                            }
+                            "{kind}" if phone && let Some(age) = age { " · {compact_age(age)}" }
+                        }
                     } }
                 }
                 div { class: "ask-header-actions",
@@ -247,9 +254,11 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
             }
             if !phone && let Some(target) = &target {
                 nav { class: "ask-lead-tabs", aria_label: "Lead views",
-                    span { "aria-current": "page", "Ask" }
+                    span { "aria-current": "page", crate::frame::AskTabIcon {} "Ask" }
                     for tab in crate::routes::LeadTab::ALL {
-                        Link { key: "{tab}", to: Route::lead(target.host.clone(), target.pane.clone(), tab), "{crate::frame::tab_name(tab, header.as_ref())}" }
+                        Link { key: "{tab}", to: Route::lead(target.host.clone(), target.pane.clone(), tab),
+                            crate::frame::TabIcon { tab } "{crate::frame::tab_name(tab, header.as_ref())}"
+                        }
                     }
                 }
             }
@@ -266,7 +275,7 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
                                 div { if let Some(name) = lead { strong { "{name}" } }
                                     p { if let Some(repo) = repository { "{repo}" } if let Some(age) = age { " · {age}" } }
                                 }
-                                if view.dismiss.is_some() && open { span { class: "ask-waiting", "Needs you" } }
+                                if view.dismiss.is_some() && open { span { class: "ask-waiting", BellRing { size: 12, "aria-hidden": "true" } "Needs you" } }
                             }
                         }
                         if plan || data.total != 1 { h2 { class: "ask-document-title", "{data.title}" } }
@@ -391,10 +400,14 @@ fn DecisionNote(plan: bool, text: String, editable: bool, send: Callback<Intent>
     } else {
         "Add a note (optional)"
     };
+    // The approved note field: a pencil, then the placeholder.
     rsx! {
-        Textarea { class: "decision-field", name: "ask-general", aria_label: label, placeholder: label,
-            rows: "2", value: text, disabled: !editable,
-            oninput: move |event: FormEvent| send.call(Intent::EditGeneral { text: event.value() }),
+        div { class: "decision-note",
+            Pencil { size: 14, "aria-hidden": "true" }
+            Textarea { class: "decision-field", name: "ask-general", aria_label: label, placeholder: label,
+                rows: "1", value: text, disabled: !editable,
+                oninput: move |event: FormEvent| send.call(Intent::EditGeneral { text: event.value() }),
+            }
         }
     }
 }
@@ -454,7 +467,13 @@ fn Decision(
                         Button { key: "{kind:?}", class: if kind == AskOutcomeKind::RequestChanges { "" } else { "send-button" },
                             variant: if kind == AskOutcomeKind::RequestChanges { ButtonVariant::Outline } else { ButtonVariant::Primary },
                             disabled: !action.enabled,
-                            onclick: move |_| send.call(Intent::SendOutcome(kind)), "{outcome_label(kind, data.total)}"
+                            onclick: move |_| send.call(Intent::SendOutcome(kind)),
+                            match kind {
+                                AskOutcomeKind::RequestChanges => rsx! { CornerUpLeft { size: 16, "aria-hidden": "true" } },
+                                AskOutcomeKind::Approve => rsx! { Check { size: 16, "aria-hidden": "true" } },
+                                _ => rsx! { Send { size: 16, "aria-hidden": "true" } },
+                            }
+                            "{outcome_label(kind, data.total)}"
                         }
                     }
                 }

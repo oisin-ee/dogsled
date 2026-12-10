@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import app.Fold
@@ -176,9 +177,19 @@ private fun RecordMeta(
                 )
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap)) {
-            Text(record.author, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-            RecordTime(record.timeMs, record.timeMeaning, nowMs)
+        // The approved agent byline is one line: the name and the time. The header and the
+        // composer chip name the harness and model.
+        val agent = record.role == "assistant"
+        Text(
+            record.author,
+            modifier = Modifier.weight(1f, fill = false),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        RecordTime(record.timeMs, record.timeMeaning, nowMs)
+        if (!agent) {
             if (record.source.isNotEmpty() && record.role != "user") {
                 Text(record.source, style = MaterialTheme.typography.labelMedium)
             }

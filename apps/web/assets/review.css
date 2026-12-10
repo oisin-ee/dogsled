@@ -78,6 +78,7 @@
 }
 .console-provider .console-shell .question-option-row {
   display: flex;
+  flex: 1 1 100%;
   align-items: flex-start;
   gap: 10px;
   min-width: 0;
@@ -101,19 +102,15 @@
   flex: none;
   margin-top: 3px;
 }
+/* The approved mark: a sparkle and the word in the primary colour, at the row's end. */
 .console-provider .console-shell .question-option-row [data-part="recommended-badge"] {
+  display: inline-flex;
   flex: none;
-  width: auto;
-  max-width: none;
-  overflow: visible;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
   white-space: nowrap;
-  background: var(--primary);
-  color: var(--on-primary);
-  border: 0;
-  height: 18px;
-  padding: 0 7px;
-  border-radius: 9px;
-  box-shadow: none;
+  color: var(--primary);
   font-size: 12px;
   font-weight: 600;
   line-height: 18px;

@@ -1,6 +1,7 @@
 //! The plan prose, question cards and revision diff of an ask.
 //! Browser selections supply only the line range of a note, never a URL or a revision.
 use dioxus::prelude::*;
+use dioxus_icons::lucide::Check;
 use dogsled_core::app::ask::{AskBlock, AskData, Change, Diff, FieldView, Intent, Note};
 use web_sys::wasm_bindgen::{JsCast, closure::Closure};
 
@@ -183,7 +184,10 @@ pub(super) fn Questions(data: AskData, editable: bool, send: Callback<Intent>) -
             if data.total > 0 {
                 header { class: "ask-questions-heading",
                     h2 { "Questions" }
-                    p { class: "ask-count", "{data.answered} of {data.total} answered" }
+                    p { class: "ask-count", "data-complete": data.answered == data.total,
+                        if data.answered == data.total { Check { size: 12, "aria-hidden": "true" } }
+                        "{data.answered} of {data.total} answered"
+                    }
                 }
             }
             for block in data.blocks {

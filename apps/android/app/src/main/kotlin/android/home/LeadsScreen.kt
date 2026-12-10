@@ -3,6 +3,7 @@ package ee.dogsled.android.home
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -29,8 +31,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.AgentKey
 import app.Ending
@@ -50,12 +55,13 @@ import ee.dogsled.android.RequestErrorNotice
 import ee.dogsled.android.designsystem.components.EmptyContent
 import ee.dogsled.android.designsystem.components.LoadingContent
 import ee.dogsled.android.designsystem.components.LoadingLabel
-import ee.dogsled.android.designsystem.components.SectionHeading
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.compactGap
 import ee.dogsled.android.designsystem.theme.contentGap
+import ee.dogsled.android.designsystem.theme.largeText
 import ee.dogsled.android.designsystem.theme.running
 import ee.dogsled.android.designsystem.theme.screenGutter
+import ee.dogsled.android.designsystem.theme.waitingSoft
 import ee.dogsled.android.designsystem.theme.waitingText
 import ee.dogsled.android.failures
 import ee.dogsled.android.lead.OpeningStatus
@@ -115,15 +121,29 @@ internal fun LeadsScreen(
                             LeadGrouping.STATE to grouping.stateLabel,
                             LeadGrouping.UNREAD to grouping.unreadLabel,
                         )
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        for ((index, choice) in choices.withIndex()) {
-                            val (mode, label) = choice
-                            SegmentedButton(
-                                selected = grouping.selected == mode,
-                                onClick = { dispatch(Event.Home(HomeEvent.SetGrouping(mode))) },
-                                shape = SegmentedButtonDefaults.itemShape(index, choices.size),
-                                icon = {},
-                            ) { Text(label) }
+                    val select = { mode: LeadGrouping -> dispatch(Event.Home(HomeEvent.SetGrouping(mode))) }
+                    if (BrandTheme.largeText) {
+                        // At the largest text sizes the choices wrap as chips, so each label stays whole.
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap)) {
+                            for ((mode, label) in choices) {
+                                FilterChip(
+                                    selected = grouping.selected == mode,
+                                    onClick = { select(mode) },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                    } else {
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            for ((index, choice) in choices.withIndex()) {
+                                val (mode, label) = choice
+                                SegmentedButton(
+                                    selected = grouping.selected == mode,
+                                    onClick = { select(mode) },
+                                    shape = SegmentedButtonDefaults.itemShape(index, choices.size),
+                                    icon = {},
+                                ) { Text(label) }
+                            }
                         }
                     }
                 }
@@ -155,10 +175,15 @@ internal fun LeadsScreen(
                 val starts = repo.starts.filter { it.title.contains(filter, ignoreCase = true) }
                 if (rows.isEmpty() && starts.isEmpty()) continue
                 stickyHeader {
+                    // The approved section label: the repository in small capitals and its count.
                     Surface(color = MaterialTheme.colorScheme.background) {
-                        SectionHeading(
-                            stringResource(R.string.tab_count, repo.label.uppercase(), (rows.size + starts.size).toLong()),
-                            Modifier.fillMaxWidth().padding(vertical = BrandTheme.contentGap),
+                        Text(
+                            listOf(repo.label.uppercase(), (rows.size + starts.size).toString())
+                                .joinToString(stringResource(R.string.thread_summary_separator)),
+                            Modifier.fillMaxWidth().padding(vertical = BrandTheme.compactGap).semantics { heading() },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -198,13 +223,16 @@ private fun LeadListItem(
         }
     val state = stringResource(status)
     ListItem(
-        headlineContent = { Text(row.title, style = MaterialTheme.typography.titleMedium) },
+        // The approved row is one title line and one summary line.
+        headlineContent = { Text(row.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
             val summary = row.secondary.takeUnless { it.isBlank() || it == state }
             Text(
                 if (summary == null) state else stringResource(R.string.lead_repository, state, summary),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         },
         leadingContent = { LeadStateIcon(status) },
@@ -231,7 +259,7 @@ private fun LeadListItem(
 private fun LeadStateIcon(status: Int) {
     val icon =
         when (status) {
-            R.string.needs_you -> R.drawable.symbol_ask
+            R.string.needs_you -> R.drawable.symbol_bell
             R.string.waiting_on_workers -> R.drawable.symbol_leads
             R.string.blocked -> R.drawable.symbol_blocked
             R.string.working -> R.drawable.symbol_working
@@ -244,7 +272,8 @@ private fun LeadStateIcon(status: Int) {
             R.string.working -> BrandTheme.running
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         }
-    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainer) {
+    val tile = if (status == R.string.needs_you) BrandTheme.waitingSoft else MaterialTheme.colorScheme.surfaceContainer
+    Surface(shape = MaterialTheme.shapes.small, color = tile) {
         Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(36.dp).padding(8.dp), tint = tint)
     }
 }

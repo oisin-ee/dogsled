@@ -4,7 +4,7 @@ use crate::components::progress::Progress;
 use crate::home::{EndGlyph, TeamPips, use_screen};
 use crate::sled::{SledDuo, SledTrack, SledWords};
 use dioxus::prelude::*;
-use dioxus_icons::lucide::{Activity as Pulse, Flag};
+use dioxus_icons::lucide::{Activity as Pulse, BellRing, Flag};
 use dogsled_core::app::{AgentKey, home::Ending, thread::Delivery};
 
 pub(super) fn elapsed(seconds: u64) -> String {
@@ -80,6 +80,7 @@ pub(crate) fn Activity(target: AgentKey, #[props(default)] card: bool) -> Elemen
                 if let Some(kind) = ended { EndGlyph { kind } }
                 else if working { SledTrack {} }
                 Badge { class: "lead-state activity-phase", variant: BadgeVariant::Secondary, "data-waiting": waiting, role: "status",
+                    if waiting { BellRing { size: 12, "aria-hidden": "true" } }
                     "{label}"
                 }
             }

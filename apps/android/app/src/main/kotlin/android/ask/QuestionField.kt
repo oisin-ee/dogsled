@@ -7,12 +7,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Badge
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -21,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -135,8 +137,13 @@ private fun AnswerOption(
             }
             Text(option.label, modifier = Modifier.weight(1f))
             if (option.recommended) {
-                Badge(containerColor = scheme.secondaryContainer, contentColor = scheme.onSecondaryContainer) {
-                    Text(stringResource(R.string.recommended))
+                // The approved mark: a sparkle and the word, in the primary colour.
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(painterResource(R.drawable.symbol_model), null, Modifier.size(14.dp), tint = scheme.primary)
+                    Text(stringResource(R.string.recommended), color = scheme.primary, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

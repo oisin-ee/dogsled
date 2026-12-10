@@ -112,7 +112,7 @@ private fun AskActionButton(
 
         AskOutcomeKind.SENDANSWERS -> {
             Button(enabled = action.enabled, onClick = send) {
-                Icon(painterResource(R.drawable.symbol_send), contentDescription = null)
+                Icon(painterResource(R.drawable.symbol_send_answer), contentDescription = null)
                 Text(
                     pluralStringResource(R.plurals.submit_answers_count, data.total.toInt()),
                     modifier = Modifier.padding(start = BrandTheme.compactGap),

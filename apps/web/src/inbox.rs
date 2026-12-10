@@ -37,7 +37,8 @@ pub(crate) fn DismissButton(
         Button {
             r#type: "button",
             class: if phone_plan { "decision-dismiss-plan" } else { "" },
-            variant: if compact || phone_plan { ButtonVariant::Ghost } else { ButtonVariant::Outline },
+            // The approved bars show Dismiss as a quiet text button beside the decision.
+            variant: ButtonVariant::Ghost,
             size: if compact { ButtonSize::Sm } else { ButtonSize::Default },
             disabled: !control.allowed,
             title: "No reply is sent",

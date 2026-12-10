@@ -73,11 +73,9 @@ struct TranscriptRecordView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if !isOwner {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { byline }
-                    VStack(alignment: .leading, spacing: 4) { byline }
-                }
-                .font(.subheadline)
+                // One row, as in the approved thread mocks: avatar, name, time. A long name wraps.
+                HStack(spacing: 6) { byline }
+                    .font(.subheadline)
             }
             if let delivery = message.delivery {
                 Text(delivery).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -87,7 +85,8 @@ struct TranscriptRecordView: View {
             } else if !message.text.isEmpty {
                 messageText
             }
-            if let label = endingLabel {
+            // The approved agent message ends with its text; the byline is the name and time.
+            if message.role != "assistant", let label = endingLabel {
                 Label(label.title, systemImage: label.symbol).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }
             if loadingRest { SledLabel("Loading message") }
@@ -101,12 +100,10 @@ struct TranscriptRecordView: View {
         if message.role == "assistant" {
             SledAvatar(size: avatarWidth)
         }
+        // The phone thread shows the model in the composer chip, not in each byline.
         Text(message.author).bold()
         if let milliseconds = message.milliseconds {
             TranscriptTime(milliseconds: milliseconds, meaning: message.timeMeaning)
-        }
-        if !message.source.isEmpty {
-            Text(message.source).font(.caption).foregroundStyle(.secondary)
         }
     }
 

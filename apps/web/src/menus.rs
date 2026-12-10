@@ -247,6 +247,9 @@ pub fn ThreadMenu(
     let navigator = use_navigator();
     let screen = use_screen();
     let allows = |action| header.as_ref().is_some_and(|h| h.allowed.contains(&action));
+    // The phone tab row leaves Files and Decisions to this sheet; a wide window shows every tab.
+    let phone = use_context::<crate::frame::ConsoleWidth>().0() < crate::frame::PHONE;
+    let panels = target.clone();
     let run = move |action| {
         if let Some(g) = generation {
             crate::thread::action(screen, g, action);
@@ -272,6 +275,20 @@ pub fn ThreadMenu(
                 Button { class: "frame-menu-item", variant: ButtonVariant::Ghost, r#type: "button", disabled: !allows(Action::Close), onclick: move |_| run(Action::Close),
                     X { size: 16, "aria-hidden": "true" }
                     "Close session"
+                }
+                if phone { Separator { decorative: true } }
+                for tab in crate::routes::LeadTab::ALL.into_iter().filter(|tab| phone && !tab.on_phone_row()) {
+                    Button { key: "{tab}", class: "frame-menu-item", variant: ButtonVariant::Ghost, r#type: "button",
+                        onclick: {
+                            let target = panels.clone();
+                            move |_| {
+                                overlays.dismiss();
+                                navigator.replace(Route::lead(target.host.clone(), target.pane.clone(), tab));
+                            }
+                        },
+                        crate::frame::TabIcon { tab }
+                        "{crate::frame::tab_name(tab, header.as_ref())}"
+                    }
                 }
                 if let Some(aside) = conversation {
                     Separator { decorative: true }

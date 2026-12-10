@@ -1,12 +1,13 @@
 package ee.dogsled.android.message
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -29,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.PopupProperties
 import app.Event
 import app.MessageDraft
@@ -67,7 +69,13 @@ internal fun ThreadDraft(
                     value = draft.text,
                     onValueChange = { act(ThreadIntent.EditDraft(it)) },
                     enabled = composer.writable,
-                    label = { Text(title?.let { stringResource(R.string.message_recipient, it) } ?: stringResource(R.string.message)) },
+                    label = {
+                        Text(
+                            title?.let { stringResource(R.string.message_recipient, it) } ?: stringResource(R.string.message),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 4,
                     colors =
@@ -115,9 +123,11 @@ internal fun ThreadDraft(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FlowRow(
-                    modifier = Modifier.weight(1f),
+                // The approved composer keeps its chips on the row of the attach and send buttons.
+                Row(
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     composer.settings?.let { SessionSettingChips(it, identity, dispatch) }
                 }

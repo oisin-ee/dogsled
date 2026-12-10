@@ -8,6 +8,7 @@ import SwiftUI
 struct NeedRow: View {
     let item: NeedItem
     let core: CoreRuntime
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         Group {
@@ -18,9 +19,11 @@ struct NeedRow: View {
                 }
                 .modifier(NeedCardStyle())
             } else {
+                // The approved Inbox cards carry no disclosure chevron beside the card.
                 NavigationLink(value: HomeDestination(item)) {
                     summary.modifier(NeedCardStyle())
                 }
+                .navigationLinkIndicatorVisibility(.hidden)
             }
         }
         .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
@@ -39,7 +42,11 @@ struct NeedRow: View {
 
     private var summary: some View {
         let waiting = item.kind != .idle
-        return HStack(alignment: .top, spacing: 10) {
+        // At accessibility sizes the tile sits above the title, so the title keeps the width.
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+        return layout {
             Image(systemName: item.preview?.kind.phoneSymbol ?? "bell")
                 .foregroundStyle(waiting ? Color.brandWaitingText : .secondary)
                 .padding(8)
@@ -53,7 +60,7 @@ struct NeedRow: View {
                 }
                 if case .pending? = item.dismiss?.state { SledLabel("Dismissing…") }
             }
-            Spacer(minLength: 4)
+            if !textSize.isAccessibilitySize { Spacer(minLength: 4) }
             Text(item.phoneAge).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
@@ -84,7 +91,8 @@ struct NeedRow: View {
 
     private func reviewLink(_ title: String) -> some View {
         NavigationLink(value: HomeDestination(item)) { Label(title, systemImage: "doc.text") }
-            .buttonStyle(.bordered)
+            .buttonStyle(.borderedProminent)
+            .foregroundStyle(Color.brandOnPrimary)
     }
 
     private func dismissItem(_ key: DismissKey) { core.dispatch(.inbox(.dismiss(item: key))) }

@@ -1,6 +1,7 @@
 //! One question of an ask: its context, content, media and answer controls. Each control
 //! sends the owner's intent to the core; the values come back in the view.
 use dioxus::prelude::*;
+use dioxus_icons::lucide::Sparkles;
 use dioxus_primitives::checkbox::CheckboxState;
 
 use dogsled_core::app::ask::{
@@ -165,7 +166,13 @@ fn ChoiceOption(
                         span { "{label}" }
                     }
                 }
-                if option.recommended { Badge { "data-part": "recommended-badge", "Recommended" } }
+                // The approved mark: a sparkle and the word, in the primary colour.
+                if option.recommended {
+                    span { "data-part": "recommended-badge",
+                        Sparkles { size: 12, "aria-hidden": "true" }
+                        "Recommended"
+                    }
+                }
             }
             if let Some(content) = option.content.clone() {
                 div { class: "question-option-content", ContentBlock { content } }

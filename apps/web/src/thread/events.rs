@@ -80,7 +80,8 @@ pub(super) fn Message(record: Record) -> Element {
                     AvatarImage { src: asset!("/assets/brand/momo-avatar-builder.webp").to_string(), alt: "" }
                     AvatarFallback { Dog { size: 16, "aria-hidden": "true" } }
                 }
-            } else {
+            } else if !owner {
+                // The approved owner bubble shows no time.
                 RecordTime { ms: r.time_ms, meaning: r.time_meaning.clone() }
             }
             div { class: "conversation-body",
@@ -109,14 +110,18 @@ pub(super) fn Message(record: Record) -> Element {
                             "{label}"
                         }
                     }
-                    div { class: "conversation-meta",
+                    // The approved owner bubble has no byline. An agent's byline is its name and
+                    // time; the header names the model.
+                    if !owner { div { class: "conversation-meta",
                         strong { "{r.author}" }
                         if assistant { RecordTime { ms: r.time_ms, meaning: r.time_meaning.clone() } }
-                        span { "{r.source}" }
-                        if let Some(kind) = r.ending.as_deref().and_then(ending) {
-                            EndGlyph { kind }
+                        else {
+                            span { "{r.source}" }
+                            if let Some(kind) = r.ending.as_deref().and_then(ending) {
+                                EndGlyph { kind }
+                            }
                         }
-                    }
+                    } }
                     Body { text: r.text.clone() }
                 }
                 if let Some(edge) = &r.read_edge {

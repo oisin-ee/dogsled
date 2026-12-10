@@ -771,10 +771,12 @@ fn checked_page(
     }
     page
 }
+/// The byline of the agent's replies: its own name, else, for a generated name such as
+/// `lead-r-…`, the title that its Leads row shows, as in the approved thread mocks.
 fn assistant(model: &Model, target: &AgentKey) -> String {
     crate::app::inventory(model, target)
-        .and_then(|a| a.name.as_deref())
-        .filter(|n| !n.trim().is_empty())
-        .unwrap_or("Assistant")
-        .into()
+        .and_then(|a| crate::app::home::navigation::readable(a.name.as_deref()))
+        .map(str::to_owned)
+        .or_else(|| target.title(model, None))
+        .unwrap_or_else(|| "Assistant".into())
 }

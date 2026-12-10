@@ -2,6 +2,7 @@ package ee.dogsled.android.shell
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -16,12 +17,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Scaffold
@@ -41,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
 import ee.dogsled.android.R
@@ -65,6 +67,7 @@ fun BrandScaffold(
     actions: @Composable RowScope.() -> Unit = {},
     destinations: (NavigationSuiteScope.() -> Unit)? = null,
     subtitle: String? = null,
+    subtitleIcon: Int? = null,
     closeInsteadOfBack: Boolean = false,
     snackbar: SnackbarHostState? = null,
     floatingAction: (@Composable () -> Unit)? = null,
@@ -89,7 +92,13 @@ fun BrandScaffold(
                 topBar = {
                     val colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
                     if (largeTitle) {
-                        LargeTopAppBar(title = { Text(title) }, actions = actions, colors = colors)
+                        // The approved destination header keeps the large title on the row of its
+                        // actions.
+                        TopAppBar(
+                            title = { Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1) },
+                            actions = actions,
+                            colors = colors,
+                        )
                     } else if (closeInsteadOfBack && onBack != null) {
                         CenterAlignedTopAppBar(
                             title = { Text(title) },
@@ -100,14 +109,26 @@ fun BrandScaffold(
                     } else {
                         TopAppBar(
                             title = {
+                                // The approved detail header is one title line and one subtitle line.
                                 Column {
-                                    Text(title)
+                                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     subtitle?.let {
-                                        Text(
-                                            it,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            val color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            subtitleIcon?.let { icon ->
+                                                Icon(painterResource(icon), null, Modifier.size(16.dp), tint = color)
+                                            }
+                                            Text(
+                                                it,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = color,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                 }
                             },

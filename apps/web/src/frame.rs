@@ -7,8 +7,9 @@ use std::{cell::RefCell, collections::HashSet, rc::Rc};
 
 use dioxus::prelude::*;
 use dioxus_icons::lucide::{
-    ChartNoAxesColumnIncreasing, ChevronLeft, ExternalLink, GitBranch, Inbox as InboxIcon, Plus,
-    Search, Server, Smartphone, UsersRound, X,
+    BellRing, ChartNoAxesColumnIncreasing, ChevronLeft, ClipboardCheck, ExternalLink, Files,
+    Folder, GitBranch, GitPullRequest, Inbox as InboxIcon, ListTodo, MessageSquare, Plus, Scale,
+    Search, Server, Smartphone, Users, UsersRound, X,
 };
 use dioxus_primitives::scroll_area::ScrollDirection;
 
@@ -593,6 +594,10 @@ fn LeadHeader(host: String, pane: String, aside: Option<AgentKey>, needs_you: bo
         pane: pane.clone(),
     };
     let phone = use_context::<ConsoleWidth>().0() < PHONE;
+    let current = match use_route::<Route>() {
+        Route::LeadPanel { tab, .. } => tab,
+        _ => LeadTab::Chat,
+    };
     let owner = screen
         .team
         .owner
@@ -637,7 +642,10 @@ fn LeadHeader(host: String, pane: String, aside: Option<AgentKey>, needs_you: bo
             else { BackLink { to: Route::Leads {}, label: "Back to Leads" } }
             div { class: "lead-heading",
                 div { class: "lead-meta",
-                    if let Some(repo) = repository { code { class: "lead-repo", title: "{repo}", "{repo.rsplit('/').next().unwrap_or(repo)}" } }
+                    if let Some(repo) = repository { code { class: "lead-repo", title: "{repo}",
+                        Folder { size: 14, "aria-hidden": "true" }
+                        "{repo.rsplit('/').next().unwrap_or(repo)}"
+                    } }
                     if phone {
                         if let Some((done, all)) = progress { span { class: "lead-mobile-todos", "{done}/{all} todos" } }
                     } else if let Some(h) = &header {
@@ -657,7 +665,9 @@ fn LeadHeader(host: String, pane: String, aside: Option<AgentKey>, needs_you: bo
                     h1 { title: "{title}", "{title}" }
                     if let Some(state) = state {
                         Badge { class: "lead-state", variant: BadgeVariant::Secondary, title: ask_age,
-                            "data-waiting": state.eq_ignore_ascii_case("Needs you") || state.eq_ignore_ascii_case("Blocked"), "{state}"
+                            "data-waiting": state.eq_ignore_ascii_case("Needs you") || state.eq_ignore_ascii_case("Blocked"),
+                            if state.eq_ignore_ascii_case("Needs you") { BellRing { size: 12, "aria-hidden": "true" } }
+                            "{state}"
                         }
                     }
                 }
@@ -681,16 +691,36 @@ fn LeadHeader(host: String, pane: String, aside: Option<AgentKey>, needs_you: bo
             }
             div { class: "lead-menu", ThreadMenuButton {} }
             div { class: "lead-tabs",
-                if let Some(to) = ask { Link { class: "lead-ask-tab", to, "Ask" } }
+                // The approved phone thread has no Ask tab: its ask card answers the ask.
+                if !phone && let Some(to) = ask { Link { class: "lead-ask-tab", to, AskTabIcon {} "Ask" } }
                 TabList { aria_label: "Lead view",
-                    for (index, tab) in LeadTab::ALL.into_iter().enumerate() {
-                        TabTrigger { key: "{tab}", value: tab.value(), index, "{tab_name(tab, header.as_ref())}" }
+                    for (index, tab) in LeadTab::ALL.into_iter().enumerate().filter(|(_, tab)| !phone || tab.on_phone_row() || *tab == current) {
+                        TabTrigger { key: "{tab}", value: tab.value(), index, TabIcon { tab } "{tab_name(tab, header.as_ref())}" }
                     }
                 }
             }
         }
         ThreadMenu { target, title: title.to_owned(), host: machine.to_owned(), header: header.clone(), generation, conversation: aside }
     }
+}
+
+/// The glyph of a lead tab, as in the approved lead header mocks.
+#[component]
+pub(crate) fn TabIcon(tab: LeadTab) -> Element {
+    match tab {
+        LeadTab::Chat => rsx! { MessageSquare { size: 14, "aria-hidden": "true" } },
+        LeadTab::Todos => rsx! { ListTodo { size: 14, "aria-hidden": "true" } },
+        LeadTab::Team => rsx! { Users { size: 14, "aria-hidden": "true" } },
+        LeadTab::Prs => rsx! { GitPullRequest { size: 14, "aria-hidden": "true" } },
+        LeadTab::Files => rsx! { Files { size: 14, "aria-hidden": "true" } },
+        LeadTab::Decisions => rsx! { Scale { size: 14, "aria-hidden": "true" } },
+    }
+}
+
+/// The glyph of the Ask tab, which opens the lead's open ask.
+#[component]
+pub(crate) fn AskTabIcon() -> Element {
+    rsx! { ClipboardCheck { size: 14, "aria-hidden": "true" } }
 }
 
 pub(crate) fn tab_name(tab: LeadTab, h: Option<&Header>) -> String {

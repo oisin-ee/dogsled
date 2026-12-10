@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.AskBlock
 import app.AskData
@@ -167,7 +168,7 @@ private fun QuestionLead(
             Image(painterResource(R.drawable.brand_momo_head), contentDescription = null, modifier = Modifier.size(36.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(view.lead ?: data.pane, style = MaterialTheme.typography.titleMedium)
+            Text(view.lead ?: data.pane, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val metadata = listOfNotNull(view.repository, view.age)
             if (metadata.isNotEmpty()) {
                 Text(
@@ -179,6 +180,8 @@ private fun QuestionLead(
         }
         if (data.outcome == null && !data.withdrawn && !data.dismissed && (view.writable || view.dismiss != null)) NeedsYouLabel()
     }
+    // A form of several questions keeps its title above them, as on the web.
+    if (data.total != 1u) Text(data.title, style = MaterialTheme.typography.headlineSmall)
     data.description?.let { Text(it) }
 }
 

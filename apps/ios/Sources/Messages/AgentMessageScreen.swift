@@ -16,6 +16,7 @@ struct AgentMessageScreen: View {
     let target: AgentKey
     @Binding var panel: Panel
     @State private var readingImage = false
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         Group {
@@ -24,28 +25,34 @@ struct AgentMessageScreen: View {
                 let needs = owner?.items ?? view.home?.list?.needs.flatMap(\.items).filter {
                     $0.host == target.host && $0.pane == target.pane
                 } ?? []
-                if panel == .chat {
-                    VStack(spacing: 0) {
-                        VStack(spacing: 8) {
-                            header(thread.header, view: view, needsYou: !needs.isEmpty)
+                Group {
+                    if panel == .chat {
+                        VStack(spacing: 0) {
                             panelBar(thread.header)
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, 8)
+                            chat(thread, view: view, ask: needs.first { $0.kind == .ask })
+                                .id(target)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 8)
-                        chat(thread, view: view, ask: needs.first { $0.kind == .ask })
-                            .id(target)
+                    } else {
+                        List {
+                            Section { panelBar(thread.header) }
+                            if let detail = view.team {
+                                LeadThreadPanels(core: core, target: target, panel: panel, detail: detail)
+                            } else {
+                                SledRunView("Loading lead panel")
+                            }
+                        }
                     }
-                } else {
-                    List {
-                        Section {
-                            header(thread.header, view: view, needsYou: !needs.isEmpty)
-                            panelBar(thread.header)
-                        }
-                        if let detail = view.team {
-                            LeadThreadPanels(core: core, target: target, panel: panel, detail: detail)
-                        } else {
-                            SledRunView("Loading lead panel")
-                        }
+                }
+                // The approved thread header: the lead's title over its repository and todos,
+                // with Needs you at the trailing edge.
+                .navigationTitle(thread.header?.title ?? target.pane)
+                .navigationSubtitle(subtitle(thread.header, view: view))
+                .toolbar {
+                    if !needs.isEmpty {
+                        ToolbarItem(placement: .topBarTrailing) { NeedsYouBadge().fixedSize() }
+                            .sharedBackgroundVisibility(.hidden)
                     }
                 }
             } else {
@@ -56,42 +63,26 @@ struct AgentMessageScreen: View {
         .toolbarVisibility(.hidden, for: .tabBar)
     }
 
-    private func header(_ header: Header?, view: ViewModel, needsYou: Bool) -> some View {
+    /// The repository and todo progress under the title, after a folder symbol as in the mock.
+    private func subtitle(_ header: Header?, view: ViewModel) -> Text {
+        let text = metadata(header, view: view)
+        return text.isEmpty ? Text(verbatim: "") : Text("\(Image(systemName: "folder")) \(text)")
+    }
+
+    private func metadata(_ header: Header?, view: ViewModel) -> String {
         let repo = view.home?.list?.repos.first { section in
             section.repository != nil && section.rows.contains { $0.key == target }
         }
-        let title = header?.title ?? target.pane
         var metadata = [repo?.label].compactMap { $0 }
         if let done = header?.completed, let all = header?.todos { metadata.append("\(done)/\(all) todos") }
-        return ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top) {
-                headerTitle(title, metadata: metadata)
-                Spacer(minLength: 8)
-                if needsYou { NeedsYouBadge() }
-            }
-            .fixedSize(horizontal: true, vertical: false)
-            VStack(alignment: .leading, spacing: 6) {
-                headerTitle(title, metadata: metadata)
-                if needsYou { NeedsYouBadge() }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 8)
-    }
-
-    private func headerTitle(_ title: String, metadata: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.brandDisplay(.title3)).foregroundStyle(.primary).accessibilityAddTraits(.isHeader)
-            if !metadata.isEmpty {
-                Label(metadata.joined(separator: " · "), systemImage: "folder").monospacedDigit()
-            }
-        }
-        .font(.caption).foregroundStyle(.secondary)
+        return metadata.joined(separator: " · ")
     }
 
     private func panelBar(_ header: Header?) -> some View {
         HStack(spacing: 8) {
             picker(header).modifier(TrailheadSegments())
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(1)
             Menu("More panels", systemImage: "ellipsis.circle") {
                 Button { panel = .files } label: { countLabel("Files", count: header?.files) }
                 Button { panel = .decisions } label: { countLabel("Decisions", count: header?.decisions.map { UInt64($0) }) }
@@ -125,7 +116,6 @@ struct AgentMessageScreen: View {
         } visibleReply: { receipt in
             markRead(receipt, thread: thread)
         } status: {
-            if let state = thread.header?.state { Text(state).foregroundStyle(.secondary) }
             availability(thread.availability, view: view, hasHistory: thread.history != nil)
         } dock: {
             if let ask { askCard(ask) }
@@ -182,11 +172,15 @@ struct AgentMessageScreen: View {
         }
     }
 
+    /// The approved ask card: the ask on the leading side, Answer at the trailing edge.
+    /// Accessibility text sizes stack them.
     private func askCard(_ ask: NeedItem) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack { askLabel(ask); Spacer(minLength: 8); answerLink(ask) }
-                .fixedSize(horizontal: true, vertical: false)
-            VStack(alignment: .leading, spacing: 8) { askLabel(ask); answerLink(ask) }
+        Group {
+            if textSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) { askLabel(ask); answerLink(ask) }
+            } else {
+                HStack(spacing: 8) { askLabel(ask); Spacer(minLength: 0); answerLink(ask) }
+            }
         }
         .foregroundStyle(Color.brandWaitingText)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -209,7 +203,9 @@ struct AgentMessageScreen: View {
 
     private func answerLink(_ ask: NeedItem) -> some View {
         NavigationLink(ask.preview?.primaryAction ?? "Open ask", value: HomeDestination.ask(ask.itemKey))
-            .buttonStyle(.bordered)
+            .buttonStyle(.borderedProminent)
+            .tint(Color.brandWaiting)
+            .foregroundStyle(Color.brandOnWaiting)
     }
 
     @ViewBuilder private func editor(_ draft: MessageDraft, composer: ThreadComposer, title: String?) -> some View {
@@ -235,8 +231,13 @@ struct AgentMessageScreen: View {
                 }
             }
         }
+        // Accessibility text sizes give the model and effort chips their own row.
+        let settings = composer.settings.flatMap { $0.target == target ? $0 : nil }
+        if textSize.isAccessibilitySize, let settings {
+            ThreadSessionControls(core: core, settings: settings)
+        }
         HStack(alignment: .bottom, spacing: 8) {
-            if let settings = composer.settings, settings.target == target {
+            if !textSize.isAccessibilitySize, let settings {
                 ThreadSessionControls(core: core, settings: settings)
             }
             Spacer(minLength: 0)
@@ -250,6 +251,7 @@ struct AgentMessageScreen: View {
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderedProminent)
+            .foregroundStyle(composer.canSend && !readingImage ? Color.brandOnPrimary : Color.secondary)
             .buttonBorderShape(.circle)
             .accessibilityIdentifier("send-message")
             .disabled(!composer.canSend || readingImage)

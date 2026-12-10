@@ -23,6 +23,7 @@ struct AskPage: View {
     @State private var questionJump: String?
 
     @ScaledMetric(relativeTo: .headline) private var avatarSize = 24.0
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(spacing: 0) {
@@ -133,6 +134,10 @@ struct AskPage: View {
                 }
             }
             .foregroundStyle(.secondary)
+            // A form of several questions keeps its title above them, as on the web.
+            if data.path == nil, data.total > 1 {
+                Text(data.title).font(.brandDisplay(.title2)).accessibilityAddTraits(.isHeader)
+            }
             if let description = data.description, data.path != nil || data.total == 0 { Text(description) }
             closure
             readStatus
@@ -141,7 +146,11 @@ struct AskPage: View {
     }
 
     private var questionByline: some View {
-        HStack(alignment: .center, spacing: 8) {
+        // At accessibility sizes the avatar sits above the name, so the name keeps the width.
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+        return layout {
             SledAvatar(size: avatarSize)
             VStack(alignment: .leading, spacing: 2) {
                 if let lead = ask.lead { Text(lead).font(.headline).foregroundStyle(.primary) }
