@@ -738,7 +738,7 @@ pub fn closed_line(closed: &crate::close::Closed, label: &str) -> String {
 pub fn stop(fleet: &Fleet, id: &str) -> Result<()> {
     let host = work::job_host(fleet, id)?;
     if host.is_local() {
-        jobs::stop(fleet.ledger, id)
+        jobs::stop(fleet.ledger, fleet.shell, id)
     } else {
         let _: Value = fleet.remote(&host, &["stop".into(), id.into()])?;
         Ok(())

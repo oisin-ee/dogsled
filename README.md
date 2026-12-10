@@ -313,6 +313,10 @@ If the close fails, `exec` logs the error to stderr without changing the result.
 `host.json` includes job records. `ps --all` includes completed jobs and reads remote records through the snapshot cache.
 `logs`, `stop`, and `wait` use the configured SSH transport for remote jobs.
 `stop` requests a process-group kill. Timeouts and wrapper termination also kill the process group.
+After the command starts, the wrapper records its own process ID and the command's process group.
+A wrapper that is killed records no end. The job is then `lost`. The service ends a lost job as `blocked` with no exit code, and `stop` ends it at once.
+The host proves a job lost in one of two ways: it restarted more than 5 minutes after the job started, or neither the wrapper nor any process of the group still exists.
+A job without a process record, such as one started by an older release, is lost only after a restart. A live or reused process ID keeps the job running.
 Both timeout defaults are unlimited. Durations accept integer `ms`, `s`, `m`, and `h` suffixes.
 The sidebar shows `working`, then `idle` for success or `blocked` for failure, with a `dogsled` exit or timeout token.
 

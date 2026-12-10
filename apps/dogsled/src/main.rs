@@ -1326,7 +1326,7 @@ fn host_jobs(cmd: HostCommand, node: &Node<'_>) -> Result<()> {
             print(true, &jobs::logs(node.ledger, &id, offset)?, String::new)?;
         }
         HostCommand::Stop { id } => {
-            jobs::stop(node.ledger, &id)?;
+            jobs::stop(node.ledger, node.shell, &id)?;
             print(true, &serde_json::json!({"stopped":true}), String::new)?;
         }
         _ => return Err(Error::Invalid("not a job command".into())),

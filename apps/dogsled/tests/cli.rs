@@ -1103,6 +1103,12 @@ esac
         if let Ok(now) = fs::read_to_string(self.dir.join("clock")) {
             cmd.env("DOGSLED_TEST_NOW_MS", now.trim());
         }
+        // The host's last start. By default the rig host never restarted.
+        cmd.env(
+            "DOGSLED_TEST_BOOT_MS",
+            fs::read_to_string(self.dir.join("boot"))
+                .map_or_else(|_| "0".into(), |boot| boot.trim().to_owned()),
+        );
         if let Ok(window) = fs::read_to_string(self.dir.join("busy-window-ms")) {
             cmd.env("DOGSLED_TEST_BUSY_WINDOW_MS", window.trim());
         }
