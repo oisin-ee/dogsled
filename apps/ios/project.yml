@@ -16,6 +16,10 @@ packages:
   InjectionLite:
     url: https://github.com/johnno1962/InjectionLite
     exactVersion: 3.0.2
+  # Renders the block Markdown of agent messages in the lead thread.
+  Textual:
+    url: https://github.com/gonzalezreal/textual
+    exactVersion: 0.5.0
 configFiles:
   Debug: Config/Debug.xcconfig
   Release: Config/Release.xcconfig
@@ -51,6 +55,7 @@ targetTemplates:
       - package: AppTypes
         product: app
       - package: Inject
+      - package: Textual
 targets:
   Dogsled:
     templates: [app]

@@ -60,17 +60,17 @@ struct AgentMessageScreen: View {
             section.repository != nil && section.rows.contains { $0.key == target }
         }
         let title = header?.title ?? target.pane
-        var metadata = [repo?.label, header?.branch].compactMap { $0 }
+        var metadata = [repo?.label].compactMap { $0 }
         if let done = header?.completed, let all = header?.todos { metadata.append("\(done)/\(all) todos") }
         return ViewThatFits(in: .horizontal) {
             HStack(alignment: .top) {
-                headerTitle(title, metadata: metadata, header: header)
+                headerTitle(title, metadata: metadata)
                 Spacer(minLength: 8)
                 if needsYou { NeedsYouBadge() }
             }
             .fixedSize(horizontal: true, vertical: false)
             VStack(alignment: .leading, spacing: 6) {
-                headerTitle(title, metadata: metadata, header: header)
+                headerTitle(title, metadata: metadata)
                 if needsYou { NeedsYouBadge() }
             }
         }
@@ -78,13 +78,12 @@ struct AgentMessageScreen: View {
         .padding(.vertical, 8)
     }
 
-    private func headerTitle(_ title: String, metadata: [String], header: Header?) -> some View {
+    private func headerTitle(_ title: String, metadata: [String]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.brandDisplay(.title3)).foregroundStyle(.primary).accessibilityAddTraits(.isHeader)
-            if !metadata.isEmpty { Text(metadata.joined(separator: " · ")).monospacedDigit() }
-            // C2: Pi does not project its model in Header yet.
-            let runtime = [header?.harness, header?.model].compactMap { $0 }
-            if !runtime.isEmpty { Text(runtime.joined(separator: " · ")) }
+            if !metadata.isEmpty {
+                Label(metadata.joined(separator: " · "), systemImage: "folder").monospacedDigit()
+            }
         }
         .font(.caption).foregroundStyle(.secondary)
     }
@@ -127,7 +126,6 @@ struct AgentMessageScreen: View {
             availability(thread.availability, view: view, hasHistory: thread.history != nil)
         } dock: {
             if let ask { askCard(ask) }
-            if let now = thread.now { LeadNowView(now: now, header: thread.header, age: ask?.phoneAge) }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             chatComposer(thread, view: view)

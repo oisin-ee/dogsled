@@ -114,12 +114,9 @@ struct TranscriptRecordView: View {
         let text = TranscriptMarkdown(source: message.text, complete: showRest == nil,
                                       structured: message.role == "assistant" && message.delivery == nil)
         if isOwner {
-            HStack(alignment: .bottom, spacing: 8) {
-                text.padding(10).foregroundStyle(Color.brandOnPrimary).tint(Color.brandOnPrimary)
-                    .background(Color.brandPrimary, in: .rect(cornerRadius: 14))
-                    .accessibilityLabel("\(message.author): \(message.text)")
-                OwnerAvatar()
-            }
+            text.padding(10).foregroundStyle(Color.brandOnPrimary).tint(Color.brandOnPrimary)
+                .background(Color.brandPrimary, in: .rect(cornerRadius: 14))
+                .accessibilityLabel("\(message.author): \(message.text)")
         } else if message.role == "thinking" {
             text.italic().foregroundStyle(.secondary)
         } else {

@@ -13,14 +13,13 @@ struct HomeStack: View {
     @State private var detailHost: String?
     @State private var panels: [AgentKey: Panel] = [:]
     @State private var newLead = false
-    @State private var inboxShowsLeads = false
     @State private var opening: UInt64?
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
         TabView(selection: tabSelection) {
             Tab("Inbox", systemImage: "tray", value: .inbox) {
-                listStack(path: $inboxPath) { NeedsYouScreen(core: core, opening: $opening, showsLeads: $inboxShowsLeads) { newLead = true } }
+                listStack(path: $inboxPath) { NeedsYouScreen(core: core) }
             }
             .badge(inboxBadge)
             Tab("Leads", systemImage: "person.2", value: .leads) {
@@ -115,7 +114,7 @@ struct HomeStack: View {
             if case let .message(target) = route { return .thread(target, panels[target, default: .chat]) }
             return .detail(route)
         }
-        if tab == .inbox, !inboxShowsLeads { return .home(opening: nil, composer: false) }
+        if tab == .inbox { return .home(opening: nil, composer: false) }
         let visibleOpening = opening.flatMap { handle in
             core.view?.home?.list?.repos.contains { $0.starts.contains { $0.handle == handle } } == true
                 ? handle : nil
@@ -166,7 +165,7 @@ struct HomeStack: View {
         var regions: [ThreadRegion] = []
         if thread != nil {
             regions.append(.header)
-            if panel == .chat { regions += [.history, .now, .composer] }
+            if panel == .chat { regions += [.history, .composer] }
         }
         core.dispatch(.thread(.observe(target: thread, regions: regions)))
         core.dispatch(.team(.observe(region: thread.map { .detail(target: $0, panel: panel) } ?? .hidden)))
