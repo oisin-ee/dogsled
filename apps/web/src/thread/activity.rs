@@ -1,4 +1,5 @@
 use super::events::Body;
+use crate::components::badge::{Badge, BadgeVariant};
 use crate::home::{EndGlyph, TeamPips, use_screen};
 use crate::sled::{SledTrack, SledWords};
 use dioxus::prelude::*;
@@ -24,40 +25,40 @@ pub(super) fn ending(s: &str) -> Option<Ending> {
     }
 }
 #[component]
-pub(crate) fn Activity(target: AgentKey) -> Element {
+pub(crate) fn Activity(target: AgentKey, #[props(default)] card: bool) -> Element {
     let t = use_screen().thread;
     let Some(now) = t.generation(&target).and_then(|_| (t.now)()) else {
         return rsx! {};
     };
-    let phase = now
-        .ending
-        .as_deref()
-        .or(now.phase.as_deref())
-        .unwrap_or("—");
-    let state = match (phase, now.detail.as_str()) {
-        (_, "Needs you") => "blocked",
-        ("Disconnected", _) => "disconnected",
-        ("Idle", _) => "idle",
-        (_, "Live") | ("Working", _) => "working",
-        _ => "",
+    let totals = t
+        .header
+        .read()
+        .as_ref()
+        .and_then(|h| h.completed.zip(h.todos));
+    let phase = now.phase.as_deref().unwrap_or("—");
+    let ended = now.ending.as_deref().and_then(ending);
+    let waiting = now.detail == "Needs you" || matches!(ended, Some(Ending::Ask | Ending::Blocked));
+    let working = !waiting && (now.detail == "Live" && phase != "Idle" || phase == "Working");
+    let label = if waiting {
+        "Needs you"
+    } else {
+        now.ending.as_deref().unwrap_or(phase)
     };
     rsx! {
-        div { class: "conversation-activity", "data-state": state,
-            if let Some(kind) = now.ending.as_deref().and_then(ending) {
-                EndGlyph { kind }
-            } else if state == "working" {
-                SledTrack {}
-            } else {
-                span { class: "activity-dot", aria_hidden: true }
+        section { class: "conversation-activity", "data-now-card": card, aria_label: "Now",
+            div { class: "activity-summary",
+                if card { h2 { class: "detail-heading", "Now" } }
+                if let Some(kind) = ended { EndGlyph { kind } }
+                else if working { SledTrack {} }
+                Badge { class: "lead-state activity-phase", variant: BadgeVariant::Secondary, "data-waiting": waiting, role: "status",
+                    "{label}"
+                }
             }
             div { class: "activity-what",
-                p {
-                    class: "activity-phase",
-                    role: "status",
-                    aria_live: "polite",
-                    "{phase}"
+                if phase != label && phase != now.detail { p { class: "activity-detail", "{phase}" } }
+                if now.detail != label {
+                    p { class: "activity-detail", "{now.detail}" }
                 }
-                TeamPips { pips: now.pips }
                 if let Some(step) = &now.step {
                     p { class: "activity-step", "{step}" }
                 }
@@ -67,18 +68,17 @@ pub(crate) fn Activity(target: AgentKey) -> Element {
                     }
                 }
             }
-            div { class: "activity-clock",
-                if let Some((s, running)) = now.seconds.zip(now.running) {
-                    p { class: "activity-elapsed", "data-running": running, "{elapsed(s)}" }
-                    p { class: "activity-detail",
-                        if running {
-                            "this turn"
-                        } else {
-                            "last turn"
+            TeamPips { pips: now.pips }
+            if totals.is_some() || now.seconds.is_some() {
+                div { class: "activity-clock",
+                    if let Some((done, all)) = totals { span { "{done} of {all} todos" } }
+                    if let Some(s) = now.seconds {
+                        span { class: "activity-elapsed", "{elapsed(s)}"
+                            if let Some(running) = now.running {
+                                if running { " this turn" } else { " last turn" }
+                            }
                         }
                     }
-                } else {
-                    p { class: "activity-detail", "{now.detail}" }
                 }
             }
         }

@@ -1,20 +1,24 @@
 use crate::{
     components::{
         accordion::{Accordion, AccordionContent, AccordionItem, AccordionTrigger},
+        badge::{Badge, BadgeVariant},
+        checkbox::Checkbox,
         item::{Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSize, ItemTitle},
         scroll_area::ScrollArea,
     },
     home::Status,
 };
 use dioxus::prelude::*;
-use dioxus_primitives::scroll_area::ScrollDirection;
+use dioxus_primitives::{checkbox::CheckboxState, scroll_area::ScrollDirection};
 use dogsled_core::app::team::{TodoLine, TodoSections};
 
 #[component]
 pub(super) fn TodosPanel(view: TodoSections) -> Element {
     rsx! { section { class: "todo-panel", aria_label: "Agent todos",
-        header { class: "console-column-header", h2 { "Todos" }
-            if let Some((done, all)) = view.completed.zip(view.total) { span { "{done} of {all}" } }
+        header { class: "todo-panel-heading", h2 { "Todos" }
+            if let Some(left) = view.completed.zip(view.total).and_then(|(done, all)| all.checked_sub(done)) {
+                Badge { variant: BadgeVariant::Secondary, "{left} left" }
+            }
         }
         ScrollArea { class: "console-scroll todo-list", direction: ScrollDirection::Vertical,
             if let Some(text) = view.notice { Status { "data-part": "column-empty", "{text}" } }
@@ -40,9 +44,14 @@ pub(super) fn TodosPanel(view: TodoSections) -> Element {
 
 #[component]
 fn Line(line: TodoLine, children: Element) -> Element {
-    let status = line.status.to_ascii_lowercase().replace(' ', "-");
+    let (status, checked) = match line.status.as_str() {
+        "Completed" => ("completed", CheckboxState::Checked),
+        "In progress" => ("in-progress", CheckboxState::Indeterminate),
+        "Abandoned" => ("abandoned", CheckboxState::Unchecked),
+        _ => ("pending", CheckboxState::Unchecked),
+    };
     rsx! { Item { class: "todo-item", "data-status": status, size: ItemSize::Sm, role: "listitem",
-        ItemMedia { span { class: "todo-indicator", aria_label: line.status } }
+        ItemMedia { Checkbox { checked: Some(checked), disabled: true, aria_label: "{line.text}: {line.status}" } }
         ItemContent { ItemTitle { class: "todo-title", "{line.text}" }
             if let Some(name) = line.worker { ItemDescription { "{name}" } }
             if let Some(text) = line.description { ItemDescription { "{text}" } }

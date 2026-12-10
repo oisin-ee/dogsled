@@ -94,10 +94,10 @@ pub(crate) fn use_visibility(route: Route, wide: bool) {
     let screen = use_screen();
     let region = use_memo(use_reactive!(|route, wide| {
         let selected = screen.inbox.selection.read();
-        // An open ask replaces the whole thread, with its panels.
+        // A full-page ask replaces the thread and its panels.
         let ask_open = selected
             .as_ref()
-            .is_some_and(|k| crate::ask::replacing_thread(screen, k).is_some());
+            .is_some_and(|k| crate::thread::ask_card::full_page(screen, k).is_some());
         visible(&route, wide, selected.as_ref(), ask_open)
     }));
     use_effect(move || screen.send(Event::Team(team::Event::Observe { region: region() })));

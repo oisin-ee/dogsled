@@ -1,5 +1,6 @@
 use crate::{
     components::{
+        avatar::{Avatar, AvatarFallback, AvatarShape},
         button::{Button, ButtonVariant},
         scroll_area::ScrollArea,
     },
@@ -7,6 +8,7 @@ use crate::{
     routes::{LeadTab, Route},
 };
 use dioxus::prelude::*;
+use dioxus_icons::lucide::{Dog, Terminal};
 use dioxus_primitives::scroll_area::ScrollDirection;
 use dogsled_core::app::{
     AgentKey,
@@ -22,9 +24,7 @@ pub(super) fn MembersPanel(view: Members, target: AgentKey) -> Element {
                 section { key: "{group.label}", class: "worker-group", aria_label: "{group.label}",
                     h3 { class: "worker-group-heading", "{group.label}" span { "{group.rows.len()}" } }
                     for row in group.rows {
-                        Member { key: "{row.id}", current: row.address.as_ref() == Some(&target), state: match group.label.as_str() {
-                            "Needs you" => "waiting", "Working" => "working", _ => "finished",
-                        }, row }
+                        Member { key: "{row.id}", current: row.address.as_ref() == Some(&target), state: group.label.clone(), row }
                     }
                 }
             }
@@ -33,16 +33,23 @@ pub(super) fn MembersPanel(view: Members, target: AgentKey) -> Element {
 }
 
 #[component]
-fn Member(row: MemberRow, current: bool, state: &'static str) -> Element {
+fn Member(row: MemberRow, current: bool, state: String) -> Element {
     let nav = use_navigator();
+    let job = row.kind == "Job" || row.kind.starts_with("Job ·");
     let body = rsx! {
+        Avatar { class: "worker-avatar", shape: AvatarShape::Rounded, aria_hidden: "true",
+            AvatarFallback {
+                if job { Terminal { size: 16, "aria-hidden": "true" } }
+                else { Dog { size: 16, "aria-hidden": "true" } }
+            }
+        }
+        span { class: "worker-name", "{row.name}" }
         span { class: "worker-title",
             if let Some(kind) = row.ending { EndGlyph { kind } }
             else { span { class: "team-pip", "data-pip": pip_name(row.pip), aria_hidden: "true" } }
-            span { class: "worker-name", "{row.name}" }
             ReplyDot { unread: row.unread }
         }
-        span { class: "worker-phase", "{row.kind}"
+        span { class: "worker-phase", "{row.kind} · {state}"
             if let Some(s) = row.seconds {
                 if s < 60 { " · {s}s" } else { " · {s / 60}m {s % 60}s" }
             }

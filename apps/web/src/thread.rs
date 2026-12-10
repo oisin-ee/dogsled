@@ -13,6 +13,7 @@ use dogsled_core::app::{
 };
 
 pub(crate) mod activity;
+pub(crate) mod ask_card;
 pub(crate) mod composer;
 mod events;
 #[cfg(test)]
@@ -145,19 +146,20 @@ pub(crate) fn use_visibility(route: Route, wide: bool) {
         else {
             return none;
         };
-        if crate::ask::replacing_thread(screen, &target).is_some() {
+        if ask_card::full_page(screen, &target).is_some() {
             return none;
         }
         let chat = (wide || tab == LeadTab::Chat)
             && !inbox::takes_chat(screen.inbox.detail.read().as_ref(), &target);
         let mut regions = vec![Region::Header];
-        if wide || chat {
+        let dock = chat || !wide && tab == LeadTab::Todos;
+        if wide || dock {
             regions.push(Region::Now);
         }
         if chat {
             regions.push(Region::History);
         }
-        if chat || !wide && tab == LeadTab::Todos {
+        if dock {
             regions.push(Region::Composer);
         }
         (Some(target), regions)

@@ -1,6 +1,7 @@
 use super::{
     act,
     activity::{Edge, count, elapsed},
+    ask_card::AskCard,
     composer::Dock,
     events::{Message, RecordTime, assembled},
 };
@@ -11,7 +12,6 @@ use crate::{
         collapsible::{Collapsible, CollapsibleContent, CollapsibleTrigger},
         scroll_area::ScrollArea,
     },
-    frame::ConsoleWidth,
     home::{Alert, Screen, Status, use_screen},
 };
 use dioxus::prelude::*;
@@ -49,8 +49,7 @@ v.addEventListener('scroll',scroll); v.addEventListener('click',click,true); pos
 await dioxus.recv(); resize.disconnect(); changes.disconnect(); v.removeEventListener('scroll',scroll); v.removeEventListener('click',click,true);
 "#;
 #[component]
-pub(crate) fn Chat(target: AgentKey) -> Element {
-    let width = use_context::<ConsoleWidth>().0;
+pub(crate) fn Chat(target: AgentKey, now: bool) -> Element {
     let mut tracking = use_signal(|| None);
     use_drop(move || {
         if let Some(eval) = tracking.take() {
@@ -70,10 +69,11 @@ pub(crate) fn Chat(target: AgentKey) -> Element {
                 div { class: "conversation-turns",
                     div { class: "conversation-column",
                         Timeline { target: target.clone() }
+                        AskCard { target: target.clone() }
                     }
                 }
             }
-            Dock { target, now: width() < 1400 }
+            Dock { target, now }
         }
     }
 }
@@ -185,7 +185,7 @@ fn Timeline(target: AgentKey) -> Element {
                 Status { "This agent is no longer available." }
             },
             Availability::Disconnected => rsx! {
-                Status { "Waiting for {target.host} to load this conversation." }
+                Status { "Waiting for the host to load this conversation." }
             },
             Availability::HistoryUnavailable => rsx! {
                 Alert { "{dogsled_core::app::thread::HISTORY_READ_FAILURE}" }
