@@ -200,16 +200,25 @@ pub fn prohibited(ledger: &Ledger, request: &crate::work::Request) -> Result<boo
 /// Whether the host acknowledged this request's retirement, which releases its
 /// preparation ownership. A changed request is a conflict, never a release.
 pub fn released(ledger: &Ledger, request: &crate::work::Request) -> Result<bool> {
+    Ok(acknowledged(ledger, request)?.is_some())
+}
+
+/// The retirement disposition and the host's acknowledgement of it, once the host
+/// acknowledged this request's retirement. A changed request is a conflict, never a release.
+pub(crate) fn acknowledged(
+    ledger: &Ledger,
+    request: &crate::work::Request,
+) -> Result<Option<(disposition::Request, disposition::Acknowledgement)>> {
     if !prohibited(ledger, request)? {
-        return Ok(false);
+        return Ok(None);
     }
     let intent = crate::preparation_store::retirements::get(ledger, &request.id)?
         .ok_or_else(|| conflict("retirement record disappeared"))?;
-    let Some(ack) = &intent.acknowledgement else {
-        return Ok(false);
+    let Some(ack) = intent.acknowledgement else {
+        return Ok(None);
     };
-    crate::prepare::validate_ack(&intent.disposition, ack)?;
-    Ok(true)
+    crate::prepare::validate_ack(&intent.disposition, &ack)?;
+    Ok(Some((intent.disposition, ack)))
 }
 
 /// CLI alone may pass cleanup=true. MCP deliberately has no override argument.

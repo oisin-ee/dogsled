@@ -627,6 +627,66 @@ fn a_preparation_interrupted_before_its_claim_retires() {
     assert_eq!(retire(&rig, "a"), (0, result));
 }
 
+/// A placement whose preparation stopped after its claim settles once its retirement is
+/// acknowledged. The resumed placement fails without dispatch and completes its grant.
+#[test]
+fn a_retired_placement_resumes_as_a_failure() {
+    let config = "[worktree]\nsetup = ['kill -KILL $PPID']\n";
+    let (rig, repo) = place::place_rig_with("retire-placement", config);
+    let _observer = place::placement_observer(&rig);
+    let out = rig.run(&[
+        "place",
+        "--host",
+        "local",
+        "--repo",
+        repo.to_str().unwrap(),
+        "--branch",
+        "stopped",
+        "--base",
+        "main",
+    ]);
+    assert!(!out.status.success(), "{out:?}");
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    let id = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("placement request "))
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        rig.admission(&id)["placement"]["phase"],
+        "preparation_pending"
+    );
+    let receipt = rig.preparation_record("state", "receipt", &id).read();
+    assert!(receipt["failure"].is_null(), "{receipt}");
+    let (code, result) = rig.json(&[
+        "retire-preparation",
+        &id,
+        "--host",
+        "local",
+        "--cleanup",
+        "--reason",
+        "audit",
+    ]);
+    assert_eq!(code, 0, "{result}");
+    retired(&result);
+    let (code, failed) = rig.json(&["place", "--resume", &id]);
+    assert_ne!(code, 0, "{failed}");
+    assert_eq!(
+        failed["diagnostic"]["cause"], "preparation_held",
+        "{failed}"
+    );
+    let admission = rig.admission(&id);
+    assert_eq!(admission["placement"]["phase"], "preparation_failed");
+    assert_eq!(
+        admission["placement"]["completion_ack"], true,
+        "{admission}"
+    );
+    assert!(admission["finished_ms"].is_u64(), "{admission}");
+    assert!(rig.preparation_record("state", "lifecycle", &id).exists());
+    assert_eq!(rig.json(&["place", "--resume", &id]), (code, failed));
+    assert!(!rig.log("herdr.log").contains("worktree open"));
+}
+
 #[test]
 fn a_request_its_host_never_prepared_retires_there() {
     let (rig, repo) = place::place_rig("retire-unsent");
