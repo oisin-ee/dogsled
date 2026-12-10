@@ -89,6 +89,9 @@ pub struct AskView {
     pub pane: Option<String>,
     pub lead: Option<String>,
     pub repository: Option<String>,
+    /// How long ago this exact ask was asked, for example "Asked 12m ago". None while the
+    /// inbox is not current or no longer publishes the ask.
+    pub age: Option<String>,
     pub document: AskDocument,
     pub tab: Tab,
     pub diff: Option<Diff>,
@@ -262,6 +265,7 @@ pub(in crate::app) fn view(model: &Model) -> Option<AskView> {
         pane,
         lead: item.and_then(|item| item.agent_title.clone()),
         repository: item.and_then(|item| item.repository.clone()),
+        age: item.and_then(|item| crate::app::thread::asked(model, item.age_ms)),
         document,
         tab: state.tab,
         diff,

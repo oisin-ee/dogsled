@@ -247,20 +247,26 @@ pub struct Now {
     pub pips: Vec<crate::app::home::Pip>,
 }
 pub(super) fn ask_age(model: &Model, target: &AgentKey) -> Option<String> {
-    let p = &model.live.publications;
-    if p.lanes.inbox != crate::live::Freshness::Current {
-        return None;
-    }
-    let age = p
+    let age = model
+        .live
+        .publications
         .inbox
         .as_ref()?
         .items
         .iter()
         .filter(|i| i.host == target.host && i.pane == target.pane && i.kind == InboxKind::Ask)
         .map(|i| i.age_ms)
-        .min()?
-        .saturating_add(model.home.elapsed());
-    let seconds = age / 1000;
+        .min()?;
+    asked(model, age)
+}
+
+/// How long ago an ask with this published age was asked, for example "Asked 12m ago". None
+/// while the inbox is not current.
+pub(in crate::app) fn asked(model: &Model, age_ms: u64) -> Option<String> {
+    if model.live.publications.lanes.inbox != crate::live::Freshness::Current {
+        return None;
+    }
+    let seconds = age_ms.saturating_add(model.home.elapsed()) / 1000;
     Some(match seconds {
         0..=59 => "Asked just now".into(),
         60..=3599 => format!("Asked {}m ago", seconds / 60),

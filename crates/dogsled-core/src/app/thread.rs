@@ -2,7 +2,7 @@
 //! accepts transcript updates; observations here never open a subscription.
 mod actions;
 mod activity;
-pub(in crate::app) use activity::now as now_view;
+pub(in crate::app) use activity::{asked, now as now_view};
 mod commands;
 mod composer;
 mod history;
