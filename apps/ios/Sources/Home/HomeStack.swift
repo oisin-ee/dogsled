@@ -8,7 +8,7 @@ struct HomeStack: View {
     @State private var inboxPath: [HomeDestination] = []
     @State private var leadsPath: [HomeDestination] = []
     @State private var detailHost: String?
-    @Environment(.scenePhase) private var phase
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         TabView(selection: $tab) {
@@ -58,7 +58,8 @@ struct HomeStack: View {
         guard let home = core.view?.home else { return nil }
         let count = home.bar.needCount
         switch home.list?.needsBadge {
-        case nil, .hidden: return count.map { Text($0.formatted()) }
+        case nil: return count.flatMap { $0 == 0 ? nil : Text($0.formatted()) }
+        case .hidden: return nil
         case let .exact(count): return count == 0 ? nil : Text(count.formatted())
         case .unknown: return Text("—")
         case .partial(nil): return Text("Partial")

@@ -34,7 +34,7 @@ struct NeedsYouScreen: View {
             if let failure {
                 RequestErrorView(error: failure, presentation: list.needs.isEmpty ? .region : .inline, recover: core.recover)
             }
-            ForEach(list.notices, id: .kind) { notice in
+            ForEach(list.notices, id: \.kind) { notice in
                 if notice.alert {
                     if notice.text != failure?.viewError.title {
                         InlineErrorView(title: notice.text) { EmptyView() }
@@ -53,9 +53,9 @@ struct NeedsYouScreen: View {
                     }
                 }
             }
-            ForEach(list.needs, id: .owner) { card in
+            ForEach(list.needs, id: \.owner) { card in
                 let repo = list.repos.first { $0.repository != nil && $0.rows.contains { $0.key == card.owner } }
-                ForEach(card.items, id: .itemKey) { item in
+                ForEach(card.items, id: \.itemKey) { item in
                     NeedRow(lead: card.title, repository: repo?.label, item: item, core: core)
                 }
             }

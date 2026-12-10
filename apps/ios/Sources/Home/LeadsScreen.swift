@@ -13,10 +13,10 @@ struct LeadsScreen: View {
                 } else if list.leadCount == 0 {
                     Text("No leads")
                 }
-                ForEach(list.repos, id: .repository) { repo in
+                ForEach(list.repos, id: \.repository) { repo in
                     if !repo.rows.isEmpty {
                         Section(repo.label) {
-                            ForEach(repo.rows, id: .key) { lead in
+                            ForEach(repo.rows, id: \.key) { lead in
                                 NavigationLink(value: HomeDestination.message(lead.key)) {
                                     VStack(alignment: .leading) {
                                         Text(lead.title).font(.headline)
