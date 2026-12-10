@@ -130,6 +130,8 @@ pub struct SessionSettings {
     pub picker: Option<Picker>,
     pub recorded_model: Option<String>,
     pub read_only: bool,
+    pub recorded_effort: Option<String>,
+    pub read_only_reason: Option<String>,
     pub state: SettingsState,
     pub error: Option<Failure>,
 }
@@ -333,13 +335,18 @@ pub(super) fn received(
     }
     render()
 }
-pub(super) fn view(m: &Model) -> Option<SessionSettings> {
-    let t = m.lead.demand.agent.as_ref()?;
+pub(in crate::app) fn view(m: &Model) -> Option<SessionSettings> {
+    let t = settings_target(m)?;
     if !crate::app::selected(m, t) {
         return None;
     }
     let a = crate::app::inventory(m, t)?;
     let s = &m.lead.picker;
+    let value = s
+        .trigger
+        .as_ref()
+        .filter(|trigger| &trigger.key.target == t && session_key(m).as_ref() == Some(&trigger.key))
+        .and(s.value.as_ref());
     let readonly = matches!(a.agent.as_deref(), Some("claude" | "codex"));
     if !readonly && a.agent.as_deref() != Some("pi") {
         return None;
@@ -347,7 +354,7 @@ pub(super) fn view(m: &Model) -> Option<SessionSettings> {
     Some(SessionSettings {
         target: t.clone(),
         generation: s.generation,
-        picker: s.value.as_ref().map(|v| {
+        picker: value.map(|v| {
             project(
                 &v.models,
                 v.model.as_ref(),
@@ -355,20 +362,21 @@ pub(super) fn view(m: &Model) -> Option<SessionSettings> {
                 s.window.as_ref(),
             )
         }),
-        recorded_model: readonly
-            .then(|| {
-                m.live
-                    .selected_history()?
-                    .turns
-                    .iter()
-                    .rev()
-                    .find_map(|turn| match &turn.source {
-                        dogsled_contract::agents::Source::Harness { model, .. } => model.clone(),
-                        _ => None,
-                    })
-            })
-            .flatten(),
+        recorded_model: a.model.clone().or_else(|| {
+            m.live
+                .selected_history()?
+                .turns
+                .iter()
+                .rev()
+                .find_map(|turn| match &turn.source {
+                    dogsled_contract::agents::Source::Harness { model, .. } => model.clone(),
+                    _ => None,
+                })
+        }),
         read_only: readonly,
+        recorded_effort: a.effort.clone(),
+        read_only_reason: readonly
+            .then(|| "Change model and effort in the terminal for this harness.".into()),
         state: if s
             .trigger
             .as_ref()

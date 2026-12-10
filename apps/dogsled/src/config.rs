@@ -89,6 +89,8 @@ pub struct Web {
     pub gateway_port: Option<u16>,
     /// A port on this host's Tailscale IPv4 address for paired devices. Unset means disabled.
     pub direct_port: Option<u16>,
+    /// Display name of this portal’s owner, on both entrances.
+    pub owner_display_name: Option<String>,
 }
 
 impl Default for Web {
@@ -97,6 +99,7 @@ impl Default for Web {
             port: 7465,
             gateway_port: None,
             direct_port: None,
+            owner_display_name: None,
         }
     }
 }

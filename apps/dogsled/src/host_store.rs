@@ -90,6 +90,7 @@ r#"CREATE TABLE host_snapshot_probe_agent_panes (
  worktree_present INTEGER NOT NULL CHECK(worktree_present IN (0,1)),
  worktree_path TEXT,
  worktree_branch TEXT,
+ current_branch TEXT,
  worktree_ahead INTEGER CHECK (worktree_ahead >= 0),
  worktree_dirty INTEGER CHECK (worktree_dirty IN (0,1)),
  worktree_landed INTEGER CHECK (worktree_landed IN (0,1)),
@@ -794,6 +795,7 @@ fn put_snapshot_probe_agent_panes(
             .map(dogsled_contract::agents::EndTurnKind::as_str),
     );
     columns.flag("worktree_present", value.worktree.is_some());
+    columns.text("current_branch", value.branch.as_deref());
     if let Some(value) = &value.worktree {
         columns.text("worktree_path", Some(&value.path));
         columns.text("worktree_branch", Some(&value.branch));
@@ -881,6 +883,7 @@ fn load_snapshot_probe_agent_panes(
                     None
                 },
                 repository: rows::text(row, "repository")?,
+                branch: rows::text(row, "current_branch")?,
                 done: row.get("done")?,
                 finishing: row.get("finishing")?,
                 handoff: rows::text(row, "handoff")?,

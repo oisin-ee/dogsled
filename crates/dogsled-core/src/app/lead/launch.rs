@@ -1,7 +1,7 @@
 use super::*;
 pub use LeadComposer as Composer;
 
-use crate::app::{media, thread::Image};
+use crate::app::{command_menu::CommandMenu, media, thread::Image};
 use dogsled_contract::{
     agents::CreateLeadBody,
     endpoints::{GetModels, StageLeadAttachment},
@@ -11,6 +11,7 @@ use dogsled_contract::{
 #[repr(C)]
 pub enum DraftIntent {
     Text(String),
+    ChooseCommand(String),
     BrowseRepositories(Option<String>),
     Repository(String),
     Location(Option<String>),
@@ -60,6 +61,7 @@ pub struct RunningLead {
 pub struct LeadComposer {
     pub revision: u64,
     pub text: String,
+    pub commands: Option<CommandMenu>,
     pub repository: Option<String>,
     pub repository_status: RepositoryStatus,
     pub repository_query: Option<String>,
@@ -85,12 +87,12 @@ pub struct LeadComposer {
 #[derive(Default)]
 pub(super) struct Draft {
     pub(super) revision: u64,
-    text: String,
-    repo: Option<String>,
+    pub(super) text: String,
+    pub(super) repo: Option<String>,
     hint: Option<String>,
     removed: bool,
     query: Option<String>,
-    host: Option<String>,
+    pub(super) host: Option<String>,
     model: Option<ModelRef>,
     effort: Option<ThinkingLevel>,
     window: Option<PickerWindow>,
@@ -142,7 +144,7 @@ pub(super) fn restore(m: &mut Model, handle: u64) -> Cmd {
     d.revision += 1;
     render()
 }
-fn normalized(origin: &str) -> String {
+pub(super) fn normalized(origin: &str) -> String {
     let s = origin.trim_end_matches('/').trim_end_matches(".git");
     let s = s.split_once("://").map_or(s, |(_, s)| s);
     s.rsplit_once('@')
@@ -280,6 +282,17 @@ pub(super) fn models(m: &mut Model, s: Stamp, r: Reply<ModelCatalogue>) -> Cmd {
     render()
 }
 pub(super) fn act(m: &mut Model, i: DraftIntent) -> Cmd {
+    let i = match i {
+        DraftIntent::ChooseCommand(name) => {
+            if !super::commands::menu(m)
+                .is_some_and(|menu| menu.choices.iter().any(|c| c.name == name))
+            {
+                return Cmd::done();
+            }
+            DraftIntent::Text(format!("/{name} "))
+        }
+        other => other,
+    };
     let d = &mut m.lead.draft;
     match i {
         DraftIntent::Text(text) => {
@@ -543,6 +556,7 @@ pub(super) fn view(m: &Model) -> Composer {
     Composer {
         revision: d.revision,
         text: d.text.clone(),
+        commands: super::commands::menu(m),
         repository: d.repo.clone(),
         repository_status: status,
         repository_query: d.query.clone(),

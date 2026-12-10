@@ -315,12 +315,65 @@ fn back_reconnect_and_late_completions_never_replay_owner_sends() {
 }
 
 #[test]
+fn a_composer_shows_read_only_model_and_effort_for_claude() {
+    let (mut shell, _) = open();
+    let mut snapshot = test_shell::snapshot("serve", 3);
+    snapshot.agents = Some(serde_json::from_value(json!([
+        {"host":"peer","pane":"w1","state":"working","agent":"claude","model":"Fable","effort":"high"}
+    ])).unwrap());
+    none(shell.text(1, test_shell::portal_snapshot(snapshot)));
+    let settings = composer(&shell).settings.expect("harness settings");
+    assert!(settings.read_only);
+    assert!(settings.read_only_reason.is_some());
+    assert_eq!(settings.recorded_model.as_deref(), Some("Fable"));
+    assert_eq!(settings.recorded_effort.as_deref(), Some("high"));
+    assert!(settings.picker.is_none());
+}
+
+#[test]
+fn now_uses_the_previous_turn_while_the_next_one_runs() {
+    use dogsled_contract::agents::{Role, TimeMeaning, Timestamp};
+    let (mut shell, id) = open();
+    let mut snapshot = test_shell::snapshot("serve", 3);
+    snapshot.agents = Some(
+        serde_json::from_value(json!([{"host":"peer","pane":"w1","state":"working"}])).unwrap(),
+    );
+    shell.text(1, test_shell::portal_snapshot(snapshot));
+    shell.text(1, json!({"type":"agent", "id":id,"event":{"kind":"pane.agent_status_changed","pane":"w1","state":"working","session":{"availability":"available","key":"native"}}}).to_string());
+    none(observe(&mut shell, vec![Region::History, Region::Now]));
+    let mut started = turn("a", "First task");
+    started.timestamp = Some(Timestamp {
+        ms: 1_000,
+        meaning: TimeMeaning::Message,
+    });
+    let mut finished = turn("b", "Finished first task");
+    finished.role = Role::Assistant;
+    finished.timestamp = Some(Timestamp {
+        ms: 558_000,
+        meaning: TimeMeaning::Recorded,
+    });
+    reset(
+        &mut shell,
+        id,
+        "native",
+        vec![started, finished, turn("c", "Next task")],
+    );
+    let now = shown(&shell).now.expect("now");
+    assert_eq!(now.last_turn_seconds, Some(557));
+    assert_eq!(now.last_turn.as_deref(), Some("9m 17s last turn"));
+}
+
+#[test]
 fn header_state_follows_published_changes_without_reading_files() {
     let mut s = Shell::new();
     s.admit(None);
     s.opened(1);
     let mut snapshot = test_shell::snapshot("serve", 1);
     snapshot.agents = Some(serde_json::from_value(agents()).unwrap());
+    let agent = &mut snapshot.agents.as_mut().unwrap()[0];
+    agent.agent = Some("pi".into());
+    agent.model = Some("Claude Fable 5.2".into());
+    agent.repository = Some("github.com/o/r".into());
     s.text(1, test_shell::portal_snapshot(snapshot.clone()));
     let target = key("local", "w1");
     let id = select(&mut s, &target);
@@ -328,6 +381,15 @@ fn header_state_follows_published_changes_without_reading_files() {
         target: Some(target),
         regions: vec![Region::Header],
     })));
+    let header = shown(&s).header.unwrap();
+    assert_eq!(header.model.as_deref(), Some("Claude Fable 5.2"));
+    assert_eq!(header.repository.as_deref(), Some("github.com/o/r"));
+    let ask = json!({"type":"inbox","result":{"Ok":{"count":1,"items":[{"host":"local","pane":"w1","kind":"ask","id":"ask1","title":"Review", "age_ms":720000}],"gaps":[]}}});
+    none(s.text(1, ask.to_string()));
+    assert_eq!(
+        shown(&s).header.unwrap().ask_age.as_deref(),
+        Some("Asked 12m ago")
+    );
     let state = |s: &Shell| shown(s).header.unwrap().state;
     assert_eq!(state(&s).as_deref(), Some("idle"));
     let detail = |state: &str| {

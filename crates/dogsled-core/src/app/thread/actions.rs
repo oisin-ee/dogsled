@@ -32,6 +32,8 @@ pub struct Header {
     pub role: Option<String>,
     pub harness: Option<String>,
     pub branch: Option<String>,
+    pub repository: Option<String>,
+    pub ask_age: Option<String>,
     pub machine: Option<String>,
     pub model: Option<String>,
     pub autonomy: Option<String>,
@@ -139,7 +141,12 @@ pub(super) fn header(model: &Model, target: &AgentKey) -> Header {
             .cloned(),
         branch: todos(model, target)
             .find_map(|t| t.branch.clone())
-            .or_else(|| row.and_then(|r| r.branch.clone())),
+            .or_else(|| row.and_then(|r| r.branch.clone()))
+            .or_else(|| a.and_then(|a| a.branch.clone())),
+        repository: a
+            .and_then(|a| a.repository.clone())
+            .or_else(|| row.and_then(|r| r.repository.clone())),
+        ask_age: super::activity::ask_age(model, target),
         machine: board
             .and_then(|b| b.hosts.iter().find(|h| h.label == target.host))
             .map(|h| {
@@ -152,13 +159,15 @@ pub(super) fn header(model: &Model, target: &AgentKey) -> Header {
                         .unwrap_or_else(|| h.label.clone())
                 }
             }),
-        model: a
-            .filter(|a| {
-                a.agent
-                    .as_deref()
-                    .is_some_and(|h| !h.eq_ignore_ascii_case("pi"))
+        model: crate::app::lead::session_settings(model)
+            .filter(|settings| settings.target == *target)
+            .and_then(|settings| {
+                settings
+                    .picker
+                    .and_then(|p| p.model.map(|_| p.label))
+                    .or(settings.recorded_model)
             })
-            .and_then(|a| a.model.clone()),
+            .or_else(|| a.and_then(|a| a.model.clone())),
         autonomy: a.and_then(|a| a.autonomous).map(|c| {
             match c {
                 AutonomyCause::Fleet => "fleet",

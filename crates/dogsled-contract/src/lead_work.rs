@@ -81,6 +81,8 @@ pub struct LeadTeam {
 pub struct TeamMember {
     pub item_id: String,
     pub kind: TeamMemberKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_role: Option<WorkerProfileRole>,
     pub address: Option<AgentAddress>,
     pub name: String,
     pub state: TeamMemberState,
@@ -93,6 +95,17 @@ pub struct TeamMember {
 pub enum TeamMemberKind {
     Agent,
     Job,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "facet", derive(facet::Facet))]
+#[repr(C)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkerProfileRole {
+    Writer,
+    Reviewer,
+    Scout,
+    Architect,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

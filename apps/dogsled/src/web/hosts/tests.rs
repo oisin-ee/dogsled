@@ -62,9 +62,10 @@ fn refusals(port: u16, host: &str, origin: &str, bearer: &str) {
     );
     assert_eq!(request(port, "GET", host, origin, BY_LABEL, "").0, 405);
     assert_eq!(request(port, "POST", host, origin, BY_LABEL, "{}").0, 400);
-    for path in ["/api/hosts/unknown/retry", "/api/hosts/local/retry"] {
-        assert_eq!(request(port, "POST", host, origin, path, "").0, 404);
-    }
+    assert_eq!(
+        request(port, "POST", host, origin, "/api/hosts/unknown/retry", "").0,
+        404
+    );
 }
 
 #[tokio::test]
@@ -95,6 +96,16 @@ async fn retry_is_guarded_local_ipc_and_shares_an_active_host_attempt() {
         refusals(port, &host, &origin, &bearer);
         assert!(dirty.take_peers().is_empty());
         assert!(wakes.try_recv().is_err());
+        assert_eq!(
+            request(port, "POST", &host, &origin, "/api/hosts/local/retry", "").0,
+            202
+        );
+        assert!(matches!(
+            wakes.recv_timeout(WAIT_DEADLINE).unwrap(),
+            crate::service::Event::Observe
+        ));
+        assert_eq!(dirty.take(), crate::service::wake::LOCAL);
+        assert!(dirty.take_peers().is_empty());
 
         let (status, headers, first) = public_post();
         assert_eq!(status, 202, "{first}");

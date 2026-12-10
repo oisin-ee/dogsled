@@ -214,30 +214,39 @@ pub fn observe(shell: &dyn Shell, probe: &mut Probe, previous: Option<&Probe>) {
     }
     let mut trees: Vec<_> = inputs
         .into_iter()
-        .map(|(cwd, old)| (cwd, old, None))
+        .map(|(cwd, old)| (cwd, old, None, None))
         .collect();
     let chunk = trees.len().div_ceil(crate::probe::cores() as usize).max(1);
     std::thread::scope(|scope| {
         for group in trees.chunks_mut(chunk) {
             scope.spawn(move || {
-                for (cwd, old, observed) in group {
+                for (cwd, old, observed, branch) in group {
                     *observed = worktree(shell, cwd, *old);
+                    *branch = observed
+                        .as_ref()
+                        .map(|tree| tree.branch.clone())
+                        .or_else(|| {
+                            git(shell, cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+                                .filter(|s| !s.is_empty())
+                        });
                 }
             });
         }
     });
     let trees: std::collections::BTreeMap<_, _> = trees
         .into_iter()
-        .map(|(cwd, _, tree)| (cwd.to_owned(), tree))
+        .map(|(cwd, _, tree, branch)| (cwd.to_owned(), (tree, branch)))
         .collect();
     let repositories = repositories(shell, probe, previous);
     for agent in &mut probe.agent_panes {
-        agent.worktree = agent
+        let (tree, branch) = agent
             .cwd
             .as_ref()
             .and_then(|cwd| trees.get(cwd))
             .cloned()
-            .flatten();
+            .unwrap_or_default();
+        agent.worktree = tree;
+        agent.branch = branch;
         agent.repository = agent
             .cwd
             .as_ref()
@@ -516,13 +525,14 @@ mod tests {
             "agent_panes":[{"pane":"a","state":"idle","cwd":dir},{"pane":"b","state":"working","cwd":dir}],
             "panes":[],"reservations":[]})).unwrap();
         observe(&shell, &mut probe, None);
-        // One worktree probe and one origin lookup, though two agents share the cwd.
-        assert_eq!(shell.calls.lock().unwrap().len(), 2);
+        // One worktree probe, one branch lookup and one origin lookup, though two agents
+        // share the cwd.
+        assert_eq!(shell.calls.lock().unwrap().len(), 3);
         let previous = probe.clone();
         observe(&shell, &mut probe, Some(&previous));
         assert_eq!(
             shell.calls.lock().unwrap().len(),
-            4,
+            6,
             "even a non-worktree is checked again next tick"
         );
         std::fs::remove_dir_all(dir).unwrap();

@@ -68,6 +68,7 @@
           {
             "agent": "pi",
             "agent_session": "worker-session",
+            "branch": "feat/x",
             "completion_seq": 1,
             "cwd": "/fixture/context/worker",
             "done": true,
@@ -172,6 +173,7 @@
         {
           "agent": "pi",
           "agent_session": "worker-session",
+          "branch": "feat/x",
           "completion_seq": 1,
           "cwd": "/fixture/context/worker",
           "done": true,
@@ -238,6 +240,7 @@
       "data": [
         {
           "agent": "pi",
+          "branch": "feat/x",
           "cwd": "/fixture/context/worker",
           "ending": "done",
           "host": "local",
@@ -563,6 +566,7 @@
               {
                 "agent": "pi",
                 "agent_session": "worker-session",
+                "branch": "feat/x",
                 "completion_seq": 1,
                 "cwd": "/fixture/context/worker",
                 "done": true,
@@ -787,6 +791,7 @@
         "agents": [
           {
             "agent": "pi",
+            "branch": "feat/x",
             "cwd": "/fixture/context/worker",
             "ending": "done",
             "host": "local",
@@ -805,10 +810,12 @@
             {
               "busy": 1.0,
               "cores": 8,
+              "disk_free_percent": 50.0,
               "eligible": true,
               "host_id": "local",
               "hostname": "fixture-host",
               "label": "local",
+              "memory_used_percent": 12.5,
               "reachable": true,
               "sampled_ms": 10000,
               "service": "up"
@@ -894,10 +901,12 @@
           {
             "busy": 1.0,
             "cores": 8,
+            "disk_free_percent": 50.0,
             "eligible": true,
             "host_id": "local",
             "hostname": "fixture-host",
             "label": "local",
+            "memory_used_percent": 12.5,
             "reachable": true,
             "sampled_ms": 10000,
             "service": "up"

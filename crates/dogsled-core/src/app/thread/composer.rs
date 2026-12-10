@@ -48,6 +48,7 @@ pub struct ThreadComposer {
     pub preview: Option<media::AttachmentState>,
     pub preview_id: Option<u64>,
     pub commands: Option<super::CommandMenu>,
+    pub settings: Option<crate::app::lead::SessionSettings>,
 }
 struct Entry {
     stamp: Stamp,
@@ -131,6 +132,7 @@ pub(super) fn view(model: &Model) -> Composer {
         preview: state.preview.as_ref().map(|p| p.state.clone()),
         preview_id: state.preview.as_ref().map(|p| p.id),
         commands: super::commands::menu(model).filter(|_| writable),
+        settings: crate::app::lead::session_settings(model),
     }
 }
 /// Pi records a command's expansion or output, never the typed `/name`, so no transcript

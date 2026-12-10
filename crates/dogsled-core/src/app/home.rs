@@ -22,17 +22,10 @@
 //!    anchors item ages at the accepted inbox frame; it never re-sorts on a clock.
 //! 2. Send `Observe` when the list is shown or hidden, or a host's details open or close.
 //!    Off Home the view keeps the bar and the meters only.
-//! 3. On admission, and after each `dogsled:reply-seen` or `storage` event, send every stored
-//!    receipt key with `StoredReceipts` and a higher `generation`. Until the first one, unread
-//!    is `Unknown`. Parse keys with [`ReceiptKey::from_storage_key`].
-//! 4. Send `VisibleReply` only while the document is focused and visible and the read edge of
-//!    the selected conversation intersects. When `accepted_reply` names a key, store it with
-//!    [`ReceiptKey::storage_key`] and the value `1`. A Home visit, a preview or a question
-//!    click marks nothing.
-//! 5. Put [`HomeView::identity`], as read when the task started, in each `StoredReceipts` and
-//!    `VisibleReply`. The core drops one of another identity: a queued event of an old
-//!    identity marks nothing.
-//! 6. A question card opens its item's typed destination. Repository buttons send a team
+//! 3. Send `VisibleReply` for the focused, visible read edge; the core writes the
+//!    exact reply to the owner’s host. A Home visit or preview marks nothing.
+//! 4. Echo `HomeView::identity` in `VisibleReply` to fence old shell events.
+//! 5. A question card opens its item's typed destination. Repository buttons send a team
 //!    intent with the displayed card instance. The shell never constructs a branch request.
 
 pub use HomeEvent as Event;
@@ -49,24 +42,22 @@ use crate::{live::Freshness, region::RequestError, request_failure::RequestFailu
 
 mod hosts;
 pub(super) mod navigation;
+mod owner;
 
 /// Home's events. Every public variant stays before the skipped one.
 #[derive(Facet, Clone, Serialize, Deserialize)]
 #[repr(C)]
 pub enum HomeEvent {
+    Refresh,
+    SetGrouping(LeadGrouping),
     /// What the shell shows: the list, and the details of one host by its meter `id`.
     Observe {
         list_visible: bool,
         detail_host: Option<String>,
     },
     /// The shell's clock, in Unix milliseconds.
-    Clock { now_ms: u64 },
-    /// Every receipt that this browser profile stored. An older `generation`, or another
-    /// `identity` than [`HomeView::identity`], changes nothing.
-    StoredReceipts {
-        identity: u64,
-        generation: u64,
-        entries: Vec<ReceiptKey>,
+    Clock {
+        now_ms: u64,
     },
     /// The read edge of the selected conversation is visible: the reply `session`/`id` of
     /// `target` was read. The core accepts it only for the exact current reply of a reachable
@@ -77,10 +68,18 @@ pub enum HomeEvent {
         session: String,
         id: String,
     },
-    /// "Check now" on a peer's details, by its meter `id`.
-    CheckHost { id: String },
+    /// "Check now" on a Fleet card or its details, by the meter `id`.
+    CheckHost {
+        id: String,
+    },
     /// Observe one ID-only bookmark while its URL is open. `None` cancels the lookup.
     LookupLegacy(Option<LegacyLink>),
+    #[serde(skip)]
+    #[facet(skip)]
+    OwnerFinished {
+        #[facet(opaque)]
+        completion: Box<owner::Completion>,
+    },
     #[serde(skip)]
     #[facet(skip)]
     CheckFinished {
@@ -95,41 +94,9 @@ pub enum HomeEvent {
     },
 }
 
-/// The exact reply that a receipt marks read: never a pane, a time or an opening alone.
-#[derive(Facet, Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct ReceiptKey {
-    pub host: String,
-    pub pane: String,
-    pub session: String,
-    pub id: String,
-}
-
-/// The browser storage prefix of a receipt, as the legacy portal wrote it.
-pub const RECEIPT_PREFIX: &str = "dogsled:seen-reply:";
-
-impl ReceiptKey {
-    /// The storage key: the prefix and the JSON array `[host, pane, session, id]`.
-    #[must_use]
-    pub fn storage_key(&self) -> String {
-        let array = serde_json::to_string(&(&self.host, &self.pane, &self.session, &self.id))
-            .unwrap_or_default();
-        format!("{RECEIPT_PREFIX}{array}")
-    }
-
-    /// The receipt of a storage key, or `None` for any other key.
-    #[must_use]
-    pub fn from_storage_key(key: &str) -> Option<Self> {
-        let (host, pane, session, id) =
-            serde_json::from_str(key.strip_prefix(RECEIPT_PREFIX)?).ok()?;
-        Some(Self {
-            host,
-            pane,
-            session,
-            id,
-        })
-    }
-}
-
+pub use dogsled_contract::portal_owner::ReceiptKey;
+pub(in crate::app) use owner::sync;
+pub use owner::{DeviceEntrance, OwnerIdentity, ThisDevice};
 /// A pending item named by a bookmark without a host. A question or a plan review that the
 /// store migrated is an ask with the same ID.
 #[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,16 +126,19 @@ pub enum LegacyResolution {
 /// Home, as the shells render it. Only the demanded regions are present.
 #[derive(Facet, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HomeView {
-    /// The admitted identity. The shell echoes it in `StoredReceipts` and `VisibleReply`.
+    /// The admitted identity. The shell echoes it in `VisibleReply`.
     pub identity: u64,
     pub bar: Bar,
+    pub refresh: crate::region::Refresh,
+    pub owner: Option<OwnerIdentity>,
+    pub device: Option<ThisDevice>,
     /// One meter per board host, in server order. Empty until a board arrives.
     pub hosts: Vec<HostMeter>,
     /// The list, while `Observe { list_visible: true }`.
     pub list: Option<HomeList>,
     /// The open host's details, while `Observe { detail_host }` names a current host.
     pub host_details: Option<HostDetails>,
-    /// The last reply that the core accepted as read. The shell stores its key.
+    /// The last reply that the host confirmed as read.
     pub accepted_reply: Option<ReceiptKey>,
     /// The published inbox's answer to the active ID-only bookmark, independent of the list.
     pub legacy_lookup: Option<LegacyLookup>,
@@ -186,6 +156,7 @@ pub struct Bar {
     pub idle: Option<u32>,
     /// The fleet switch; `None` while it is unknown.
     pub fleet: Option<Fleet>,
+    pub capacity: Option<FleetCapacity>,
     pub live: LiveStatus,
     /// Branches with commits and no lead, as an error dropdown. `None` hides it.
     pub leftovers: Option<super::team::Leftovers>,
@@ -223,6 +194,27 @@ pub struct HomeList {
     pub repos: Vec<RepoSection>,
     /// Latest unread reply per lead, only for the visible Home composer and known receipts.
     pub since_you_left: Option<Vec<UnreadLead>>,
+    pub leads: LeadsGrouping,
+}
+
+#[derive(Facet, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub enum LeadGrouping {
+    #[default]
+    Repository,
+    State,
+    Unread,
+}
+
+#[derive(Facet, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct LeadsGrouping {
+    pub selected: LeadGrouping,
+    pub repository_label: String,
+    pub state_label: String,
+    pub unread_label: String,
+    pub unread_count: Option<u32>,
+    /// None means render the existing repository sections; otherwise render these sections.
+    pub sections: Option<Vec<RepoSection>>,
 }
 
 #[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -306,7 +298,28 @@ pub struct NeedItem {
     pub title: String,
     /// "now", "4 m", "2 h", "3 d".
     pub age: String,
+    pub preview: Option<NeedPreview>,
     pub dismiss: Option<super::inbox::DismissControl>,
+}
+
+#[derive(Facet, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub enum NeedPreviewKind {
+    PlanReview,
+    Questions,
+    Permission,
+    FinishedOrIdle,
+    Blocked,
+}
+
+#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NeedPreview {
+    pub kind: NeedPreviewKind,
+    pub questions: u64,
+    pub lead: String,
+    pub repository: Option<String>,
+    pub primary_action: String,
+    pub inline_on_phone: bool,
 }
 
 /// What an item is and where its one action goes.
@@ -346,6 +359,7 @@ pub struct RepoSection {
 pub struct LeadRow {
     pub key: AgentKey,
     pub lead_id: Option<String>,
+    pub branch: Option<String>,
     pub title: String,
     /// What the lead said last, or its state.
     pub secondary: String,
@@ -385,7 +399,7 @@ pub struct Progress {
     pub total: u32,
 }
 
-/// An agent's published reply stamp and whether this browser profile read it.
+/// An agent's published reply stamp and whether the owner read it.
 #[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reply {
     pub session: String,
@@ -410,6 +424,26 @@ pub struct HostMeter {
     /// `None` is unknown ("—"), never a zero reading.
     pub reading: Option<Reading>,
     pub status: HostStatus,
+    pub facts: Option<HostFacts>,
+    pub check: Option<HostCheck>,
+}
+
+#[derive(Facet, Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HostFacts {
+    pub leads: Option<u32>,
+    pub workers: Option<u32>,
+    pub sampled: Option<String>,
+    pub counts_label: Option<String>,
+    pub memory_used_percent: Option<f64>,
+    pub disk_free_percent: Option<f64>,
+    pub resources_label: Option<String>,
+}
+
+#[derive(Facet, Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FleetCapacity {
+    pub busy: f64,
+    pub cores: u32,
+    pub label: String,
 }
 
 /// A known CPU reading, as the legacy meter showed it.
@@ -445,7 +479,7 @@ pub struct HostDetails {
     pub stale_warning: Option<String>,
     /// The host's reason and its diagnostics, for "Details".
     pub details: Vec<String>,
-    /// "Check now": absent for the local host.
+    /// "Check now" for this host.
     pub check: Option<HostCheck>,
 }
 
@@ -474,14 +508,14 @@ pub(crate) struct Home {
     /// Moves on each identity teardown: it fences check results.
     identity: u64,
     pub(super) list_visible: bool,
+    grouping: LeadGrouping,
+    owner: owner::State,
     legacy_link: Option<LegacyLink>,
     detail_host: Option<String>,
     pub(super) now_ms: Option<u64>,
     /// The clock when the core accepted the shown inbox.
     inbox_received_ms: Option<u64>,
-    /// The last generation of stored receipts. It survives teardown, as a fence.
-    receipts: u64,
-    /// `None` until the stored receipts arrive. Once the inventory is known, only the current
+    /// `None` until the host receipts arrive. Once the inventory is known, only the current
     /// reply of each inventory agent is kept, so the set stays bounded.
     pub(super) seen: Option<BTreeSet<ReceiptKey>>,
     accepted: Option<ReceiptKey>,
@@ -540,7 +574,7 @@ impl Home {
         self.inbox_received_ms = self.now_ms;
     }
 
-    fn elapsed(&self) -> u64 {
+    pub(super) fn elapsed(&self) -> u64 {
         match (self.now_ms, self.inbox_received_ms) {
             (Some(now), Some(received)) => now.saturating_sub(received),
             _ => 0,
@@ -556,7 +590,6 @@ pub(crate) fn clear(home: &mut Home) {
         list_visible: home.list_visible,
         detail_host: home.detail_host.take(),
         now_ms: home.now_ms,
-        receipts: home.receipts,
         requests: home.requests,
         ..Home::default()
     };
@@ -581,6 +614,7 @@ pub(crate) fn view(model: &Model) -> Option<HomeView> {
             {
                 list.since_you_left = Some(navigation::catch_up(model, &list.repos));
             }
+            list.leads = navigation::grouped(model, &list.repos);
         }
         home.bar.leftovers = super::team::leftovers(model);
         home
@@ -611,19 +645,12 @@ pub(crate) fn update(event: Event, model: &mut Model) -> Command<Effect, AppEven
             render()
         }
         Event::Clock { now_ms } => clock(model, now_ms),
-        Event::StoredReceipts {
-            identity,
-            generation,
-            entries,
-        } => {
-            if identity != model.home.identity || generation <= model.home.receipts {
-                return Command::done();
-            }
-            model.home.receipts = generation;
-            model.home.seen = Some(entries.into_iter().collect());
-            project(model);
+        Event::Refresh => owner::refresh(model),
+        Event::SetGrouping(grouping) => {
+            model.home.grouping = grouping;
             render()
         }
+        Event::OwnerFinished { completion } => owner::finished(model, *completion),
         Event::VisibleReply {
             identity,
             target,
@@ -667,6 +694,11 @@ fn clock(model: &mut Model, now_ms: u64) -> Command<Effect, AppEvent> {
                 changed = true;
             }
         }
+    }
+    let meters = hosts::meters(model);
+    if model.home.projection.hosts != meters {
+        model.home.projection.hosts = meters;
+        changed = true;
     }
     let details = hosts::details(model);
     if model.home.projection.host_details != details {
@@ -712,19 +744,16 @@ fn visible_reply(
                     .as_ref()
                     .is_some_and(|reply| reply.session == session && reply.id == id)
         });
-    let Some(seen) = model.home.seen.as_mut().filter(|_| current) else {
+    if !current {
         return Command::done();
-    };
+    }
     let key = ReceiptKey {
         host: address.host,
         pane: address.pane,
         session,
         id,
     };
-    seen.insert(key.clone());
-    model.home.accepted = Some(key);
-    project(model);
-    render()
+    owner::write(model, key)
 }
 
 fn legacy_lookup(model: &Model) -> Option<LegacyLookup> {
@@ -761,14 +790,12 @@ pub(crate) fn project(model: &mut Model) {
             on: !autonomy.fleet.is_empty(),
             unsupported: autonomy.unsupported.clone(),
         }),
+        capacity: hosts::capacity(model),
         live: status,
         // The view adds the toolbar's rows and their drop state.
         leftovers: None,
     };
-    let hosts = publications
-        .board()
-        .map(|board| hosts::meters(board, paused))
-        .unwrap_or_default();
+    let hosts = hosts::meters(model);
     let (list, ages) = if model.home.list_visible {
         let (list, ages) = navigation::list(model, paused);
         (Some(list), ages)
@@ -782,6 +809,9 @@ pub(crate) fn project(model: &mut Model) {
     home.projection = HomeView {
         identity: home.identity,
         bar,
+        refresh: home.owner.refresh.clone(),
+        owner: home.owner.identity.clone(),
+        device: home.owner.device.clone(),
         hosts,
         list,
         host_details,

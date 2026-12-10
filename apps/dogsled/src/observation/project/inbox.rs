@@ -295,6 +295,8 @@ mod tests {
             name: Some("writer".into()),
             title: None,
             model: None,
+            effort: None,
+            branch: None,
             said: Some("The CI token expired.".into()),
             agent: None,
             state: "idle".into(),

@@ -2016,6 +2016,7 @@ mod tests {
             session: Session::default(),
             worktree: None,
             repository: None,
+            branch: None,
             done: false,
             finishing: false,
             handoff: None,

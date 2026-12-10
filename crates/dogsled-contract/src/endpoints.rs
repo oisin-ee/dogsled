@@ -32,6 +32,52 @@ crate::endpoint!(
     NoError
 );
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BoardAndAgents {
+    pub board: BoardView,
+    pub agents: Vec<crate::agents::AgentView>,
+}
+crate::endpoint!(
+    GetBoardAndAgents,
+    Get,
+    "/api/board/refresh",
+    (),
+    (),
+    (),
+    BoardAndAgents,
+    NoError
+);
+crate::endpoint!(
+    GetReplyReceipts,
+    Get,
+    "/api/reply-receipts",
+    (),
+    (),
+    (),
+    crate::portal_owner::ReplyReceipts,
+    NoError
+);
+crate::endpoint!(
+    MarkReplyRead,
+    Post,
+    "/api/reply-receipts",
+    (),
+    (),
+    crate::portal_owner::ReceiptKey,
+    crate::portal_owner::ReceiptKey,
+    NoError
+);
+crate::endpoint!(
+    GetOwnerSession,
+    Get,
+    "/api/owner-session",
+    (),
+    (),
+    (),
+    crate::portal_owner::OwnerSession,
+    NoError
+);
+
 /// The path of `RetryHost`: a peer's stable `host_id`, or its label when it has none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostPath {

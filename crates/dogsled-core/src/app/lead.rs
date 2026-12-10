@@ -7,6 +7,7 @@
 //! Home owns the ordered start proxies and exact unread replies; observing Home marks
 //! nothing read. An absent region or measurement supplies no evidence.
 mod autonomy;
+mod commands;
 mod launch;
 mod metrics;
 mod picker;
@@ -44,6 +45,7 @@ pub use metrics::{
     Column, Coverage, ErrorRate, Injection, MetricsIntent, MetricsView, Percentiles, Query,
     ReportState, Run, RunGroup, Tables, Tool, ToolGroup, Wait, Window,
 };
+pub(super) use picker::view as session_settings;
 pub use picker::{
     Choice, ModelId, Picker, PickerWindow, Selection, SessionSettings, SettingsState,
 };
@@ -116,6 +118,7 @@ pub enum Completion {
     Upload(Reply<String>),
     Preview(super::media::Fetched),
     Settings(Reply<AgentSettings, SettingsRefusal>),
+    DraftCommands(Reply<AgentSettings, SettingsRefusal>),
     Fleet(Reply<SwitchBody>),
     Agent(Reply<SwitchBody, AgentSwitchError>),
     Report(Query, Reply<MetricsReport>),
@@ -147,8 +150,16 @@ fn refusal<D>(model: &mut Model, stamp: Stamp, result: &Reply<impl Sized, D>) ->
 fn available(m: &Model) -> bool {
     m.session.entrance == Entrance::Portal
 }
+fn settings_target(m: &Model) -> Option<&AgentKey> {
+    m.lead
+        .demand
+        .agent
+        .as_ref()
+        .filter(|target| super::selected(m, target))
+        .or_else(|| super::thread::settings_target(m))
+}
 fn session_key(m: &Model) -> Option<draft::Key> {
-    let target = m.lead.demand.agent.as_ref()?;
+    let target = settings_target(m)?;
     let key = draft::Key {
         target: target.clone(),
         session: super::detail_session(m, target)?.into(),
@@ -195,6 +206,7 @@ pub(super) struct State {
     serial: u64,
     draft: launch::Draft,
     picker: picker::State,
+    commands: commands::State,
     switches: autonomy::State,
     metrics: metrics::State,
 }
@@ -258,6 +270,7 @@ pub(super) fn update(m: &mut Model, e: Event) -> Cmd {
                 Completion::Preview(r) => launch::previewed(m, stamp, r),
                 Completion::Upload(r) => launch::uploaded(m, stamp, r),
                 Completion::Settings(r) => picker::received(m, stamp, r),
+                Completion::DraftCommands(r) => commands::received(m, stamp, r),
                 Completion::Fleet(r) => autonomy::fleet_done(m, stamp, r),
                 Completion::Agent(r) => autonomy::agent_done(m, stamp, r),
                 Completion::Report(q, r) => metrics::received(m, stamp, q, r),
@@ -271,6 +284,7 @@ pub(super) fn sync(m: &mut Model) -> Cmd {
         return Cmd::done();
     }
     launch::sync(m)
+        .and(commands::sync(m))
         .and(picker::sync(m))
         .and(autonomy::sync(m))
         .and(metrics::sync(m))

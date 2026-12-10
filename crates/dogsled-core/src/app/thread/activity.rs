@@ -239,10 +239,43 @@ pub struct Now {
     pub calls: Option<u64>,
     pub seconds: Option<u64>,
     pub running: Option<bool>,
+    pub ask_age: Option<String>,
+    pub running_workers: Option<u32>,
+    pub last_turn_seconds: Option<u64>,
+    pub last_turn: Option<String>,
     pub ending: Option<String>,
     pub pips: Vec<crate::app::home::Pip>,
 }
-pub(super) fn now(model: &Model, target: &AgentKey) -> Now {
+pub(super) fn ask_age(model: &Model, target: &AgentKey) -> Option<String> {
+    let age = model
+        .live
+        .publications
+        .inbox
+        .as_ref()?
+        .items
+        .iter()
+        .filter(|i| i.host == target.host && i.pane == target.pane && i.kind == InboxKind::Ask)
+        .map(|i| i.age_ms)
+        .min()?;
+    asked(model, age)
+}
+
+/// How long ago an ask with this published age was asked, for example "Asked 12m ago". None
+/// while the inbox is not current.
+pub(in crate::app) fn asked(model: &Model, age_ms: u64) -> Option<String> {
+    if model.live.publications.lanes.inbox != crate::live::Freshness::Current {
+        return None;
+    }
+    let seconds = age_ms.saturating_add(model.home.elapsed()) / 1000;
+    Some(match seconds {
+        0..=59 => "Asked just now".into(),
+        60..=3599 => format!("Asked {}m ago", seconds / 60),
+        3600..=86399 => format!("Asked {}h ago", seconds / 3600),
+        _ => format!("Asked {}d ago", seconds / 86400),
+    })
+}
+
+pub(in crate::app) fn now(model: &Model, target: &AgentKey) -> Now {
     let live = live(model);
     let data = live.ok();
     let a = crate::app::inventory(model, target);
@@ -320,7 +353,44 @@ pub(super) fn now(model: &Model, target: &AgentKey) -> Now {
             ending.as_deref() == Some("Waiting") && t.address.as_ref() == model.live.selection()
         })
         .map_or_else(Vec::new, |t| model.waiting_pips(t));
+    let finished_turns = model.live.selected_history().map(|h| {
+        let current = current_turn(&h.turns);
+        if data.map_or_else(
+            || matches!(super::coarse(model, target), Some("idle" | "done")),
+            |s| s.phase == LivePhase::Idle,
+        ) {
+            current
+        } else {
+            current_turn(&h.turns[..h.turns.len() - current.len()])
+        }
+    });
+    let last_turn_seconds = finished_turns
+        .and_then(|turns| TurnClock::from_history(turns, LivePhase::Idle))
+        .and_then(|clock| clock.seconds(0));
+    let running_workers = actions::team(model, target)
+        .filter(|_| super::connected(model, target))
+        .map(|team| {
+            u32::try_from(
+                team.members
+                    .iter()
+                    .filter(|m| {
+                        use dogsled_contract::lead_work::{TeamMemberKind, TeamMemberState};
+                        m.kind == TeamMemberKind::Agent
+                            && m.state == TeamMemberState::Working
+                            && m.address
+                                .as_ref()
+                                .and_then(|a| crate::app::inventory(model, &AgentKey::from(a)))
+                                .is_some_and(|a| matches!(a.state.as_str(), "working" | "running"))
+                    })
+                    .count(),
+            )
+            .unwrap_or(u32::MAX)
+        });
     Now {
+        ask_age: ask_age(model, target),
+        running_workers,
+        last_turn_seconds,
+        last_turn: last_turn_seconds.map(|s| format!("{}m {}s last turn", s / 60, s % 60)),
         phase,
         detail: detail.into(),
         ending,

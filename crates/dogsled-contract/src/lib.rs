@@ -36,6 +36,7 @@ pub mod lead_work;
 pub mod live;
 pub mod metrics;
 pub mod models;
+pub mod portal_owner;
 pub mod questions;
 #[cfg(test)]
 mod tests;
@@ -454,6 +455,10 @@ pub struct HostView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub busy: Option<f64>,
     pub cores: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_used_percent: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_free_percent: Option<f64>,
     pub eligible: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
