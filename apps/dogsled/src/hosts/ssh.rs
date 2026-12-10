@@ -32,9 +32,9 @@ pub(crate) fn run(
 }
 
 /// Never issue control operations against a socket from the user's SSH config.
-pub(crate) fn retire_if_refusing(shell: &dyn Shell, argv: &[String], budget: Budget) {
+pub(crate) fn retire_if_refusing(shell: &dyn Shell, invocation: &[String], budget: Budget) {
     use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
-    let [options @ .., separator, target, _] = argv else {
+    let [options @ .., separator, target, _] = invocation else {
         return;
     };
     if separator != "--" || !options.iter().any(|o| o.starts_with("ControlPath=")) {

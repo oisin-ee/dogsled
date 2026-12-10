@@ -442,7 +442,7 @@ fn send_agent_detail(
             .budget()
             .with_limit("ssh", crate::budget::CALL_LIMIT)?;
         let output = crate::hosts::ssh::run(
-            launch.shell,
+            fleet.shell,
             &fleet.remote_argv(target, &args),
             Some(&input),
             timeout,
