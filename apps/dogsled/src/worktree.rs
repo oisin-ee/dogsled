@@ -1,5 +1,5 @@
 //! A linked worktree, the Herdr panes that hold it, and its removal: the repository's
-//! `teardown`, `git worktree remove`, the branch when it is integrated, and the anchor workspace
+//! `teardown`, Git's removal checks, the branch when it is integrated, and the anchor workspace
 //! after the last child. `close` and `prune` share these rules.
 
 use crate::diagnostic::Cause;
@@ -17,11 +17,39 @@ pub const AGENT_LOCK: &str = "agent:worktree";
 /// `place` opened it. The last child's removal closes that workspace.
 pub const ANCHOR_FILE: &str = "agent-worktree-anchor";
 
+/// Where a removal parks a checkout's files, in the Git common directory. Git no longer lists
+/// them, and nothing else uses them, so they are deleted without the lifecycle lock.
+const REMOVING: &str = "dogsled-removing";
+
 /// Proof that this operation holds the repository-wide lifecycle mutex.
 /// The mutex address depends only on the canonical Git common directory.
 #[derive(Debug)]
 pub struct Guard {
     common: PathBuf,
+    /// Checkout files that this operation parked. They are deleted after the lock is released.
+    parked: std::cell::RefCell<Vec<Parked>>,
+}
+
+/// A removed checkout's files, and the lock that tells a sweep that a removal is deleting them.
+#[derive(Debug)]
+struct Parked {
+    dir: PathBuf,
+    _deleting: crate::ledger::Lock,
+}
+
+impl Parked {
+    fn delete(self) {
+        if let Err(error) = std::fs::remove_dir_all(&self.dir)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!(
+                "dogsled: {}: {error}; the next sweep deletes it",
+                self.dir.display()
+            );
+            return;
+        }
+        let _ = std::fs::remove_file(self.dir.with_extension("lock"));
+    }
 }
 
 /// A Git administrative directory and its write-once checkout generation.
@@ -190,6 +218,125 @@ impl Guard {
         }
         Ok(())
     }
+
+    /// Park an unlocked checkout in the Git common directory, and make Git forget it. Its files
+    /// are deleted after the lifecycle lock is released. `Some` says why Git keeps the
+    /// checkout; nothing changed then.
+    fn park(&self, shell: &dyn Shell, tree: &Linked) -> Result<Option<String>> {
+        // Git's own check before `git worktree remove` deletes a checkout.
+        let status = git(
+            shell,
+            Path::new(&tree.path),
+            &["status", "--porcelain", "--ignore-submodules=none"],
+        )?;
+        if !status.ok() {
+            return Ok(Some(status.stderr.trim().into()));
+        }
+        if !status.stdout.is_empty() {
+            return Ok(Some(format!(
+                "'{}' contains modified or untracked files",
+                tree.path
+            )));
+        }
+        let generation = &tree
+            .identity
+            .as_ref()
+            .ok_or_else(|| refuse("missing checkout identity"))?
+            .generation;
+        let root = self.common.join(REMOVING);
+        let deleting = Ledger::new(root.clone())
+            .try_lock(generation)?
+            .ok_or_else(|| refuse("another removal holds this checkout"))?;
+        let dir = root.join(generation);
+        std::fs::create_dir(&dir)?;
+        let moved = dir.join("checkout").display().to_string();
+        // Like `remove`, `move` refuses a checkout with submodules.
+        let out = git(
+            shell,
+            &tree.checkout,
+            &["worktree", "move", &tree.path, &moved],
+        )?;
+        if !out.ok() {
+            std::fs::remove_dir(&dir)?;
+            let _ = std::fs::remove_file(dir.with_extension("lock"));
+            return Ok(Some(out.stderr.trim().into()));
+        }
+        forget_parked(shell, &tree.checkout, &dir)?;
+        self.parked.borrow_mut().push(Parked {
+            dir,
+            _deleting: deleting,
+        });
+        Ok(None)
+    }
+}
+
+/// Make Git forget the checkout parked in `dir`. For a checkout whose directory is gone,
+/// `git worktree remove` deletes only Git's record of it.
+fn forget_parked(shell: &dyn Shell, checkout: &Path, dir: &Path) -> Result<()> {
+    let moved = dir.join("checkout");
+    if moved.exists() {
+        std::fs::rename(&moved, dir.join("files"))?;
+    }
+    git_ok(
+        shell,
+        checkout,
+        &["worktree", "remove", &moved.display().to_string()],
+    )
+}
+
+/// Finish removals that stopped after they parked a checkout. Git forgets a parked checkout that
+/// it still lists. Every parked directory that no removal is deleting is deleted after the
+/// lifecycle lock is released.
+pub fn collect_parked(guard: &Guard, shell: &dyn Shell, checkout: &Path) -> Result<()> {
+    let root = guard.common.join(REMOVING);
+    let entries = match std::fs::read_dir(&root) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    let locks = Ledger::new(root.clone());
+    for entry in entries {
+        let path = entry?.path();
+        let Some(name) = path.file_stem().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let dir = root.join(name);
+        // A lock file goes with its directory, or alone when its directory is gone.
+        if path != dir && dir.exists() {
+            continue;
+        }
+        let Some(deleting) = locks.try_lock(name)? else {
+            continue;
+        };
+        if !dir.exists() {
+            std::fs::remove_file(dir.with_extension("lock"))?;
+            continue;
+        }
+        let moved = dir.join("checkout").display().to_string();
+        if raw_paths(shell, checkout)?
+            .iter()
+            .any(|path| same(path, &moved))
+        {
+            forget_parked(shell, checkout, &dir)?;
+        }
+        guard.parked.borrow_mut().push(Parked {
+            dir,
+            _deleting: deleting,
+        });
+    }
+    Ok(())
+}
+
+/// Whether Git lists `path` only because a removal parked it and stopped before Git forgot it.
+/// No other work may use it.
+pub fn parked(path: &str) -> bool {
+    let path = Path::new(path);
+    path.file_name().is_some_and(|name| name == "checkout")
+        && path
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::file_name)
+            .is_some_and(|name| name == REMOVING)
 }
 
 pub fn with_lifecycle<T>(
@@ -203,7 +350,21 @@ pub fn with_lifecycle<T>(
         budget: ledger.budget,
         ..Ledger::new(common.clone())
     };
-    lock.with_lock("dogsled-lifecycle", || operation(&Guard { common }))
+    let guard = Guard {
+        common,
+        parked: std::cell::RefCell::default(),
+    };
+    let result = lock.with_lock("dogsled-lifecycle", || operation(&guard));
+    // Deleting a checkout's ignored build output can take minutes. Other lifecycle work in the
+    // repository goes on meanwhile.
+    let parked = guard.parked.take();
+    if !parked.is_empty() {
+        crate::work::launch_test_barrier("REMOVAL_PARKED")?;
+    }
+    for parked in parked {
+        parked.delete();
+    }
+    result
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -645,7 +806,8 @@ fn capture(shell: &dyn Shell, cwd: &str, linked_only: bool) -> Result<Option<Lin
     }))
 }
 
-/// Every worktree of the repository at `checkout`, the main checkout first.
+/// Every worktree of the repository at `checkout`, the main checkout first. A parked checkout
+/// is not one.
 pub fn list(shell: &dyn Shell, checkout: &Path) -> Result<Vec<Listed>> {
     let out = git(shell, checkout, &["worktree", "list", "--porcelain"])?;
     if !out.ok() {
@@ -673,6 +835,7 @@ pub fn list(shell: &dyn Shell, checkout: &Path) -> Result<Vec<Listed>> {
             }
         }
     }
+    result.retain(|listed| !parked(&listed.path));
     Ok(result)
 }
 
@@ -939,7 +1102,8 @@ pub struct Removed {
 }
 
 /// Remove `tree`: run the repository's `teardown` in it, close its holders and workspace,
-/// unlock it, and `git worktree remove` it without force. A teardown failure keeps everything.
+/// unlock it, and remove it from Git with the checks of `git worktree remove` without force.
+/// Its files are deleted after the lifecycle lock is released. A teardown failure keeps everything.
 /// Then delete its branch when `integration::check` finds it integrated, and close the anchor
 /// workspace when no linked worktree shows in Herdr any more. The caller has already refused a
 /// dirty, foreign-locked, or busy worktree.
@@ -1103,12 +1267,18 @@ fn remove_git(
     if let Some(original) = original {
         original.validate(tree)?;
     }
-    // Removing ignored build output can take as long as creating the checkout.
-    let out = shell.run_setup(
-        "git",
-        &git_words(&tree.checkout, &["worktree", "remove", &tree.path]),
-    )?;
-    if !out.ok() {
+    let kept = if same_device(Path::new(&tree.path), &guard.common)? {
+        guard.park(shell, tree)?
+    } else {
+        // Git cannot move a checkout to another file system, so it deletes the files while the
+        // lock is held. Removing ignored build output can take as long as creating the checkout.
+        let out = shell.run_setup(
+            "git",
+            &git_words(&tree.checkout, &["worktree", "remove", &tree.path]),
+        )?;
+        (!out.ok()).then(|| out.stderr.trim().to_string())
+    };
+    if let Some(reason) = kept {
         if verified_absent(guard, shell, &tree.tree()) {
             crate::cleanup::forget_matching(ledger, &tree.tree())?;
             return Ok(Removed::default());
@@ -1122,9 +1292,8 @@ fn remove_git(
             )?;
         }
         return Err(Error::Invalid(format!(
-            "git worktree remove kept {} after its panes closed: {}",
-            tree.path,
-            out.stderr.trim()
+            "git worktree remove kept {} after its panes closed: {reason}",
+            tree.path
         )));
     }
     if !verified_absent(guard, shell, &tree.tree()) {
@@ -1316,6 +1485,11 @@ fn recheck_loss(shell: &dyn Shell, tree: &Linked, evidence: &crate::loss::Eviden
     Ok(())
 }
 
+fn same_device(a: &Path, b: &Path) -> Result<bool> {
+    use std::os::unix::fs::MetadataExt as _;
+    Ok(std::fs::metadata(a)?.dev() == std::fs::metadata(b)?.dev())
+}
+
 fn git_ok(shell: &dyn Shell, dir: &Path, args: &[&str]) -> Result<()> {
     let out = git(shell, dir, args)?;
     if out.ok() {
@@ -1414,12 +1588,11 @@ mod tests {
     use super::*;
     use crate::shell::Output;
 
+    /// Real Git, outside any hook environment, and a Herdr with nothing open.
     #[derive(Debug, Default)]
-    struct RemovalProbe {
-        limit: std::sync::Mutex<Option<std::time::Duration>>,
-    }
+    struct RealGit;
 
-    impl Shell for RemovalProbe {
+    impl Shell for RealGit {
         fn run(&self, program: &str, args: &[String]) -> Result<Output> {
             if program == "herdr" {
                 return Ok(Output {
@@ -1440,25 +1613,6 @@ mod tests {
                 stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
                 stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
             })
-        }
-
-        fn run_bounded(
-            &self,
-            program: &str,
-            args: &[String],
-            limit: std::time::Duration,
-        ) -> Result<Output> {
-            if args.get(2).is_some_and(|a| a == "worktree")
-                && args.get(3).is_some_and(|a| a == "remove")
-            {
-                *self.limit.lock().unwrap() = Some(limit);
-                return Ok(Output {
-                    status: 1,
-                    stdout: String::new(),
-                    stderr: "stop here".into(),
-                });
-            }
-            self.run(program, args)
         }
     }
 
@@ -1581,12 +1735,18 @@ mod tests {
     }
 
     #[test]
-    fn removal_gets_the_setup_limit_not_the_routine_limit() {
-        let shell = RemovalProbe::default();
-        let checkout = std::env::temp_dir().join(crate::ledger::new_id());
+    fn a_sweep_finishes_removals_that_stopped_after_parking() {
+        let shell = RealGit;
+        let checkout = std::env::temp_dir()
+            .join(crate::ledger::new_id())
+            .join("repo");
         std::fs::create_dir_all(&checkout).unwrap();
+        let checkout = checkout.canonicalize().unwrap();
         let repo = checkout.display().to_string();
         let path = format!("{repo}/.worktrees/x");
+        let removing = checkout.join(".git").join(REMOVING);
+        std::fs::create_dir_all(removing.join("moved")).unwrap();
+        let moved = removing.join("moved/checkout").display().to_string();
         for args in [
             vec!["init", "-q", "-b", "main"],
             vec![
@@ -1601,32 +1761,39 @@ mod tests {
                 "init",
             ],
             vec!["worktree", "add", "-q", "-b", "x", &path],
+            // One removal stopped after Git moved its checkout.
+            vec!["worktree", "move", &path, &moved],
         ] {
             git_ok(&shell, &checkout, &args).unwrap();
         }
-        let ledger = Ledger::new(checkout.join("state"));
-        let evidence = crate::loss::Evidence::default_only(&repo);
-        let error = with_lifecycle(&shell, &ledger, &checkout, |guard| {
-            let tree = guard.discover(&shell, &path)?.unwrap();
-            remove(
-                &shell,
-                &ledger,
-                &tree,
-                Removal {
-                    guard,
-                    workspace: None,
-                    holders: &[],
-                    caller_workspace: None,
-                    evidence: &evidence,
-                },
-            )
-        })
-        .unwrap_err();
-        assert!(error.to_string().contains("stop here"), "{error}");
-        assert_eq!(
-            *shell.limit.lock().unwrap(),
-            Some(crate::budget::SETUP_LIMIT)
+        // Another stopped after Git forgot its checkout.
+        std::fs::create_dir_all(removing.join("forgotten/files/node_modules")).unwrap();
+        // A third is still deleting its files.
+        std::fs::create_dir_all(removing.join("deleting/files")).unwrap();
+        let deleting = Ledger::new(removing.clone())
+            .try_lock("deleting")
+            .unwrap()
+            .unwrap();
+        assert!(raw_paths(&shell, &checkout).unwrap().contains(&moved));
+        assert!(
+            list(&shell, &checkout)
+                .unwrap()
+                .iter()
+                .all(|w| w.path != moved)
         );
-        std::fs::remove_dir_all(checkout).unwrap();
+        let ledger = Ledger::new(checkout.join("state"));
+        with_lifecycle(&shell, &ledger, &checkout, |guard| {
+            collect_parked(guard, &shell, &checkout)
+        })
+        .unwrap();
+        assert!(!raw_paths(&shell, &checkout).unwrap().contains(&moved));
+        let mut left = std::fs::read_dir(&removing)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect::<Vec<_>>();
+        left.sort();
+        assert_eq!(left, ["deleting", "deleting.lock"]);
+        drop(deleting);
+        std::fs::remove_dir_all(checkout.parent().unwrap()).unwrap();
     }
 }

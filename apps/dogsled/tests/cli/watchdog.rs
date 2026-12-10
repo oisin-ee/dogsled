@@ -47,6 +47,8 @@ case "$*" in
  printf 'worktree %s\n\n' "$RIG/home/repo"
  if ! test -f "$RIG/removed"; then printf 'worktree %s\nlocked agent:worktree\n\n' "$RIG/home/repo/tree"; fi ;;
  *'worktree unlock '*) ;;
+ *'status --porcelain --ignore-submodules=none') ;;
+ *'worktree move '*) mv "$5" "$6" ;;
  *'worktree remove '*) touch "$RIG/removed"; rm -rf "$RIG/home/repo/tree" "$RIG/home/repo/.git/worktrees/tree" ;;
  *'branch -D feature') touch "$RIG/deleted" ;;
  *'show-ref --verify --quiet refs/heads/feature') if test -f "$RIG/deleted"; then exit 1; fi ;;
@@ -547,7 +549,7 @@ fn prune_confirmation_and_native_removal() {
         .find(&format!("worktree unlock {}", tree.display()))
         .unwrap();
     let remove = git
-        .find(&format!("worktree remove {}", tree.display()))
+        .find(&format!("worktree move {} ", tree.display()))
         .unwrap();
     assert!(unlock < remove, "{git}");
     // Integrated by ancestry, so the branch goes too; never a forced worktree removal.
