@@ -511,6 +511,7 @@ Placement retains its host grant and saves its result before release.
 `place --resume REQUEST_ID` replays the original journal without another grant, completed setup, or pane.
 
 `retire-preparation` prohibits future dispatch for one historical request claim. It does not remove a checkout or settle a task.
+A later `place --resume` of a placement with a retired preparation fails with `preparation_held`, dispatches nothing, and completes the host grant.
 After acknowledgement, it reports unknown execution outcome and released ownership. Claims without request IDs are unsupported.
 The separately authorized `--cleanup` override is CLI-only. MCP does not expose it.
 

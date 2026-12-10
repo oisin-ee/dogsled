@@ -2565,6 +2565,11 @@ fn submit_using(
     record_request_validity(fleet.ledger, request)?;
     launch_test_barrier("PLACEMENT_BEFORE_ADMISSION")?;
     crate::admissions::lock(fleet.ledger, &request.id, || {
+        if matches!(request.action, Action::Place)
+            && crate::preparation_retirement::prohibited(fleet.ledger, request)?
+        {
+            placement::settle_retired(fleet, request)?;
+        }
         allow_admission(fleet.ledger, request)?;
         let result = perform();
         if let Err(error) = &result

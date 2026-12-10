@@ -471,6 +471,9 @@ An older host refuses a retirement query that carries a preparation.
 After host acknowledgement, it reports `outcome: "unknown"`, `future_dispatch: "prohibited"`, and `ownership: "released"`.
 It also reports `task: "unresolved"`.
 Retirement never removes a checkout, kills a process, or settles a task.
+A placement that waits on a retired preparation settles when its owner runs `place --resume`.
+After the host acknowledged the retirement, the resumed placement fails with `preparation_held` and dispatches nothing.
+Its host grant then completes in the same way as the grant of any failed preparation.
 Every preparation claim names its request. Status reports a claim without a request ID as `unreadable`.
 
 For a separately authorized operator cleanup, the CLI accepts `--cleanup` with the required `--reason`.

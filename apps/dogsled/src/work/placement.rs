@@ -483,6 +483,93 @@ fn recover_prepared(
     })
 }
 
+/// Settle a placement whose preparation the host retired, as that failure. The retired
+/// request is never admitted again, so the caller runs this before the admission check,
+/// under the admission lock. `Ok` means there is no retired placement to settle.
+pub(super) fn settle_retired(fleet: &Fleet, request: &Request) -> Result<()> {
+    let Some(mut attempt) = crate::admissions::get(fleet.ledger, &request.id)? else {
+        return Ok(());
+    };
+    if attempt.request != serde_json::to_value(request)? {
+        return Err(conflict("placement admission changed"));
+    }
+    let pending = match attempt.placement.as_ref().map(|progress| &progress.phase) {
+        Some(PlacementPhase::PreparationPending { grant, preparation }) => {
+            match retired_phase(fleet, request, grant, preparation)? {
+                Some(phase) => Some(phase),
+                None => return Ok(()),
+            }
+        }
+        Some(PlacementPhase::PreparationFailed { failed })
+            if failed
+                .disposition
+                .as_ref()
+                .is_some_and(|intent| retired(intent, request)) =>
+        {
+            None
+        }
+        _ => return Ok(()),
+    };
+    if let Some(phase) = pending {
+        save_phase(fleet, request, &mut attempt, phase)?;
+    }
+    finish_failure(fleet, request, attempt).map(drop)
+}
+
+/// The host acknowledged a request-scoped retirement of this preparation. Its outcome is
+/// then a failure, whatever a lookup of the claim would answer: the preparation can never
+/// dispatch, and its claim is released. The retirement and its acknowledgement are the
+/// failure's disposition, so nothing is disposed again.
+fn retired_phase(
+    fleet: &Fleet,
+    request: &Request,
+    grant: &crate::node::PlacementGrant,
+    preparation: &Envelope,
+) -> Result<Option<PlacementPhase>> {
+    let Some((intent, ack)) = crate::preparation_retirement::acknowledged(fleet.ledger, request)?
+    else {
+        return Ok(None);
+    };
+    if !retired(&intent, request) {
+        return Err(conflict("retirement disposition changed"));
+    }
+    let failure = Error::Invalid(format!(
+        "request {} preparation was retired on {}; no dispatch",
+        request.id, grant.envelope.host.label
+    ))
+    .because(crate::diagnostic::Cause::PreparationHeld)
+    .retained(crate::diagnostic::Operation::Prepare, Some(&request.id));
+    Ok(Some(PlacementPhase::PreparationFailed {
+        failed: Box::new(FailedPlacement {
+            grant: grant.clone(),
+            preparation: preparation.clone(),
+            failure,
+            disposition: Some(intent),
+            acknowledgement: Some(ack),
+        }),
+    }))
+}
+
+/// Whether a failure's disposition is this request's retirement.
+fn retired(intent: &disposition::Request, request: &Request) -> bool {
+    matches!(
+        intent.policy,
+        disposition::Policy::Prohibit {
+            basis: disposition::Basis::Retired { .. }
+        }
+    ) && intent.version == disposition::VERSION
+        && intent.outcome == disposition::Outcome::Unknown
+        && intent.binding.request_id == request.id
+        && intent.binding.prepared.is_none()
+        && intent
+            .binding
+            .claim
+            .as_ref()
+            .is_none_or(|claim| claim.request_id == request.id)
+        && request.branch.as_ref() == Some(&intent.binding.request.1)
+        && request.base == intent.binding.request.2
+}
+
 fn failed_phase(
     grant: &crate::node::PlacementGrant,
     preparation: &Envelope,
@@ -530,7 +617,13 @@ fn finish_failure(fleet: &Fleet, request: &Request, mut attempt: Attempt) -> Res
     {
         return Err(conflict("preparation failure identity changed"));
     }
-    if let Some(intent) = &failed.disposition {
+    if let Some(intent) = failed.disposition.as_ref().filter(|i| retired(i, request)) {
+        let ack = failed
+            .acknowledgement
+            .as_ref()
+            .ok_or_else(|| conflict("retired preparation has no acknowledgement"))?;
+        prepare::validate_ack(intent, ack)?;
+    } else if let Some(intent) = &failed.disposition {
         if intent.version != disposition::VERSION
             || intent.binding.request_id != request.id
             || intent
@@ -655,13 +748,14 @@ pub(crate) fn validate_completion(proof: &crate::node::GrantCompletion) -> Resul
                 .acknowledgement
                 .as_ref()
                 .ok_or_else(|| conflict("failed preparation has no acknowledgement"))?;
-            if intent.outcome != disposition::Outcome::NotStarted
-                || intent.policy
-                    != (disposition::Policy::Prohibit {
-                        basis: disposition::Basis::PreparationFailed,
-                    })
-                || intent.binding.request_id != request.id
-                || intent.binding.prepared.is_some()
+            if !retired(intent, &request)
+                && (intent.outcome != disposition::Outcome::NotStarted
+                    || intent.policy
+                        != (disposition::Policy::Prohibit {
+                            basis: disposition::Basis::PreparationFailed,
+                        })
+                    || intent.binding.request_id != request.id
+                    || intent.binding.prepared.is_some())
             {
                 return Err(conflict("failed preparation disposition changed"));
             }
