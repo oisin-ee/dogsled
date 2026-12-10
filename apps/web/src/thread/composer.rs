@@ -1,8 +1,9 @@
 //! File selection and keyboard handling only. The core owns drafts, upload references and sends.
 use super::{Failure, act, activity::Activity};
-use crate::sled::{SledWords, Sledding};
+use crate::sled::Sledding;
 use crate::{
     attachment::AttachmentImage,
+    commands::use_commands,
     components::{
         button::{Button, ButtonVariant},
         input::Input,
@@ -19,7 +20,7 @@ use dioxus::{
 use dioxus_icons::lucide::{ArrowUp, Paperclip, X};
 use dogsled_core::app::{
     AgentKey,
-    thread::{CommandKind, CommandMenu, Composer, Intent},
+    thread::{Composer, Intent},
 };
 use std::collections::{BTreeMap, VecDeque};
 use web_sys::wasm_bindgen::JsCast;
@@ -51,31 +52,6 @@ pub(super) fn shortcut(key: &Key, modifiers: Modifiers, composing: bool) -> Opti
         Key::Named(NamedKey::Enter) if !modifiers.shift() => Some(Shortcut::Send),
         Key::Named(NamedKey::ArrowUp) if modifiers.is_empty() => Some(Shortcut::Recall(true)),
         Key::Named(NamedKey::ArrowDown) if modifiers.is_empty() => Some(Shortcut::Recall(false)),
-        _ => None,
-    }
-}
-
-/// While the command menu lists choices, these keys act on it instead of the draft.
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum MenuKey {
-    Move { down: bool },
-    Choose { tab: bool },
-    Close,
-}
-fn menu_key(key: &Key, modifiers: Modifiers, composing: bool) -> Option<MenuKey> {
-    if composing {
-        return None;
-    }
-    match key {
-        Key::Named(NamedKey::ArrowDown) if modifiers.is_empty() => {
-            Some(MenuKey::Move { down: true })
-        }
-        Key::Named(NamedKey::ArrowUp) if modifiers.is_empty() => {
-            Some(MenuKey::Move { down: false })
-        }
-        Key::Named(NamedKey::Enter) if modifiers.is_empty() => Some(MenuKey::Choose { tab: false }),
-        Key::Named(NamedKey::Tab) if modifiers.is_empty() => Some(MenuKey::Choose { tab: true }),
-        Key::Named(NamedKey::Escape) if modifiers.is_empty() => Some(MenuKey::Close),
         _ => None,
     }
 }
@@ -306,9 +282,6 @@ fn InputForm(target: AgentKey, generation: Option<u64>) -> Element {
     let files = use_files(screen, generation, c.as_ref());
     let mut chooser = use_signal(|| 0u64);
     let mut over = use_signal(|| false);
-    // The highlighted row belongs to one query. Escape hides the menu until the draft changes.
-    let mut highlight = use_signal(|| (String::new(), 0usize));
-    let mut dismissed = use_signal(|| None::<u64>);
     let writable = d.is_some() && c.as_ref().is_some_and(|c| c.writable);
     let uploading = c.as_ref().is_some_and(|c| c.uploading);
     let attach = writable && !uploading && !files.busy;
@@ -332,52 +305,20 @@ fn InputForm(target: AgentKey, generation: Option<u64>) -> Element {
             || "Message this agent…".to_owned(),
             |name| format!("Message {name}…"),
         );
-    let menu = c
-        .as_ref()
-        .and_then(|c| c.commands.clone())
-        .filter(|_| writable && *dismissed.read() != d.as_ref().map(|d| d.revision));
-    let names = menu
-        .as_ref()
-        .map(|m| m.choices.iter().map(|c| c.name.clone()).collect::<Vec<_>>())
-        .unwrap_or_default();
-    let query = menu.as_ref().map(|m| m.query.clone());
-    let active = {
-        let h = highlight.read();
-        if query.as_ref() == Some(&h.0) {
-            h.1.min(names.len().saturating_sub(1))
-        } else {
-            0
-        }
-    };
-    let choose = move |name: String| send(Intent::EditDraft(format!("/{name} ")));
-    let expanded = query.is_some();
-    let descendant = (!names.is_empty()).then(|| format!("composer-command-{active}"));
+    let choose = use_callback(move |name: String| send(Intent::EditDraft(format!("/{name} "))));
+    let mut commands = use_commands(
+        c.as_ref()
+            .filter(|_| writable)
+            .and_then(|c| c.commands.clone()),
+        "composer-commands",
+        d.as_ref().map(|d| d.revision),
+        choose,
+    );
+    let controls = commands.controls();
+    let descendant = commands.descendant();
+    let menu = commands.render();
     let keys = move |e: KeyboardEvent| {
-        if let Some(query) = query.as_ref().filter(|_| !names.is_empty())
-            && let Some(key) = menu_key(&e.key(), e.modifiers(), e.is_composing())
-        {
-            e.prevent_default();
-            match key {
-                MenuKey::Move { down } => {
-                    let n = names.len();
-                    let next = if down {
-                        (active + 1) % n
-                    } else {
-                        (active + n - 1) % n
-                    };
-                    highlight.set((query.clone(), next));
-                    document::eval(&format!(
-                        "document.getElementById('composer-command-{next}')?.scrollIntoView({{block:'nearest'}})"
-                    ));
-                }
-                // A fully typed name sends on Enter. Otherwise Enter completes it.
-                MenuKey::Choose { tab: false } if names[active] == *query => submit(),
-                MenuKey::Choose { .. } => choose(names[active].clone()),
-                MenuKey::Close => {
-                    e.stop_propagation();
-                    dismissed.set(screen.thread.draft.peek().as_ref().map(|d| d.revision));
-                }
-            }
+        if commands.handle(&e) {
             return;
         }
         match shortcut(&e.key(), e.modifiers(), e.is_composing()) {
@@ -442,16 +383,14 @@ fn InputForm(target: AgentKey, generation: Option<u64>) -> Element {
                     send,
                 }
             }
-            if let Some(menu) = menu {
-                Commands { menu, active, choose }
-            }
+            {menu}
             div { class: "composer-field",
                 Textarea {
                     name: "message",
                     aria_label: "Message this agent",
                     aria_autocomplete: "list",
-                    aria_controls: expanded.then_some("composer-commands"),
-                    aria_expanded: expanded,
+                    aria_controls: controls,
+                    aria_expanded: controls.is_some(),
                     aria_activedescendant: descendant,
                     rows: "1",
                     placeholder,
@@ -471,7 +410,6 @@ fn InputForm(target: AgentKey, generation: Option<u64>) -> Element {
                 }
             }
             div { class: "composer-toolbar",
-                // C1: Read-only model and effort chips for harnesses without a live setter.
                 crate::lead::picker::SessionControls { target }
                 div { class: "composer-actions",
                     Button {
@@ -525,53 +463,6 @@ fn InputForm(target: AgentKey, generation: Option<u64>) -> Element {
             }
             if let Some(error) = c.and_then(|c| c.error) {
                 Failure { error }
-            }
-        }
-    }
-}
-const fn kind(kind: CommandKind) -> &'static str {
-    match kind {
-        CommandKind::Command => "command",
-        CommandKind::Prompt => "prompt",
-        CommandKind::Skill => "skill",
-    }
-}
-/// The menu sits above the draft. A row press keeps focus in the draft, so typing continues.
-#[component]
-fn Commands(menu: CommandMenu, active: usize, choose: Callback<String>) -> Element {
-    let loading = menu.choices.is_empty();
-    rsx! {
-        div {
-            id: "composer-commands",
-            class: "composer-commands",
-            role: "listbox",
-            aria_label: "Commands",
-            aria_busy: menu.loading,
-            if loading {
-                div { class: "composer-commands-empty", role: "status", SledWords { "Loading commands" } }
-            }
-            for (i, choice) in menu.choices.iter().enumerate() {
-                div {
-                    key: "{choice.name}",
-                    id: "composer-command-{i}",
-                    role: "option",
-                    aria_selected: i == active,
-                    "data-highlighted": i == active,
-                    title: choice.description.clone().unwrap_or_else(|| format!("/{}", choice.name)),
-                    onmousedown: move |e| e.prevent_default(),
-                    onclick: {
-                        let name = choice.name.clone();
-                        move |_| choose.call(name.clone())
-                    },
-                    span { class: "composer-command-name", "/{choice.name}" }
-                    if let Some(description) = &choice.description {
-                        span { class: "composer-command-description", "{description}" }
-                    }
-                    {
-                        let label = kind(choice.kind);
-                        rsx! { span { class: "composer-command-kind", "{label}" } }
-                    }
-                }
             }
         }
     }

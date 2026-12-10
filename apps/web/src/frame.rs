@@ -14,7 +14,7 @@ use dioxus_primitives::scroll_area::ScrollDirection;
 
 use dogsled_core::app::{
     AgentKey, Event,
-    home::{Event as HomeEvent, HomeList, ListState, NeedsBadge, NoticeKind},
+    home::{Event as HomeEvent, HomeList, LeadGrouping, ListState, NeedsBadge, NoticeKind},
     thread::{Action, Header},
 };
 
@@ -308,7 +308,6 @@ fn ListColumn(route: Route, leads: bool, visible: bool) -> Element {
     let screen = use_screen();
     let navigator = use_navigator();
     let mut filter = use_signal(InboxFilter::default);
-    let mut leads_unread = use_signal(|| false);
     let mut query = use_signal(String::new);
     let mut mobile_search = use_signal(|| false);
     let phone = use_context::<ConsoleWidth>().0() < PHONE;
@@ -337,20 +336,23 @@ fn ListColumn(route: Route, leads: bool, visible: bool) -> Element {
         .map_or((ListState::Loading, NeedsBadge::Hidden, None), |list| {
             (list.state, list.needs_badge, list.lead_count)
         });
-    let unread = list.as_ref().and_then(|list| {
-        list.since_you_left.as_ref().map(Vec::len).or_else(|| {
-            list.lead_count.map(|_| {
-                list.repos
-                    .iter()
-                    .flat_map(|repo| &repo.rows)
-                    .filter(|row| row_has_unread(row))
-                    .count()
-            })
-        })
-    });
-    let (notices, mut cards, mut repos) = list.map_or_else(Default::default, |list| {
-        (list.notices, list.needs, list.repos)
-    });
+    let (notices, mut cards, mut repos, mut grouping) = list
+        .map_or_else(Default::default, |list| {
+            (list.notices, list.needs, list.repos, list.leads)
+        });
+    let groups = [
+        LeadGrouping::Repository,
+        LeadGrouping::State,
+        LeadGrouping::Unread,
+    ];
+    let group_index = groups
+        .iter()
+        .position(|g| *g == grouping.selected)
+        .unwrap_or_default();
+    let unread = grouping.unread_count;
+    if leads && let Some(sections) = grouping.sections.take() {
+        repos = sections;
+    }
     let needs_label = badge_label(badge).map_or_else(
         || "Needs you".to_owned(),
         |label| format!("Needs you {label}"),
@@ -360,7 +362,6 @@ fn ListColumn(route: Route, leads: bool, visible: bool) -> Element {
     let needle = query().trim().to_lowercase();
     let searching = !needle.is_empty();
     let matches = |s: &str| s.to_lowercase().contains(&needle);
-    // C1: Branch names for all search rows, not just the selected thread header.
     if searching {
         cards.retain(|card| {
             matches(&card.title) || card.items.iter().any(|item| matches(&item.title))
@@ -368,18 +369,21 @@ fn ListColumn(route: Route, leads: bool, visible: bool) -> Element {
         repos.retain_mut(|repo| {
             if !matches(&repo.label) && !repo.repository.as_deref().is_some_and(matches) {
                 repo.starts.retain(|start| matches(&start.title));
-                repo.rows
-                    .retain(|row| matches(&row.title) || matches(&row.secondary));
+                repo.rows.retain(|row| {
+                    matches(&row.title)
+                        || matches(&row.secondary)
+                        || row.branch.as_deref().is_some_and(matches)
+                });
             }
             !repo.starts.is_empty() || !repo.rows.is_empty()
         });
     }
     let unread_only = if leads {
-        leads_unread()
+        grouping.selected == LeadGrouping::Unread
     } else {
         choice == InboxFilter::Unread
     };
-    if unread_only {
+    if unread_only && !leads {
         repos.retain_mut(|repo| {
             repo.starts.clear();
             repo.rows.retain(row_has_unread);
@@ -417,15 +421,15 @@ fn ListColumn(route: Route, leads: bool, visible: bool) -> Element {
                 if phone && !leads { InboxCounts { needs: badge } }
                 if leads {
                     ToggleGroup { "data-part": "inbox-filters", aria_label: "Group leads", horizontal: true, roving_loop: true,
-                        pressed: Some(HashSet::from([if leads_unread() { 2usize } else { 0usize }])),
+                        pressed: Some(HashSet::from([group_index])),
                         on_pressed_change: move |pressed: HashSet<usize>| {
-                            if pressed.contains(&0) { leads_unread.set(false); }
-                            if pressed.contains(&2) { leads_unread.set(true); }
+                            if let Some(next) = groups.iter().enumerate().find_map(|(i, g)| (i != group_index && pressed.contains(&i)).then_some(*g)) {
+                                screen.send(Event::Home(HomeEvent::SetGrouping(next)));
+                            }
                         },
-                        ToggleItem { index: 0usize, "By repository" }
-                        // C1: Core-owned grouping by state.
-                        ToggleItem { index: 1usize, disabled: true, "By state" }
-                        ToggleItem { index: 2usize, "Unread {unread_label}" }
+                        ToggleItem { index: 0usize, if grouping.repository_label.is_empty() { "By repository" } else { "{grouping.repository_label}" } }
+                        ToggleItem { index: 1usize, if grouping.state_label.is_empty() { "By state" } else { "{grouping.state_label}" } }
+                        ToggleItem { index: 2usize, if grouping.unread_label.is_empty() { "Unread" } else { "{grouping.unread_label}" } }
                     }
                 } else if !phone {
                     ToggleGroup { "data-part": "inbox-filters", aria_label: "Inbox filter", horizontal: true, roving_loop: true,
@@ -522,24 +526,6 @@ fn InboxCounts(needs: NeedsBadge) -> Element {
     } }
 }
 
-pub(crate) fn repository_label(screen: crate::home::Screen, target: &AgentKey) -> Option<String> {
-    let list = screen.regions.list.read();
-    let owner = screen.team.owner.read();
-    let root = owner
-        .as_ref()
-        .filter(|o| !o.is_root && screen.inbox.selection.read().as_ref() == Some(target))
-        .and_then(|o| o.address.as_ref());
-    // C1: The selected thread does not project its repository when the list is hidden.
-    let repo = list.as_ref()?.repos.iter().find(|repo| {
-        repo.rows
-            .iter()
-            .any(|row| row.key == *target || root == Some(&row.key))
-    })?;
-    repo.repository
-        .as_deref()
-        .map(|name| name.rsplit('/').next().unwrap_or(name).to_owned())
-}
-
 /// The local pairing action. Only the shell accesses the stored token.
 #[derive(Clone, Copy)]
 pub struct LocalDevice {
@@ -552,12 +538,17 @@ pub fn ForgetDevice() -> Element {
     let Some(device) = try_use_context::<LocalDevice>() else {
         return rsx! {};
     };
+    let metadata = use_screen().regions.device.read();
     rsx! {
         if (device.stored)() {
             Card { class: "frame-fleet-card-body frame-device",
                 h2 { "This device" }
-                div { class: "frame-device-browser", Smartphone { size: 18, "aria-hidden": "true" } strong { "This browser" } }
-                // C1: Pairing date and direct entrance metadata.
+                div { class: "frame-device-browser",
+                    Smartphone { size: 18, "aria-hidden": "true" }
+                    div { strong { "This browser" }
+                        if let Some(meta) = metadata.as_ref() { p { class: "frame-device-label", "{meta.label}" } }
+                    }
+                }
                 p { "Forgetting removes the pairing from this browser. It does not revoke the device on the host. Run dogsled pair to add another device." }
                 Button { variant: ButtonVariant::Outline, r#type: "button", onclick: move |_| device.forget.call(()), "Forget this device" }
             }
@@ -628,25 +619,8 @@ fn LeadHeader(host: String, pane: String, aside: Option<AgentKey>, needs_you: bo
     } else {
         header.as_ref().and_then(|h| h.state.as_deref())
     };
-    let repository = repository_label(screen, &target);
-    let pi = header.as_ref().and_then(|h| h.harness.as_deref()) == Some("pi");
-    // C1: Expose the Pi model even before the existing session settings are ready.
-    let session_model = if pi {
-        screen
-            .lead
-            .settings
-            .read()
-            .as_ref()
-            .filter(|s| s.target == target)
-            .and_then(|s| {
-                s.picker
-                    .as_ref()
-                    .filter(|p| p.model.is_some())
-                    .map(|p| p.label.clone())
-            })
-    } else {
-        header.as_ref().and_then(|h| h.model.clone())
-    };
+    let repository = header.as_ref().and_then(|h| h.repository.as_deref());
+    let ask_age = header.as_ref().and_then(|h| h.ask_age.clone());
     let ask = crate::ask::replacing_thread(screen, &target).map(|id| Route::Ask {
         host: host.clone(),
         pane: pane.clone(),
@@ -663,13 +637,13 @@ fn LeadHeader(host: String, pane: String, aside: Option<AgentKey>, needs_you: bo
             else { BackLink { to: Route::Leads {}, label: "Back to Leads" } }
             div { class: "lead-heading",
                 div { class: "lead-meta",
-                    if let Some(repo) = &repository { code { class: "lead-repo", title: "{repo}", "{repo}" } }
+                    if let Some(repo) = repository { code { class: "lead-repo", title: "{repo}", "{repo.rsplit('/').next().unwrap_or(repo)}" } }
                     if phone {
                         if let Some((done, all)) = progress { span { class: "lead-mobile-todos", "{done}/{all} todos" } }
                     } else if let Some(h) = &header {
                         if let Some(branch) = &h.branch { code { class: "lead-branch", title: "{branch}", GitBranch { size: 14, "aria-hidden": "true" } "{branch}" } }
                         if let Some(harness) = &h.harness { span { class: "lead-harness", "{harness}"
-                            if let Some(model) = &session_model { " · {model}" }
+                            if let Some(model) = &h.model { " · {model}" }
                         } }
                     }
                     if let Some(o) = &owner {
@@ -682,7 +656,7 @@ fn LeadHeader(host: String, pane: String, aside: Option<AgentKey>, needs_you: bo
                 div { class: "lead-title-line",
                     h1 { title: "{title}", "{title}" }
                     if let Some(state) = state {
-                        Badge { class: "lead-state", variant: BadgeVariant::Secondary,
+                        Badge { class: "lead-state", variant: BadgeVariant::Secondary, title: ask_age,
                             "data-waiting": state.eq_ignore_ascii_case("Needs you") || state.eq_ignore_ascii_case("Blocked"), "{state}"
                         }
                     }
@@ -772,7 +746,6 @@ pub fn LeadView(host: String, pane: String, #[props(default)] tab: LeadTab) -> E
     let can_set_aside = view.and_then(|v| inbox::shown(v, &target)).is_some();
     drop(detail);
     let aside = (pending && can_set_aside && !pane.is_empty()).then(|| target.clone());
-    let detail = crate::team::detail_tab(tab, wide);
     let status_only = screen
         .team
         .status_only
@@ -793,11 +766,9 @@ pub fn LeadView(host: String, pane: String, #[props(default)] tab: LeadTab) -> E
                 ChatSlot { target: target.clone(), pending, now: false, status: status_only.clone() }
                 aside { class: "console-todos", aria_label: "Lead details",
                     crate::thread::activity::Activity { target: target.clone(), card: true }
-                    // C1: Feed both persistent card slots from one current detail projection.
-                    crate::team::OverviewCard { target: target.clone(), tab: LeadTab::Todos }
-                    crate::team::OverviewCard { target: target.clone(), tab: LeadTab::Team }
-                    if !matches!(detail, LeadTab::Chat | LeadTab::Todos | LeadTab::Team) {
-                        div { class: "detail-content", crate::team::PanelBody { tab: detail, target: target.clone() } }
+                    crate::team::OverviewCards { target: target.clone() }
+                    if !matches!(tab, LeadTab::Chat | LeadTab::Todos | LeadTab::Team) {
+                        div { class: "detail-content", crate::team::PanelBody { tab, target: target.clone() } }
                     }
                 }
             } else {
@@ -846,12 +817,14 @@ pub fn FleetView() -> Element {
                 }
                 if let Some(bar) = bar {
                     div { class: "frame-fleet-counts",
-                        // C1: Fleet-wide total cores and busy cores.
                         if let Some(working) = bar.working {
                             Badge { variant: BadgeVariant::Outline, "{working} working" }
                         }
                         if let Some(idle) = bar.idle {
                             Badge { variant: BadgeVariant::Outline, "{idle} idle" }
+                        }
+                        if let Some(capacity) = bar.capacity {
+                            Badge { variant: BadgeVariant::Outline, "{capacity.label}" }
                         }
                     }
                 }

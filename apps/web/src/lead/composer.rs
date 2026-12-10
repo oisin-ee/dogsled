@@ -6,6 +6,7 @@ use super::{
 use crate::sled::{SledRun, SledWords, Sledding};
 use crate::{
     attachment::AttachmentImage,
+    commands::use_commands,
     components::{
         button::{Button, ButtonVariant},
         combobox::{Combobox, ComboboxEmpty, ComboboxOption},
@@ -28,18 +29,22 @@ use dioxus_primitives::ContentSide;
 use dogsled_core::app::lead::{Composer, DraftIntent, RepositoryOption, RepositoryStatus};
 use std::collections::{BTreeMap, VecDeque};
 
-pub(super) fn submit(
-    crypto: Option<web_sys::Crypto>,
-    send: impl FnOnce(DraftIntent),
-) -> Result<(), &'static str> {
+pub(crate) fn request_nonce(crypto: Option<web_sys::Crypto>) -> Result<Vec<u8>, &'static str> {
     let unavailable = "Could not generate a lead request key.";
     let mut nonce = [0; 16];
     crypto
         .ok_or(unavailable)?
         .get_random_values_with_u8_array(&mut nonce)
         .map_err(|_| unavailable)?;
+    Ok(nonce.into())
+}
+
+pub(super) fn submit(
+    crypto: Option<web_sys::Crypto>,
+    send: impl FnOnce(DraftIntent),
+) -> Result<(), &'static str> {
     send(DraftIntent::Start {
-        request_nonce: nonce.into(),
+        request_nonce: request_nonce(crypto)?,
     });
     Ok(())
 }
@@ -271,6 +276,11 @@ fn LaunchForm(identity: u64, c: Composer, phone: bool) -> Element {
         }
     });
     let likely_host = c.likely_host.as_deref();
+    let choose = use_callback(move |name: String| edit(DraftIntent::Text(format!("/{name} "))));
+    let mut commands = use_commands(c.commands, "launch-commands", Some(c.revision), choose);
+    let controls = commands.controls();
+    let descendant = commands.descendant();
+    let menu = commands.render();
     let form = rsx! {
         div { class: "new-lead-body",
             match c.repository_status {
@@ -292,11 +302,18 @@ fn LaunchForm(identity: u64, c: Composer, phone: bool) -> Element {
             ondrop: move |e| { let list = e.data_transfer().files(); if !list.is_empty() || file_drag(&e).is_some() { e.prevent_default(); over.set(false); if attach { files.pick.call(list); } } },
             div { class: "composer-field",
                 Textarea { name: "message", aria_label: "Message", placeholder: "What should the team pull next?", rows: "4", value: c.text,
+                    aria_autocomplete: "list", aria_controls: controls, aria_expanded: controls.is_some(), aria_activedescendant: descendant,
                     oninput: move |e: FormEvent| edit(DraftIntent::Text(e.value())),
                     onpaste: move |e: ClipboardEvent| { let files_in = e.files(); if !files_in.is_empty() { e.prevent_default(); if attach { files.pick.call(files_in); } } },
-                    onkeydown: move |e: KeyboardEvent| if e.key() == Key::Named(NamedKey::Enter) && !e.modifiers().shift() && !e.is_composing() { e.prevent_default(); send.call(()); }
+                    onkeydown: move |e: KeyboardEvent| {
+                        if !commands.handle(&e) && e.key() == Key::Named(NamedKey::Enter) && !e.modifiers().shift() && !e.is_composing() {
+                            e.prevent_default();
+                            send.call(());
+                        }
+                    }
                 }
             }
+            {menu}
             div { class: "composer-toolbar",
                 Repository { selected: c.repository.clone(), query: c.repository_query, choices: c.repositories, phone, edit }
                 ModelPicker { id: "launch-model-list", side: ContentSide::Bottom, picker: c.picker, busy: false, default_model, labelled: phone,
@@ -346,7 +363,7 @@ fn LaunchForm(identity: u64, c: Composer, phone: bool) -> Element {
             p { class: "new-lead-keys",
                 span { kbd { "↵" } " start" }
                 span { kbd { "Tab" } " repository, model, effort, location" }
-                // C1: New lead has no draft slash command catalogue.
+                span { kbd { "/" } " commands" }
                 span { kbd { "⇧↵" } " new line" }
             }
             if let Some(slug) = c.repository.filter(|_| !c.running.is_empty()) {

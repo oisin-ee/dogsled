@@ -210,8 +210,13 @@ pub fn SettingsMenu(#[props(default)] phone: bool) -> Element {
 
 #[component]
 pub(crate) fn OwnerAvatar() -> Element {
-    // C1: The admitted browser does not yet have an owner name or initials.
-    rsx! { Avatar { class: "frame-owner-avatar", aria_hidden: "true", AvatarFallback { User { size: 15, "aria-hidden": "true" } } } }
+    let owner = use_screen().regions.owner.read();
+    rsx! { Avatar { class: "frame-owner-avatar", aria_hidden: "true", title: owner.as_ref().map(|o| o.name.clone()),
+        AvatarFallback {
+            if let Some(owner) = owner.as_ref().filter(|o| !o.initials.is_empty()) { "{owner.initials}" }
+            else { User { size: 15, "aria-hidden": "true" } }
+        }
+    } }
 }
 
 /// The ··· button of a lead header, which opens the thread menu.

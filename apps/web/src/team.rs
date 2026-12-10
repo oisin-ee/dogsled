@@ -7,7 +7,7 @@ use crate::{
 use dioxus::prelude::*;
 use dogsled_core::app::{
     AgentKey, Event,
-    team::{self, Body, Owner, Panel, Region, TeamView},
+    team::{self, Body, Owner, Panel, Region, TeamSidePanel, TeamView},
 };
 
 mod decisions;
@@ -24,6 +24,7 @@ pub struct TeamRegions {
     pub(crate) owner: Signal<Option<Owner>>,
     pub(crate) status_only: Signal<Option<String>>,
     body: Signal<Option<Body>>,
+    pub(crate) side_panel: Signal<Option<TeamSidePanel>>,
 }
 impl Default for TeamRegions {
     fn default() -> Self {
@@ -36,9 +37,10 @@ impl TeamRegions {
             owner: Signal::new(None),
             status_only: Signal::new(None),
             body: Signal::new(None),
+            side_panel: Signal::new(None),
         }
     }
-    pub fn update(mut self, view: Option<TeamView>) {
+    pub fn update(mut self, view: Option<TeamView>, side_panel: Option<TeamSidePanel>) {
         let (owner, status, body) = match view {
             Some(TeamView::Detail {
                 owner,
@@ -50,14 +52,7 @@ impl TeamRegions {
         set(&mut self.owner, owner);
         set(&mut self.status_only, status);
         set(&mut self.body, body);
-    }
-}
-
-pub(crate) fn detail_tab(tab: LeadTab, wide: bool) -> LeadTab {
-    if wide && tab == LeadTab::Chat {
-        LeadTab::Todos
-    } else {
-        tab
+        set(&mut self.side_panel, side_panel);
     }
 }
 
@@ -76,7 +71,7 @@ fn visible(route: &Route, wide: bool, selected: Option<&AgentKey>, ask_open: boo
     if ask_open {
         return Region::Hidden;
     }
-    let panel = match detail_tab(tab, wide) {
+    let panel = match tab {
         LeadTab::Chat => Panel::Chat,
         LeadTab::Todos => Panel::Todos,
         LeadTab::Team => Panel::Team,
@@ -84,9 +79,16 @@ fn visible(route: &Route, wide: bool, selected: Option<&AgentKey>, ask_open: boo
         LeadTab::Files => Panel::Files,
         LeadTab::Decisions => Panel::Decisions,
     };
-    Region::Detail {
-        target: target.clone(),
-        panel,
+    if wide {
+        Region::WideDetail {
+            target: target.clone(),
+            panel,
+        }
+    } else {
+        Region::Detail {
+            target: target.clone(),
+            panel,
+        }
     }
 }
 
@@ -104,18 +106,16 @@ pub(crate) fn use_visibility(route: Route, wide: bool) {
 }
 
 #[component]
-pub(crate) fn OverviewCard(tab: LeadTab, target: AgentKey) -> Element {
-    // C1: Render both bodies as part of the same selected wide overview projection.
+pub(crate) fn OverviewCards(target: AgentKey) -> Element {
     let screen = use_screen();
-    let body = screen.team.body.read();
-    let selected = screen.inbox.selection.read().as_ref() == Some(&target);
-    rsx! { section { class: "lead-overview-card", aria_label: tab.label(),
-        if selected && matches!((tab, body.as_ref()), (LeadTab::Todos, Some(Body::Todos(_))) | (LeadTab::Team, Some(Body::Team(_)))) {
-            PanelBody { tab, target }
-        } else {
-            Link { class: "overview-card-link", to: Route::lead(target.host, target.pane, tab), "{tab.label()}" }
-        }
-    } }
+    let panel = screen.team.side_panel.read();
+    let Some(panel) = panel.as_ref().filter(|panel| panel.target == target) else {
+        return rsx! {};
+    };
+    rsx! {
+        section { class: "lead-overview-card", aria_label: "Todos", todos::TodosPanel { view: panel.todos.clone() } }
+        section { class: "lead-overview-card", aria_label: "Team", members::MembersPanel { view: panel.members.clone(), target } }
+    }
 }
 
 #[component]

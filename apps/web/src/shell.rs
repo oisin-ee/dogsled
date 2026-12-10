@@ -52,9 +52,6 @@ pub struct Regions {
     pub inbox: InboxRegions,
     pub thread: ThreadRegions,
     pub team: TeamRegions,
-    pub team_side_panel: Signal<Option<dogsled_core::app::team::TeamSidePanel>>,
-    pub portal_owner: Signal<Option<dogsled_core::app::home::OwnerIdentity>>,
-    pub this_device: Signal<Option<dogsled_core::app::home::ThisDevice>>,
     pub refresh: Signal<dogsled_core::region::Refresh>,
 }
 
@@ -70,9 +67,6 @@ impl Regions {
             inbox: InboxRegions::new(),
             thread: ThreadRegions::new(),
             team: TeamRegions::new(),
-            team_side_panel: Signal::new(None),
-            portal_owner: Signal::new(None),
-            this_device: Signal::new(None),
             refresh: Signal::new(dogsled_core::region::Refresh::Idle),
         }
     }
@@ -81,23 +75,14 @@ impl Regions {
         set(&mut self.entrance, view.entrance);
         set(&mut self.board, view.board);
         set(
-            &mut self.portal_owner,
-            view.home.as_ref().and_then(|h| h.owner.clone()),
-        );
-        set(
-            &mut self.this_device,
-            view.home.as_ref().and_then(|h| h.device.clone()),
-        );
-        set(
             &mut self.refresh,
             view.home
                 .as_ref()
                 .map(|h| h.refresh.clone())
                 .unwrap_or_default(),
         );
-        set(&mut self.team_side_panel, view.team_side_panel);
         self.home.update(view.home, view.live);
-        self.team.update(view.team);
+        self.team.update(view.team, view.team_side_panel);
         self.lead.update(view.lead);
         self.thread.update(
             view.thread,

@@ -12,6 +12,7 @@ use dogsled_core::app::{
     lead::{self, StartPhase, StartView},
     team::StartFailure,
 };
+use dogsled_core::region::ViewError;
 
 pub(crate) fn phase_label(phase: &StartPhase) -> &'static str {
     match phase {
@@ -73,18 +74,22 @@ pub(crate) fn ReadyToasts() -> Element {
     rsx! {}
 }
 
-#[component]
-pub(crate) fn Record(start: StartView) -> Element {
-    let screen = use_screen();
-    let navigator = use_navigator();
-    let identity = (screen.lead.identity)();
-    let failure = match &start.phase {
+pub(crate) fn failure_view(start: &StartView) -> Option<&ViewError> {
+    match &start.phase {
         StartPhase::Failed(e) | StartPhase::Uncertain(Some(e)) => Some(error_view(e)),
         _ => start.failure.as_ref().map(|f| match f {
             StartFailure::Common(e) => error_view(e),
             StartFailure::KeyConflict(v) | StartFailure::NotAccepted(v) => v,
         }),
-    };
+    }
+}
+
+#[component]
+pub(crate) fn Record(start: StartView) -> Element {
+    let screen = use_screen();
+    let navigator = use_navigator();
+    let identity = (screen.lead.identity)();
+    let failure = failure_view(&start);
     rsx! {
         article { class: "conversation-event conversation-owner conversation-pending", aria_label: "You",
             div { class: "conversation-body",

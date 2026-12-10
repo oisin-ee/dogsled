@@ -10,7 +10,7 @@ use dogsled_core::{
         Event,
         home::{
             Bar, Ending, HomeList, HomeView, HostDetails, HostMeter, HostStatus, LegacyLookup,
-            LiveStatus, Pip, Reply, Unread,
+            LiveStatus, OwnerIdentity, Pip, Reply, ThisDevice, Unread,
         },
     },
     live::{LiveConnection, LiveView},
@@ -35,6 +35,8 @@ pub mod needs;
 #[derive(Clone, Copy)]
 pub struct HomeRegions {
     pub bar: Signal<Option<Bar>>,
+    pub owner: Signal<Option<OwnerIdentity>>,
+    pub device: Signal<Option<ThisDevice>>,
     pub hosts: Signal<Vec<HostMeter>>,
     pub list: Signal<Option<HomeList>>,
     pub legacy_lookup: Signal<Option<LegacyLookup>>,
@@ -47,6 +49,8 @@ impl HomeRegions {
     pub fn new() -> Self {
         Self {
             bar: Signal::new(None),
+            owner: Signal::new(None),
+            device: Signal::new(None),
             hosts: Signal::new(Vec::new()),
             list: Signal::new(None),
             legacy_lookup: Signal::new(None),
@@ -57,16 +61,20 @@ impl HomeRegions {
 
     /// Copies the sections of one view that changed.
     pub fn update(mut self, home: Option<HomeView>, live: LiveView) {
-        let (bar, hosts, list, details, lookup) = match home {
+        let (bar, owner, device, hosts, list, details, lookup) = match home {
             Some(home) => (
                 Some(home.bar),
+                home.owner,
+                home.device,
                 home.hosts,
                 home.list,
                 home.host_details,
                 home.legacy_lookup,
             ),
-            None => (None, Vec::new(), None, None, None),
+            None => Default::default(),
         };
+        set(&mut self.owner, owner);
+        set(&mut self.device, device);
         set(&mut self.legacy_lookup, lookup);
         set(&mut self.bar, bar);
         set(&mut self.hosts, hosts);

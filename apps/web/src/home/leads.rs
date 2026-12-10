@@ -48,7 +48,7 @@ pub fn Leads(
             ListState::Empty => rsx! { Status { "No agents are running" } },
             ListState::Populated | ListState::Unavailable => rsx! {
                 for repo in repos {
-                    RepoGroup { key: "{repo.repository:?}", repo, current: current.clone(), selected: selected.clone(), on_open }
+                    RepoGroup { key: "{repo.repository:?}:{repo.label}", repo, current: current.clone(), selected: selected.clone(), on_open }
                 }
             },
         }
@@ -83,14 +83,13 @@ fn RepoGroup(
     selected: Option<AgentKey>,
     on_open: EventHandler<Route>,
 ) -> Element {
-    let title = repo
-        .repository
-        .clone()
-        .unwrap_or_else(|| "Leads without a repository".to_owned());
+    let title = repo.repository.as_deref().unwrap_or(&repo.label);
     let count = repo.starts.len() + repo.rows.len();
     rsx! {
         SidebarGroup {
-            SidebarGroupLabel { class: "lead-repo-group", title: "{title}", Folder { size: 14, "aria-hidden": "true" } span { "{repo.label}" } span { "{count}" } }
+            SidebarGroupLabel { class: "lead-repo-group", title: "{title}",
+                if repo.repository.is_some() { Folder { size: 14, "aria-hidden": "true" } }
+                span { "{repo.label}" } span { "{count}" } }
             SidebarGroupContent {
                 SidebarMenu {
                     for start in repo.starts {

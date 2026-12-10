@@ -3,12 +3,14 @@
 //! item's typed destination. Each later item is its own link.
 use dioxus::html::point_interaction::InteractionLocation;
 use dioxus::prelude::*;
-use dioxus_icons::lucide::{ArrowRight, CirclePause, Terminal};
+use dioxus_icons::lucide::{CirclePause, FileText, Terminal};
 
 use dogsled_core::{
     app::{
         AgentKey, Event,
-        home::{Ending, NeedCard, NeedItem, NeedKind, NeedsBadge, Notice, PromptKey},
+        home::{
+            Ending, NeedCard, NeedItem, NeedKind, NeedPreviewKind, NeedsBadge, Notice, PromptKey,
+        },
         inbox::{Event as InboxEvent, ItemKey},
     },
     region::Submission,
@@ -24,19 +26,6 @@ use crate::components::sidebar::{
 use crate::home::failure_text;
 use crate::inbox::DismissButton;
 use crate::routes::Route;
-
-pub(crate) fn ask_age(screen: super::Screen, host: &str, id: &str) -> Option<String> {
-    screen
-        .regions
-        .list
-        .read()
-        .as_ref()?
-        .needs
-        .iter()
-        .flat_map(|card| &card.items)
-        .find(|item| item.kind == NeedKind::Ask && item.host == host && item.id == id)
-        .map(|item| item.age.split_whitespace().collect())
-}
 
 /// The route that an item's one action opens: the ask, or the agent's work.
 pub fn target(item: &NeedItem) -> Route {
@@ -168,7 +157,21 @@ fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route
     let open = current
         .as_ref()
         .is_some_and(|current| card.items.iter().any(|item| &target(item) == current));
-    let summary = format!("{} · {}: {}", card.title, kind_label(kind), item.title);
+    let preview = item.preview.as_ref();
+    let lead = preview.map_or(card.title.as_str(), |preview| preview.lead.as_str());
+    let plan = preview.is_some_and(|p| p.kind == NeedPreviewKind::PlanReview);
+    let questions = preview.map_or(0, |p| p.questions);
+    let label = if plan {
+        "Plan review"
+    } else {
+        kind_label(kind)
+    };
+    let show_kind = !plan && (kind != NeedKind::Ask || questions == 0);
+    let age: String = item.age.split_whitespace().collect();
+    let summary = format!("{lead} · {label}: {}", item.title);
+    let phone_action = preview
+        .filter(|p| phone && p.inline_on_phone)
+        .map(|p| p.primary_action.as_str());
     let primary = target(&item);
     let primary_for_action = primary.clone();
     let screen = use_screen();
@@ -212,22 +215,25 @@ fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route
     });
     let body = rsx! {
         span { class: "inbox-tile", "data-idle": kind == NeedKind::Idle,
-            if let Some(kind) = glyph(kind) { EndGlyph { kind } }
+            if plan { FileText { size: 15, "aria-hidden": "true" } }
+            else if let Some(kind) = glyph(kind) { EndGlyph { kind } }
             else if kind == NeedKind::Prompt { Terminal { size: 15, "aria-hidden": "true" } }
             else { CirclePause { size: 15, "aria-hidden": "true" } }
         }
         span { class: "inbox-card-copy",
             span { class: "inbox-title", "{item.title}" }
             span { class: "inbox-kind",
-                // C1: The inbox item's plan/question kind and question count are not projected.
-                span { class: "inbox-place", "{card.title} · {kind_label(kind)}"
-                    if item.revision > 1 { " · Revision {item.revision}" }
+                span { class: "inbox-place", "{lead}"
+                    if show_kind { " · {label}" }
+                    if plan || item.revision > 1 { " · Revision {item.revision}" }
+                    if questions == 1 { " · 1 question" }
+                    else if questions > 1 { " · {questions} questions" }
                 }
                 if card.auto { AutoBadge {} }
                 if more > 0 { span { class: "inbox-more", "+{more}" } }
             }
         }
-        span { class: "inbox-age", "{item.age}" UnreadDot { reply: card.reply.clone() } }
+        span { class: "inbox-age", "{age}" UnreadDot { reply: card.reply.clone() } }
     };
     rsx! {
         SidebarMenuItem { class: "waiting-agent", "data-open": open,
@@ -264,14 +270,16 @@ fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route
                 }
                 if let Some(message) = key_error { Alert { "{message}" } }
             }
-            if let Some(control) = item.dismiss {
-                div { class: "inbox-primary-action", DismissButton { control: control.clone(), compact: true }
-                    if phone && kind == NeedKind::Ask {
-                        // C1: Use the list summary's kind to label a plan's button "Review plan".
-                        Link { class: "frame-new", to: primary_for_action, "Open ask" ArrowRight { size: 14, "aria-hidden": "true" } }
+            if item.dismiss.is_some() || phone_action.is_some() {
+                div { class: "inbox-primary-action",
+                    if let Some(control) = item.dismiss.as_ref().filter(|_| !phone || phone_action.is_some()) {
+                        DismissButton { control: control.clone(), compact: true }
+                    }
+                    if let Some(action) = phone_action {
+                        Link { class: "frame-new", to: primary_for_action, FileText { size: 14, "aria-hidden": "true" } "{action}" }
                     }
                 }
-                if let Some(message) = failure_text(&control.state) { Alert { "{message}" } }
+                if let Some(message) = item.dismiss.as_ref().and_then(|control| failure_text(&control.state)) { Alert { "{message}" } }
             }
             for extra in card.items.iter().skip(1) {
                 div { key: "{extra.host}:{extra.pane}:{extra.kind:?}:{extra.id}", class: "inbox-extra",
