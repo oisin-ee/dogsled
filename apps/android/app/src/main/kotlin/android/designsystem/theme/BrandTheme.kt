@@ -51,6 +51,9 @@ private val brandTypography =
 /** The receiver of the layout spacing roles in `Spacing.kt`. */
 object BrandTheme
 
+val BrandTheme.running
+    @Composable get() = colorResource(R.color.brand_running)
+
 val BrandTheme.waiting
     @Composable get() = colorResource(R.color.brand_waiting)
 

@@ -57,7 +57,6 @@ internal fun NeedsYouScreen(
     dispatch: (Event) -> Unit,
 ) {
     val list = home.list
-    HomeObservation(listVisible = true, detailHost = null, showsAge = !list?.needs.isNullOrEmpty(), dispatch = dispatch)
     val failures = live.failures(live.portal, live.board, live.agents, live.inbox)
     val current = listOf(live.board, live.agents, live.inbox, live.portal).all { it == Freshness.Current }
     val listReady = list?.state == ListState.EMPTY || list?.state == ListState.POPULATED

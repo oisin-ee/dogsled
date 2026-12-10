@@ -14,14 +14,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import ee.dogsled.android.R
 import ee.dogsled.android.designsystem.components.InlineFailure
+import ee.dogsled.android.media.readImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.io.InputStream
-
-private const val MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
 /** Read a copied image without leaving the observed editor. Closing the editor cancels the scoped read. */
 @Composable
@@ -61,17 +58,4 @@ internal fun PasteNoteImage(
         },
     ) { Text(stringResource(R.string.paste_image)) }
     error?.let { InlineFailure(title = stringResource(it)) }
-}
-
-/** Read at most one byte past the core limit, so the core refuses an oversized image in its own words. */
-@OptIn(ExperimentalUnsignedTypes::class)
-private fun InputStream.readImage(): List<UByte> {
-    val result = ByteArrayOutputStream()
-    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-    while (result.size() <= MAX_IMAGE_BYTES) {
-        val count = read(buffer, 0, minOf(buffer.size, MAX_IMAGE_BYTES + 1 - result.size()))
-        if (count < 0) break
-        result.write(buffer, 0, count)
-    }
-    return result.toByteArray().asUByteArray().asList()
 }
