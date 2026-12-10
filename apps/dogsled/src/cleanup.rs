@@ -1032,8 +1032,6 @@ fn readable(
     (usable, trees, evidence)
 }
 
-/// Finish removals in `repo` that stopped after they parked a checkout. A failure is a warning,
-/// and the sweep goes on with the repository.
 /// Finish what stopped removals left in `repo`: put back the lock reason of a checkout whose
 /// teardown stopped, and delete parked files. A failure is reported, and the survey goes on.
 fn finish_removals(node: &Node<'_>, guard: &crate::worktree::Guard, repo: &str, plan: &mut Plan) {
