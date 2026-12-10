@@ -5,27 +5,41 @@ import struct App.ViewError
 import SwiftUI
 
 extension AskPage {
-    func decisionBar<Note: View>(@ViewBuilder note: () -> Note) -> some View {
-        let actions = ask.outcomes.filter { $0.kind != .reject }
-        return VStack(alignment: .leading, spacing: 8) {
-            note()
-            if !largeText { answerProgress }
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    ForEach(actions, id: \.kind) { action in
-                        outcomeButton(action).fixedSize()
-                    }
-                }
-                VStack(alignment: .leading) {
-                    ForEach(actions, id: \.kind, content: outcomeButton)
-                }
-            }
+    var showsDecisionBar: Bool {
+        canDismiss || ask.outcomes.contains { $0.kind != .reject }
+    }
+
+    var decisionBar: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { decisionActions }
+                .fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 8) { decisionActions }
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .trailing)
         .background(.regularMaterial)
         .overlay(alignment: .top) { Divider() }
+    }
+
+    var hasPendingAsk: Bool {
+        data.outcome == nil && !data.dismissed && !data.withdrawn
+    }
+
+    private var canDismiss: Bool {
+        ask.dismiss?.allowed == true && ask.dismiss?.key.item.revision == UInt64(data.revision)
+    }
+
+    @ViewBuilder private var decisionActions: some View {
+        if canDismiss, let dismiss = ask.dismiss {
+            Button("Dismiss") {
+                guard core.view?.ask?.control == ask.control else { return }
+                core.dispatch(.inbox(.dismiss(item: dismiss.key)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("No reply is sent")
+        }
+        ForEach(ask.outcomes.filter { $0.kind != .reject }, id: \.kind, content: outcomeButton)
     }
 
     @ViewBuilder var answerProgress: some View {

@@ -9,9 +9,15 @@ struct PairScreen: View {
     @State private var requesting = false
     @State private var link = ""
     @State private var message: String?
+    @ScaledMetric(relativeTo: .title) private var markSize = 64.0
 
     var body: some View {
         Section("Pair this device") {
+            Image("duo-rounded-square")
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: markSize)
+                .accessibilityLabel("Dogsled")
             Text(instruction ?? "Run dogsled pair for this device, then enter its link or scan its QR code.")
             if let message { Text(message) }
             TextField("Pairing link", text: $link, axis: .vertical)

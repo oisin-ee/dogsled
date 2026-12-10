@@ -5,24 +5,31 @@ import SwiftUI
 
 struct NeedRow: View {
     let lead: String
+    let repository: String?
     let item: NeedItem
     let core: CoreRuntime
 
     var body: some View {
         let dismiss = item.dismiss
+        let waiting = item.kind != .idle
         NavigationLink(value: HomeDestination(item)) {
-            VStack(alignment: .leading) {
-                Text(lead).font(.headline)
-                if item.kind == .ask {
-                    Label(item.title, systemImage: "questionmark.circle")
-                    Text(item.age).font(.subheadline).foregroundStyle(.secondary)
-                } else {
-                    Text("\(item.kind.label) · \(item.age)").font(.subheadline)
-                    Text(item.title)
-                }
-                Text(item.host).font(.footnote).foregroundStyle(.secondary)
-                if case .pending? = dismiss?.state {
-                    SledLabel("Dismissing…")
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: item.kind.symbol)
+                    .foregroundStyle(waiting ? Color.brandWaitingText : .secondary)
+                    .padding(8)
+                    .background(waiting ? Color.brandWaitingSoft : .clear, in: .rect(cornerRadius: 7))
+                    .accessibilityLabel(item.kind.label)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.title).font(.headline).foregroundStyle(.primary)
+                    Group {
+                        Text(lead).font(.subheadline)
+                        if let repository { Text(repository).font(.subheadline) }
+                        Text(item.age).font(.caption.monospacedDigit())
+                    }
+                    .foregroundStyle(.secondary)
+                    if case .pending? = dismiss?.state {
+                        SledLabel("Dismissing…")
+                    }
                 }
             }
             .accessibilityElement(children: .combine)
@@ -43,13 +50,22 @@ extension NeedItem {
     var itemKey: ItemKey { ItemKey(host: host, pane: pane, id: id, revision: revision) }
 }
 
-extension NeedKind {
-    var label: String {
+private extension NeedKind {
+    var label: LocalizedStringKey {
         switch self {
         case .ask: "Ask"
         case .blocked: "Blocked"
         case .prompt: "Prompt"
         case .idle: "Idle"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .ask: "questionmark.bubble"
+        case .blocked: "exclamationmark.square"
+        case .prompt: "terminal"
+        case .idle: "pause.circle"
         }
     }
 }
