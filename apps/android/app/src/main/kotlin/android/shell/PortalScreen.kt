@@ -26,6 +26,7 @@ import app.Event
 import app.InboxDemand
 import app.NeedItem
 import app.NeedKind
+import app.NeedsBadge
 import app.ViewModel
 import ee.dogsled.android.R
 import ee.dogsled.android.RefreshNotice
@@ -90,7 +91,10 @@ internal fun PortalScreen(
         }
     val askOpen = demand is InboxDemand.Ask
     val detailOpen = demand != InboxDemand.None || target != null
-    val badge = home?.let { inboxBadge(it) }
+    // A badge only for something to see: a count above zero, or an unknown or partial count. The
+    // core's Hidden means no card, so the destination shows no "0".
+    val uncertain = home?.list?.needsBadge.let { it is NeedsBadge.Unknown || it is NeedsBadge.Partial }
+    val badge = home?.let { inboxBadge(it) }?.takeIf { it.positive || uncertain }
     val onBack: (() -> Unit)? =
         when {
             detailOpen -> ({ navigate(destination) })

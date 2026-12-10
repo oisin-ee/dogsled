@@ -16,8 +16,9 @@ import ee.dogsled.android.R
 
 /**
  * The static brand theme. The colors follow the system light or dark setting
- * through Android resources. Nunito headings and system body text keep the
- * Material type scale and follow the user's font size.
+ * through Android resources. Headings and large numbers (the display, headline
+ * and large title styles) use Nunito 800; row titles, body text and controls use
+ * the system font. All keep the Material type scale and follow the user's font size.
  */
 @Composable
 fun BrandTheme(content: @Composable () -> Unit) {
@@ -44,8 +45,6 @@ private val brandTypography =
             headlineMedium = defaults.headlineMedium.withNunito(),
             headlineSmall = defaults.headlineSmall.withNunito(),
             titleLarge = defaults.titleLarge.withNunito(),
-            titleMedium = defaults.titleMedium.withNunito(),
-            titleSmall = defaults.titleSmall.withNunito(),
         )
     }
 
