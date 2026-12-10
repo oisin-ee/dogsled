@@ -411,7 +411,12 @@ After admission, cancellation returns `status: "too_late"` with the saved result
 Cancellation never stops a process.
 An unreachable host leaves release pending.
 The service retries a pending release after admission, outside the admission lock, at most 16 per pass.
-A cancellation with no saved preparation identity is held as `cancellation_held`. Its release stays pending.
+Some releases cannot progress until an operator acts. The service holds these as `cancellation_held`, and their release stays pending:
+
+- The cancellation saved no preparation identity.
+- The host answers that the preparation was interrupted, and nothing is preparing it.
+- The host answers that its preparation records do not match the request.
+
 The service retries a held release only when its admission, preparation, or retirement records change.
 An acknowledged `retire-preparation` for the same request releases it with `release: "retired"`.
 A saved launch remains possibly executed until durable evidence proves otherwise.

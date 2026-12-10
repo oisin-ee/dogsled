@@ -850,6 +850,11 @@ pub(crate) struct Held {
 
 const MISSING_IDENTITY: &str =
     "missing historical preparation identity; release requires inspection";
+/// The receipt has no outcome and its gate is free: the preparer was interrupted.
+const INTERRUPTED: &str =
+    "preparation was interrupted and nothing is preparing it; release requires inspection";
+const MISMATCHED: &str =
+    "host preparation records do not match this request; release requires inspection";
 
 /// Release attempts per service pass. Each one can call a host, so a pass stays
 /// bounded however many cancellations are waiting.
@@ -1361,14 +1366,16 @@ fn repair_cancellation(
     }
     let before = serde_json::to_value(&saved)?;
     saved.held = None;
-    if let Err(error) = release_cancelled(fleet, &mut saved) {
-        saved.error = Some(error.to_string());
-    }
-    if saved.release == "pending" && identityless(&saved) {
-        saved.held = Some(Held {
-            reason: MISSING_IDENTITY.into(),
-            evidence,
-        });
+    match release_cancelled(fleet, &mut saved) {
+        Ok(Some(reason)) if saved.release == "pending" => {
+            saved.error = Some(crate::unit_transport::conflict(reason).to_string());
+            saved.held = Some(Held {
+                reason: reason.into(),
+                evidence,
+            });
+        }
+        Ok(_) => (),
+        Err(error) => saved.error = Some(error.to_string()),
     }
     if saved.release != "pending" && saved.completion_version == Some(1) {
         jobs::finish_once(
@@ -1389,12 +1396,6 @@ fn repair_cancellation(
     Ok(Repair::Attempted(Box::new(saved)))
 }
 
-/// No saved placement or preparation query, and no release proof: nothing can look
-/// up what to release. Only a request-scoped retirement settles it.
-fn identityless(saved: &Cancellation) -> bool {
-    saved.placement.is_none() && saved.preparation.is_none() && saved.acknowledgement.is_none()
-}
-
 /// Everything a held release can be retried on. A change to any of them retries it.
 fn held_evidence(ledger: &Ledger, id: &str) -> Result<String> {
     let evidence = vec![
@@ -1407,7 +1408,8 @@ fn held_evidence(ledger: &Ledger, id: &str) -> Result<String> {
     )?))
 }
 
-fn release_cancelled(fleet: &Fleet, saved: &mut Cancellation) -> Result<()> {
+/// `Some(reason)`: the release cannot progress until the request's own records change.
+fn release_cancelled(fleet: &Fleet, saved: &mut Cancellation) -> Result<Option<&'static str>> {
     let request = &saved.ticket.request;
     let attempt = crate::admissions::value(fleet.ledger, &request.id)?;
     for field in ["request", "host", "launch", "result", "placement"] {
@@ -1435,40 +1437,48 @@ fn release_cancelled(fleet: &Fleet, saved: &mut Cancellation) -> Result<()> {
     // Durable release proof survives host loss. Validate it before any lookup can
     // replace the captured intent or require the host to repeat its acknowledgement.
     if saved.acknowledgement.is_some() {
-        return acknowledge_cancellation(fleet, &host, saved);
+        return acknowledge_cancellation(fleet, &host, saved).map(|()| None);
     }
-    resolve_cancelled_intent(fleet, saved)?;
+    if let Some(stalled) = resolve_cancelled_intent(fleet, saved)? {
+        return Ok(Some(stalled));
+    }
     if saved.release != "pending" {
-        return Ok(());
+        return Ok(None);
     }
     match acknowledge_cancellation(fleet, &host, saved) {
-        Ok(()) => Ok(()),
+        Ok(()) => Ok(None),
         Err(error) => {
             let previous = saved.intent.clone();
-            resolve_cancelled_intent(fleet, saved)?;
-            if saved.intent == previous {
+            if resolve_cancelled_intent(fleet, saved)?.is_some() || saved.intent == previous {
                 Err(error)
             } else {
-                acknowledge_cancellation(fleet, &host, saved)
+                acknowledge_cancellation(fleet, &host, saved).map(|()| None)
             }
         }
     }
 }
 
-fn resolve_cancelled_intent(fleet: &Fleet, saved: &mut Cancellation) -> Result<()> {
+/// `Some(reason)`: the host's answer cannot change until the request's own records do,
+/// so the release is held instead of asking again every pass.
+fn resolve_cancelled_intent(
+    fleet: &Fleet,
+    saved: &mut Cancellation,
+) -> Result<Option<&'static str>> {
     use crate::prepare::{self, LookupOutcome, LookupState, disposition};
     let request = &saved.ticket.request;
+    if crate::preparation_retirement::released(fleet.ledger, request)? {
+        // The host acknowledged a request-scoped retirement: ownership is released,
+        // whatever a lookup of the claim would answer.
+        saved.release = "retired".into();
+        saved.error = None;
+        return Ok(None);
+    }
     let observed = if let Some(query) = &saved.placement {
         prepare::lookup(fleet, query)?
     } else if let Some(query) = &saved.preparation {
         prepare::lookup_preparation(fleet, query)?
-    } else if crate::preparation_retirement::released(fleet.ledger, request)? {
-        // The host acknowledged a request-scoped retirement: ownership is released.
-        saved.release = "retired".into();
-        saved.error = None;
-        return Ok(());
     } else {
-        return Err(crate::unit_transport::conflict(MISSING_IDENTITY));
+        return Ok(Some(MISSING_IDENTITY));
     };
     let binding = match observed {
         LookupState::ReceiptOnly {
@@ -1480,13 +1490,18 @@ fn resolve_cancelled_intent(fleet: &Fleet, saved: &mut Cancellation) -> Result<(
         LookupState::Absent => {
             saved.release = "not_needed".into();
             saved.error = None;
-            return Ok(());
+            return Ok(None);
         }
         LookupState::Disposition { receipt, .. } => {
             saved.intent = Some(receipt.request);
             crate::job_store::put_cancellation(fleet.ledger, saved)?;
-            return Ok(());
+            return Ok(None);
         }
+        // The gate was free, so no preparer can finish this receipt.
+        LookupState::ReceiptOnly {
+            outcome: LookupOutcome::Incomplete,
+        } => return Ok(Some(INTERRUPTED)),
+        LookupState::Mismatch => return Ok(Some(MISMATCHED)),
         _ => {
             return Err(crate::unit_transport::conflict(
                 "preparation unresolved; release remains pending",
@@ -1496,7 +1511,7 @@ fn resolve_cancelled_intent(fleet: &Fleet, saved: &mut Cancellation) -> Result<(
     let Some(binding) = binding else {
         saved.release = "not_needed".into();
         saved.error = None;
-        return Ok(());
+        return Ok(None);
     };
     if let Some(intent) = &saved.intent {
         if intent.binding != binding {
@@ -1504,7 +1519,7 @@ fn resolve_cancelled_intent(fleet: &Fleet, saved: &mut Cancellation) -> Result<(
                 "cancellation disposition binding changed",
             ));
         }
-        return Ok(());
+        return Ok(None);
     }
     saved.intent = Some(disposition::Request {
         version: disposition::VERSION,
@@ -1518,7 +1533,7 @@ fn resolve_cancelled_intent(fleet: &Fleet, saved: &mut Cancellation) -> Result<(
         outcome: saved.outcome.clone(),
     });
     crate::job_store::put_cancellation(fleet.ledger, saved)?;
-    Ok(())
+    Ok(None)
 }
 
 fn acknowledge_cancellation(fleet: &Fleet, host: &Host, saved: &mut Cancellation) -> Result<()> {
