@@ -2,7 +2,6 @@ import enum App.DraftIntent
 import struct App.LeadComposer
 import struct App.ModelId
 import struct App.PickerWindow
-import Security
 import SwiftUI
 
 struct NewLeadScreen: View {
@@ -252,13 +251,9 @@ struct NewLeadScreen: View {
     private func start(identity: UInt64, revision: UInt64) {
         guard let lead = core.view?.lead, lead.identity == identity, let draft = lead.composer,
               draft.revision == revision, draft.canSend, !readingImage else { return }
-        var nonce = [UInt8](repeating: 0, count: 16)
-        let status = nonce.withUnsafeMutableBytes { bytes in
-            guard let base = bytes.baseAddress else { return errSecParam }
-            return SecRandomCopyBytes(kSecRandomDefault, bytes.count, base)
-        }
-        nonceFailed = status != errSecSuccess
-        guard !nonceFailed else { return }
+        let requestNonce = LeadRequestKey.make()
+        nonceFailed = requestNonce == nil
+        guard let nonce = requestNonce else { return }
         core.dispatch(.lead(.draft(identity: lead.identity, revision: draft.revision, intent: .start(requestNonce: nonce))))
         if let result = core.view?.lead, result.identity == lead.identity,
            let handle = result.composer?.started, handle != draft.started { started(handle) }

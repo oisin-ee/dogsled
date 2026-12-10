@@ -28,7 +28,10 @@ struct NeedsYouScreen: View {
         }
         .searchable(text: $search, prompt: "Search asks")
         .searchToolbarBehavior(.minimize)
-        .toolbar { SearchAndOwnerToolbar() }
+        .toolbar {
+            let owner = core.view?.home?.owner
+            SearchAndOwnerToolbar(ownerName: owner?.name, ownerInitials: owner?.initials)
+        }
         .accessibilityIdentifier("needs-you")
         .navigationTitle("Inbox")
         .navigationBarTitleDisplayMode(.large)
@@ -60,11 +63,10 @@ struct NeedsYouScreen: View {
                 }
             }
             ForEach(list.needs, id: \.owner) { card in
-                let repo = list.repos.first { $0.repository != nil && $0.rows.contains { $0.key == card.owner } }
                 ForEach(card.items, id: \.itemKey) { item in
-                    if search.isEmpty || [item.title, card.title, repo?.label].compactMap({ $0 })
-                        .contains(where: { $0.localizedStandardContains(search) }) {
-                        NeedRow(lead: card.title, repository: repo?.label, item: item, core: core)
+                    if search.isEmpty || [item.title, item.preview?.lead ?? card.title, item.preview?.repository]
+                        .compactMap({ $0 }).contains(where: { $0.localizedStandardContains(search) }) {
+                        NeedRow(item: item, core: core)
                     }
                 }
             }

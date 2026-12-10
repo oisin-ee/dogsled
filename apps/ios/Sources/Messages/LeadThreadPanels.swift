@@ -17,6 +17,7 @@ struct LeadThreadPanels: View {
     let target: AgentKey
     let panel: Panel
     let detail: TeamView
+    @ScaledMetric(relativeTo: .body) private var avatarSize = 24.0
 
     var body: some View {
         Group {
@@ -52,8 +53,14 @@ struct LeadThreadPanels: View {
 
     private func memberRow(_ member: MemberRow) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            // C2: Use typed Writer and Reviewer roles to choose Momo or Kaya.
-            Image(systemName: memberSymbol(member)).foregroundStyle(memberTint(member))
+            switch member.role {
+            case .writer:
+                SledAvatar(size: avatarSize, artwork: .momo)
+            case .reviewer:
+                SledAvatar(size: avatarSize, artwork: .kaya)
+            case .worker, .scout, .architect, .job:
+                Image(systemName: memberSymbol(member)).foregroundStyle(memberTint(member))
+            }
             VStack(alignment: .leading, spacing: 4) {
                 Text(member.name).font(.headline)
                 Text(member.kind).font(.caption).foregroundStyle(.secondary)

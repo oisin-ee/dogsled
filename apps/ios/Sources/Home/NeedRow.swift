@@ -1,57 +1,113 @@
+import struct App.DismissKey
 import struct App.ItemKey
 import struct App.NeedItem
 import enum App.NeedKind
+import enum App.NeedPreviewKind
 import SwiftUI
 
 struct NeedRow: View {
-    let lead: String
-    let repository: String?
     let item: NeedItem
     let core: CoreRuntime
 
     var body: some View {
-        let dismiss = item.dismiss
-        let waiting = item.kind != .idle
-        NavigationLink(value: HomeDestination(item)) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: item.kind.symbol)
-                    .foregroundStyle(waiting ? Color.brandWaitingText : .secondary)
-                    .padding(8)
-                    .background(waiting ? Color.brandWaitingSoft : .clear, in: .rect(cornerRadius: 7))
-                    .accessibilityLabel(item.kind.label)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(item.title).font(.headline).foregroundStyle(.primary)
-                    // C2: Typed plan preview, question count, and inline Review plan/Dismiss actions.
-                    Text(secondary).font(.caption).foregroundStyle(.secondary)
-                    if case .pending? = dismiss?.state {
-                        SledLabel("Dismissing…")
-                    }
+        Group {
+            if let preview = item.preview, preview.inlineOnPhone {
+                VStack(alignment: .leading, spacing: 12) {
+                    summary
+                    inlineActions(primary: preview.primaryAction)
                 }
-                Spacer(minLength: 4)
-                Text(item.phoneAge).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                .modifier(NeedCardStyle())
+            } else {
+                NavigationLink(value: HomeDestination(item)) {
+                    summary.modifier(NeedCardStyle())
+                }
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
-            .accessibilityElement(children: .combine)
         }
         .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
         .swipeActions(allowsFullSwipe: false) {
-            if let dismiss, dismiss.allowed {
-                Button("Dismiss", systemImage: "tray") { core.dispatch(.inbox(.dismiss(item: dismiss.key))) }
+            if let dismiss = item.dismiss, dismiss.allowed {
+                Button("Dismiss", systemImage: "tray") { dismissItem(dismiss.key) }
                     .accessibilityHint("No reply is sent")
             }
         }
-        if case let .failed(error)? = dismiss?.state {
+        if case let .failed(error)? = item.dismiss?.state {
             RequestErrorView(error: error, presentation: .inline, recover: core.recover)
         }
     }
-    private var secondary: String {
+
+    private var summary: some View {
+        let waiting = item.kind != .idle
+        return HStack(alignment: .top, spacing: 10) {
+            Image(systemName: item.preview?.kind.phoneSymbol ?? "bell")
+                .foregroundStyle(waiting ? Color.brandWaitingText : .secondary)
+                .padding(8)
+                .background(waiting ? Color.brandWaitingSoft : .clear, in: .rect(cornerRadius: 7))
+                .accessibilityLabel(item.preview?.kind.phoneLabel ?? "Needs you")
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.title).font(.headline).foregroundStyle(.primary)
+                if let preview = item.preview {
+                    Text(secondary(lead: preview.lead, repository: preview.repository, kind: preview.kind, questions: preview.questions))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if case .pending? = item.dismiss?.state { SledLabel("Dismissing…") }
+            }
+            Spacer(minLength: 4)
+            Text(item.phoneAge).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func inlineActions(primary: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                dismissButton
+                Spacer(minLength: 8)
+                reviewLink(primary)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                dismissButton
+                reviewLink(primary)
+            }
+        }
+    }
+
+    @ViewBuilder private var dismissButton: some View {
+        if let dismiss = item.dismiss {
+            Button("Dismiss") { dismissItem(dismiss.key) }
+                .buttonStyle(.borderless)
+                .disabled(!dismiss.allowed)
+                .accessibilityHint("No reply is sent")
+        }
+    }
+
+    private func reviewLink(_ title: String) -> some View {
+        NavigationLink(value: HomeDestination(item)) { Label(title, systemImage: "doc.text") }
+            .buttonStyle(.bordered)
+    }
+
+    private func dismissItem(_ key: DismissKey) { core.dispatch(.inbox(.dismiss(item: key))) }
+
+    private func secondary(lead: String, repository: String?, kind: NeedPreviewKind, questions: UInt64) -> String {
         var parts = [lead]
         if let repository, repository != lead { parts.append(repository) }
+        switch kind {
+        case .planReview: parts.append("Plan review, revision \(item.revision)")
+        case .permission: parts.append("Terminal prompt")
+        case .questions, .finishedOrIdle, .blocked: break
+        }
+        if questions > 0 { parts.append(questions == 1 ? "1 question" : "\(questions) questions") }
         return parts.joined(separator: " · ")
+    }
+}
+
+private struct NeedCardStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
     }
 }
 
@@ -61,22 +117,24 @@ extension NeedItem {
     var itemKey: ItemKey { ItemKey(host: host, pane: pane, id: id, revision: revision) }
 }
 
-private extension NeedKind {
-    var label: LocalizedStringKey {
+extension NeedPreviewKind {
+    var phoneLabel: String {
         switch self {
-        case .ask: "Ask"
+        case .planReview: "Plan review"
+        case .questions: "Question"
+        case .permission: "Terminal prompt"
+        case .finishedOrIdle: "Idle"
         case .blocked: "Blocked"
-        case .prompt: "Prompt"
-        case .idle: "Idle"
         }
     }
 
-    var symbol: String {
+    var phoneSymbol: String {
         switch self {
-        case .ask: "questionmark.bubble"
+        case .planReview: "doc.text"
+        case .questions: "questionmark.bubble"
+        case .permission: "terminal"
+        case .finishedOrIdle: "pause.circle"
         case .blocked: "exclamationmark.square"
-        case .prompt: "terminal"
-        case .idle: "pause.circle"
         }
     }
 }

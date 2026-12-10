@@ -4,6 +4,7 @@ import struct App.HistoryDetail
 import struct App.HistoryPage
 import enum App.HistoryRow
 import struct App.LiveEdge
+import struct App.ReceiptKey
 import struct App.Record
 import enum App.ThreadIntent
 import SwiftUI
@@ -14,6 +15,7 @@ struct ThreadTranscript<Status: View, Dock: View>: View {
     let liveEdge: LiveEdge?
     let historyDetail: HistoryDetail?
     let request: (ThreadIntent) -> Void
+    let visibleReply: (ReceiptKey) -> Void
     @ViewBuilder let status: () -> Status
     @ViewBuilder let dock: () -> Dock
 
@@ -21,7 +23,7 @@ struct ThreadTranscript<Status: View, Dock: View>: View {
     @State private var expandedWork: WorkWindow?
     @State private var pendingWork: WorkRequest?
     @State private var continuation: ContinuationRequest?
-    @State private var assembled: [String: TranscriptMessage] = [:]
+    @State private var assembled: [String: AssembledRecord] = [:]
 
     var body: some View {
         ScrollView {
@@ -89,11 +91,16 @@ struct ThreadTranscript<Status: View, Dock: View>: View {
             nil
         }
         return TranscriptRecordView(
-            message: loaded ?? TranscriptMessage(record),
+            message: loaded?.message ?? TranscriptMessage(record),
             pauseFollowing: { pauseFollowing(at: scrollID) },
             showRest: showRest,
             loadingRest: continuation?.id == record.id
         )
+        .overlay(alignment: .bottom) {
+            if let edge = loaded?.readEdge ?? record.readEdge {
+                ReplyVisibility { visibleReply(edge) }.id(edge)
+            }
+        }
     }
 
     private func work(_ fold: Fold) -> some View {
@@ -196,11 +203,35 @@ struct ThreadTranscript<Status: View, Dock: View>: View {
                 continuation = read
                 request(.page(next))
             } else {
-                assembled[read.id] = read.message
+                assembled[read.id] = AssembledRecord(message: read.message, readEdge: part.readEdge)
                 continuation = nil
             }
         }
     }
+}
+
+/// Observe the trailing edge so a long reply stays unread until its end is visible.
+private struct ReplyVisibility: View {
+    let read: () -> Void
+    @Environment(\.scenePhase) private var phase
+    @State private var visible = false
+
+    var body: some View {
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .frame(width: 1)
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+            .onScrollVisibilityChange(threshold: 0.5) { visible = $0 }
+            .onChange(of: visible && phase == .active) { _, canRead in
+                if canRead { read() }
+            }
+    }
+}
+
+private struct AssembledRecord {
+    let message: TranscriptMessage
+    let readEdge: ReceiptKey?
 }
 
 private struct WorkRequest {

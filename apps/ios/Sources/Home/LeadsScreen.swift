@@ -1,4 +1,6 @@
+import enum App.LeadGrouping
 import struct App.LeadRow
+import struct App.RepoSection
 import enum App.StartPhase
 import struct App.StartView
 import SwiftUI
@@ -11,25 +13,34 @@ struct LeadsScreen: View {
 
     var body: some View {
         List {
-            leadsGrouping
+            if let home = core.view?.home {
+                leadsGrouping
+                RefreshNotice(refresh: home.refresh, recover: core.recover)
+            }
             LeadsResults(core: core, opening: $opening, newLead: newLead, search: search)
         }
-        // C2: Add pull to refresh when Home projects its owner refresh intent.
+        .refreshable { core.dispatch(.home(.refresh)) }
         .searchable(text: $search, prompt: "Search leads")
         .searchToolbarBehavior(.minimize)
         .navigationTitle("Leads")
         .navigationBarTitleDisplayMode(.large)
-        .toolbar { SearchAndOwnerToolbar() }
+        .toolbar {
+            let owner = core.view?.home?.owner
+            SearchAndOwnerToolbar(ownerName: owner?.name, ownerInitials: owner?.initials)
+        }
     }
 
-    private var leadsGrouping: some View {
-        Picker("Group leads", selection: Binding.constant(0)) {
-            Text("By repository").tag(0)
-            // C2: Group by state; project and select the native Unread view.
-            Text("By state").tag(1).disabled(true)
-            Text(core.view?.home?.list?.sinceYouLeft.map { "Unread \($0.count)" } ?? "Unread —").tag(2).disabled(true)
+    @ViewBuilder private var leadsGrouping: some View {
+        if let grouping = core.view?.home?.list?.leads {
+            Picker("Group leads", selection: Binding(get: { grouping.selected }, set: { selection in
+                core.dispatch(.home(.setGrouping(selection)))
+            })) {
+                Text(grouping.repositoryLabel).tag(LeadGrouping.repository)
+                Text(grouping.stateLabel).tag(LeadGrouping.state)
+                Text(grouping.unreadLabel).tag(LeadGrouping.unread)
+            }
+            .modifier(TrailheadSegments())
         }
-        .modifier(TrailheadSegments())
     }
 }
 
@@ -47,8 +58,10 @@ struct LeadsResults: View {
                 SledRunView("Loading agents")
             } else if list.leadCount == 0 {
                 Text("No leads")
+            } else if list.leads.selected == .unread, list.leads.unreadCount == 0 {
+                Text("No unread leads")
             }
-            ForEach(list.repos, id: \.repository) { repo in
+            ForEach(list.leads.sections ?? list.repos, id: \.sectionID) { repo in
                 let rows = repo.rows.filter { matches($0.title) || matches($0.secondary) || matches(repo.label) }
                 let starts = repo.starts.filter { matches($0.title) || matches(repo.label) }
                 if !rows.isEmpty || !starts.isEmpty {
@@ -72,7 +85,10 @@ struct LeadsResults: View {
                             }
                         }
                     } header: {
-                        Label("\(repo.label.uppercased()) · \(repo.rows.count + repo.starts.count)", systemImage: "folder")
+                        let title = "\(repo.label.uppercased()) · \(repo.rows.count + repo.starts.count)"
+                        if list.leads.selected == .repository {
+                            Label(title, systemImage: "folder")
+                        } else { Text(title) }
                     }
                 }
             }
@@ -117,23 +133,7 @@ struct LeadsResults: View {
     }
 
     @ViewBuilder private func openingStatus(_ start: StartView, identity: UInt64) -> some View {
-        Text(start.status).foregroundStyle(.secondary)
-        switch start.phase {
-        case let .failed(error), let .uncertain(.some(error)):
-            RequestErrorView(error: error, presentation: .inline, recover: core.recover)
-        case .saving, .notConfirmed, .refused, .accepted, .dispatching, .ready, .uncertain(nil):
-            if let failure = start.failure {
-                switch failure {
-                case let .common(error):
-                    RequestErrorView(error: error, presentation: .inline, recover: core.recover)
-                case let .keyConflict(error), let .notAccepted(error):
-                    InlineFailureView(error: error, recover: core.recover)
-                }
-            }
-        }
-        if let target = start.bound {
-            NavigationLink("Open conversation", value: HomeDestination.message(target))
-        }
+        LeadStartFeedback(start: start, recover: core.recover)
         if start.canRestore {
             Button("Edit in new draft") {
                 core.dispatch(.lead(.restoreDraft(identity: identity, handle: start.handle)))
@@ -144,6 +144,10 @@ struct LeadsResults: View {
             }
         }
     }
+}
+
+private extension RepoSection {
+    var sectionID: String { repository ?? label }
 }
 
 private enum RowState {

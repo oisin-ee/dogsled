@@ -99,7 +99,7 @@ struct TranscriptRecordView: View {
 
     @ViewBuilder private var byline: some View {
         if message.role == "assistant" {
-            MomoAvatar(size: avatarWidth)
+            SledAvatar(size: avatarWidth)
         }
         Text(message.author).bold()
         if let milliseconds = message.milliseconds {
