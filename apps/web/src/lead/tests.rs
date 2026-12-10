@@ -37,27 +37,41 @@ fn picker_enter_chooses_only_a_highlight_and_never_composition() {
 }
 
 #[test]
-fn hidden_bar_and_sidebar_do_not_demand_fleet_or_home() {
+fn demand_tracks_the_route_and_visible_launch_composer() {
     assert_eq!(
-        visible(&Route::Metrics {}, true, None, None),
+        visible(&Route::Metrics {}, true, None),
         Demand {
             metrics: true,
             ..Default::default()
         }
     );
+    for phone in [false, true] {
+        assert_eq!(
+            visible(&Route::Fleet {}, phone, None),
+            Demand {
+                fleet: true,
+                ..Default::default()
+            }
+        );
+        assert_eq!(
+            visible(&Route::home(), phone, None),
+            Demand {
+                composer: !phone,
+                ..Default::default()
+            }
+        );
+        assert_eq!(
+            visible(&Route::New {}, phone, None),
+            Demand {
+                composer: true,
+                ..Default::default()
+            }
+        );
+    }
     assert_eq!(
-        visible(&Route::home(), true, Some(Overlay::BarMenu), None),
-        Demand {
-            composer: true,
-            fleet: true,
-            ..Default::default()
-        }
-    );
-    assert_eq!(
-        visible(&Route::Start { id: "19".into() }, false, None, None),
+        visible(&Route::Start { id: "19".into() }, false, None),
         Demand {
             opening: Some(19),
-            fleet: true,
             ..Default::default()
         }
     );

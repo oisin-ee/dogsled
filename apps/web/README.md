@@ -23,6 +23,18 @@ One release bundle serves both entrances. The answer to the first board read dec
 
 `tailwind.css` imports Tailwind and the generated brand CSS. dx compiles it into `assets/tailwind.css` on every build. The `asset!` macro needs that file before Cargo compiles the app, so it stays in Git. Commit it with the change that altered it. Colors, spacing, radius, and the system font stack live in `brand/tokens/`. Run `moon run brand:tokens` from the workspace root after a token change. Never edit `brand/generated/`.
 
+## Components
+
+`src/components/` holds copies of the [official Dioxus components](https://github.com/DioxusLabs/components). Copy them from the revision that `Cargo.lock` pins for `dioxus-primitives`, so each copy matches the primitives it calls. Add a component only with the change that calls it.
+
+`dx components add` cannot add a component to this workspace. It first runs `cargo add dioxus-primitives` without the pinned revision, in the default member `apps/dogsled`, and that fails before it copies a file. It would also replace `assets/dx-components-theme.css`. So copy each component as `dx` would:
+
+1. Clone the components repository at the pinned revision.
+2. Copy `preview/src/components/<name>/component.rs`, `mod.rs` and `style.css` to `src/components/<name>/`. Do not copy `variants/`, `docs.md` or `component.json`.
+3. Add `pub mod <name>;` to `src/components/mod.rs`.
+4. Add the `style.css` of the component to `COMPONENT_CSS` in `src/component_styles.rs`.
+5. Run `moon run :format`. Do not change `assets/dx-components-theme.css`.
+
 ## Services
 
 A release build uses the page's origin without build-time values. Distribute only release builds.

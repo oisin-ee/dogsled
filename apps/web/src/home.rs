@@ -9,8 +9,8 @@ use dogsled_core::{
     app::{
         Event,
         home::{
-            Bar, Ending, HomeList, HomeView, HostDetails, HostMeter, LegacyLookup, LiveStatus, Pip,
-            Reply, Unread,
+            Bar, Ending, HomeList, HomeView, HostDetails, HostMeter, HostStatus, LegacyLookup,
+            LiveStatus, Pip, Reply, Unread,
         },
     },
     live::{LiveConnection, LiveView},
@@ -21,6 +21,8 @@ use crate::LeadRegions;
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::item::{Item, ItemContent, ItemDescription, ItemTitle, ItemVariant};
+use crate::components::progress::Progress;
+use crate::routes::Route;
 
 pub mod hosts;
 pub mod leads;
@@ -202,32 +204,43 @@ pub fn Status(
     }
 }
 
-/// The fleet tally of the bar. A count that has not arrived is `—`; the waiting count
-/// shows only when the core calls it complete.
+/// The Fleet card's counts. A count that has not arrived is `—`.
 #[component]
 pub fn Tally(bar: Option<Bar>) -> Element {
     let known =
         |count: Option<u32>| count.map_or_else(|| "—".to_owned(), |count| count.to_string());
-    let need = bar.as_ref().and_then(|bar| bar.need_count);
     let working = known(bar.as_ref().and_then(|bar| bar.working));
     let idle = known(bar.as_ref().and_then(|bar| bar.idle));
     rsx! {
         p { class: "console-tally", aria_label: "Fleet",
-            if let Some(count) = need {
-                span { class: "tally-waiting", b { "{count}" } " need you" }
-            }
             span { class: "tally-working", b { "{working}" } " working" }
             span { b { "{idle}" } " idle" }
         }
     }
 }
 
-/// The bar's tally, from the core's bar.
+/// A read-only synopsis. The Fleet page owns all host and fleet actions.
 #[component]
-pub fn FleetTally() -> Element {
+pub fn FleetCard() -> Element {
     let screen = use_screen();
-    let bar = screen.regions.bar.read().clone();
-    rsx! { Tally { bar } }
+    let bar = (screen.regions.bar)();
+    let hosts = screen.regions.hosts.read();
+    rsx! {
+        Link { class: "frame-fleet-card", to: Route::Fleet {},
+            div { class: "frame-fleet-summary", strong { "Fleet" } Tally { bar } }
+            for meter in hosts.iter() {
+                div { key: "{meter.id}", class: "frame-fleet-meter", "data-stale": meter.status != HostStatus::Live,
+                    span { class: "host-label", title: "{meter.label}", "{meter.label}" }
+                    if let Some(reading) = &meter.reading {
+                        Progress { value: Some(reading.percent), max: 100.0, aria_label: "{meter.label} CPU load: {hosts::state_label(meter.status)}" }
+                    } else {
+                        Progress { value: None, max: 100.0, aria_label: "{meter.label} CPU load unknown" }
+                    }
+                    span { class: "host-value", "{hosts::value(meter)}" }
+                }
+            }
+        }
+    }
 }
 
 /// The live status of the bar: an ended stream with the core's copy and its
