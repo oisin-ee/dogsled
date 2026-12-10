@@ -32,7 +32,7 @@ pub(super) fn NoteCard(note: Note, editable: bool, send: Callback<Intent>) -> El
     rsx! {
         article { class: "review-note",
             blockquote { "{note.quote}" }
-            p { "{note.comment}" }
+            p { class: "ask-note-copy", crate::menus::OwnerAvatar {} strong { "Your note" } "{note.comment}" }
             Images { paths: note.images }
             div { class: "review-note-actions",
                 Button { class: "icon-button", variant: ButtonVariant::Ghost, aria_label: "Edit note", disabled: !editable,

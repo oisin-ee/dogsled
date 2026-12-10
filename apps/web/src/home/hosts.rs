@@ -11,6 +11,7 @@ use crate::components::{
     button::{Button, ButtonVariant},
     card::Card,
     progress::Progress,
+    sheet::{Sheet, SheetContentClose, SheetHeader, SheetTitle},
 };
 use crate::sled::SledWords;
 
@@ -46,6 +47,8 @@ pub fn HostCards() -> Element {
 #[component]
 pub(super) fn HostCard(meter: HostMeter) -> Element {
     let screen = use_screen();
+    let phone = try_use_context::<crate::frame::ConsoleWidth>()
+        .is_some_and(|width| width.0() < crate::frame::PHONE);
     let mut open_host = screen.open_host;
     let expanded = open_host.read().as_deref() == Some(meter.id.as_str());
     let details = if expanded {
@@ -62,9 +65,10 @@ pub(super) fn HostCard(meter: HostMeter) -> Element {
         (_, Some(_)) => format!("{} last known CPU load · {state}", meter.label),
     };
     rsx! {
-        Card { class: "frame-fleet-card-body frame-host", "data-stale": meter.status != HostStatus::Live,
+        Card { class: "frame-fleet-card-body frame-host", "data-stale": meter.status != HostStatus::Live, "data-host-tap": phone,
             header { class: "host-heading",
                 h2 { Server { size: 16, "aria-hidden": "true" } "{meter.label}" }
+                // C1: Leads, workers, sample age and resource telemetry on the card.
                 p { class: "host-value",
                     if let Some(reading) = &meter.reading { "{reading.busy:.0} of {reading.cores} cores" }
                     else { "—" }
@@ -72,14 +76,20 @@ pub(super) fn HostCard(meter: HostMeter) -> Element {
             }
             Progress { value: load, max: 100.0, aria_label: accessible }
             if !expanded && meter.status != HostStatus::Live { p { class: "host-state", "{state}" } }
-            Button { variant: ButtonVariant::Outline, r#type: "button", aria_expanded: expanded,
+            // C1: Read Check now availability without opening Details.
+            Button { class: "host-details-trigger", variant: ButtonVariant::Outline, r#type: "button", aria_expanded: expanded,
+                aria_haspopup: phone.then_some("dialog"),
                 aria_label: "Details for {meter.label}", onclick: move |_| open_host.set((!expanded).then(|| id.clone())),
                 "Details"
             }
             if expanded {
-                div { class: "frame-host-details",
-                    DetailsBody { status: meter.status, details }
-                }
+                if phone {
+                    Sheet { class: "fleet-host-sheet", "data-side": "bottom", open: true, is_modal: true,
+                        on_open_change: move |open: bool| if !open { open_host.set(None); },
+                        SheetHeader { SheetTitle { "{meter.label}" } SheetContentClose { aria_label: "Close host details" } }
+                        div { class: "frame-host-details", DetailsBody { status: meter.status, details } }
+                    }
+                } else { div { class: "frame-host-details", DetailsBody { status: meter.status, details } } }
             }
         }
     }

@@ -151,6 +151,7 @@ fn Prose(
 fn Question(
     field: FieldView,
     image_answer: Option<Vec<String>>,
+    answered: bool,
     total: u32,
     editable: bool,
     send: Callback<Intent>,
@@ -159,7 +160,7 @@ fn Question(
     let images =
         image_answer.map(|paths| rsx! { AnswerImages { field: id.clone(), paths, editable } });
     rsx! {
-        div { class: "ask-question",
+        div { class: "ask-question", "data-answered": answered,
             QuestionField { form: "ask".to_owned(), field, total, disabled: !editable, image_answer: images,
                 on_edit: move |edit| {
                     let field = id.clone();
@@ -186,8 +187,8 @@ pub(super) fn Questions(data: AskData, editable: bool, send: Callback<Intent>) -
                 }
             }
             for block in data.blocks {
-                if let AskBlock::Question { field, image_answer, .. } = block {
-                    Question { key: "{field.id}", field: *field, image_answer, total: data.total, editable, send }
+                if let AskBlock::Question { field, image_answer, answered } = block {
+                    Question { key: "{field.id}", field: *field, image_answer, answered, total: data.total, editable, send }
                 }
             }
             if !data.settled.is_empty() {

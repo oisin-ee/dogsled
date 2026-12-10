@@ -7,8 +7,8 @@ use std::{cell::RefCell, collections::HashSet, rc::Rc};
 
 use dioxus::prelude::*;
 use dioxus_icons::lucide::{
-    ChartNoAxesColumnIncreasing, ChevronLeft, ExternalLink, Inbox as InboxIcon, Plus, Server,
-    UsersRound, X,
+    ChartNoAxesColumnIncreasing, ChevronLeft, ExternalLink, GitBranch, Inbox as InboxIcon, Plus,
+    Search, Server, Smartphone, UsersRound, X,
 };
 use dioxus_primitives::scroll_area::ScrollDirection;
 
@@ -21,6 +21,7 @@ use dogsled_core::app::{
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::card::Card;
+use crate::components::input::Input;
 use crate::components::scroll_area::ScrollArea;
 use crate::components::sidebar::{Sidebar, SidebarCollapsible, SidebarProvider};
 use crate::components::skeleton::Skeleton;
@@ -173,7 +174,7 @@ pub fn Frame() -> Element {
                         img { class: "frame-brand-mark", src: BRAND_MARK, alt: "", width: "44", height: "44" }
                     }
                     Navigation { destination, phone }
-                    SettingsMenu {}
+                    div { class: "frame-rail-account", SettingsMenu {} crate::menus::OwnerAvatar {} }
                 }
             }
             ListColumn { route, leads: destination == Destination::Leads, visible: list_visible }
@@ -307,6 +308,11 @@ fn ListColumn(route: Route, leads: bool, visible: bool) -> Element {
     let screen = use_screen();
     let navigator = use_navigator();
     let mut filter = use_signal(InboxFilter::default);
+    let mut leads_unread = use_signal(|| false);
+    let mut query = use_signal(String::new);
+    let mut mobile_search = use_signal(|| false);
+    let phone = use_context::<ConsoleWidth>().0() < PHONE;
+    use_search_shortcut();
     let kept = use_hook(|| Rc::new(RefCell::new(None::<HomeList>)));
     let list = match (screen.regions.list)() {
         Some(list) => {
@@ -316,9 +322,9 @@ fn ListColumn(route: Route, leads: bool, visible: bool) -> Element {
         None => kept.borrow().clone(),
     };
     let link_error = (screen.link_error)();
-    let on_open = move |route: Route| {
+    let on_open = use_callback(move |route: Route| {
         navigator.push(route);
-    };
+    });
     let title = if leads { "Leads" } else { "Inbox" };
     let choice = filter();
     let (state, badge, count) = list
@@ -326,21 +332,48 @@ fn ListColumn(route: Route, leads: bool, visible: bool) -> Element {
         .map_or((ListState::Loading, NeedsBadge::Hidden, None), |list| {
             (list.state, list.needs_badge, list.lead_count)
         });
-    let (notices, cards, mut repos) = list.map_or_else(Default::default, |list| {
+    let unread = list.as_ref().and_then(|list| {
+        list.since_you_left.as_ref().map(Vec::len).or_else(|| {
+            list.lead_count.map(|_| {
+                list.repos
+                    .iter()
+                    .flat_map(|repo| &repo.rows)
+                    .filter(|row| row_has_unread(row))
+                    .count()
+            })
+        })
+    });
+    let (notices, mut cards, mut repos) = list.map_or_else(Default::default, |list| {
         (list.notices, list.needs, list.repos)
     });
-    let unread = repos
-        .iter()
-        .flat_map(|repo| &repo.rows)
-        .filter(|row| row_has_unread(row))
-        .count();
     let needs_label = badge_label(badge).map_or_else(
         || "Needs you".to_owned(),
         |label| format!("Needs you {label}"),
     );
-    let unread_label = count.map_or_else(|| "—".to_owned(), |_| unread.to_string());
+    let unread_label = unread.map_or_else(|| "—".to_owned(), |n| n.to_string());
     let all_label = count.map_or_else(|| "—".to_owned(), |n| n.to_string());
-    let unread_only = !leads && choice == InboxFilter::Unread;
+    let needle = query().trim().to_lowercase();
+    let searching = !needle.is_empty();
+    let matches = |s: &str| s.to_lowercase().contains(&needle);
+    // C1: Branch names for all search rows, not just the selected thread header.
+    if searching {
+        cards.retain(|card| {
+            matches(&card.title) || card.items.iter().any(|item| matches(&item.title))
+        });
+        repos.retain_mut(|repo| {
+            if !matches(&repo.label) && !repo.repository.as_deref().is_some_and(matches) {
+                repo.starts.retain(|start| matches(&start.title));
+                repo.rows
+                    .retain(|row| matches(&row.title) || matches(&row.secondary));
+            }
+            !repo.starts.is_empty() || !repo.rows.is_empty()
+        });
+    }
+    let unread_only = if leads {
+        leads_unread()
+    } else {
+        choice == InboxFilter::Unread
+    };
     if unread_only {
         repos.retain_mut(|repo| {
             repo.starts.clear();
@@ -348,14 +381,48 @@ fn ListColumn(route: Route, leads: bool, visible: bool) -> Element {
             !repo.rows.is_empty()
         });
     }
+    let show_inbox = !leads && choice == InboxFilter::NeedsYou || searching && !unread_only;
+    let show_leads = leads || choice != InboxFilter::NeedsYou || searching;
+    let no_matches = searching
+        && state == ListState::Populated
+        && (!show_inbox || cards.is_empty())
+        && (!show_leads || repos.is_empty());
     rsx! {
         if visible {
             aside { class: "console-agents", aria_label: title,
                 header { class: "frame-list-header",
                     h1 { class: "frame-title", "{title}" }
-                    NewLeadLink { round: leads }
+                    if phone {
+                        Button { class: "icon-button frame-phone-search", variant: ButtonVariant::Ghost, r#type: "button", aria_label: "Search", aria_expanded: mobile_search(),
+                            onclick: move |_| { if mobile_search() { query.set(String::new()); } mobile_search.toggle(); }, Search { size: 20, "aria-hidden": "true" }
+                        }
+                        SettingsMenu { phone: true }
+                    } else { NewLeadLink { round: false } }
                 }
-                if !leads {
+                if !phone || mobile_search() {
+                    label { class: "frame-search", r#for: "trailhead-search",
+                        Search { size: 16, "aria-hidden": "true" }
+                        Input { id: "trailhead-search", r#type: "search", aria_label: "Search leads, asks and branches",
+                            placeholder: "Search leads, asks and branches", autofocus: phone, value: query(),
+                            oninput: move |event: FormEvent| query.set(event.value())
+                        }
+                        if !phone { kbd { "⌘K" } }
+                    }
+                }
+                if phone && !leads { InboxCounts { needs: badge } }
+                if leads {
+                    ToggleGroup { "data-part": "inbox-filters", aria_label: "Group leads", horizontal: true, roving_loop: true,
+                        pressed: Some(HashSet::from([if leads_unread() { 2usize } else { 0usize }])),
+                        on_pressed_change: move |pressed: HashSet<usize>| {
+                            if pressed.contains(&0) { leads_unread.set(false); }
+                            if pressed.contains(&2) { leads_unread.set(true); }
+                        },
+                        ToggleItem { index: 0usize, "By repository" }
+                        // C1: Core-owned grouping by state.
+                        ToggleItem { index: 1usize, disabled: true, "By state" }
+                        ToggleItem { index: 2usize, "Unread {unread_label}" }
+                    }
+                } else {
                     ToggleGroup { "data-part": "inbox-filters", aria_label: "Inbox filter", horizontal: true, roving_loop: true,
                         pressed: Some(HashSet::from([choice as usize])),
                         on_pressed_change: move |pressed: HashSet<usize>| {
@@ -376,22 +443,95 @@ fn ListColumn(route: Route, leads: bool, visible: bool) -> Element {
                             Alert { key: "{notice.text}", "{notice.text}" }
                         }
                     }
-                    if !leads && choice == InboxFilter::NeedsYou {
+                    if no_matches { Status { "No results" } }
+                    if show_inbox && !no_matches {
                         if state == ListState::Loading && cards.is_empty() {
                             Skeleton { role: "status", aria_label: "Loading Inbox" }
                         } else if badge == NeedsBadge::Hidden && state != ListState::Unavailable {
                             Status { "No items to show" }
                         } else {
-                            NeedsYou { badge, notices: Vec::new(), cards, current: Some(route), on_open, show_heading: false }
+                            NeedsYou { badge, notices: Vec::new(), cards, current: Some(route.clone()), on_open, show_heading: false }
                         }
-                    } else {
+                    }
+                    if show_leads && !no_matches {
                         Leads { count, state, notices: Vec::new(), repos, current: Some(route), on_open, unread_only, show_heading: false }
                     }
                 }
-                FleetCard {}
+                if !phone { FleetCard {} }
             }
         }
     }
+}
+
+// This is a frame-level shortcut, even when focus is in the main pane.
+fn use_search_shortcut() {
+    use web_sys::wasm_bindgen::{JsCast, closure::Closure};
+    let listener = use_hook(|| {
+        let doc = web_sys::window()?.document()?;
+        let target = doc.clone();
+        let callback = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(
+            move |event: web_sys::KeyboardEvent| {
+                if !(event.meta_key() || event.ctrl_key()) || !event.key().eq_ignore_ascii_case("k")
+                {
+                    return;
+                }
+                if let Some(input) = target
+                    .get_element_by_id("trailhead-search")
+                    .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok())
+                {
+                    event.prevent_default();
+                    let _ = input.focus();
+                }
+            },
+        );
+        doc.add_event_listener_with_callback("keydown", callback.as_ref().unchecked_ref())
+            .ok()?;
+        Some(Rc::new((doc, callback)))
+    });
+    use_drop(move || {
+        if let Some(listener) = listener {
+            let _ = listener.0.remove_event_listener_with_callback(
+                "keydown",
+                listener.1.as_ref().unchecked_ref(),
+            );
+        }
+    });
+}
+
+#[component]
+fn InboxCounts(needs: NeedsBadge) -> Element {
+    let bar = (use_screen().regions.bar)();
+    let waiting = if needs == NeedsBadge::Hidden {
+        "0".to_owned()
+    } else {
+        badge_label(needs).unwrap_or_else(|| "—".to_owned())
+    };
+    let count = |n: Option<u32>| n.map_or_else(|| "—".to_owned(), |n| n.to_string());
+    let working = count(bar.as_ref().and_then(|bar| bar.working));
+    let idle = count(bar.as_ref().and_then(|bar| bar.idle));
+    rsx! { div { class: "frame-inbox-counts", aria_label: "Inbox and fleet counts",
+        Card { "data-count": "needs", strong { "{waiting}" } span { " need you" } }
+        Card { strong { "{working}" } span { " working" } }
+        Card { strong { "{idle}" } span { " idle" } }
+    } }
+}
+
+pub(crate) fn repository_label(screen: crate::home::Screen, target: &AgentKey) -> Option<String> {
+    let list = screen.regions.list.read();
+    let owner = screen.team.owner.read();
+    let root = owner
+        .as_ref()
+        .filter(|o| !o.is_root && screen.inbox.selection.read().as_ref() == Some(target))
+        .and_then(|o| o.address.as_ref());
+    // C1: The selected thread does not project its repository when the list is hidden.
+    let repo = list.as_ref()?.repos.iter().find(|repo| {
+        repo.rows
+            .iter()
+            .any(|row| row.key == *target || root == Some(&row.key))
+    })?;
+    repo.repository
+        .as_deref()
+        .map(|name| name.rsplit('/').next().unwrap_or(name).to_owned())
 }
 
 /// The local pairing action. Only the shell accesses the stored token.
@@ -410,7 +550,9 @@ pub fn ForgetDevice() -> Element {
         if (device.stored)() {
             Card { class: "frame-fleet-card-body frame-device",
                 h2 { "This device" }
-                p { "Forgetting removes the pairing from this browser. It does not revoke the device on the host." }
+                div { class: "frame-device-browser", Smartphone { size: 18, "aria-hidden": "true" } strong { "This browser" } }
+                // C1: Pairing date and direct entrance metadata.
+                p { "Forgetting removes the pairing from this browser. It does not revoke the device on the host. Run dogsled pair to add another device." }
                 Button { variant: ButtonVariant::Outline, r#type: "button", onclick: move |_| device.forget.call(()), "Forget this device" }
             }
         }
@@ -480,6 +622,31 @@ fn LeadHeader(host: String, pane: String, aside: Option<AgentKey>, needs_you: bo
     } else {
         header.as_ref().and_then(|h| h.state.as_deref())
     };
+    let repository = repository_label(screen, &target);
+    let pi = header.as_ref().and_then(|h| h.harness.as_deref()) == Some("pi");
+    // C1: Expose the Pi model even before the existing session settings are ready.
+    let session_model = if pi {
+        screen
+            .lead
+            .settings
+            .read()
+            .as_ref()
+            .filter(|s| s.target == target)
+            .and_then(|s| {
+                s.picker
+                    .as_ref()
+                    .filter(|p| p.model.is_some())
+                    .map(|p| p.label.clone())
+            })
+    } else {
+        header.as_ref().and_then(|h| h.model.clone())
+    };
+    let ask = crate::ask::replacing_thread(screen, &target).map(|id| Route::Ask {
+        host: host.clone(),
+        pane: pane.clone(),
+        id,
+    });
+    let progress = header.as_ref().and_then(|h| h.completed.zip(h.todos));
     let machine = header
         .as_ref()
         .and_then(|h| h.machine.as_deref())
@@ -490,17 +657,21 @@ fn LeadHeader(host: String, pane: String, aside: Option<AgentKey>, needs_you: bo
             else { BackLink { to: Route::Leads {}, label: "Back to Leads" } }
             div { class: "lead-heading",
                 div { class: "lead-meta",
-                    if let Some(h) = &header {
-                        if let Some(branch) = &h.branch { code { title: "{branch}", "{branch}" } }
-                        if let Some(harness) = &h.harness { span { "{harness}" } }
-                        if !matches!(h.harness.as_deref(), Some("claude" | "codex")) && let Some(model) = &h.model { span { "{model}" } }
+                    if let Some(repo) = &repository { code { class: "lead-repo", title: "{repo}", "{repo}" } }
+                    if phone {
+                        if let Some((done, all)) = progress { span { class: "lead-mobile-todos", "{done}/{all} todos" } }
+                    } else if let Some(h) = &header {
+                        if let Some(branch) = &h.branch { code { class: "lead-branch", title: "{branch}", GitBranch { size: 14, "aria-hidden": "true" } "{branch}" } }
+                        if let Some(harness) = &h.harness { span { class: "lead-harness", "{harness}"
+                            if let Some(model) = &session_model { " · {model}" }
+                        } }
                     }
                     if let Some(o) = &owner {
                         span { "Worker of "
                             if let Some(to) = back { Link { to, "{o.title.as_deref().unwrap_or(&o.lead_id)}" } }
                             else { "{o.title.as_deref().unwrap_or(&o.lead_id)}" }
                         }
-                    } else if let Some(role) = header.as_ref().and_then(|h| h.role.as_ref()) { span { "{role}" } }
+                    }
                 }
                 div { class: "lead-title-line",
                     h1 { title: "{title}", "{title}" }
@@ -509,9 +680,6 @@ fn LeadHeader(host: String, pane: String, aside: Option<AgentKey>, needs_you: bo
                             "data-waiting": state.eq_ignore_ascii_case("Needs you") || state.eq_ignore_ascii_case("Blocked"), "{state}"
                         }
                     }
-                }
-                if header.as_ref().is_some_and(|h| matches!(h.harness.as_deref(), Some("claude" | "codex"))) {
-                    crate::lead::picker::RecordedModel { target: target.clone() }
                 }
             }
             if !phone { Autonomy { id: "agent-autonomy", target: target.clone() } }
@@ -533,6 +701,7 @@ fn LeadHeader(host: String, pane: String, aside: Option<AgentKey>, needs_you: bo
             }
             div { class: "lead-menu", ThreadMenuButton {} }
             div { class: "lead-tabs",
+                if let Some(to) = ask { Link { class: "lead-ask-tab", to, "Ask" } }
                 TabList { aria_label: "Lead view",
                     for (index, tab) in LeadTab::ALL.into_iter().enumerate() {
                         TabTrigger { key: "{tab}", value: tab.value(), index, "{tab_name(tab, header.as_ref())}" }
@@ -544,7 +713,7 @@ fn LeadHeader(host: String, pane: String, aside: Option<AgentKey>, needs_you: bo
     }
 }
 
-fn tab_name(tab: LeadTab, h: Option<&Header>) -> String {
+pub(crate) fn tab_name(tab: LeadTab, h: Option<&Header>) -> String {
     let count = h.and_then(|h| match tab {
         LeadTab::Chat => None,
         LeadTab::Todos => h.completed.zip(h.todos).map(|(d, n)| format!("{d}/{n}")),
@@ -581,6 +750,7 @@ fn ChatSlot(target: AgentKey, pending: bool, now: bool, status: Option<String>) 
 pub fn LeadView(host: String, pane: String, #[props(default)] tab: LeadTab) -> Element {
     let width = use_context::<ConsoleWidth>().0;
     let wide = width() >= WIDE;
+    let show_strip = width() >= PHONE && !wide;
     let screen = use_screen();
     let target = AgentKey {
         host: host.clone(),
@@ -617,24 +787,23 @@ pub fn LeadView(host: String, pane: String, #[props(default)] tab: LeadTab) -> E
                 ChatSlot { target: target.clone(), pending, now: false, status: status_only.clone() }
                 aside { class: "console-todos", aria_label: "Lead details",
                     crate::thread::activity::Activity { target: target.clone(), card: true }
-                    for (index, panel) in LeadTab::ALL.into_iter().enumerate() {
-                        TabContent { key: "{panel}", class: "detail-content", value: panel.value(), index,
-                            if tab == panel {
-                                crate::team::PanelBody { tab: detail, target: target.clone() }
-                            }
-                        }
+                    // C1: Feed both persistent card slots from one current detail projection.
+                    crate::team::OverviewCard { target: target.clone(), tab: LeadTab::Todos }
+                    crate::team::OverviewCard { target: target.clone(), tab: LeadTab::Team }
+                    if !matches!(detail, LeadTab::Chat | LeadTab::Todos | LeadTab::Team) {
+                        div { class: "detail-content", crate::team::PanelBody { tab: detail, target: target.clone() } }
                     }
                 }
             } else {
                 TabContent { class: "chat-tab", value: "chat", index: 0usize,
                     if tab == LeadTab::Chat {
-                        ChatSlot { target: target.clone(), pending, now: true, status: status_only.clone() }
+                        ChatSlot { target: target.clone(), pending, now: show_strip, status: status_only.clone() }
                     }
                 }
                 TabContent { class: "todos-tab", value: "todos", index: 1usize,
                     if tab == LeadTab::Todos {
                         div { class: "todo-tab-body", crate::team::PanelBody { tab, target: target.clone() } }
-                        if status_only.is_none() { crate::thread::composer::Dock { target: target.clone(), now: true } }
+                        if status_only.is_none() { crate::thread::composer::Dock { target: target.clone(), now: show_strip } }
                     }
                 }
                 for (index, panel) in LeadTab::ALL.into_iter().enumerate().skip(2) {
@@ -671,6 +840,7 @@ pub fn FleetView() -> Element {
                 }
                 if let Some(bar) = bar {
                     div { class: "frame-fleet-counts",
+                        // C1: Fleet-wide total cores and busy cores.
                         if let Some(working) = bar.working {
                             Badge { variant: BadgeVariant::Outline, "{working} working" }
                         }

@@ -5,6 +5,7 @@ use crate::components::{
     select::SelectOption,
 };
 use dioxus::{html::geometry::PixelsVector2D, prelude::*};
+use dioxus_icons::lucide::{Gauge, Server, Sparkles};
 use dioxus_primitives::{
     ContentAlign, ContentSide,
     select::{Select, SelectList, SelectTrigger},
@@ -17,17 +18,6 @@ use std::rc::Rc;
 
 const ROW: u32 = 44;
 const OVERSCAN: u32 = 3;
-
-#[component]
-pub(crate) fn RecordedModel(target: AgentKey) -> Element {
-    let settings = use_screen().lead.settings;
-    let model = settings
-        .read()
-        .as_ref()
-        .filter(|s| s.read_only && s.target == target)
-        .and_then(|s| s.recorded_model.clone());
-    rsx! { div { class: "model-readonly", p { "Recorded model: {model.as_deref().unwrap_or(\"unavailable\")}" } p { "Model changes work for Pi sessions only" } } }
-}
 
 #[component]
 pub(crate) fn SessionControls(target: AgentKey) -> Element {
@@ -65,7 +55,10 @@ pub(super) fn CompactSelect<T: Clone + PartialEq + 'static>(
             if label == "Effort" { span { class: "effort-ring", "data-level": display.clone(), aria_hidden: "true" } }
             else { dioxus_icons::lucide::Server { size: 14, "aria-hidden": "true" } }
             span { class: "model-trigger-value",
-                if labelled { strong { class: "new-lead-picker-label", "{label}" } }
+                if labelled { strong { class: "new-lead-picker-label",
+                    if label == "Location" { Server { size: 17, "aria-hidden": "true" } } else if label == "Effort" { Gauge { size: 17, "aria-hidden": "true" } }
+                    "{label}"
+                } }
                 "{display}"
             }
             dioxus_icons::lucide::ChevronDown { size: 12, "aria-hidden": "true" }
@@ -193,7 +186,7 @@ pub(super) fn ModelPicker(
                 title: "Model: {picker.label}", aria_label: "Model: {picker.label}", aria_haspopup: "dialog", aria_expanded: open(),
                 if labelled { dioxus_icons::lucide::Sparkles { size: 14, "aria-hidden": "true" } }
                 span { class: "model-trigger-value",
-                    if labelled { strong { class: "new-lead-picker-label", "Model" } }
+                    if labelled { strong { class: "new-lead-picker-label", Sparkles { size: 17, "aria-hidden": "true" } "Model" } }
                     "{picker.label}"
                 }
                 dioxus_icons::lucide::ChevronDown { size: 12, "aria-hidden": "true" }

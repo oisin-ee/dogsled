@@ -1,7 +1,9 @@
 //! Needs you: the items that wait on the owner, one card per lead, at the top of the
 //! list. A card has one primary action: it opens its first
 //! item's typed destination. Each later item is its own link.
+use dioxus::html::point_interaction::InteractionLocation;
 use dioxus::prelude::*;
+use dioxus_icons::lucide::{ArrowRight, CirclePause, Terminal};
 
 use dogsled_core::{
     app::{
@@ -22,6 +24,19 @@ use crate::components::sidebar::{
 use crate::home::failure_text;
 use crate::inbox::DismissButton;
 use crate::routes::Route;
+
+pub(crate) fn ask_age(screen: super::Screen, host: &str, id: &str) -> Option<String> {
+    screen
+        .regions
+        .list
+        .read()
+        .as_ref()?
+        .needs
+        .iter()
+        .flat_map(|card| &card.items)
+        .find(|item| item.kind == NeedKind::Ask && item.host == host && item.id == id)
+        .map(|item| item.age.split_whitespace().collect())
+}
 
 /// The route that an item's one action opens: the ask, or the agent's work.
 pub fn target(item: &NeedItem) -> Route {
@@ -131,10 +146,19 @@ pub(super) fn inline_key(item: &ItemKey, option: &PromptKey, busy: bool) -> Opti
 
 #[component]
 fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route>) -> Element {
+    let phone = try_use_context::<crate::frame::ConsoleWidth>()
+        .is_some_and(|width| width.0() < crate::frame::PHONE);
+    let mut touch = use_signal(|| None);
+    let mut suppress_open = use_signal(|| false);
     let Some(item) = card.items.first().cloned() else {
         return rsx! {};
     };
     let kind = item.kind;
+    let swipe = item
+        .dismiss
+        .as_ref()
+        .filter(|control| control.allowed)
+        .map(|control| control.key.clone());
     let more = card.items.len() - 1;
     let shown = current.as_ref().and_then(route_agent);
     let is_selected = shown.is_some_and(|shown| {
@@ -146,6 +170,7 @@ fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route
         .is_some_and(|current| card.items.iter().any(|item| &target(item) == current));
     let summary = format!("{} · {}: {}", card.title, kind_label(kind), item.title);
     let primary = target(&item);
+    let primary_for_action = primary.clone();
     let screen = use_screen();
     // The core's feedback on this item's inline key: in flight, or failed with its words.
     let agent = AgentKey {
@@ -167,17 +192,42 @@ fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route
         id: item.id.clone(),
         revision: item.revision,
     };
-    let body = rsx! {
-        span { class: "agent-title", "{card.title}" }
-        span { class: "inbox-kind",
-            if let Some(kind) = glyph(kind) { EndGlyph { kind } }
-            span { class: "inbox-place", if card.worker { "Worker · " } "{kind_label(kind)}" }
-            if card.auto { AutoBadge {} }
-            if more > 0 { span { class: "inbox-more", "+{more}" } }
-            span { class: "inbox-age", "{item.age}" }
-            UnreadDot { reply: card.reply.clone() }
+    let start_swipe = use_callback(move |event: PointerEvent| {
+        suppress_open.set(false);
+        if phone && event.pointer_type() == "touch" {
+            let p = event.client_coordinates();
+            touch.set(Some((p.x, p.y)));
         }
-        span { class: "inbox-title", "{item.title}" }
+    });
+    let finish_swipe = use_callback(move |event: PointerEvent| {
+        let start = touch.take();
+        let end = event.client_coordinates();
+        if let (Some((x, y)), Some(item)) = (start, &swipe) {
+            let dx = x - end.x;
+            if dx >= 64.0 && dx > 1.5 * (end.y - y).abs() {
+                suppress_open.set(true);
+                screen.send(Event::Inbox(InboxEvent::Dismiss { item: item.clone() }));
+            }
+        }
+    });
+    let body = rsx! {
+        span { class: "inbox-tile", "data-idle": kind == NeedKind::Idle,
+            if let Some(kind) = glyph(kind) { EndGlyph { kind } }
+            else if kind == NeedKind::Prompt { Terminal { size: 15, "aria-hidden": "true" } }
+            else { CirclePause { size: 15, "aria-hidden": "true" } }
+        }
+        span { class: "inbox-card-copy",
+            span { class: "inbox-title", "{item.title}" }
+            span { class: "inbox-kind",
+                // C1: The inbox item's plan/question kind and question count are not projected.
+                span { class: "inbox-place", "{card.title} · {kind_label(kind)}"
+                    if item.revision > 1 { " · Revision {item.revision}" }
+                }
+                if card.auto { AutoBadge {} }
+                if more > 0 { span { class: "inbox-more", "+{more}" } }
+            }
+        }
+        span { class: "inbox-age", "{item.age}" UnreadDot { reply: card.reply.clone() } }
     };
     rsx! {
         SidebarMenuItem { class: "waiting-agent", "data-open": open,
@@ -187,7 +237,11 @@ fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route
                     let primary = primary.clone();
                     rsx! {
                         button { r#type: "button", aria_current: is_selected.then_some("true"),
-                            onclick: move |_| on_open.call(primary.clone()),
+                            onpointerdown: move |event| start_swipe.call(event),
+                            onpointercancel: move |_| touch.set(None),
+                            onpointerup: move |event| finish_swipe.call(event),
+                            onkeydown: move |_| suppress_open.set(false),
+                            onclick: move |_| { if !suppress_open() { on_open.call(primary.clone()); } suppress_open.set(false); },
                             ..attributes,
                             {body}
                         }
@@ -211,7 +265,12 @@ fn NeedsCard(card: NeedCard, current: Option<Route>, on_open: EventHandler<Route
                 if let Some(message) = key_error { Alert { "{message}" } }
             }
             if let Some(control) = item.dismiss {
-                div { class: "inbox-primary-action", DismissButton { control: control.clone(), compact: true } }
+                div { class: "inbox-primary-action", DismissButton { control: control.clone(), compact: true }
+                    if phone && kind == NeedKind::Ask {
+                        // C1: Use the list summary's kind to label a plan's button "Review plan".
+                        Link { class: "frame-new", to: primary_for_action, "Open ask" ArrowRight { size: 14, "aria-hidden": "true" } }
+                    }
+                }
                 if let Some(message) = failure_text(&control.state) { Alert { "{message}" } }
             }
             for extra in card.items.iter().skip(1) {

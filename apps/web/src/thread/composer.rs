@@ -471,6 +471,7 @@ fn InputForm(target: AgentKey, generation: Option<u64>) -> Element {
                 }
             }
             div { class: "composer-toolbar",
+                // C1: Read-only model and effort chips for harnesses without a live setter.
                 crate::lead::picker::SessionControls { target }
                 div { class: "composer-actions",
                     Button {

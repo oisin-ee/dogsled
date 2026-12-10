@@ -1,7 +1,7 @@
 //! Render a projected transcript record. Join all slices of one body before parsing Markdown.
 use super::{act, activity::ending};
 use crate::{
-    components::avatar::{Avatar, AvatarFallback},
+    components::avatar::{Avatar, AvatarFallback, AvatarImage},
     home::{EndGlyph, Screen},
     markdown,
 };
@@ -54,13 +54,14 @@ pub(super) fn Message(record: Record) -> Element {
         _ => "notice",
     };
     let assistant = r.role == "assistant" && r.tool.is_none() && label.is_none();
+    let owner = r.role == "user" && r.tool.is_none() && label.is_none();
     let class = if assistant {
         "conversation-event conversation-assistant"
     } else if r.tool.is_some() {
         "conversation-event conversation-tool"
     } else if label.is_some() {
         "conversation-event ds-delivery"
-    } else if r.role == "user" {
+    } else if owner {
         "conversation-event conversation-owner"
     } else if r.role == "thinking" {
         "conversation-event conversation-thought"
@@ -76,6 +77,7 @@ pub(super) fn Message(record: Record) -> Element {
             aria_label: "{r.author}",
             if assistant {
                 Avatar { class: "conversation-avatar", aria_hidden: "true",
+                    AvatarImage { src: asset!("/assets/brand/momo-avatar-builder.webp").to_string(), alt: "" }
                     AvatarFallback { Dog { size: 16, "aria-hidden": "true" } }
                 }
             } else {
@@ -128,6 +130,7 @@ pub(super) fn Message(record: Record) -> Element {
                     }
                 }
             }
+            if owner { div { class: "conversation-owner-avatar", crate::menus::OwnerAvatar {} } }
         }
     }
 }

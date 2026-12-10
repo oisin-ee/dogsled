@@ -15,6 +15,7 @@ use crate::{
     home::{Alert, Screen, Status, use_screen},
 };
 use dioxus::prelude::*;
+use dioxus_icons::lucide::ChevronsUpDown;
 use dioxus_primitives::scroll_area::ScrollDirection;
 use dogsled_core::app::{
     AgentKey,
@@ -275,7 +276,7 @@ fn Work(
                 class: "conversation-body",
                 open: Some(page.is_some()),
                 on_open_change: move |open| if open { show.call(fold.expand.clone()) } else { close.call(()) },
-                CollapsibleTrigger { "{label}" }
+                CollapsibleTrigger { ChevronsUpDown { size: 14, "aria-hidden": "true" } "{label}" }
                 CollapsibleContent { "data-part": "turn-work",
                     if let Some(page) = page {
                         if let Some(a) = page.earlier {
