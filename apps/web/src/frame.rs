@@ -408,7 +408,7 @@ fn ListColumn(route: Route, leads: bool, visible: bool) -> Element {
                     label { class: "frame-search", r#for: "trailhead-search",
                         Search { size: 16, "aria-hidden": "true" }
                         Input { id: "trailhead-search", r#type: "search", aria_label: "Search leads, asks and branches",
-                            placeholder: "Search leads, asks and branches", autofocus: phone, value: query(),
+                            placeholder: "Search leads, asks and branches", "autofocus": phone, value: query(),
                             oninput: move |event: FormEvent| query.set(event.value())
                         }
                         if !phone { kbd { "⌘K" } }

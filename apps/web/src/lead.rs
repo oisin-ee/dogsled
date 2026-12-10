@@ -27,7 +27,7 @@ pub struct LeadRegions {
     composer: Signal<Option<Composer>>,
     pub(crate) opening: Signal<Option<StartView>>,
     ready: Signal<Vec<ReadyLead>>,
-    settings: Signal<Option<SessionSettings>>,
+    pub(crate) settings: Signal<Option<SessionSettings>>,
     agent_switch: Signal<Option<Switch>>,
     fleet_switch: Signal<Option<Switch>>,
     metrics: Signal<Option<MetricsView>>,
