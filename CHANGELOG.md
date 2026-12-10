@@ -2,6 +2,35 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.55.0](https://github.com/oisin-ee/dogsled/compare/v0.54.0...v0.55.0) (2026-12-10)
+
+
+### Features
+
+* **android:** wire Trailhead slots to core projections ([#766](https://github.com/oisin-ee/dogsled/issues/766)) ([59e72ce](https://github.com/oisin-ee/dogsled/commit/59e72ce3e3d6f76cd0a1d1c56a21205438f31920))
+* **core:** supply Trailhead data and intents across the portal ([#760](https://github.com/oisin-ee/dogsled/issues/760)) ([49a4ede](https://github.com/oisin-ee/dogsled/commit/49a4edebf65d6af743d29f813cba3a55c9eeeb83))
+* **ios:** wire Trailhead controls to C2 projections ([#764](https://github.com/oisin-ee/dogsled/issues/764)) ([372e1a5](https://github.com/oisin-ee/dogsled/commit/372e1a59c0ae7be5c315c8e7d3b9befa97ce8124))
+* **land:** check the proposed PR merge in a machine-host job ([#769](https://github.com/oisin-ee/dogsled/issues/769)) ([608b757](https://github.com/oisin-ee/dogsled/commit/608b757638f9a56051e856eddef2bbacfefc9e80))
+* **todo:** start local work without a dispatch contract and guard waits ([#749](https://github.com/oisin-ee/dogsled/issues/749)) ([6c996f9](https://github.com/oisin-ee/dogsled/commit/6c996f98b817cdfb36b2621a50c143d5ffae14ea))
+* **web:** bind Trailhead slots to core projections ([#765](https://github.com/oisin-ee/dogsled/issues/765)) ([50846e6](https://github.com/oisin-ee/dogsled/commit/50846e6d2527b18039c286fbc22db4c4179e5bc5))
+
+
+### Bug Fixes
+
+* **done:** check a worktree that a removal marked as an agent worktree ([#780](https://github.com/oisin-ee/dogsled/issues/780)) ([29b2de6](https://github.com/oisin-ee/dogsled/commit/29b2de6546329896e735c8adbfd6824f35b32a6b))
+* **holds:** name the owner's host for a retained branch's drop ([#770](https://github.com/oisin-ee/dogsled/issues/770)) ([2e2c851](https://github.com/oisin-ee/dogsled/commit/2e2c85198153a4b31e1a3f785d15505c057b0ae3))
+* **jobs:** end a started job whose processes are gone ([#777](https://github.com/oisin-ee/dogsled/issues/777)) ([422c493](https://github.com/oisin-ee/dogsled/commit/422c49377b7936ac3fee0afa526e8741364027ab))
+* **mcp:** give place and run the setup budget for worktree preparation ([#782](https://github.com/oisin-ee/dogsled/issues/782)) ([b49b637](https://github.com/oisin-ee/dogsled/commit/b49b637536a05c458028dbf3586f911c875ef60f))
+* **native:** clear the release-candidate warnings of the Trailhead shells ([#774](https://github.com/oisin-ee/dogsled/issues/774)) ([d370b63](https://github.com/oisin-ee/dogsled/commit/d370b6325643bac23937e35bb114b47202885f28))
+* **observation:** recover peers after shared SSH sessions stop making progress ([#785](https://github.com/oisin-ee/dogsled/issues/785)) ([ba91a5c](https://github.com/oisin-ee/dogsled/commit/ba91a5cd3db5cdce463e2fc473714d7db44594b3))
+* **placement:** settle a placement whose preparation was retired ([#783](https://github.com/oisin-ee/dogsled/issues/783)) ([c99daef](https://github.com/oisin-ee/dogsled/commit/c99daefe132b22c2ad21fab9a769b0c5aa5c2133))
+* **prepare:** run repository setup outside the lifecycle lock ([#771](https://github.com/oisin-ee/dogsled/issues/771)) ([d68753b](https://github.com/oisin-ee/dogsled/commit/d68753bd1f487a9e558df9e17d05a7cfca009ad0))
+* **prepare:** settle a preparation whose deadline passed during setup ([#781](https://github.com/oisin-ee/dogsled/issues/781)) ([85ff070](https://github.com/oisin-ee/dogsled/commit/85ff0707533ac8dc274fbded27ce30543829d33d))
+* **prune:** name the skipped repository when a checkout has no candidate ([#581](https://github.com/oisin-ee/dogsled/issues/581)) ([ca41d44](https://github.com/oisin-ee/dogsled/commit/ca41d4431575e2ad70a164d82a7b299cfd91f4ce))
+* **retirement:** retire a request on a host that never prepared it ([#775](https://github.com/oisin-ee/dogsled/issues/775)) ([46ba442](https://github.com/oisin-ee/dogsled/commit/46ba4422cade41b4ff5ddde08cf5c1552972df40))
+* **worktree:** delete removed checkout files outside the lifecycle lock ([#773](https://github.com/oisin-ee/dogsled/issues/773)) ([a886698](https://github.com/oisin-ee/dogsled/commit/a886698ab37522fc81535bad20882159fedd7062))
+* **worktree:** run teardown outside the lifecycle lock ([#776](https://github.com/oisin-ee/dogsled/issues/776)) ([7ad45b0](https://github.com/oisin-ee/dogsled/commit/7ad45b0ad37f210136457866aa4af4f2e813ff23))
+
 ## [0.54.0](https://github.com/oisin-ee/dogsled/compare/v0.53.0...v0.54.0) (2026-12-10)
 
 
