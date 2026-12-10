@@ -253,7 +253,8 @@ pub fn retire(
             // Custody is never held over host RPC. Compare the original authority again
             // when saving the intent; never replace it with newly observed custody.
             crate::work::launch_test_barrier("RETIREMENT_CAPTURED")?;
-            let historical = crate::prepare::lookup_historical(fleet, &host, id)?;
+            let offered = offered(fleet, admission.as_ref(), &host)?;
+            let historical = crate::prepare::lookup_historical(fleet, &host, id, offered)?;
             validate_origin(fleet, admission.as_ref(), &host, &historical.binding)?;
             let disposition = if let Some(existing) = historical.disposition {
                 if !cleanup
@@ -354,6 +355,35 @@ fn select_host(fleet: &Fleet, admission: Option<&Value>, selected: Option<&str>)
         return Err(conflict("retirement selected host changed"));
     }
     Ok(host)
+}
+
+/// The preparation that the origin sent the host, or would send it. A request that failed
+/// before its preparation, for example at reservation, has only its admission.
+fn offered(
+    fleet: &Fleet,
+    admission: Option<&Value>,
+    host: &Host,
+) -> Result<Option<crate::prepare::Envelope>> {
+    let Some(admission) = admission else {
+        return Ok(None);
+    };
+    let attempt: crate::work::Attempt = serde_json::from_value(admission.clone())?;
+    let request: crate::work::Request = serde_json::from_value(attempt.request)?;
+    if let Some(saved) = crate::preparation_store::expectations::get(fleet.ledger, &request.id)? {
+        return Ok(Some(saved.preparation));
+    }
+    let (Some(branch), Some(repo)) = (&request.branch, &request.repository) else {
+        return Ok(None);
+    };
+    crate::prepare::envelope(
+        fleet,
+        host,
+        repo,
+        branch,
+        request.base.as_deref(),
+        &request.id,
+    )
+    .map(Some)
 }
 
 fn validate_origin(
