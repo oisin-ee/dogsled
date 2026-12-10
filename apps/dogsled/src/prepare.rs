@@ -1146,10 +1146,19 @@ fn local_with(
         intent.validity = delivery.validity;
         crate::preparation_store::receipts::put(ledger, id, &intent)?;
         let repository = request.0.clone();
+        let settle = Settle {
+            shell,
+            ledger,
+            id,
+            request: &request,
+            validity: delivery.validity,
+            branch,
+            base,
+        };
+        let mut captured = Capture::default();
         let mut entered = false;
-        let outcome = worktree::with_lifecycle(shell, ledger, &repository, |guard| {
+        let made = worktree::with_lifecycle(shell, ledger, &repository, |guard| {
             entered = true;
-            let mut captured = Capture::default();
             let result = (|| {
                 check_delivery(ledger, id, delivery.validity)?;
                 let settings = crate::repository::load(&repository)?;
@@ -1167,53 +1176,102 @@ fn local_with(
                     base,
                 )
             })();
-            let binding = preparation_binding(id, &request, captured, &result);
-            match result {
-                Ok(prepared) => {
-                    retain_prepared(ledger, id, &request, delivery.validity, binding, prepared)
-                }
-                Err(error) => {
-                    // A returned failure is a final outcome. Record it, so a later call replays
-                    // the original cause instead of preparing the branch again.
-                    let error = error.correlate(Some(id));
-                    if retain_failure(
-                        ledger,
-                        id,
-                        &request,
-                        delivery.validity,
-                        binding.clone(),
-                        &error,
-                    )
-                    .is_err()
-                    {
-                        // The outcome is not retained. The intent stays uncertain, and the report
-                        // says so instead of claiming a durable cause.
-                        return Err(unretained(branch, base, id));
-                    }
-                    crate::unit_request::crash_point("preparation-failure-recorded");
-                    if let Some(binding) = binding.filter(|b| {
-                        b.claim
-                            .as_ref()
-                            .is_some_and(|claim| claim.tree.identity.is_some())
-                    }) {
-                        disposition::failure_guarded(ledger, shell, guard, binding)?;
-                    }
-                    Err(error)
-                }
-            }
+            let result = match result {
+                Ok(Made::Unset(unset)) => return Ok(Made::Unset(unset)),
+                Ok(Made::Ready(prepared)) => Ok(prepared),
+                Err(error) => Err(error),
+            };
+            settle
+                .outcome(Some(guard), std::mem::take(&mut captured), result)
+                .map(Made::Ready)
         });
-        match outcome {
+        let unset = match made {
             // The lifecycle gate was never acquired, so setup changed nothing, and this
             // failure is the whole outcome. If it cannot be recorded, the intent stays
             // uncertain, and the original cause is still the accurate report.
             Err(error) if !entered => {
                 let error = error.correlate(Some(id));
                 let _ = retain_failure(ledger, id, &request, delivery.validity, None, &error);
-                Err(error)
+                return Err(error);
             }
-            outcome => outcome,
+            Err(error) => return Err(error),
+            Ok(Made::Ready(prepared)) => return Ok(prepared),
+            Ok(Made::Unset(unset)) => unset,
+        };
+        // Setup runs without the repository lifecycle lock, so other work in the repository
+        // goes on. This request's receipt gate stays held. Its claim and the agent's Git lock
+        // keep cleanup and other preparations away from the worktree meanwhile.
+        let passed = unset.setup(shell);
+        let mut resumed = false;
+        let finished = worktree::with_lifecycle(shell, ledger, &repository, |guard| {
+            resumed = true;
+            let result = unset.finish(guard, shell, ledger, Some(id), passed);
+            settle.outcome(Some(guard), std::mem::take(&mut captured), result)
+        });
+        match finished {
+            // Without the lock, the worktree stays as setup left it. The failure is recorded
+            // with its claim, and the claim stays until release settles it.
+            Err(error) if !resumed => settle.outcome(None, captured, Err(error)),
+            finished => finished,
         }
     })
+}
+
+/// Records the final outcome of one preparation request.
+struct Settle<'a> {
+    shell: &'a dyn Shell,
+    ledger: &'a crate::ledger::Ledger,
+    id: &'a str,
+    request: &'a (PathBuf, String, Option<String>),
+    validity: Option<crate::jobs::Validity>,
+    branch: &'a str,
+    base: Option<&'a str>,
+}
+
+impl Settle<'_> {
+    /// Record the outcome. With the lifecycle lock, a failed preparation's checkout is
+    /// settled now. Without it, the claim stays for the release to settle.
+    fn outcome(
+        &self,
+        guard: Option<&worktree::Guard>,
+        captured: Capture,
+        result: Result<Prepared>,
+    ) -> Result<Prepared> {
+        let Self {
+            shell,
+            ledger,
+            id,
+            request,
+            validity,
+            branch,
+            base,
+        } = *self;
+        let binding = preparation_binding(id, request, captured, &result);
+        match result {
+            Ok(prepared) => retain_prepared(ledger, id, request, validity, binding, prepared),
+            Err(error) => {
+                // A returned failure is a final outcome. Record it, so a later call replays
+                // the original cause instead of preparing the branch again.
+                let error = error.correlate(Some(id));
+                if retain_failure(ledger, id, request, validity, binding.clone(), &error).is_err() {
+                    // The outcome is not retained. The intent stays uncertain, and the report
+                    // says so instead of claiming a durable cause.
+                    return Err(unretained(branch, base, id));
+                }
+                crate::unit_request::crash_point("preparation-failure-recorded");
+                if let Some(guard) = guard
+                    && let Some(binding) = binding.filter(|b| {
+                        b.claim
+                            .as_ref()
+                            .is_some_and(|claim| claim.tree.identity.is_some())
+                    })
+                {
+                    disposition::failure_guarded(ledger, shell, guard, binding)?;
+                }
+                Err(error)
+            }
+        }
+    }
 }
 
 /// Record a prepared checkout as the preparation's final outcome, and return it with its
@@ -1470,7 +1528,7 @@ fn local_once(
     request_id: Option<&str>,
 ) -> Result<Prepared> {
     let checkout = main_checkout(shell, repo)?;
-    worktree::with_lifecycle(shell, ledger, &checkout, |guard| {
+    let made = worktree::with_lifecycle(shell, ledger, &checkout, |guard| {
         let settings = crate::repository::load(&checkout)?;
         local_guarded(
             &mut Preparation {
@@ -1485,7 +1543,16 @@ fn local_once(
             branch,
             base,
         )
-    })
+    })?;
+    match made {
+        Made::Ready(prepared) => Ok(prepared),
+        Made::Unset(unset) => {
+            let passed = unset.setup(shell);
+            worktree::with_lifecycle(shell, ledger, &checkout, |guard| {
+                unset.finish(guard, shell, ledger, request_id, passed)
+            })
+        }
+    }
 }
 
 fn validate_branch(shell: &dyn Shell, branch: &str) -> Result<()> {
@@ -1516,7 +1583,7 @@ fn local_guarded(
     preparation: &mut Preparation<'_>,
     branch: &str,
     base: Option<&str>,
-) -> Result<Prepared> {
+) -> Result<Made> {
     let Preparation {
         shell,
         ledger,
@@ -1632,14 +1699,105 @@ struct Preparation<'a> {
     captured: &'a mut Capture,
 }
 
-/// Create or reuse the worktree, run setup in a new one, and open it in Herdr.
+/// What `make` leaves for its caller.
+enum Made {
+    /// The worktree is open in Herdr.
+    Ready(Prepared),
+    /// The worktree is new, and its setup has not run.
+    Unset(Unset),
+}
+
+/// A new worktree, created under the repository lifecycle lock, that still needs setup.
+struct Unset {
+    linked: worktree::Linked,
+    checkout: PathBuf,
+    path: String,
+    branch: String,
+    base: Option<String>,
+    /// This preparation created the branch, so a failed setup deletes it with the worktree.
+    created_branch: bool,
+}
+
+impl Unset {
+    /// Run the repository's setup in the worktree and report whether it passed. The caller
+    /// does not hold the repository lifecycle lock.
+    fn setup(&self, shell: &dyn Shell) -> bool {
+        let values = Values {
+            main: &self.checkout,
+            path: &self.path,
+            branch: &self.branch,
+        };
+        crate::repository::load(Path::new(&self.path))
+            .and_then(|settings| {
+                crate::repository::run(shell, "setup", &settings.worktree.setup, values)
+            })
+            .is_ok()
+    }
+
+    /// With the lifecycle lock again: remove the worktree when setup failed, or open it.
+    fn finish(
+        self,
+        guard: &worktree::Guard,
+        shell: &dyn Shell,
+        ledger: &crate::ledger::Ledger,
+        request_id: Option<&str>,
+        passed: bool,
+    ) -> Result<Prepared> {
+        let context = || Context::new(Some(&self.branch), self.base.as_deref(), Some(&self.path));
+        if passed {
+            return ready(
+                shell,
+                ledger,
+                request_id,
+                &self.checkout,
+                &self.linked,
+                &self.path,
+            );
+        }
+        let branch = self.created_branch.then_some(self.branch.as_str());
+        discard(guard, shell, &self.linked, branch).map_err(|error| {
+            error.with_diagnostic(Diagnostic::new(
+                Operation::Prepare,
+                Cause::SetupFailed,
+                context(),
+            ))
+        })?;
+        Err(
+            Error::Invalid("setup command failed; the new worktree was removed".into())
+                .with_diagnostic(Diagnostic::new(
+                    Operation::Prepare,
+                    Cause::SetupFailed,
+                    context().removed(),
+                )),
+        )
+    }
+}
+
+/// Check the worktree's identity, open it in Herdr, and remember it for cleanup.
+fn ready(
+    shell: &dyn Shell,
+    ledger: &crate::ledger::Ledger,
+    request_id: Option<&str>,
+    checkout: &Path,
+    linked: &worktree::Linked,
+    path: &str,
+) -> Result<Prepared> {
+    worktree::validate_identity(shell, linked)?;
+    check_effect(ledger, request_id)?;
+    let prepared = open(shell, checkout, path)?;
+    crate::cleanup::remember(ledger, linked.tree())?;
+    Ok(prepared)
+}
+
+/// Create or reuse the worktree. A reused worktree is opened in Herdr. A new one is returned
+/// for setup, which runs without the repository lifecycle lock.
 fn make(
     preparation: &mut Preparation<'_>,
     existing: Option<worktree::Listed>,
     branch: &str,
     base: Option<&str>,
     start: Option<&BranchStart>,
-) -> Result<Prepared> {
+) -> Result<Made> {
     let Preparation {
         guard,
         shell,
@@ -1652,7 +1810,7 @@ fn make(
     let (guard, shell, ledger, checkout, settings, request_id) =
         (*guard, *shell, *ledger, *checkout, *settings, *request_id);
     let (path, created) = if let Some(found) = existing {
-        (reuse(shell, checkout, found)?, false)
+        (reuse(shell, ledger, checkout, found, request_id)?, false)
     } else {
         let path = checkout
             .join(&settings.worktree.dir)
@@ -1698,41 +1856,18 @@ fn make(
     record(ledger, pending.tree.clone(), id)?;
     captured.checkout = Some(pending);
     crate::cleanup::remember(ledger, linked.tree())?;
-    if created {
-        let values = Values {
-            main: checkout,
-            path: &path,
-            branch,
-        };
-        check_effect(ledger, request_id)?;
-        if crate::repository::load(Path::new(&path))
-            .and_then(|settings| {
-                crate::repository::run(shell, "setup", &settings.worktree.setup, values)
-            })
-            .is_err()
-        {
-            discard(guard, shell, &linked, start.map(|_| branch)).map_err(|error| {
-                error.with_diagnostic(Diagnostic::new(
-                    Operation::Prepare,
-                    Cause::SetupFailed,
-                    Context::new(Some(branch), base, Some(&path)),
-                ))
-            })?;
-            return Err(Error::Invalid(
-                "setup command failed; the new worktree was removed".into(),
-            )
-            .with_diagnostic(Diagnostic::new(
-                Operation::Prepare,
-                Cause::SetupFailed,
-                Context::new(Some(branch), base, Some(&path)).removed(),
-            )));
-        }
+    if !created {
+        return ready(shell, ledger, request_id, checkout, &linked, &path).map(Made::Ready);
     }
-    worktree::validate_identity(shell, &linked)?;
     check_effect(ledger, request_id)?;
-    let prepared = open(shell, checkout, &path)?;
-    crate::cleanup::remember(ledger, linked.tree())?;
-    Ok(prepared)
+    Ok(Made::Unset(Unset {
+        linked,
+        checkout: checkout.to_path_buf(),
+        path,
+        branch: branch.into(),
+        base: base.map(Into::into),
+        created_branch: start.is_some(),
+    }))
 }
 
 fn record(
@@ -1809,8 +1944,15 @@ fn used(ledger: &crate::ledger::Ledger, claim: &disposition::Claim, resume: bool
 }
 
 /// The branch's existing linked worktree, locked as an agent worktree. Another lock, or the
-/// main checkout, is someone else's.
-fn reuse(shell: &dyn Shell, checkout: &Path, found: worktree::Listed) -> Result<String> {
+/// main checkout, is someone else's. So is a worktree that another request has not finished
+/// preparing: its setup may still be running.
+fn reuse(
+    shell: &dyn Shell,
+    ledger: &crate::ledger::Ledger,
+    checkout: &Path,
+    found: worktree::Listed,
+    request_id: Option<&str>,
+) -> Result<String> {
     if worktree::same(&found.path, &checkout.display().to_string()) {
         return Err(Error::Invalid(format!(
             "branch {} is checked out in the main checkout {}",
@@ -1822,6 +1964,18 @@ fn reuse(shell: &dyn Shell, checkout: &Path, found: worktree::Listed) -> Result<
             Cause::WorkspaceOccupied,
             Context::new(found.branch.as_deref(), None, Some(&found.path))
                 .occupied(Occupancy::MainCheckout),
+        )));
+    }
+    if let Some(other) = unfinished(ledger, &found.path, request_id)? {
+        return Err(Error::Invalid(format!(
+            "{} is still being prepared by request {other}",
+            found.path
+        ))
+        .with_diagnostic(Diagnostic::new(
+            Operation::Prepare,
+            Cause::WorkspaceOccupied,
+            Context::new(found.branch.as_deref(), None, Some(&found.path))
+                .occupied(Occupancy::Path),
         )));
     }
     match found.lock.as_deref() {
@@ -1845,6 +1999,25 @@ fn reuse(shell: &dyn Shell, checkout: &Path, found: worktree::Listed) -> Result<
         }
     }
     Ok(found.path)
+}
+
+/// Another request that claims `path` and has recorded no outcome. Its setup may still be
+/// running, or it stopped before it finished, so the worktree is not ready to share.
+fn unfinished(
+    ledger: &crate::ledger::Ledger,
+    path: &str,
+    request_id: Option<&str>,
+) -> Result<Option<String>> {
+    for claim in crate::preparation_store::pending(ledger)? {
+        if request_id != Some(claim.request_id.as_str())
+            && worktree::same(&claim.tree.path, path)
+            && crate::preparation_store::receipts::get(ledger, &claim.request_id)?
+                .is_some_and(|receipt| receipt.prepared.is_none() && receipt.failure.is_none())
+        {
+            return Ok(Some(claim.request_id));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether the base resolves to a commit on this host.
