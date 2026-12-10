@@ -109,6 +109,28 @@ interval_minutes = 15
 # command = ["mise", "use", "-g", "github:oisin-ee/dogsled@{version}"]
 ```
 
+## Landing a pull request
+
+Land ordinary Dogsled PRs through `scripts/land-pr.py`. Run it as a Dogsled job, not in the development checkout or hosted CI.
+Use a machine with the toolchain for the change. Use a Mac for iOS. Use a new job branch for each attempt.
+
+```sh
+# From the repository root, with the reviewed PR number and its full head SHA:
+dogsled run --branch land/pr-N-ATTEMPT --base BASE_SHA --cwd "$PWD" -- \
+  proto run python -- scripts/land-pr.py N HEAD_SHA
+```
+
+Use the current `origin/main` commit for `BASE_SHA`. After admission, the job fetches main again. It stops if the landing command changed while queued.
+To check a specific Pi or brand test on the candidate, append `--test path/to/file.test.ts`.
+Inspect the job result with `dogsled read JOB`. For iOS, add `--host` with the Mac host label.
+Use `dogsled prune worktrees --path PATH --yes` on the execution host to remove an eligible, finished job checkout.
+
+The job merges the published PR head with the exact main commit in the job checkout. It runs the affected Moon compile, lint, and type checks.
+If those checks and the selected tests pass, it marks the PR ready and requests a normal squash merge.
+It checks the resulting tree on main against the tested tree. A stale input, conflicting merge, or failed check is not a successful landing.
+If main changes during GitHub's final merge request, the job reports any unverified merged revision explicitly.
+The landing command does not run release acceptance, publish packages, or deploy.
+
 ## Releasing
 
 Ordinary merges to `main` do not bump versions or publish packages.
