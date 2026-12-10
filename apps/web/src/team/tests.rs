@@ -6,17 +6,28 @@ fn demand_follows_the_visible_tab_not_the_sidebar_or_mounted_slots() {
         host: "peer".into(),
         pane: "worker".into(),
     };
-    let region = |panel| Region::Detail {
-        target: target.clone(),
-        panel,
+    let region = |panel, wide| {
+        if wide {
+            Region::WideDetail {
+                target: target.clone(),
+                panel,
+            }
+        } else {
+            Region::Detail {
+                target: target.clone(),
+                panel,
+            }
+        }
     };
     let route = |tab| Route::lead(target.host.clone(), target.pane.clone(), tab);
     let observe = |route: &Route, wide| visible(route, wide, Some(&target), false);
-    assert_eq!(observe(&route(LeadTab::Chat), false), region(Panel::Chat));
-    assert_eq!(observe(&route(LeadTab::Chat), true), region(Panel::Todos));
     for wide in [false, true] {
+        assert_eq!(
+            observe(&route(LeadTab::Chat), wide),
+            region(Panel::Chat, wide)
+        );
         let decisions = route(LeadTab::Decisions);
-        assert_eq!(observe(&decisions, wide), region(Panel::Decisions));
+        assert_eq!(observe(&decisions, wide), region(Panel::Decisions, wide));
         assert_eq!(
             visible(&decisions, wide, Some(&target), true),
             Region::Hidden

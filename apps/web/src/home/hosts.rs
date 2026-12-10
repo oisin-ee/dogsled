@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 use dioxus_icons::lucide::Server;
 use dogsled_core::app::{
     Event as AppEvent,
-    home::{CheckState, Event as HomeEvent, HostDetails, HostMeter, HostStatus},
+    home::{CheckState, Event as HomeEvent, HostCheck, HostDetails, HostMeter, HostStatus},
 };
 
 use super::{error_view, use_screen};
@@ -57,6 +57,10 @@ pub(super) fn HostCard(meter: HostMeter) -> Element {
         None
     };
     let id = meter.id.clone();
+    let facts = meter.facts.as_ref();
+    let counts = facts.and_then(|f| f.counts_label.as_deref());
+    let resources = facts.and_then(|f| f.resources_label.as_deref());
+    let sampled = facts.and_then(|f| f.sampled.as_deref());
     let state = state_label(meter.status);
     let load = meter.reading.as_ref().map(|reading| reading.percent);
     let accessible = match (meter.status, load) {
@@ -67,8 +71,10 @@ pub(super) fn HostCard(meter: HostMeter) -> Element {
     rsx! {
         Card { class: "frame-fleet-card-body frame-host", "data-stale": meter.status != HostStatus::Live, "data-host-tap": phone,
             header { class: "host-heading",
-                h2 { Server { size: 16, "aria-hidden": "true" } "{meter.label}" }
-                // C1: Leads, workers, sample age and resource telemetry on the card.
+                div { class: "host-identity",
+                    h2 { Server { size: 16, "aria-hidden": "true" } "{meter.label}" }
+                    if !phone && let Some(counts) = counts { p { class: "host-facts", "{counts}" } }
+                }
                 p { class: "host-value",
                     if let Some(reading) = &meter.reading { "{reading.busy:.0} of {reading.cores} cores" }
                     else { "—" }
@@ -76,11 +82,15 @@ pub(super) fn HostCard(meter: HostMeter) -> Element {
             }
             Progress { value: load, max: 100.0, aria_label: accessible }
             if !expanded && meter.status != HostStatus::Live { p { class: "host-state", "{state}" } }
-            // C1: Read Check now availability without opening Details.
-            Button { class: "host-details-trigger", variant: ButtonVariant::Outline, r#type: "button", aria_expanded: expanded,
-                aria_haspopup: phone.then_some("dialog"),
-                aria_label: "Details for {meter.label}", onclick: move |_| open_host.set((!expanded).then(|| id.clone())),
-                "Details"
+            if !phone && let Some(resources) = resources { p { class: "host-facts", "{resources}" } }
+            div { class: "host-actions",
+                if phone && let Some(sampled) = sampled { span { class: "host-facts", "Sampled {sampled.to_lowercase()}" } }
+                if let Some(check) = meter.check { CheckNow { id: meter.id.clone(), check } }
+                Button { class: "host-details-trigger", variant: ButtonVariant::Outline, r#type: "button", aria_expanded: expanded,
+                    aria_haspopup: phone.then_some("dialog"),
+                    aria_label: "Details for {meter.label}", onclick: move |_| open_host.set((!expanded).then(|| id.clone())),
+                    "Details"
+                }
             }
             if expanded {
                 if phone {
@@ -89,7 +99,7 @@ pub(super) fn HostCard(meter: HostMeter) -> Element {
                         SheetHeader { SheetTitle { "{meter.label}" } SheetContentClose { aria_label: "Close host details" } }
                         div { class: "frame-host-details", DetailsBody { status: meter.status, details } }
                     }
-                } else { div { class: "frame-host-details", DetailsBody { status: meter.status, details } } }
+                } else { div { class: "frame-host-details", DetailsBody { status: meter.status, details, check_on_card: true } } }
             }
         }
     }
@@ -97,8 +107,11 @@ pub(super) fn HostCard(meter: HostMeter) -> Element {
 
 /// The core owns freshness, check eligibility, and check feedback.
 #[component]
-pub(super) fn DetailsBody(status: HostStatus, details: Option<HostDetails>) -> Element {
-    let screen = use_screen();
+pub(super) fn DetailsBody(
+    status: HostStatus,
+    details: Option<HostDetails>,
+    #[props(default)] check_on_card: bool,
+) -> Element {
     let Some(info) = details else {
         return rsx! { p { class: "host-state", "{state_label(status)}" } };
     };
@@ -114,24 +127,28 @@ pub(super) fn DetailsBody(status: HostStatus, details: Option<HostDetails>) -> E
         for (index, detail) in info.details.iter().enumerate() {
             p { key: "{index}", "{detail}" }
         }
-        if let Some(check) = info.check {
-            Button { variant: ButtonVariant::Outline, r#type: "button",
-                disabled: !check.enabled || check.state == CheckState::Requesting,
-                onclick: move |_| screen.send(AppEvent::Home(HomeEvent::CheckHost { id: info.id.clone() })),
-                if check.state == CheckState::Requesting { SledWords { "Requesting" } } else { "Check now" }
+        if !check_on_card && let Some(check) = info.check { CheckNow { id: info.id, check } }
+    }
+}
+
+#[component]
+fn CheckNow(id: String, check: HostCheck) -> Element {
+    let screen = use_screen();
+    rsx! {
+        Button { class: "host-check", variant: ButtonVariant::Outline, r#type: "button",
+            disabled: !check.enabled || check.state == CheckState::Requesting,
+            onclick: move |_| screen.send(AppEvent::Home(HomeEvent::CheckHost { id: id.clone() })),
+            if check.state == CheckState::Requesting { SledWords { "Requesting" } } else { "Check now" }
+        }
+        match check.state {
+            CheckState::Requested => rsx! { p { class: "host-check-feedback", role: "status", "Check requested." } },
+            CheckState::Failed(error) => {
+                let view = error_view(&error);
+                rsx! { p { class: "host-check-feedback", role: "alert",
+                    "{view.title}" if let Some(description) = &view.description { ": {description}" }
+                } }
             }
-            match check.state {
-                CheckState::Requested => rsx! { p { role: "status", "Check requested." } },
-                CheckState::Failed(error) => {
-                    let view = error_view(&error);
-                    let text = view.description.as_ref().map_or_else(
-                        || view.title.clone(),
-                        |description| format!("{}: {description}", view.title),
-                    );
-                    rsx! { p { role: "alert", "{text}" } }
-                }
-                CheckState::Idle | CheckState::Requesting => rsx! {},
-            }
+            CheckState::Idle | CheckState::Requesting => rsx! {},
         }
     }
 }

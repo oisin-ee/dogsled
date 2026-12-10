@@ -65,8 +65,7 @@ pub(crate) fn AskCard(target: AgentKey) -> Element {
     } else {
         "Answer"
     };
-    // C1: The full Ask projection needs age when the Home list is hidden.
-    let age = crate::home::needs::ask_age(screen, &target.host, &id);
+    let age = view.age.as_deref();
     let route = Route::Ask {
         host: target.host,
         id,
@@ -77,8 +76,8 @@ pub(crate) fn AskCard(target: AgentKey) -> Element {
             CircleQuestionMark { size: 20, "aria-hidden": "true" }
             div { class: "lead-ask-summary",
                 span { "{kind}"
-                    if let Some(age) = &age {
-                        if phone || age == "now" { " · {age}" } else { " · asked {age} ago" }
+                    if let Some(age) = age {
+                        if phone { " · {crate::ask::compact_age(age)}" } else { " · {age}" }
                     }
                 }
                 strong { "{data.title}" }

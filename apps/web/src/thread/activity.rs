@@ -30,7 +30,21 @@ pub(super) fn ending(s: &str) -> Option<Ending> {
 pub(crate) fn Activity(target: AgentKey, #[props(default)] card: bool) -> Element {
     let screen = use_screen();
     let t = screen.thread;
-    let Some(now) = t.generation(&target).and_then(|_| (t.now)()) else {
+    if t.generation(&target).is_none() {
+        return rsx! {};
+    }
+    let now = if card {
+        screen
+            .team
+            .side_panel
+            .read()
+            .as_ref()
+            .filter(|panel| panel.target == target)
+            .map(|panel| panel.now.clone())
+    } else {
+        (t.now)()
+    };
+    let Some(now) = now else {
         return rsx! {};
     };
     let totals = t
@@ -46,8 +60,13 @@ pub(crate) fn Activity(target: AgentKey, #[props(default)] card: bool) -> Elemen
     let phase = now.phase.as_deref().unwrap_or("—");
     let ended = now.ending.as_deref().and_then(ending);
     let waiting = now.detail == "Needs you" || matches!(ended, Some(Ending::Ask | Ending::Blocked));
-    let age = crate::ask::replacing_thread(screen, &target)
-        .and_then(|id| crate::home::needs::ask_age(screen, &target.host, &id));
+    let age = now.ask_age.as_deref();
+    let workers = now
+        .running_workers
+        .filter(|&n| card && waiting && n > 0)
+        .map(|n| count(u64::from(n), "worker", "workers"));
+    let last_turn = now.last_turn.as_deref().filter(|_| card);
+    let inline_totals = !card && age.is_some() && totals.is_some();
     let working = !waiting && (now.detail == "Live" && phase != "Idle" || phase == "Working");
     let label = if waiting {
         "Needs you"
@@ -64,9 +83,17 @@ pub(crate) fn Activity(target: AgentKey, #[props(default)] card: bool) -> Elemen
                     "{label}"
                 }
             }
-            // C1: Concurrent worker count and the last turn duration while an ask is pending.
             div { class: "activity-what",
-                if let Some(age) = &age { span { if age == "now" { "Asked now" } else { "Asked {age} ago" } } }
+                if age.is_some() || workers.is_some() {
+                    p { class: "activity-detail",
+                        if let Some(age) = age { "{age}" }
+                        if let Some(workers) = &workers {
+                            if age.is_some() { " · " }
+                            "{workers} still running"
+                        }
+                        if inline_totals && let Some((done, all)) = totals { " · {done} of {all} todos" }
+                    }
+                }
                 if phase != label && phase != now.detail { p { class: "activity-detail", "{phase}" } }
                 if now.detail != label {
                     p { class: "activity-detail", "{now.detail}" }
@@ -90,16 +117,17 @@ pub(crate) fn Activity(target: AgentKey, #[props(default)] card: bool) -> Elemen
                     }
                 }
             }
-            if totals.is_some() || now.seconds.is_some() {
+            if totals.is_some() && !inline_totals || now.seconds.is_some() || last_turn.is_some() {
                 div { class: "activity-clock",
-                    if let Some((done, all)) = totals { span { "{done} of {all} todos" } }
-                    if let Some(s) = now.seconds {
+                    if !inline_totals && let Some((done, all)) = totals { span { "{done} of {all} todos" } }
+                    if let Some(s) = now.seconds.filter(|_| now.running == Some(true) || last_turn.is_none()) {
                         span { class: "activity-elapsed", "{elapsed(s)}"
                             if let Some(running) = now.running {
                                 if running { " this turn" } else { " last turn" }
                             }
                         }
                     }
+                    if let Some(last_turn) = last_turn { span { class: "activity-elapsed", "{last_turn}" } }
                 }
             }
         }

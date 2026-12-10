@@ -34,6 +34,19 @@ pub(crate) fn SessionControls(target: AgentKey) -> Element {
                 change: move |change| if let Some(identity) = identity { screen.send(Event::Lead(lead::Event::Settings { identity, target: target.clone(), generation: s.generation, change })); }
             }
         }
+        if s.read_only {
+            if let Some(model) = s.recorded_model {
+                span { class: "model-trigger model-read-only", title: s.read_only_reason.clone(), aria_label: "Model: {model}",
+                    Sparkles { size: 14, "aria-hidden": "true" } span { class: "model-trigger-value", "{model}" }
+                }
+            }
+            if let Some(effort) = s.recorded_effort {
+                span { class: "model-trigger model-read-only", title: s.read_only_reason, aria_label: "Effort: {effort}",
+                    span { class: "effort-ring", "data-level": "{effort}", aria_hidden: "true" }
+                    span { class: "model-trigger-value", "{effort}" }
+                }
+            }
+        }
         if s.state == SettingsState::Applying { span { role: "status", "Applying" } }
         if let Some(error) = s.error { Problem { error } }
     }

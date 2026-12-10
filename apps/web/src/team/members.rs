@@ -1,6 +1,6 @@
 use crate::{
     components::{
-        avatar::{Avatar, AvatarFallback, AvatarShape},
+        avatar::{Avatar, AvatarFallback, AvatarImage, AvatarShape},
         badge::{Badge, BadgeVariant},
         button::{Button, ButtonVariant},
         scroll_area::ScrollArea,
@@ -13,7 +13,7 @@ use dioxus_icons::lucide::{Dog, Terminal};
 use dioxus_primitives::scroll_area::ScrollDirection;
 use dogsled_core::app::{
     AgentKey,
-    team::{MemberRow, Members},
+    team::{MemberRole, MemberRow, Members},
 };
 
 #[component]
@@ -38,12 +38,16 @@ pub(super) fn MembersPanel(view: Members, target: AgentKey) -> Element {
 #[component]
 fn Member(row: MemberRow, current: bool, state: String) -> Element {
     let nav = use_navigator();
-    let job = row.kind == "Job" || row.kind.starts_with("Job ·");
-    // C1: Role projection selects Writer (Momo) or Reviewer (Kaya).
+    let artwork = match row.role {
+        MemberRole::Writer => Some(asset!("/assets/brand/momo-avatar-builder.webp")),
+        MemberRole::Reviewer => Some(asset!("/assets/brand/kaya-avatar-reviewer.webp")),
+        MemberRole::Worker | MemberRole::Scout | MemberRole::Architect | MemberRole::Job => None,
+    };
     let body = rsx! {
         Avatar { class: "worker-avatar", shape: AvatarShape::Rounded, aria_hidden: "true",
+            if let Some(artwork) = artwork { AvatarImage { src: artwork.to_string(), alt: "" } }
             AvatarFallback {
-                if job { Terminal { size: 16, "aria-hidden": "true" } }
+                if row.role == MemberRole::Job { Terminal { size: 16, "aria-hidden": "true" } }
                 else { Dog { size: 16, "aria-hidden": "true" } }
             }
         }

@@ -35,6 +35,11 @@ pub(crate) mod form;
 mod media;
 mod notes;
 
+pub(crate) fn compact_age(age: &str) -> &str {
+    let label = age.strip_prefix("Asked ").unwrap_or(age);
+    label.strip_suffix(" ago").unwrap_or(label)
+}
+
 /// The ask that takes `target`'s whole thread: the one the core shows for that pane.
 pub(crate) fn replacing_thread(screen: crate::home::Screen, target: &AgentKey) -> Option<String> {
     screen
@@ -164,8 +169,7 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
             .contains(&dogsled_core::app::thread::Action::Focus)
     });
     let branch = header.as_ref().and_then(|h| h.branch.as_deref());
-    // C1: Ask age on phones, where the Home list is not observed.
-    let age = crate::home::needs::ask_age(screen, &host, &view.control.key.id);
+    let age = view.age.as_deref();
     let repository = view
         .repository
         .as_deref()
@@ -211,11 +215,11 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
                     if !phone { div { class: "ask-meta ask-context",
                         if let Some(repo) = repository { code { "{repo}" } }
                         if let Some(branch) = branch { code { GitBranch { size: 14, "aria-hidden": "true" } "{branch}" } }
-                        if let Some(age) = &age { span { if age == "now" { "asked now" } else { "asked {age} ago" } } }
+                        if let Some(age) = age { span { class: "ask-age", "{age}" } }
                     } }
                     h1 { if phone && !plan { "Question" } else if let Some(lead) = lead { "{lead}" } else { "{data.title}" } }
                     if !phone || plan { div { class: "ask-kinds",
-                        span { class: "ask-kind", "{kind}" if phone && let Some(age) = &age { " · {age}" } }
+                        span { class: "ask-kind", "{kind}" if phone && let Some(age) = age { " · {compact_age(age)}" } }
                         if view.dismiss.is_some() && open && !plan { span { class: "ask-waiting", "Needs you" } }
                     } }
                 }
@@ -260,7 +264,7 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
                             div { class: "ask-lead-summary",
                                 Avatar { aria_hidden: "true", AvatarImage { src: asset!("/assets/brand/momo-avatar-builder.webp").to_string(), alt: "" } AvatarFallback { "?" } }
                                 div { if let Some(name) = lead { strong { "{name}" } }
-                                    p { if let Some(repo) = repository { "{repo}" } if let Some(age) = &age { if age == "now" { " · asked now" } else { " · asked {age} ago" } } }
+                                    p { if let Some(repo) = repository { "{repo}" } if let Some(age) = age { " · {age}" } }
                                 }
                                 if view.dismiss.is_some() && open { span { class: "ask-waiting", "Needs you" } }
                             }

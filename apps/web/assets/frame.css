@@ -668,7 +668,7 @@
 .console-provider
   .console-shell
   .frame-host[data-host-tap="true"]
-  > .host-details-trigger::after {
+  .host-details-trigger::after {
   position: absolute;
   inset: 0;
   border-radius: 14px;
@@ -919,6 +919,10 @@
 .console-provider .console-shell .new-lead .console-composer {
   gap: 12px;
   border-radius: 14px;
+}
+.console-provider .console-shell .new-lead .composer-commands {
+  position: static;
+  flex: none;
 }
 .console-provider .console-shell .new-lead textarea[data-slot="textarea"] {
   min-height: calc(4lh + 8px);
@@ -1239,8 +1243,28 @@
 .console-provider .console-shell .frame-host .host-value {
   font: 800 23px/1.2 var(--console-display);
 }
-.console-provider .console-shell .frame-host > button {
-  justify-self: start;
+.console-provider .console-shell .host-actions,
+.console-provider .console-shell .frame-leftover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.console-provider .console-shell .host-check {
+  position: relative;
+  z-index: 1;
+}
+.console-provider .console-shell .host-check-feedback {
+  order: 1;
+  flex-basis: 100%;
+}
+.console-provider .console-shell :is(.host-facts, .frame-device-label) {
+  color: var(--text-muted);
+}
+.console-provider .console-shell .model-read-only,
+.console-provider .console-shell .model-read-only:hover {
+  background: var(--sunken);
+  cursor: default;
 }
 .console-provider .console-shell .frame-host [role="progressbar"] {
   width: 100%;

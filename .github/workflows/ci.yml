@@ -56,6 +56,10 @@ jobs:
       # Both listeners serve the shell at the page's origin.
       - name: Build shell bundle
         run: moon run workspace:portal-bundles
+      # dx recompiles the committed Tailwind output. The clippy and test tasks
+      # compile its asset! path without dx, so the committed copy must match.
+      - name: Check the committed Tailwind output
+        run: git diff --exit-code -- apps/web/assets/tailwind.css
       - name: Upload shell bundle
         uses: actions/upload-artifact@v7
         with:

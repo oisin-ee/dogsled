@@ -4,6 +4,7 @@
 //! only through it.
 pub mod ask;
 pub mod attachment;
+mod commands;
 pub mod component_styles;
 pub mod components;
 pub mod frame;
