@@ -61,6 +61,10 @@ const planningSelections = new Set(["plan-claude", "plan-gpt"]),
     "mcp__dogsled__status",
     "mcp__dogsled__inbox",
   ]),
+  /**
+   * @param {Readonly<TaskProvider>} provider Branch-backed task state.
+   * @returns {object} A refusal for ready work, or permission to continue to Dogsled.
+   */
   waitDecision = (provider: Readonly<TaskProvider>): { block: boolean; reason?: string } => {
     const ready = provider.readySelf();
     if (!ready.ok) {

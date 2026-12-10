@@ -123,23 +123,24 @@ const completeContract = async (authored: Contract, identity: Identity): Promise
   },
   fillItems = async (entries: readonly Item[], identity: Identity): Promise<readonly Item[]> => {
     const fillLeaf = async (entry: Leaf): Promise<Leaf> => {
-        if (typeof entry === "string" || entry.contract === undefined) {
-          await identity();
-          return entry;
-        }
-        return Object.assign({}, entry, {
-          contract: await completeContract(entry.contract, identity),
-        });
-      },
-      fillItem = async (entry: Item): Promise<Item> => {
+      if (typeof entry === "string" || entry.contract === undefined) {
+        await identity();
+        return entry;
+      }
+      return Object.assign({}, entry, {
+        contract: await completeContract(entry.contract, identity),
+      });
+    };
+    return Promise.all(
+      entries.map(async (entry: Item): Promise<Item> => {
         if (typeof entry !== "string" && "subtasks" in entry) {
           return Object.assign({}, entry, {
             subtasks: await Promise.all(entry.subtasks.map(fillLeaf)),
           });
         }
         return fillLeaf(entry);
-      };
-    return Promise.all(entries.map(fillItem));
+      }),
+    );
   },
   /**
    * Resolves the current checkout once, only when this operation needs it.

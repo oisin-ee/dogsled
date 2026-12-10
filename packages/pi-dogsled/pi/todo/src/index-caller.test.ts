@@ -134,7 +134,9 @@ describe("missing checkout origin", () => {
     async () => {
       expect.hasAssertions();
       const { call, runner, session } = await caller({
-          origin: vi.fn<NonNullable<TodoOptions["origin"]>>().mockResolvedValue(undefined),
+          origin: async (): Promise<undefined> => {
+            // No remote URL in this checkout.
+          },
         }),
         context = runner.createToolContext("todo", new AbortController().signal),
         implicit = Object.assign(contract(), {
