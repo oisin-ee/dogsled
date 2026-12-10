@@ -76,7 +76,9 @@ fn stop_kills_running_process_after_child_output_without_test_sleep() {
     let (line, _output) = first_line(child.child_mut().stdout.take().unwrap());
     assert_eq!(line, "ready\n");
     assert!(rig.run(&["stop", "stoppable"]).status.success());
-    assert_eq!(child.wait().code(), Some(137));
+    let code = child.wait().code();
+    // A wrapper error exits 2 and saves the cause as the job's reason.
+    assert_eq!(code, Some(137), "job record: {}", rig.job("stoppable"));
     assert_eq!(rig.job("stoppable")["reason"], "stopped");
 }
 
