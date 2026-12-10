@@ -39,37 +39,29 @@ fn picker_enter_chooses_only_a_highlight_and_never_composition() {
 #[test]
 fn demand_tracks_the_route_and_visible_launch_composer() {
     assert_eq!(
-        visible(&Route::Metrics {}, true, None),
+        visible(&Route::Metrics {}, None),
         Demand {
             metrics: true,
             ..Default::default()
         }
     );
-    for phone in [false, true] {
-        assert_eq!(
-            visible(&Route::Fleet {}, phone, None),
-            Demand {
-                fleet: true,
-                ..Default::default()
-            }
-        );
-        assert_eq!(
-            visible(&Route::home(), phone, None),
-            Demand {
-                composer: !phone,
-                ..Default::default()
-            }
-        );
-        assert_eq!(
-            visible(&Route::New {}, phone, None),
-            Demand {
-                composer: true,
-                ..Default::default()
-            }
-        );
-    }
     assert_eq!(
-        visible(&Route::Start { id: "19".into() }, false, None),
+        visible(&Route::Fleet {}, None),
+        Demand {
+            fleet: true,
+            ..Default::default()
+        }
+    );
+    assert_eq!(visible(&Route::home(), None), Demand::default());
+    assert_eq!(
+        visible(&Route::New {}, None),
+        Demand {
+            composer: true,
+            ..Default::default()
+        }
+    );
+    assert_eq!(
+        visible(&Route::Start { id: "19".into() }, None),
         Demand {
             opening: Some(19),
             ..Default::default()

@@ -6,9 +6,13 @@ use dioxus::prelude::*;
 // effect of the reading scope. If that scope unmounts before effects run, the link is
 // never added, and later reads skip it. So the root links every module instead. The
 // aspect ratio and scroll area wrappers load no stylesheet.
-const COMPONENT_CSS: [Asset; 27] = [
+const COMPONENT_CSS: [Asset; 29] = [
     asset!(
         "/src/components/accordion/style.css",
+        AssetOptions::css_module()
+    ),
+    asset!(
+        "/src/components/alert_dialog/style.css",
         AssetOptions::css_module()
     ),
     asset!(
@@ -30,6 +34,10 @@ const COMPONENT_CSS: [Asset; 27] = [
     ),
     asset!(
         "/src/components/collapsible/style.css",
+        AssetOptions::css_module()
+    ),
+    asset!(
+        "/src/components/combobox/style.css",
         AssetOptions::css_module()
     ),
     asset!(

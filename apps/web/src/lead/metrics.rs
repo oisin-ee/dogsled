@@ -41,7 +41,7 @@ pub(crate) fn Metrics() -> Element {
     rsx! {
         section { class: "metrics-page", aria_label: "Metrics",
             header { class: "lead-header metrics-header",
-                BackLink { to: Route::home(), label: "Back to Home" }
+                BackLink { to: Route::home(), label: "Back to Inbox" }
                 h1 { "Metrics" }
                 div { class: "metrics-window", role: "group", aria_label: "Metrics window",
                     for (value, label) in [(Window::Day, "Day"), (Window::Week, "Week"), (Window::Month, "Month")] {

@@ -33,7 +33,7 @@ One release bundle serves both entrances. The answer to the first board read dec
 2. Copy `preview/src/components/<name>/component.rs`, `mod.rs` and `style.css` to `src/components/<name>/`. Do not copy `variants/`, `docs.md` or `component.json`.
 3. Add `pub mod <name>;` to `src/components/mod.rs`.
 4. Add the `style.css` of the component to `COMPONENT_CSS` in `src/component_styles.rs`.
-5. Run `moon run :format`. Do not change `assets/dx-components-theme.css`.
+5. Run `moon run :format workspace:fix-template`. `:format` formats the Rust; `fix-template` formats the copied `style.css`, which the commit hook checks. Do not change `assets/dx-components-theme.css`.
 
 ## Services
 

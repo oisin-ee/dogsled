@@ -294,24 +294,20 @@ fn a_meter_draws_a_real_reading_and_says_unknown_otherwise() {
             value: "2/8".into(),
             percent: 30.0,
         };
-        rsx! { hosts::Meter { meter: meter(Some(reading), HostStatus::Live) } }
+        rsx! { hosts::HostCard { meter: meter(Some(reading), HostStatus::Live) } }
     });
-    let button = known.with_class(0, "console-host")[0];
+    let card = known.with_class(0, "frame-host")[0];
     assert_eq!(
-        known.attribute(button, "aria-label"),
-        Some("netcup, CPU 2/8. Host details")
+        known.text(known.with_class(card, "host-value")[0]),
+        "2 of 8 cores"
     );
-    assert_eq!(known.text(known.with_class(0, "host-value")[0]), "2/8");
-    assert_eq!(known.attribute(button, "data-stale"), Some("false"));
+    assert_eq!(known.attribute(card, "data-stale"), Some("false"));
 
-    let unknown = render(|| rsx! { hosts::Meter { meter: meter(None, HostStatus::Delayed) } });
-    let button = unknown.with_class(0, "console-host")[0];
-    assert_eq!(
-        unknown.attribute(button, "aria-label"),
-        Some("netcup, Updates delayed, CPU unknown. Host details")
-    );
-    assert_eq!(unknown.text(unknown.with_class(0, "host-value")[0]), "—");
-    assert_eq!(unknown.attribute(button, "data-stale"), Some("true"));
+    let unknown = render(|| rsx! { hosts::HostCard { meter: meter(None, HostStatus::Delayed) } });
+    let card = unknown.with_class(0, "frame-host")[0];
+    assert_eq!(unknown.text(unknown.with_class(card, "host-value")[0]), "—");
+    assert_eq!(unknown.attribute(card, "data-stale"), Some("true"));
+    assert!(unknown.text(card).contains("Updates delayed"));
 }
 
 #[test]
@@ -329,7 +325,7 @@ fn a_peer_details_show_its_state_and_check_now() {
                 state: CheckState::Idle,
             }),
         };
-        rsx! { hosts::DetailsBody { meter: meter(None, HostStatus::Delayed), details: Some(details) } }
+        rsx! { hosts::DetailsBody { status: HostStatus::Delayed, details: Some(details) } }
     });
     let text = tree_text(&tree);
     for part in [
@@ -345,10 +341,8 @@ fn a_peer_details_show_its_state_and_check_now() {
     }
     // The local host has no "Check now", and details that have not arrived say no more
     // than the meter's state.
-    let local = render(
-        || rsx! { hosts::DetailsBody { meter: meter(None, HostStatus::Live), details: None } },
-    );
+    let local = render(|| rsx! { hosts::DetailsBody { status: HostStatus::Live, details: None } });
     let text = tree_text(&local);
-    assert_eq!(text, "netcupLive");
+    assert_eq!(text, "Live");
     assert!(local.tagged(0, "button").is_empty());
 }
