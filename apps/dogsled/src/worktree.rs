@@ -152,6 +152,14 @@ pub fn removing(reason: &str) -> bool {
     before_removal(reason).is_some()
 }
 
+/// The lock reason from before a removal's mark, or any other reason as it is.
+pub fn unmarked(reason: Option<&str>) -> Option<&str> {
+    match reason.and_then(before_removal) {
+        Some(before) => before.reason(),
+        None => reason,
+    }
+}
+
 /// The worktree's lock before a removal marked it, when `reason` is a removal's mark.
 fn before_removal(reason: &str) -> Option<Before> {
     [Before::Agent, Before::Unlocked]

@@ -50,6 +50,26 @@ fn p3_dirty_done_still_refuses() {
     assert!(tree.exists());
 }
 
+/// A removal's mark stands for the agent worktree that it replaced, while the removal's teardown
+/// runs and after a removal stopped.
+#[test]
+fn done_refuses_dirt_in_a_worktree_that_a_removal_marked() {
+    let (rig, tree) = close_rig("done-removal-mark");
+    worker(&rig, &tree, "working");
+    let repo = rig.dir.join("home/repo");
+    let path = tree.to_str().unwrap();
+    git(&repo, &["worktree", "unlock", path]);
+    git(
+        &repo,
+        &["worktree", "lock", "--reason", "agent:removing", path],
+    );
+    fs::write(tree.join("scratch"), "untracked").unwrap();
+    let out = done(&rig);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Commit or preserve"));
+    assert!(rig.state(&["done"]).as_object().unwrap().is_empty());
+}
+
 #[test]
 fn done_refuses_uncommitted_untracked_deleted_and_unheld_work_without_a_mark() {
     let (rig, tree) = close_rig("done-dirt");

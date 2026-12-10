@@ -792,9 +792,9 @@ fn preflight(shell: &dyn crate::shell::Shell, agent: &Agent) -> Result<Preflight
     let Some(tree) = crate::worktree::linked_or_detached(shell, cwd)? else {
         return Ok(Preflight::None);
     };
-    if crate::worktree::lock_reason(shell, &tree.checkout, &tree.path)?.as_deref()
-        != Some(crate::worktree::AGENT_LOCK)
-    {
+    // A removal's mark stands for the agent worktree that it replaced.
+    let lock = crate::worktree::lock_reason(shell, &tree.checkout, &tree.path)?;
+    if crate::worktree::unmarked(lock.as_deref()) != Some(crate::worktree::AGENT_LOCK) {
         return Ok(Preflight::None);
     }
     let dirty = crate::loss::dirty_paths(shell, &tree.path, false)?;
