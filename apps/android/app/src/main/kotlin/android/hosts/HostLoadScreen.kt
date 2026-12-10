@@ -39,7 +39,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import app.AgentKey
 import app.CheckState
-import app.DeviceEntrance
 import app.DropFailure
 import app.Event
 import app.Freshness
@@ -88,7 +87,7 @@ internal fun HostLoadScreen(
     var openBranch by rememberSaveable { mutableStateOf<Long?>(null) }
     var showDevice by rememberSaveable { mutableStateOf(false) }
     val hostDetails = home.hostDetails?.takeIf { it.id == host?.id }
-    val device = home.device?.takeIf { it.entrance == DeviceEntrance.DIRECT }
+    val device = home.device
     val leftovers = home.bar.leftovers
     val branch = leftovers?.rows?.find { it.instance.toLong() == openBranch }
     LazyColumn(
@@ -135,18 +134,17 @@ internal fun HostLoadScreen(
                 )
             }
         }
-        if (device != null) {
-            item {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.this_device)) },
-                    supportingContent = {
-                        Text(stringResource(R.string.lead_repository, device.label, stringResource(R.string.forget_device)))
-                    },
-                    leadingContent = { Icon(painterResource(R.drawable.symbol_device), contentDescription = null) },
-                    trailingContent = { Icon(painterResource(R.drawable.symbol_chevron), contentDescription = null) },
-                    modifier = Modifier.clickable { showDevice = true },
-                )
-            }
+        item {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.this_device)) },
+                supportingContent = {
+                    val forget = stringResource(R.string.forget_device)
+                    Text(device?.let { stringResource(R.string.lead_repository, it.label, forget) } ?: forget)
+                },
+                leadingContent = { Icon(painterResource(R.drawable.symbol_device), contentDescription = null) },
+                trailingContent = { Icon(painterResource(R.drawable.symbol_chevron), contentDescription = null) },
+                modifier = Modifier.clickable { showDevice = true },
+            )
         }
     }
     if (host != null) {
@@ -164,7 +162,7 @@ internal fun HostLoadScreen(
     if (branch != null) {
         BranchSheet(branch, { openBranch = null }, select, dispatch)
     }
-    if (showDevice && device != null) {
+    if (showDevice) {
         AlertDialog(
             onDismissRequest = { showDevice = false },
             title = { Text(stringResource(R.string.this_device)) },
