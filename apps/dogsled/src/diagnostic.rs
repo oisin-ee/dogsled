@@ -87,7 +87,6 @@ impl Cause {
                 | Self::SetupFailed
                 | Self::OutcomeUnrecorded
                 | Self::CheckoutHeld
-                | Self::Unavailable
         )
     }
 
@@ -590,6 +589,7 @@ impl Diagnostic {
                     )
                     && d.cause.is_common())
         });
+        let accepted = valid.is_some();
         let mut diagnostic = valid.unwrap_or_else(|| {
             let mut d = Self::new(operation, Cause::Unavailable, Context::default());
             d.omission = if value.is_some() {
@@ -601,7 +601,7 @@ impl Diagnostic {
         });
         // Context at an untrusted boundary must be bound to this caller's inputs, not
         // merely printable. A peer can put a secret in an otherwise valid ref or path.
-        if diagnostic.cause != Cause::Unavailable {
+        if accepted {
             diagnostic.omission = Omission::UntrustedDetail;
             let arg = |flag: &str| {
                 args.windows(2)
@@ -769,6 +769,22 @@ mod tests {
             text.contains("inspect this host before resubmitting"),
             "{text}"
         );
+    }
+
+    /// A peer reports its own deadline as `unavailable`. The envelope is valid, so the
+    /// caller does not call it malformed, and it keeps only the caller's own context.
+    #[test]
+    fn a_peer_deadline_envelope_is_accepted_with_the_callers_context() {
+        let args: Vec<String> = ["prepare", "--branch", "worker", "--request-id", "r-1"]
+            .map(str::to_owned)
+            .into();
+        let deadline = crate::error::Error::Deadline("lock".into());
+        let mut value = serde_json::to_value(Diagnostic::for_error(&deadline, &args)).unwrap();
+        value["context"]["branch"] = "peer-branch".into();
+        let diagnostic = Diagnostic::remote(Some(&value), &args, Some(2), "netcup");
+        assert_eq!(diagnostic.cause, Cause::Unavailable);
+        assert_eq!(diagnostic.omission, Omission::UntrustedDetail);
+        assert_eq!(diagnostic.context.branch.as_deref(), Some("worker"));
     }
 
     #[test]
