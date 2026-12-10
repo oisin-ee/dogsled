@@ -34,6 +34,56 @@ impl Drop for Lock {
     }
 }
 
+/// Wait for `file`'s kernel lock until `budget` runs out.
+fn acquire(file: &File, budget: crate::budget::Budget, operation: &str) -> Result<()> {
+    let end = std::time::Instant::now() + budget.remaining(operation)?;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(()),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                let remaining = end.saturating_duration_since(std::time::Instant::now());
+                if remaining.is_zero() {
+                    return Err(crate::error::Error::Deadline(operation.into()));
+                }
+                std::thread::sleep(remaining.min(std::time::Duration::from_millis(2)));
+            }
+            Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
+        }
+    }
+}
+
+/// A kernel lock that its holder can release for one step and then take again.
+#[derive(Debug)]
+pub struct Held {
+    lock: Lock,
+    budget: crate::budget::Budget,
+    operation: String,
+    held: std::cell::Cell<bool>,
+}
+
+impl Held {
+    /// Run `step` without the lock, then wait for the lock again within the budget. An error
+    /// says that the lock was not taken again; `holds` says so too.
+    pub fn without<T>(&self, step: impl FnOnce() -> T) -> Result<T> {
+        self.lock.0.unlock()?;
+        self.held.set(false);
+        let result = step();
+        acquire(&self.lock.0, self.budget, &self.operation)?;
+        self.held.set(true);
+        Ok(result)
+    }
+
+    /// Whether the holder has the lock: `without` can fail to take it again.
+    pub fn holds(&self) -> bool {
+        self.held.get()
+    }
+
+    pub fn release(self) -> Result<()> {
+        self.lock.0.unlock()?;
+        Ok(())
+    }
+}
+
 pub fn now_ms() -> u64 {
     // Debug binaries only: deterministic CLI integration tests. Release clocks
     // cannot be replaced by an environment variable.
@@ -123,23 +173,26 @@ impl Ledger {
         }
     }
 
+    /// Wait for a lock that its holder can release for one step: see `Held::without`.
+    pub fn wait_lock(&self, name: &str) -> Result<Held> {
+        let file = self.lock_file(name)?;
+        let operation = format!("lock {}", self.lock_path(name).display());
+        acquire(&file, self.budget, &operation)?;
+        Ok(Held {
+            lock: Lock(file),
+            budget: self.budget,
+            operation,
+            held: std::cell::Cell::new(true),
+        })
+    }
+
     pub fn with_lock<T>(&self, name: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
         let lock = self.lock_file(name)?;
-        let operation = format!("lock {}", self.lock_path(name).display());
-        let end = std::time::Instant::now() + self.budget.remaining(&operation)?;
-        loop {
-            match lock.try_lock() {
-                Ok(()) => break,
-                Err(std::fs::TryLockError::WouldBlock) => {
-                    let remaining = end.saturating_duration_since(std::time::Instant::now());
-                    if remaining.is_zero() {
-                        return Err(crate::error::Error::Deadline(operation));
-                    }
-                    std::thread::sleep(remaining.min(std::time::Duration::from_millis(2)));
-                }
-                Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
-            }
-        }
+        acquire(
+            &lock,
+            self.budget,
+            &format!("lock {}", self.lock_path(name).display()),
+        )?;
         let lock = Lock(lock);
         let result = f();
         // Preserve unlock errors on ordinary completion; Drop also unlocks on unwind.

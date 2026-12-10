@@ -944,7 +944,7 @@ fn readable(
         let discovered =
             crate::worktree::with_lifecycle(node.shell, node.ledger, Path::new(&repo), |guard| {
                 if scope == Scope::Sweep {
-                    collect_parked(node, guard, &repo, plan);
+                    finish_removals(node, guard, &repo, plan);
                 }
                 let mut found = porcelain(node.shell, &repo)?;
                 let mut refused = BTreeSet::new();
@@ -1034,14 +1034,28 @@ fn readable(
 
 /// Finish removals in `repo` that stopped after they parked a checkout. A failure is a warning,
 /// and the sweep goes on with the repository.
-fn collect_parked(node: &Node<'_>, guard: &crate::worktree::Guard, repo: &str, plan: &mut Plan) {
-    if let Err(error) = crate::worktree::collect_parked(guard, node.shell, Path::new(repo)) {
-        plan.entries.push(entry(
-            "repositories",
-            repo.into(),
-            format!("parked checkouts: {error}"),
-            false,
-        ));
+/// Finish what stopped removals left in `repo`: put back the lock reason of a checkout whose
+/// teardown stopped, and delete parked files. A failure is reported, and the survey goes on.
+fn finish_removals(node: &Node<'_>, guard: &crate::worktree::Guard, repo: &str, plan: &mut Plan) {
+    let checkout = Path::new(repo);
+    for (what, finished) in [
+        (
+            "stopped teardowns",
+            crate::worktree::restore_stopped(guard, node.shell, checkout),
+        ),
+        (
+            "parked checkouts",
+            crate::worktree::collect_parked(guard, node.shell, checkout),
+        ),
+    ] {
+        if let Err(error) = finished {
+            plan.entries.push(entry(
+                "repositories",
+                repo.into(),
+                format!("{what}: {error}"),
+                false,
+            ));
+        }
     }
 }
 

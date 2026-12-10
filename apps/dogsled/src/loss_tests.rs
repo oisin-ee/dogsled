@@ -1985,7 +1985,7 @@ fn close_refuses_pane_moved_while_waiting() {
 }
 
 #[test]
-fn close_refuses_pane_moved_during_locked_teardown() {
+fn close_refuses_pane_moved_during_teardown() {
     use std::sync::{Arc, Barrier, atomic::Ordering::SeqCst};
     let fixture = lifecycle_fixture(false);
     let captured = recorded(&fixture.ledger)[0].clone();
@@ -2009,15 +2009,17 @@ fn close_refuses_pane_moved_during_locked_teardown() {
             )
         });
         entered.wait();
-        assert!(
-            locked(
-                &Ledger::new(fixture.repo.repo.join(".git")),
-                "dogsled-lifecycle"
-            )
-            .unwrap()
+        // The teardown runs without the lifecycle lock, under the checkout's removal lock.
+        let common = fixture.repo.repo.join(".git");
+        let lifecycle = locked(&Ledger::new(common.clone()), "dogsled-lifecycle");
+        let removal = locked(
+            &Ledger::new(common.join("dogsled-removing")),
+            &captured.identity.as_ref().unwrap().generation,
         );
         *shell.cwd.lock().unwrap() = other.clone();
         release.wait();
+        assert!(!lifecycle.unwrap());
+        assert!(removal.unwrap());
         assert_moved_close_preserved(&fixture, &shell, &other, &captured, close.join().unwrap());
     });
     assert_eq!(shell.teardowns.load(SeqCst), 1);
@@ -2740,11 +2742,13 @@ fn unmarked_close_establishes_identity_under_the_same_lock() {
     use std::sync::atomic::Ordering::SeqCst;
     let fixture = lifecycle_fixture(false);
     let marker = unmark_checkout(&fixture);
-    let lock = Ledger::new(fixture.repo.repo.join(".git"));
+    // The teardown runs without the lifecycle lock, under the removal lock of the generation
+    // that the close established.
+    let removing = Ledger::new(fixture.repo.repo.join(".git/dogsled-removing"));
     let shell = LifecycleShell::new(&fixture.repo.tree, move || {
-        assert!(locked(&lock, "dogsled-lifecycle").unwrap());
         let generation = std::fs::read_to_string(&marker).unwrap();
         assert_eq!(generation.trim().len(), 32);
+        assert!(locked(&removing, generation.trim()).unwrap());
     });
     crate::close::local(
         &shell,
