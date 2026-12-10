@@ -238,6 +238,9 @@ importers:
       '@oisin-ee/momokaya-brand':
         specifier: 0.12.0
         version: 0.12.0
+      '@oisin-ee/momokaya-brand-illustrations':
+        specifier: 0.12.0
+        version: 0.12.0
       '@types/node':
         specifier: 25.5.0
         version: 25.5.0
@@ -881,6 +884,10 @@ packages:
     resolution: {integrity: sha512-RoPhLoUlqsEEIhpKM6Du84ohcvAEqruL6X0DcB2U5PkdCUtnRslOi1aPhyIgB4/c6q2Zn9x8ogKp7jATODUKhQ==, tarball: https://npm.pkg.github.com/download/@oisin-ee/dev-stack/1.4.2/0ac5ea2244b16e1709787733a2fb0cbac1e0a675}
     engines: {node: '>=24'}
     hasBin: true
+
+  '@oisin-ee/momokaya-brand-illustrations@0.12.0':
+    resolution: {integrity: sha512-z6BJl/ive6a74AmYYzDOWjGbzeg/8RMQyxTkDY0pNwx90TUzG9+NPHs0oyCubkT1vvuQJpFxIZvePELmBl8uEQ==, tarball: https://npm.pkg.github.com/download/@oisin-ee/momokaya-brand-illustrations/0.12.0/7c1039f526c447f6618acea3dfed3a56d41bfbcb}
+    engines: {node: 24.15.0}
 
   '@oisin-ee/momokaya-brand@0.12.0':
     resolution: {integrity: sha512-T010h+wdONEV5xW36Ee0g15qBjmgMBlQY8yB/08wY0S4GQ03UglQKYGBcgQqySUeWlfTEcm4VT3A5kVpE4q51A==, tarball: https://npm.pkg.github.com/download/@oisin-ee/momokaya-brand/0.12.0/7fc8a9766ba5418dbb9856abbb9d75a815743f47}
@@ -4243,6 +4250,8 @@ snapshots:
       - bufferutil
       - redis
       - utf-8-validate
+
+  '@oisin-ee/momokaya-brand-illustrations@0.12.0': {}
 
   '@oisin-ee/momokaya-brand@0.12.0': {}
 

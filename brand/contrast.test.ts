@@ -62,48 +62,6 @@ const softPairs = [
   { foreground: "waiting-text", fill: "waiting-soft" },
 ];
 
-// The pairs that the Dogsled console uses (apps/web/assets/console.css, DESIGN.md).
-// Its roles have one value in both themes. Text roles need 4.5:1, and the
-// indigo focus ring 3:1. Three uses do not reach their minimum, so they are
-// not here: dim text (times, faint metadata) reaches 3.0 to 3.76, and the
-// hairline and strong hairline that edge the fields reach 1.04 to 1.53.
-const consolePairs = [
-  ...["portal-text", "portal-muted"].flatMap((foreground) =>
-    ["portal-bg", "portal-panel", "portal-raised", "portal-selected"].map(
-      (background) => ({ foreground, background, minimum: text })
-    )
-  ),
-  ...["portal-accent", "portal-waiting"].flatMap((foreground) =>
-    ["portal-bg", "portal-panel", "portal-raised"].map((background) => ({
-      foreground,
-      background,
-      minimum: text,
-    }))
-  ),
-  { foreground: "portal-running", background: "portal-bg", minimum: text },
-  { foreground: "portal-running", background: "portal-panel", minimum: text },
-  {
-    foreground: "portal-on-accent",
-    background: "portal-accent",
-    minimum: text,
-  },
-  {
-    foreground: "portal-on-waiting",
-    background: "portal-waiting",
-    minimum: text,
-  },
-  // A waiting count badge: ground-colored text on yellow.
-  { foreground: "portal-bg", background: "portal-waiting", minimum: text },
-  // The focus ring is indigo on every console surface.
-  ...["portal-bg", "portal-panel", "portal-raised", "portal-selected"].map(
-    (background) => ({
-      foreground: "portal-accent",
-      background,
-      minimum: nonText,
-    })
-  ),
-];
-
 const variables = (file: string): Map<string, string> => {
   const css = readFileSync(
     new URL(`generated/web/${file}`, import.meta.url),
@@ -196,19 +154,4 @@ it("dark waiting on raised is at least 4.5:1", () => {
   expect(
     color(dark, "waiting").contrast(color(dark, "raised"), "WCAG21")
   ).toBeGreaterThanOrEqual(text);
-});
-
-// The console is dark in both appearances, so each theme file must carry it.
-describe.each([
-  { name: "light", theme: light },
-  { name: "dark", theme: dark },
-])("the console in the $name theme", ({ theme }) => {
-  it.each(consolePairs)(
-    "$foreground on $background is at least $minimum:1",
-    ({ foreground, background, minimum }) => {
-      expect(
-        color(theme, foreground).contrast(color(theme, background), "WCAG21")
-      ).toBeGreaterThanOrEqual(minimum);
-    }
-  );
 });

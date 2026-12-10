@@ -9,9 +9,11 @@ import { isMatching, match, P } from "ts-pattern";
 // outputs do not change.
 const androidMaterial = ["android-material", ...P.array(P.string)] as const;
 
-export const isOwned = isMatching({
+// `font.display` is the iOS PostScript name of the display face, not a CSS
+// font stack, so the web output leaves it out and uses `font.heading`.
+export const isWebToken = isMatching({
   isSource: true,
-  path: P.not(androidMaterial),
+  path: P.not(P.union(androidMaterial, ["font", "display"])),
 });
 
 export const isOwnedColor = isMatching({

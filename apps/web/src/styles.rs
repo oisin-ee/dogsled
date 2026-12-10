@@ -11,18 +11,18 @@ const REVIEW_CSS: Asset = asset!("/assets/review.css");
 const ASK_CSS: Asset = asset!("/assets/ask.css");
 const SLED_CSS: Asset = asset!("/assets/sled.css");
 // The faces ship with the app (OFL 1.1, licences beside them), so it never waits on a
-// font service. Bundled assets get hashed names, so the faces are declared here.
-const PLEX_SANS: Asset = asset!("/assets/fonts/ibm-plex-sans-latin.woff2");
-const PLEX_SANS_ITALIC: Asset = asset!("/assets/fonts/ibm-plex-sans-italic-latin.woff2");
-const JETBRAINS_MONO: Asset = asset!("/assets/fonts/jetbrains-mono-latin.woff2");
-const JETBRAINS_MONO_ITALIC: Asset = asset!("/assets/fonts/jetbrains-mono-italic-latin.woff2");
+// font service. Bundled assets get hashed names, so the faces are declared here. Each
+// file is a latin subset of a variable face from `@oisin-ee/momokaya-brand`
+// (`assets/fonts/README.md`).
+const NUNITO: Asset = asset!("/assets/fonts/nunito-latin.woff2");
+const INTER: Asset = asset!("/assets/fonts/inter-latin.woff2");
+const GEIST_MONO: Asset = asset!("/assets/fonts/geist-mono-latin.woff2");
 
 fn font_faces() -> String {
     [
-        ("IBM Plex Sans", "normal", "100 700", PLEX_SANS),
-        ("IBM Plex Sans", "italic", "100 700", PLEX_SANS_ITALIC),
-        ("JetBrains Mono", "normal", "100 800", JETBRAINS_MONO),
-        ("JetBrains Mono", "italic", "100 800", JETBRAINS_MONO_ITALIC),
+        ("Nunito", "normal", "200 1000", NUNITO),
+        ("Inter", "normal", "100 900", INTER),
+        ("Geist Mono", "normal", "100 900", GEIST_MONO),
     ]
     .into_iter()
     .map(|(family, style, weight, source)| {
