@@ -146,32 +146,32 @@ struct AgentMessageScreen: View {
     }
 
     @ViewBuilder private func composerContents(_ thread: ThreadView, view: ViewModel, composer: ThreadComposer) -> some View {
-            if let draft = view.messageDraft, draft.target == target, draft.generation == thread.generation {
-                VStack(alignment: .leading, spacing: 8) {
-                    editor(draft, composer: composer, title: thread.header?.title)
-                }
-                .padding(12)
-                .background(.regularMaterial, in: .rect(cornerRadius: 12))
+        if let draft = view.messageDraft, draft.target == target, draft.generation == thread.generation {
+            VStack(alignment: .leading, spacing: 8) {
+                editor(draft, composer: composer, title: thread.header?.title)
             }
-            if let error = composer.error {
-                InlineFailureView(error: error.viewError, recover: core.recover)
-            }
-            if !composer.outbox.isEmpty {
-                DisclosureGroup("Outbox · \(composer.outbox.count)") {
-                    ForEach(composer.outbox, id: \.id) { entry in
-                        VStack(alignment: .leading) {
-                            Text(entry.message)
-                            Group {
-                                if case .sending = entry.delivery {
-                                    SledLabel(entry.delivery.label)
-                                } else { Text(entry.delivery.label) }
-                            }
-                            .font(.subheadline).foregroundStyle(.secondary)
+            .padding(12)
+            .background(.regularMaterial, in: .rect(cornerRadius: 12))
+        }
+        if let error = composer.error {
+            InlineFailureView(error: error.viewError, recover: core.recover)
+        }
+        if !composer.outbox.isEmpty {
+            DisclosureGroup("Outbox · \(composer.outbox.count)") {
+                ForEach(composer.outbox, id: \.id) { entry in
+                    VStack(alignment: .leading) {
+                        Text(entry.message)
+                        Group {
+                            if case .sending = entry.delivery {
+                                SledLabel(entry.delivery.label)
+                            } else { Text(entry.delivery.label) }
                         }
-                        .accessibilityElement(children: .combine)
+                        .font(.subheadline).foregroundStyle(.secondary)
                     }
+                    .accessibilityElement(children: .combine)
                 }
             }
+        }
     }
 
     private func askCard(_ ask: NeedItem) -> some View {

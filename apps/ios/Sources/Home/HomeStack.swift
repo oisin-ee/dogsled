@@ -42,8 +42,6 @@ struct HomeStack: View {
             NewLeadScreen(core: core) { handle in
                 opening = handle
                 newLead = false
-                leadsPath.removeAll()
-                tab = .leads
             }
             .presentationDragIndicator(.visible)
         }
