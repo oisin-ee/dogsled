@@ -525,13 +525,14 @@ mod tests {
             "agent_panes":[{"pane":"a","state":"idle","cwd":dir},{"pane":"b","state":"working","cwd":dir}],
             "panes":[],"reservations":[]})).unwrap();
         observe(&shell, &mut probe, None);
-        // One worktree probe and one origin lookup, though two agents share the cwd.
-        assert_eq!(shell.calls.lock().unwrap().len(), 2);
+        // One worktree probe, one branch lookup and one origin lookup, though two agents
+        // share the cwd.
+        assert_eq!(shell.calls.lock().unwrap().len(), 3);
         let previous = probe.clone();
         observe(&shell, &mut probe, Some(&previous));
         assert_eq!(
             shell.calls.lock().unwrap().len(),
-            4,
+            6,
             "even a non-worktree is checked again next tick"
         );
         std::fs::remove_dir_all(dir).unwrap();

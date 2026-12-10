@@ -431,6 +431,9 @@ fn closed_branch_has_no_cli_pane_but_keeps_portal_identity() {
     assert_eq!(expected.hosts.len(), 1);
     expected.hosts[0].host_id = Some(fixture.local.host.id.clone());
     expected.hosts[0].sampled_ms = fixture.local.sampled_ms;
+    // The portal adds the probe's memory and disk to each Fleet meter.
+    expected.hosts[0].memory_used_percent = Some(25.0);
+    expected.hosts[0].disk_free_percent = Some(50.0);
     assert_eq!(*portal, serde_json::to_value(expected).unwrap());
 }
 
