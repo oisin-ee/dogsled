@@ -120,7 +120,7 @@ fn rig_node(index: usize) -> Element {
 
 /// Momo and Kaya on the sled, with the snow that the runners throw up behind them.
 #[component]
-fn SledDuo() -> Element {
+pub(crate) fn SledDuo() -> Element {
     let [width, height] = rig::SIZE;
     let spray = &rig::SPRAY;
     let at = format!(

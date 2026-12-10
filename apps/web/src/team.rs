@@ -104,6 +104,21 @@ pub(crate) fn use_visibility(route: Route, wide: bool) {
 }
 
 #[component]
+pub(crate) fn OverviewCard(tab: LeadTab, target: AgentKey) -> Element {
+    // C1: Render both bodies as part of the same selected wide overview projection.
+    let screen = use_screen();
+    let body = screen.team.body.read();
+    let selected = screen.inbox.selection.read().as_ref() == Some(&target);
+    rsx! { section { class: "lead-overview-card", aria_label: tab.label(),
+        if selected && matches!((tab, body.as_ref()), (LeadTab::Todos, Some(Body::Todos(_))) | (LeadTab::Team, Some(Body::Team(_)))) {
+            PanelBody { tab, target }
+        } else {
+            Link { class: "overview-card-link", to: Route::lead(target.host, target.pane, tab), "{tab.label()}" }
+        }
+    } }
+}
+
+#[component]
 pub(crate) fn PanelBody(tab: LeadTab, target: AgentKey) -> Element {
     let screen = use_screen();
     if screen.inbox.selection.read().as_ref() != Some(&target) {

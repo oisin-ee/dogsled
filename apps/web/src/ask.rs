@@ -1,6 +1,7 @@
 //! The owner’s document and questions share one core-controlled review surface.
+use crate::components::avatar::{Avatar, AvatarFallback, AvatarImage};
 use dioxus::prelude::*;
-use dioxus_icons::lucide::{ChevronLeft, Ellipsis, X};
+use dioxus_icons::lucide::{ChevronLeft, Ellipsis, ExternalLink, GitBranch, X};
 use dogsled_core::{
     app::{
         AgentKey, Event,
@@ -104,7 +105,7 @@ fn Close(close: Callback<()>) -> Element {
 #[component]
 fn AskPage(view: AskView, close: Callback<()>) -> Element {
     let screen = use_screen();
-    let control = view.control;
+    let control = view.control.clone();
     let send = use_callback(move |intent| {
         screen.send(Event::Ask(AskEvent::Act {
             control: control.clone(),
@@ -114,6 +115,7 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
     use_context_provider(|| media::AskMedia(send));
     let width = (use_context::<ConsoleWidth>().0)();
     let mut rejecting = use_signal(|| false);
+    let mut show_questions = use_signal(|| false);
     let (data, refresh) = match view.document {
         AskDocument::Loading => {
             return rsx! {
@@ -138,19 +140,39 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
             .iter()
             .any(|block| matches!(block, AskBlock::Question { .. }));
     let split = !narrow && plan && questions;
-    // The core has no Questions tab. At narrow widths the Plan tab includes the cards.
+    // Questions is a layout-only pane of the core’s Plan tab.
     let tab = match view.tab {
+        Tab::Plan if narrow && plan && show_questions() => "questions",
         Tab::Notes if narrow && plan => "notes",
         Tab::Changes => "changes",
         _ => "plan",
     };
     let show_tabs = data.has_previous || (plan && narrow);
-    let notes_index = usize::from(data.has_previous) + 1;
-    let meta = [view.lead.as_deref(), view.repository.as_deref()]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ");
+    let questions_index = usize::from(data.has_previous) + 1;
+    let notes_index = questions_index + usize::from(questions);
+    let host = view.control.key.host.clone();
+    let target = view.pane.as_ref().map(|pane| AgentKey {
+        host: host.clone(),
+        pane: pane.clone(),
+    });
+    let generation = target
+        .as_ref()
+        .and_then(|target| screen.thread.generation(target));
+    let header = generation.and_then(|_| (screen.thread.header)());
+    let can_focus = header.as_ref().is_some_and(|h| {
+        h.allowed
+            .contains(&dogsled_core::app::thread::Action::Focus)
+    });
+    let branch = header.as_ref().and_then(|h| h.branch.as_deref());
+    // C1: Ask age on phones, where the Home list is not observed.
+    let age = crate::home::needs::ask_age(screen, &host, &view.control.key.id);
+    let repository = view
+        .repository
+        .as_deref()
+        .map(|name| name.rsplit('/').next().unwrap_or(name));
+    let lead = view.lead.as_deref();
+    let phone = width < crate::frame::PHONE;
+    let core_tab = view.tab;
     let kind = if plan {
         format!("Plan review · revision {}", data.revision)
     } else {
@@ -170,7 +192,9 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
     let document = rsx! {
         div { class: "ask-measure",
             document::Document { data: data.clone(), editable, draft_note, send }
-            if questions && !split { document::Questions { data: data.clone(), editable, send } }
+            if questions && !plan { document::Questions { data: data.clone(), editable, send } }
+            if phone && !plan && open { DecisionNote { plan, text: data.general.clone(), editable, send } }
+            if phone_plan && editable { p { class: "ask-hold-hint", "Hold a passage to add a note." } }
             if plan && !narrow && editable && data.notes.is_empty() {
                 p { class: "review-empty", "Select plan text to add a note." }
             }
@@ -178,37 +202,72 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
     };
     rsx! {
         Tabs { class: "ask-editor", horizontal: true, value: Some(tab.to_owned()), on_value_change: move |value: String| {
-            let next = match value.as_str() { "plan" => Tab::Plan, "changes" => Tab::Changes, "notes" => Tab::Notes, _ => return }; send.call(Intent::Tab(next));
+            let next = match value.as_str() { "plan" | "questions" => Tab::Plan, "changes" => Tab::Changes, "notes" => Tab::Notes, _ => return };
+            show_questions.set(value == "questions");
+            if core_tab != next { send.call(Intent::Tab(next)); }
         },
             header { class: "ask-header", Back { close }
                 div { class: "ask-heading",
-                    h1 { "{data.title}" }
-                    if !meta.is_empty() { p { class: "ask-meta", "{meta}" } }
-                    div { class: "ask-kinds",
-                        span { class: "ask-kind", "{kind}" }
-                        if view.dismiss.is_some() && open { span { class: "ask-waiting", "Needs you" } }
-                        if let Some(path) = &data.path { code { "{path}" } }
-                    }
+                    if !phone { div { class: "ask-meta ask-context",
+                        if let Some(repo) = repository { code { "{repo}" } }
+                        if let Some(branch) = branch { code { GitBranch { size: 14, "aria-hidden": "true" } "{branch}" } }
+                        if let Some(age) = &age { span { if age == "now" { "asked now" } else { "asked {age} ago" } } }
+                    } }
+                    h1 { if phone && !plan { "Question" } else if let Some(lead) = lead { "{lead}" } else { "{data.title}" } }
+                    if !phone || plan { div { class: "ask-kinds",
+                        span { class: "ask-kind", "{kind}" if phone && let Some(age) = &age { " · {age}" } }
+                        if view.dismiss.is_some() && open && !plan { span { class: "ask-waiting", "Needs you" } }
+                    } }
                 }
                 div { class: "ask-header-actions",
+                    if !phone && let Some(target) = &target {
+                        crate::lead::switches::Autonomy { id: "ask-agent-autonomy", target: target.clone() }
+                        Button { variant: ButtonVariant::Outline, disabled: !can_focus,
+                            onclick: move |_| if let Some(generation) = generation { crate::thread::action(screen, generation, dogsled_core::app::thread::Action::Focus); },
+                            ExternalLink { size: 14, "aria-hidden": "true" } "Open in Herdr"
+                        }
+                    }
                     if open {
                         More { editable, has_questions: data.total > 0, reject, send, on_reject: move |()| rejecting.set(true) }
                     }
-                    Close { close }
+                    if !phone { Close { close } }
                 }
             }
             if show_tabs {
                 TabList { class: "ask-tabs", aria_label: "Ask view",
                     TabTrigger { value: "plan", index: 0usize, "Plan" }
                     if data.has_previous { TabTrigger { value: "changes", index: 1usize, "Changes" } }
+                    if narrow && plan && questions { TabTrigger { value: "questions", index: questions_index, "Questions {data.total}" } }
                     if narrow && plan { TabTrigger { value: "notes", index: notes_index, "Notes {data.notes.len()}" } }
                 }
             }
-            div { class: "ask-body", "data-split": split,
+            if !phone && let Some(target) = &target {
+                nav { class: "ask-lead-tabs", aria_label: "Lead views",
+                    span { "aria-current": "page", "Ask" }
+                    for tab in crate::routes::LeadTab::ALL {
+                        Link { key: "{tab}", to: Route::lead(target.host.clone(), target.pane.clone(), tab), "{crate::frame::tab_name(tab, header.as_ref())}" }
+                    }
+                }
+            }
+            div { class: "ask-body", "data-split": split, "data-question-only": !plan,
                 if show_tabs {
-                    TabContent { class: "ask-scroll console-scroll", value: "plan", index: 0usize, {document} }
+                    TabContent { class: "ask-scroll console-scroll", value: "plan", index: 0usize,
+                        h2 { class: "ask-document-title", "{data.title}" } {document}
+                    }
                 } else {
-                    div { class: "ask-scroll console-scroll", tabindex: "0", aria_label: if plan { "Plan" } else { "Questions" }, {document} }
+                    div { class: "ask-scroll console-scroll", tabindex: "0", aria_label: if plan { "Plan" } else { "Questions" },
+                        if phone && !plan {
+                            div { class: "ask-lead-summary",
+                                Avatar { aria_hidden: "true", AvatarImage { src: asset!("/assets/brand/momo-avatar-builder.webp").to_string(), alt: "" } AvatarFallback { "?" } }
+                                div { if let Some(name) = lead { strong { "{name}" } }
+                                    p { if let Some(repo) = repository { "{repo}" } if let Some(age) = &age { if age == "now" { " · asked now" } else { " · asked {age} ago" } } }
+                                }
+                                if view.dismiss.is_some() && open { span { class: "ask-waiting", "Needs you" } }
+                            }
+                        }
+                        if plan || data.total != 1 { h2 { class: "ask-document-title", "{data.title}" } }
+                        {document}
+                    }
                 }
                 if data.has_previous {
                     TabContent { class: "ask-scroll console-scroll", value: "changes", index: 1usize,
@@ -216,6 +275,11 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
                             if let Some(diff) = view.diff { document::Changes { diff, send } }
                             if !narrow { notes::Notes { notes: data.notes.clone(), editable, send } }
                         }
+                    }
+                }
+                if narrow && plan && questions {
+                    TabContent { class: "ask-scroll console-scroll", value: "questions", index: questions_index,
+                        document::Questions { data: data.clone(), editable, send }
                     }
                 }
                 if narrow && plan {
@@ -241,7 +305,7 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
                     AskSubmission::Pending => rsx! { Sledding { "Saving ask" } },
                     AskSubmission::Idle => rsx! {},
                 }
-                Decision { data: data.clone(), outcomes: view.outcomes, dismiss: view.dismiss, phone_plan, editable, send }
+                Decision { data: data.clone(), outcomes: view.outcomes, dismiss: view.dismiss, phone_plan, show_note: !phone || plan, editable, send }
             }
         }
         if rejecting() && open {
@@ -316,6 +380,21 @@ fn outcome_label(kind: AskOutcomeKind, total: u32) -> &'static str {
     }
 }
 
+#[component]
+fn DecisionNote(plan: bool, text: String, editable: bool, send: Callback<Intent>) -> Element {
+    let label = if plan {
+        "Add a note for the lead"
+    } else {
+        "Add a note (optional)"
+    };
+    rsx! {
+        Textarea { class: "decision-field", name: "ask-general", aria_label: label, placeholder: label,
+            rows: "2", value: text, disabled: !editable,
+            oninput: move |event: FormEvent| send.call(Intent::EditGeneral { text: event.value() }),
+        }
+    }
+}
+
 /// Dismiss first, then Request changes, then the affirmative action. Reject stays in More.
 #[component]
 fn Decision(
@@ -323,6 +402,7 @@ fn Decision(
     outcomes: Vec<AskAction>,
     dismiss: Option<DismissControl>,
     phone_plan: bool,
+    show_note: bool,
     editable: bool,
     send: Callback<Intent>,
 ) -> Element {
@@ -353,12 +433,13 @@ fn Decision(
     ];
     rsx! {
         div { class: "decision-bar-row ask-decision",
-            Textarea { class: "decision-field", name: "ask-general", aria_label: "Add a note for the lead", placeholder: "Add a note for the lead",
-                rows: "2", value: data.general, disabled: !editable,
-                oninput: move |event: FormEvent| send.call(Intent::EditGeneral { text: event.value() }),
-            }
+            if show_note { DecisionNote { plan: data.path.is_some(), text: data.general.clone(), editable, send } }
             if data.total > 0 || hint.is_some() {
-                p { class: "ask-count", role: "status", "{data.answered} of {data.total} answered"
+                p { class: "ask-count", role: "status",
+                    span { class: "ask-dashes", aria_hidden: "true",
+                        for index in 0..data.total { span { key: "{index}", "data-answered": index < data.answered } }
+                    }
+                    span { class: "ask-count-value", "{data.answered} of {data.total} answered" }
                     if let Some(hint) = hint { span { "{hint}" } }
                 }
             }

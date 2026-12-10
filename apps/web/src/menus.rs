@@ -1,7 +1,8 @@
 //! The frame's Settings dropdown and the phone lead's action sheet. Opening the
 //! sheet adds a history entry for the same address so browser Back closes it.
+use crate::components::avatar::{Avatar, AvatarFallback};
 use dioxus::prelude::*;
-use dioxus_icons::lucide::{Ellipsis, Settings, Square, X};
+use dioxus_icons::lucide::{Ellipsis, Settings, Square, User, X};
 use dogsled_core::app::thread::{Action, Header};
 
 use crate::components::button::{Button, ButtonVariant};
@@ -189,8 +190,8 @@ pub fn SettingsMenu(#[props(default)] phone: bool) -> Element {
     rsx! {
         DropdownMenu { class: "frame-settings", "data-phone-menu": phone,
             DropdownMenuTrigger { class: "frame-settings-trigger", aria_label: "Settings", title: "Settings",
-                Settings { size: 20, "aria-hidden": "true" }
-                if !phone { "Settings" }
+                if phone { OwnerAvatar {} }
+                else { Settings { size: 20, "aria-hidden": "true" } span { "Settings" } }
             }
             DropdownMenuContent { class: "frame-settings-menu",
                 DropdownMenuItem::<Route> { class: "frame-settings-item", value: Route::Fleet {}, index: 0usize,
@@ -205,6 +206,12 @@ pub fn SettingsMenu(#[props(default)] phone: bool) -> Element {
             }
         }
     }
+}
+
+#[component]
+pub(crate) fn OwnerAvatar() -> Element {
+    // C1: The admitted browser does not yet have an owner name or initials.
+    rsx! { Avatar { class: "frame-owner-avatar", aria_hidden: "true", AvatarFallback { User { size: 15, "aria-hidden": "true" } } } }
 }
 
 /// The ··· button of a lead header, which opens the thread menu.

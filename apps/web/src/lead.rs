@@ -86,13 +86,17 @@ pub(crate) fn use_visibility(route: Route, phone: bool, overlays: Overlays) {
             let (host, pane, tab) = match &route {
                 Route::Lead { host, pane } => (host, pane, LeadTab::Chat),
                 Route::LeadPanel { host, pane, tab } => (host, pane, *tab),
+                Route::Ask { host, pane, .. } if !phone => (host, pane, LeadTab::Chat),
                 _ => return None,
             };
             let selected = screen.inbox.selection.read();
             let target = selected
                 .as_ref()
-                .filter(|k| k.host == *host && k.pane == *pane)?;
-            if crate::ask::replacing_thread(screen, target).is_some() {
+                .filter(|k| k.host == *host && (pane.is_empty() || k.pane == *pane))?;
+            if matches!(route, Route::Ask { .. }) {
+                return Some(target.clone());
+            }
+            if phone && crate::thread::ask_card::full_page(screen, target).is_some() {
                 return None;
             }
             let dock = screen.team.status_only.read().is_none()

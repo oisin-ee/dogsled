@@ -23,7 +23,7 @@ use dioxus::{
     html::{FileData, HasFileData},
     prelude::*,
 };
-use dioxus_icons::lucide::{ArrowUp, Paperclip, X};
+use dioxus_icons::lucide::{ArrowUp, Folder, Paperclip, X};
 use dioxus_primitives::ContentSide;
 use dogsled_core::app::lead::{Composer, DraftIntent, RepositoryOption, RepositoryStatus};
 use std::collections::{BTreeMap, VecDeque};
@@ -75,7 +75,7 @@ pub(crate) fn Launch(phone: bool) -> Element {
             Dialog { class: "new-lead new-lead-dialog", open: true, is_modal: true,
                 on_open_change: move |open: bool| if !open { close(); },
                 DialogTitle { class: "new-lead-title", "New lead" }
-                DialogDescription { class: "new-lead-lede", "Describe the task. Choose a host or let Dogsled pick one." }
+                DialogDescription { class: "new-lead-lede", "Describe the task. Dogsled picks a machine with room." }
                 {body}
                 Button { class: "new-lead-close", variant: ButtonVariant::Ghost, r#type: "button",
                     aria_label: "Close new lead", title: "Close new lead", onclick: move |_| close(),
@@ -262,7 +262,10 @@ fn LaunchForm(identity: u64, c: Composer, phone: bool) -> Element {
     let selected = use_memo(use_reactive!(|location| Some(location)));
     let location_display = c.location.clone().unwrap_or_else(|| {
         if phone {
-            "Auto · most room".into()
+            c.likely_host.as_ref().map_or_else(
+                || "Auto".to_owned(),
+                |host| format!("Auto · {host} has the most room"),
+            )
         } else {
             "Auto".into()
         }
@@ -288,7 +291,7 @@ fn LaunchForm(identity: u64, c: Composer, phone: bool) -> Element {
             ondragleave: move |_| over.set(false),
             ondrop: move |e| { let list = e.data_transfer().files(); if !list.is_empty() || file_drag(&e).is_some() { e.prevent_default(); over.set(false); if attach { files.pick.call(list); } } },
             div { class: "composer-field",
-                Textarea { name: "message", aria_label: "Message", placeholder: "Send a message or start a task…", rows: "4", value: c.text,
+                Textarea { name: "message", aria_label: "Message", placeholder: "What should the team pull next?", rows: "4", value: c.text,
                     oninput: move |e: FormEvent| edit(DraftIntent::Text(e.value())),
                     onpaste: move |e: ClipboardEvent| { let files_in = e.files(); if !files_in.is_empty() { e.prevent_default(); if attach { files.pick.call(files_in); } } },
                     onkeydown: move |e: KeyboardEvent| if e.key() == Key::Named(NamedKey::Enter) && !e.modifiers().shift() && !e.is_composing() { e.prevent_default(); send.call(()); }
@@ -298,7 +301,7 @@ fn LaunchForm(identity: u64, c: Composer, phone: bool) -> Element {
                 Repository { selected: c.repository.clone(), query: c.repository_query, choices: c.repositories, phone, edit }
                 ModelPicker { id: "launch-model-list", side: ContentSide::Bottom, picker: c.picker, busy: false, default_model, labelled: phone,
                     browse: move |w| edit(DraftIntent::BrowseModels(w)), change: move |s| edit(DraftIntent::Select(s)) }
-                CompactSelect::<Option<String>> { label: "Location", display: location_display, selected, disabled: false, labelled: phone,
+                CompactSelect::<Option<String>> { label: "Location", display: location_display, selected, disabled: false, labelled: true,
                     on_change: move |value| edit(DraftIntent::Location(value)),
                     SelectOption::<Option<String>> { index: 0usize, value: None, text_value: "Auto", "Auto · most room"
                         if let Some(host) = likely_host { " ({host})" }
@@ -340,7 +343,12 @@ fn LaunchForm(identity: u64, c: Composer, phone: bool) -> Element {
             } }
         }
         if !phone {
-            p { class: "new-lead-keys", span { kbd { "Enter" } " start" } span { kbd { "Tab" } " repository, model, effort, location" } span { kbd { "Shift Enter" } " new line" } }
+            p { class: "new-lead-keys",
+                span { kbd { "↵" } " start" }
+                span { kbd { "Tab" } " repository, model, effort, location" }
+                // C1: New lead has no draft slash command catalogue.
+                span { kbd { "⇧↵" } " new line" }
+            }
             if let Some(slug) = c.repository.filter(|_| !c.running.is_empty()) {
                 section { class: "new-lead-running", aria_label: "Already running",
                     h2 { "Already running in {slug.rsplit('/').next().unwrap_or(&slug)} · {c.running.len()}" }
@@ -376,7 +384,7 @@ fn Repository(
     // The core filters both the slug and description. Keep all projected choices visible.
     rsx! {
         div { class: "new-lead-repository",
-            if phone { span { class: "new-lead-picker-label", "Repository" } }
+            if phone { span { class: "new-lead-picker-label", Folder { size: 17, "aria-hidden": "true" } "Repository" } }
             Combobox::<String> { class: "new-lead-repo", value: Some(ReadSignal::from(chosen)), query, open: Some(open),
                 aria_label: "GitHub repository", list_aria_label: "GitHub repositories", placeholder: "GitHub repository",
                 filter: |_| true,

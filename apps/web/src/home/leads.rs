@@ -1,6 +1,8 @@
 //! The leads, grouped by repository, each with what it said last.
 //! A row opens the lead's conversation.
+use crate::components::progress::Progress;
 use dioxus::prelude::*;
+use dioxus_icons::lucide::Folder;
 
 use dogsled_core::app::{
     AgentKey,
@@ -88,7 +90,7 @@ fn RepoGroup(
     let count = repo.starts.len() + repo.rows.len();
     rsx! {
         SidebarGroup {
-            SidebarGroupLabel { title: "{title}", span { "{repo.label}" } span { "{count}" } }
+            SidebarGroupLabel { class: "lead-repo-group", title: "{title}", Folder { size: 14, "aria-hidden": "true" } span { "{repo.label}" } span { "{count}" } }
             SidebarGroupContent {
                 SidebarMenu {
                     for start in repo.starts {
@@ -126,16 +128,26 @@ fn LeadRowButton(row: LeadRow, is_selected: bool, on_open: EventHandler<Route>) 
         pane: row.key.pane.clone(),
     };
     let body = rsx! {
-        if let Some(kind) = row.ending { EndGlyph { kind } }
-        else { span { class: "agent-dot", "data-status": status, aria_hidden: "true" } }
-        span { class: "agent-label",
-            span { class: "agent-title", "{row.title}" }
-            if row.auto { AutoBadge {} }
-            TeamPips { pips: row.pips.clone() }
+        span { class: "lead-row-tile", "data-status": status,
+            if let Some(kind) = row.ending { EndGlyph { kind } }
+            else { span { class: "agent-dot", "data-status": status, aria_hidden: "true" } }
         }
-        span { class: "agent-now", "data-status": status, "{row.secondary}" }
-        if let Some(progress) = row.progress { small { "{progress.done}/{progress.total}" } }
-        UnreadDot { reply: row.reply.clone() }
+        span { class: "lead-row-copy",
+            span { class: "agent-label",
+                span { class: "agent-title", "{row.title}" }
+                if row.auto { AutoBadge {} }
+                TeamPips { pips: row.pips.clone() }
+            }
+            span { class: "agent-now", "data-status": status, "{row.secondary}" }
+        }
+        if row_has_unread(&row) { UnreadDot { reply: row.reply.clone() } }
+        else if let Some(progress) = row.progress.filter(|progress| progress.total > 0) {
+            span { class: "lead-row-progress", title: "{progress.done}/{progress.total} todos",
+                Progress { class: "lead-progress-ring", value: Some(f64::from(progress.done)), max: f64::from(progress.total),
+                    aria_label: "{progress.done} of {progress.total} todos", style: "--todo-fraction: {f64::from(progress.done.min(progress.total)) / f64::from(progress.total)}turn" }
+                small { "{progress.done}/{progress.total}" }
+            }
+        }
     };
     rsx! {
         SidebarMenuButton { is_active: is_selected, size: SidebarMenuButtonSize::Default, title: "{row.title}",

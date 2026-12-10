@@ -1,6 +1,7 @@
 use crate::{
     components::{
         avatar::{Avatar, AvatarFallback, AvatarShape},
+        badge::{Badge, BadgeVariant},
         button::{Button, ButtonVariant},
         scroll_area::ScrollArea,
     },
@@ -17,7 +18,9 @@ use dogsled_core::app::{
 
 #[component]
 pub(super) fn MembersPanel(view: Members, target: AgentKey) -> Element {
+    let count: usize = view.groups.iter().map(|group| group.rows.len()).sum();
     rsx! { section { class: "workers-panel", aria_label: "Lead team",
+        header { class: "todo-panel-heading", h2 { "Team" } Badge { variant: BadgeVariant::Secondary, "{count}" } }
         ScrollArea { class: "console-scroll workers-list", direction: ScrollDirection::Vertical,
             if let Some(text) = view.notice { Status { "{text}" } }
             for group in view.groups {
@@ -36,6 +39,7 @@ pub(super) fn MembersPanel(view: Members, target: AgentKey) -> Element {
 fn Member(row: MemberRow, current: bool, state: String) -> Element {
     let nav = use_navigator();
     let job = row.kind == "Job" || row.kind.starts_with("Job ·");
+    // C1: Role projection selects Writer (Momo) or Reviewer (Kaya).
     let body = rsx! {
         Avatar { class: "worker-avatar", shape: AvatarShape::Rounded, aria_hidden: "true",
             AvatarFallback {
@@ -47,9 +51,10 @@ fn Member(row: MemberRow, current: bool, state: String) -> Element {
         span { class: "worker-title",
             if let Some(kind) = row.ending { EndGlyph { kind } }
             else { span { class: "team-pip", "data-pip": pip_name(row.pip), aria_hidden: "true" } }
+            Badge { class: "worker-state", variant: BadgeVariant::Secondary, "{state}" }
             ReplyDot { unread: row.unread }
         }
-        span { class: "worker-phase", "{row.kind} · {state}"
+        span { class: "worker-phase", "{row.kind}"
             if let Some(s) = row.seconds {
                 if s < 60 { " · {s}s" } else { " · {s / 60}m {s % 60}s" }
             }

@@ -92,7 +92,7 @@ pub(super) fn QuestionField(
             role: if panel { None } else { Some("group") },
             aria_labelledby: if panel { None } else { Some(label.clone()) },
             CardHeader {
-                p { class: "ask-question-number", span { aria_hidden: "true", "?" }, "Open question {field.number} of {total}" }
+                p { class: "ask-question-number", aria_label: "Open question {field.number} of {total}", span { aria_hidden: "true", "{field.number}" } }
                 CardTitle { id: "{label}",
                     if let Some((text, variant)) = weight(field.weight) {
                         Badge { variant, "{text}" }

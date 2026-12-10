@@ -1,8 +1,10 @@
 use super::events::Body;
 use crate::components::badge::{Badge, BadgeVariant};
+use crate::components::progress::Progress;
 use crate::home::{EndGlyph, TeamPips, use_screen};
-use crate::sled::{SledTrack, SledWords};
+use crate::sled::{SledDuo, SledTrack, SledWords};
 use dioxus::prelude::*;
+use dioxus_icons::lucide::{Activity as Pulse, Flag};
 use dogsled_core::app::{AgentKey, home::Ending, thread::Delivery};
 
 pub(super) fn elapsed(seconds: u64) -> String {
@@ -26,7 +28,8 @@ pub(super) fn ending(s: &str) -> Option<Ending> {
 }
 #[component]
 pub(crate) fn Activity(target: AgentKey, #[props(default)] card: bool) -> Element {
-    let t = use_screen().thread;
+    let screen = use_screen();
+    let t = screen.thread;
     let Some(now) = t.generation(&target).and_then(|_| (t.now)()) else {
         return rsx! {};
     };
@@ -35,9 +38,16 @@ pub(crate) fn Activity(target: AgentKey, #[props(default)] card: bool) -> Elemen
         .read()
         .as_ref()
         .and_then(|h| h.completed.zip(h.todos));
+    let track = totals.filter(|(_, all)| *all > 0).map(|(done, all)| {
+        #[expect(clippy::cast_precision_loss, reason = "todo counts are small")]
+        let (done, all) = (done.min(all) as f64, all as f64);
+        (done, all)
+    });
     let phase = now.phase.as_deref().unwrap_or("—");
     let ended = now.ending.as_deref().and_then(ending);
     let waiting = now.detail == "Needs you" || matches!(ended, Some(Ending::Ask | Ending::Blocked));
+    let age = crate::ask::replacing_thread(screen, &target)
+        .and_then(|id| crate::home::needs::ask_age(screen, &target.host, &id));
     let working = !waiting && (now.detail == "Live" && phase != "Idle" || phase == "Working");
     let label = if waiting {
         "Needs you"
@@ -47,14 +57,16 @@ pub(crate) fn Activity(target: AgentKey, #[props(default)] card: bool) -> Elemen
     rsx! {
         section { class: "conversation-activity", "data-now-card": card, aria_label: "Now",
             div { class: "activity-summary",
-                if card { h2 { class: "detail-heading", "Now" } }
+                if card { h2 { class: "detail-heading", Pulse { size: 16, "aria-hidden": "true" } "Now" } }
                 if let Some(kind) = ended { EndGlyph { kind } }
                 else if working { SledTrack {} }
                 Badge { class: "lead-state activity-phase", variant: BadgeVariant::Secondary, "data-waiting": waiting, role: "status",
                     "{label}"
                 }
             }
+            // C1: Concurrent worker count and the last turn duration while an ask is pending.
             div { class: "activity-what",
+                if let Some(age) = &age { span { if age == "now" { "Asked now" } else { "Asked {age} ago" } } }
                 if phase != label && phase != now.detail { p { class: "activity-detail", "{phase}" } }
                 if now.detail != label {
                     p { class: "activity-detail", "{now.detail}" }
@@ -69,6 +81,15 @@ pub(crate) fn Activity(target: AgentKey, #[props(default)] card: bool) -> Elemen
                 }
             }
             TeamPips { pips: now.pips }
+            if let Some((done, all)) = track {
+                div { class: "activity-progress",
+                    Progress { value: Some(done), max: all, aria_label: "{done} of {all} todos" }
+                    if card {
+                        div { class: "activity-sled", aria_hidden: "true", style: "--todo-position: {100.0 * done / all}%", SledDuo {} }
+                        Flag { size: 14, "aria-hidden": "true" }
+                    }
+                }
+            }
             if totals.is_some() || now.seconds.is_some() {
                 div { class: "activity-clock",
                     if let Some((done, all)) = totals { span { "{done} of {all} todos" } }

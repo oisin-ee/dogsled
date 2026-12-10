@@ -135,6 +135,7 @@ pub(crate) fn use_visibility(route: Route, wide: bool) {
         let (host, pane, tab) = match &route {
             Route::Lead { host, pane } => (host, pane, LeadTab::Chat),
             Route::LeadPanel { host, pane, tab } => (host, pane, *tab),
+            Route::Ask { host, pane, .. } => (host, pane, LeadTab::Chat),
             _ => return none,
         };
         let Some(target) = screen
@@ -146,8 +147,8 @@ pub(crate) fn use_visibility(route: Route, wide: bool) {
         else {
             return none;
         };
-        if ask_card::full_page(screen, &target).is_some() {
-            return none;
+        if matches!(route, Route::Ask { .. }) || ask_card::full_page(screen, &target).is_some() {
+            return (Some(target), vec![Region::Header]);
         }
         let chat = (wide || tab == LeadTab::Chat)
             && !inbox::takes_chat(screen.inbox.detail.read().as_ref(), &target);

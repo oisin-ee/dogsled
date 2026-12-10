@@ -43,6 +43,8 @@ pub(crate) fn full_page(screen: Screen, target: &AgentKey) -> Option<String> {
 #[component]
 pub(crate) fn AskCard(target: AgentKey) -> Element {
     let screen = crate::home::use_screen();
+    let phone = try_use_context::<crate::frame::ConsoleWidth>()
+        .is_some_and(|width| width.0() < crate::frame::PHONE);
     let Some(id) = crate::ask::replacing_thread(screen, &target) else {
         return rsx! {};
     };
@@ -63,6 +65,8 @@ pub(crate) fn AskCard(target: AgentKey) -> Element {
     } else {
         "Answer"
     };
+    // C1: The full Ask projection needs age when the Home list is hidden.
+    let age = crate::home::needs::ask_age(screen, &target.host, &id);
     let route = Route::Ask {
         host: target.host,
         id,
@@ -72,7 +76,11 @@ pub(crate) fn AskCard(target: AgentKey) -> Element {
         aside { class: "lead-ask-card", aria_label: "Ask from this lead",
             CircleQuestionMark { size: 20, "aria-hidden": "true" }
             div { class: "lead-ask-summary",
-                span { "{kind}" }
+                span { "{kind}"
+                    if let Some(age) = &age {
+                        if phone || age == "now" { " · {age}" } else { " · asked {age} ago" }
+                    }
+                }
                 strong { "{data.title}" }
             }
             div { class: "lead-ask-actions",

@@ -1658,6 +1658,211 @@ dogsled-read-edge { display: block; height: 1px; }
   padding: 8px 10px;
 }
 
+/* Row tiles and metadata match the Inbox and Leads columns. */
+.console-provider .console-shell .console-agents .waiting-agent {
+  border: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
+  touch-action: pan-y;
+}
+.console-provider .console-shell .console-agents .waiting-agent[data-open="true"],
+.console-provider[data-phone="true"] .console-shell .console-agents .waiting-agent {
+  border-color: var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm, 0 1px 3px color-mix(in srgb, var(--text) 14%, transparent));
+}
+.console-provider .console-shell .console-agents .waiting-agent [data-slot="sidebar-menu-button"][data-size="lg"] {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+.console-provider .console-shell :is(.inbox-tile, .lead-row-tile) {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--sunken);
+  color: var(--text-muted);
+}
+.console-provider .console-shell :is(.inbox-tile:not([data-idle="true"]), .lead-row-tile:has([data-kind="ask"], [data-kind="blocked"])) {
+  background: var(--waiting-soft);
+  color: var(--waiting-text);
+}
+.console-provider .console-shell .lead-row-tile[data-status="running"]:not(:has(.end-state)) {
+  background: var(--running-soft);
+  color: var(--running);
+}
+.console-provider .console-shell :is(.inbox-card-copy, .lead-row-copy) {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.console-provider .console-shell .inbox-title {
+  font-weight: 650;
+}
+.console-provider .console-shell .inbox-kind {
+  color: var(--text-muted);
+}
+.console-provider .console-shell .inbox-age {
+  font: 11px/1.5 var(--console-mono);
+}
+.console-provider .console-shell .inbox-primary-action {
+  justify-content: space-between;
+  padding: 0 12px 8px;
+}
+.console-provider .console-shell .console-agents [data-slot="sidebar-menu-button"][data-lead-row] {
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  border-radius: 12px;
+}
+.console-provider .console-shell .console-agents [data-lead-row] .agent-now {
+  grid-column: auto;
+  color: var(--text-muted);
+}
+.console-provider .console-shell .console-agents [data-lead-row][data-active="true"] {
+  background: var(--surface);
+  box-shadow: var(--shadow-sm, 0 1px 3px color-mix(in srgb, var(--text) 14%, transparent));
+}
+.console-provider .console-shell .lead-repo-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+.console-provider .console-shell .lead-repo-group > :last-child {
+  margin-inline-start: auto;
+}
+.console-provider .console-shell .console-agents [data-slot="sidebar-menu-button"][data-lead-row]:has(> dogsled-unread-dot[data-unread]) {
+  grid-template-columns: 34px minmax(0, 1fr) 9px;
+}
+.console-provider .console-shell .lead-row-progress {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+  font-family: var(--console-mono);
+}
+.console-provider .console-shell [role="progressbar"].lead-progress-ring {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 50%;
+  background: conic-gradient(var(--primary) var(--todo-fraction), var(--line) 0);
+  mask-image: radial-gradient(transparent 46%, var(--text) 47%);
+}
+.console-provider .console-shell .lead-progress-ring > * {
+  visibility: hidden;
+}
+.console-provider .console-shell .lead-tabs {
+  display: flex;
+  align-items: center;
+  overflow: auto;
+}
+.console-provider .console-shell .lead-ask-tab {
+  flex: none;
+  padding: 8px;
+  color: var(--primary);
+}
+.console-provider .console-shell .lead-meta :is(.lead-repo, .lead-branch) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+}
+.console-provider[data-phone="true"] .console-shell .lead-meta .lead-repo {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.console-provider .console-shell .console-todos {
+  overflow: auto;
+}
+.console-provider .console-shell .lead-overview-card {
+  flex: none;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.console-provider .console-shell .overview-card-link {
+  display: block;
+  padding: 12px;
+  font: 800 14px/1.4 var(--console-display);
+}
+.console-provider .console-shell .activity-summary .detail-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.console-provider .console-shell .activity-progress {
+  position: relative;
+  display: flex;
+  flex: 1 1 80px;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.console-provider .console-shell [data-now-card="true"] .activity-progress {
+  padding-block-start: 20px;
+}
+.console-provider .console-shell .activity-progress [role="progressbar"] {
+  flex: 1;
+  height: 4px;
+}
+.console-provider .console-shell .activity-sled {
+  position: absolute;
+  inset-block-end: 4px;
+  inset-inline-start: clamp(20px, var(--todo-position), calc(100% - 34px));
+}
+.console-provider .console-shell .activity-sled .sled-run-duo {
+  bottom: 0 !important;
+  width: 44px;
+  max-width: none;
+}
+.console-provider .console-shell .activity-sled :is(.sled-lifts, .sled-turns) {
+  animation: none;
+}
+.console-provider .console-shell .activity-sled .sled-run-spray {
+  display: none;
+}
+.console-provider .console-shell .worker-row .worker-state {
+  border: 0;
+}
+.console-provider .console-shell .worker-row[data-state="Working"] .worker-state {
+  background: var(--running-soft);
+  color: var(--running);
+}
+.console-provider .console-shell .worker-row[data-state="Needs you"] .worker-state {
+  background: var(--waiting-soft);
+  color: var(--waiting-text);
+}
+.console-provider .console-shell .conversation-owner:has(> .conversation-owner-avatar) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.console-provider .console-shell .conversation-owner:has(> .conversation-owner-avatar) > .conversation-body {
+  grid-area: 1 / 1;
+}
+.console-provider .console-shell .conversation-owner:has(> .conversation-owner-avatar) > .conversation-time {
+  grid-area: 2 / 1;
+  justify-self: end;
+}
+.console-provider .console-shell .conversation-owner-avatar {
+  grid-area: 1 / 2;
+}
+.console-provider .console-shell .conversation-owner .markdown-body {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.console-provider .console-shell .conversation-owner .markdown-body a {
+  color: inherit;
+}
+.console-provider[data-phone="true"] .console-shell .conversation-owner-avatar {
+  display: none;
+}
+
 /* End-state glyphs: how a turn ended. Yellow waits on you, green runs, indigo is done. */
 .console-provider .console-shell .end-state {
   display: inline-grid;

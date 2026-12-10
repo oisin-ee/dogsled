@@ -551,6 +551,136 @@
   min-width: 44px;
 }
 
+/* List chrome stays fixed while the cards scroll. */
+.console-provider .console-shell .console-agents {
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+}
+.console-provider .console-shell .console-agents > :not(.console-scroll) {
+  flex-shrink: 0;
+}
+.console-provider .console-shell .frame-list-header > h1 {
+  margin-inline-end: auto;
+}
+.console-provider .console-shell .frame-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 8px;
+  padding-inline: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-muted);
+}
+.console-provider .console-shell .frame-search:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.console-provider .console-shell .frame-search input {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 0;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text);
+}
+.console-provider .console-shell .frame-search kbd {
+  padding: 1px 3px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: 11px var(--console-mono);
+}
+.console-provider .console-shell .frame-rail-account {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin-block-start: auto;
+}
+.console-provider
+  .console-shell
+  .frame-rail-account
+  .frame-settings-trigger
+  > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.console-provider .console-shell .frame-owner-avatar {
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--background);
+}
+.console-provider .console-shell .frame-owner-avatar > span {
+  background: inherit;
+  color: inherit;
+}
+.console-provider .console-shell .frame-inbox-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 12px 10px;
+}
+.console-provider .console-shell .frame-inbox-counts > [data-slot="card"] {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.console-provider .console-shell .frame-inbox-counts > [data-count="needs"] {
+  background: var(--waiting);
+  color: var(--on-waiting);
+}
+.console-provider .console-shell .frame-inbox-counts strong {
+  font: 800 24px/1.1 var(--console-display);
+}
+.console-provider[data-phone="true"] .console-shell .frame-title {
+  font-size: 30px;
+}
+.console-provider[data-phone="true"] .console-shell .frame-tabs {
+  margin: 4px 10px max(4px, env(safe-area-inset-bottom));
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  box-shadow: var(
+    --shadow-sm,
+    0 1px 3px color-mix(in srgb, var(--text) 14%, transparent)
+  );
+}
+.console-provider .console-shell .frame-device-browser {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.console-provider .console-shell .frame-host[data-host-tap="true"] {
+  position: relative;
+}
+.console-provider
+  .console-shell
+  .frame-host[data-host-tap="true"]
+  > .host-details-trigger::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  content: "";
+}
+[data-slot="sheet-content"].fleet-host-sheet {
+  max-block-size: 75dvh;
+  overflow: auto;
+  background: var(--raised);
+  color: var(--text);
+}
+
 /* Give the heading the spare width; wrap whole controls when the row is too narrow. */
 .console-provider[data-phone="false"]
   .console-shell

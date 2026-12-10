@@ -38,7 +38,7 @@ pub fn Leftovers(phone: bool) -> Element {
                 if count > 0 { Badge { variant: BadgeVariant::Outline, aria_label: "{leftovers.label}", "{count}" } }
             }
             if count > 0 {
-                p { class: "frame-leftovers-description", "These branches have commits and no lead." }
+                p { class: "frame-leftovers-description", "A branch with commits and no lead." }
                 ul {
                     for row in leftovers.rows { Row { key: "{row.instance}", row, phone } }
                 }
@@ -76,6 +76,7 @@ fn Row(row: Leftover, phone: bool) -> Element {
                     }
                 } else {
                     div { class: "frame-leftover-summary", {facts} }
+                    // C1: Have a lead land it, with start progress and failure.
                     if can_drop {
                         Button { variant: ButtonVariant::Outline, r#type: "button", aria_haspopup: "dialog",
                             aria_label: "Drop {row.branch}", onclick: move |_| confirm.set(true), "Drop" }
@@ -92,6 +93,7 @@ fn Row(row: Leftover, phone: bool) -> Element {
                 AlertDialogTitle { "Drop {row.branch}?" }
                 AlertDialogDescription { "{row.label} · {row.repository}. Dropping deletes this branch and the commits on it. You cannot undo this." }
                 AlertDialogActions {
+                    // C1: Offer Have a lead land it before Drop in the phone actions.
                     AlertDialogCancel { "Cancel" }
                     if can_drop {
                         AlertDialogAction { "data-part": "leftover-drop",
