@@ -30,6 +30,23 @@ const pairs = [
       minimum: text,
     }))
   ),
+  // Every text role except `text-dim` can sit on the selected tone.
+  // `text-dim` reaches 4.39 (light) and 4.08 (dark) there, so a selected
+  // surface uses `text-muted` for its faint text (apps/web/assets/console.css).
+  ...(
+    [
+      "text",
+      "text-muted",
+      "primary",
+      "waiting-text",
+      "running",
+      "error",
+    ] as const
+  ).map((foreground) => ({
+    foreground,
+    background: "selected",
+    minimum: text,
+  })),
   { foreground: "primary", background: "sunken", minimum: text },
   { foreground: "on-waiting", background: "waiting", minimum: text },
   { foreground: "running", background: "surface", minimum: text },

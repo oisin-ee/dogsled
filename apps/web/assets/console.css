@@ -562,6 +562,16 @@ dogsled-read-edge { display: block; height: 1px; }
   color: var(--text-dim);
   font-size: 11.5px;
 }
+/* Dim text reaches only 4.39:1 (light) and 4.08:1 (dark) on the selected tone,
+   so faint text on a selected surface takes the muted role. */
+.console-provider
+  .console-shell
+  .console-agents
+  [data-slot="sidebar-menu-button"][data-active="true"]
+  small,
+.console-provider .console-shell .waiting-agent[data-open="true"] .inbox-age {
+  color: var(--text-muted);
+}
 .console-provider .console-shell .worker-heading {
   display: flex;
   align-items: center;
