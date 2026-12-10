@@ -13,8 +13,27 @@ pub const VERSION: u32 = 1;
 pub struct Binding {
     pub request_id: String,
     pub request: (PathBuf, String, Option<String>),
-    pub claim: Claim,
+    /// `None` only for a preparation that stopped before it claimed a checkout. Only a
+    /// retirement accepts such a binding.
+    pub claim: Option<Claim>,
     pub prepared: Option<Prepared>,
+}
+
+impl Binding {
+    /// The binding of an intent-only receipt: nothing was claimed or prepared.
+    pub(crate) fn unclaimed(id: &str, request: (PathBuf, String, Option<String>)) -> Self {
+        Self {
+            request_id: id.to_owned(),
+            request,
+            claim: None,
+            prepared: None,
+        }
+    }
+
+    /// The claimed checkout, which every disposition except a retirement needs.
+    pub(crate) fn claimed(&self) -> Result<&Claim> {
+        self.claim.as_ref().ok_or_else(conflict)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,10 +167,10 @@ fn historical_guarded(ledger: &Ledger, id: &str) -> Result<Historical> {
                 let captured = receipt.binding.clone().unwrap_or(Binding {
                     request_id: id.to_owned(),
                     request: receipt.request.clone(),
-                    claim: Claim {
+                    claim: Some(Claim {
                         tree: claim.tree.clone(),
                         request_id: id.to_owned(),
-                    },
+                    }),
                     prepared: receipt.prepared.clone(),
                 });
                 if captured.request != receipt.request || captured.prepared != receipt.prepared {
@@ -168,16 +187,18 @@ fn historical_guarded(ledger: &Ledger, id: &str) -> Result<Historical> {
                         claim.tree.branch.clone(),
                         None,
                     ),
-                    claim: Claim {
+                    claim: Some(Claim {
                         tree: claim.tree.clone(),
                         request_id: id.to_owned(),
-                    },
+                    }),
                     prepared: None,
                 }
             };
             if captured.request_id != id
-                || captured.claim.request_id != id
-                || captured.claim.tree != claim.tree
+                || captured
+                    .claim
+                    .as_ref()
+                    .is_none_or(|bound| bound.request_id != id || bound.tree != claim.tree)
                 || !crate::worktree::same(&captured.request.0.to_string_lossy(), &claim.tree.repo)
                 || captured.request.1 != claim.tree.branch
             {
@@ -186,7 +207,13 @@ fn historical_guarded(ledger: &Ledger, id: &str) -> Result<Historical> {
             captured
         }
         [] => {
-            let saved = disposition.as_ref().ok_or_else(conflict)?;
+            let Some(saved) = disposition.as_ref() else {
+                return interrupted(provenance.as_ref(), id).map(|binding| Historical {
+                    binding,
+                    provenance,
+                    disposition,
+                });
+            };
             if !matches!(
                 saved.request.policy,
                 Policy::Prohibit {
@@ -212,6 +239,24 @@ fn historical_guarded(ledger: &Ledger, id: &str) -> Result<Historical> {
     })
 }
 
+/// A receipt with only its intent and no claim: the preparation stopped before it claimed
+/// a checkout. The caller holds the preparation gate, so no preparer can still finish it.
+fn interrupted(provenance: Option<&serde_json::Value>, id: &str) -> Result<Binding> {
+    let receipt = provenance
+        .cloned()
+        .map(serde_json::from_value::<super::PreparationReceipt>)
+        .transpose()?
+        .ok_or_else(conflict)?;
+    if receipt.version != Some(VERSION)
+        || receipt.prepared.is_some()
+        || receipt.failure.is_some()
+        || receipt.binding.is_some()
+    {
+        return Err(conflict());
+    }
+    Ok(Binding::unclaimed(id, receipt.request))
+}
+
 fn matches_binding(ledger: &Ledger, request: &Request) -> Result<bool> {
     if let Policy::Prohibit {
         basis: Basis::Retired { provenance, audit },
@@ -219,7 +264,13 @@ fn matches_binding(ledger: &Ledger, request: &Request) -> Result<bool> {
     {
         let id = &request.binding.request_id;
         crate::jobs::validate_id(id)?;
-        if audit.request_id != *id || request.binding.claim.request_id != *id {
+        if audit.request_id != *id
+            || request
+                .binding
+                .claim
+                .as_ref()
+                .is_some_and(|claim| claim.request_id != *id)
+        {
             return Ok(false);
         }
         let current = crate::preparation_store::receipts::value(ledger, id)?;
@@ -267,7 +318,12 @@ fn retirement_guarded(
                 apply(ledger, request)
             })
     };
-    if let Some(identity) = &request.binding.claim.tree.identity {
+    if let Some(identity) = request
+        .binding
+        .claim
+        .as_ref()
+        .and_then(|claim| claim.tree.identity.as_ref())
+    {
         let path = std::path::Path::new(&identity.common).join("dogsled-lifecycle.lock");
         match std::fs::OpenOptions::new()
             .read(true)
@@ -321,16 +377,17 @@ fn binding(ledger: &Ledger, id: &str) -> Result<Option<Binding>> {
         crate::worktree::refuse("preparation receipt is missing its binding; claim remains held")
             .because(crate::diagnostic::Cause::PreparationBindingMissing)
     })?;
+    let claim = saved.claimed()?;
     if saved.request_id != id
-        || saved.claim.request_id != id
+        || claim.request_id != id
         || saved.request != receipt.request
         || saved.prepared != receipt.prepared
-        || saved.claim.tree.identity.is_none()
+        || claim.tree.identity.is_none()
         || receipt.prepared.is_some() == receipt.failure.is_some()
         || saved.prepared.as_ref().is_some_and(|p| {
             p.path
                 .as_deref()
-                .is_none_or(|path| !crate::worktree::same(path, &saved.claim.tree.path))
+                .is_none_or(|path| !crate::worktree::same(path, &claim.tree.path))
                 || p.pane_id.as_deref().is_none_or(str::is_empty)
                 || p.terminal_id.as_deref().is_none_or(str::is_empty)
         })
@@ -431,7 +488,7 @@ pub fn allow_launch(ledger: &Ledger, launch: &crate::work::Launch) -> Result<()>
 fn match_launch(binding: &Binding, launch: &crate::work::Launch) -> Result<()> {
     let prepared = binding.prepared.as_ref().ok_or_else(conflict)?;
     if launch.id != binding.request_id
-        || !crate::worktree::same(&launch.cwd, &binding.claim.tree.path)
+        || !crate::worktree::same(&launch.cwd, &binding.claimed()?.tree.path)
     {
         return Err(conflict());
     }
@@ -449,7 +506,7 @@ fn validate_tree(
     guard: &crate::worktree::Guard,
     saved: &Binding,
 ) -> Result<()> {
-    let tree = &saved.claim.tree;
+    let tree = &saved.claimed()?.tree;
     if crate::worktree::verified_absent(guard, shell, tree) {
         return Ok(());
     }
@@ -475,9 +532,11 @@ fn apply(ledger: &Ledger, request: &Request) -> Result<Acknowledgement> {
     crate::store::read(ledger, |tx| {
         let pending = crate::preparation_store::pending_request_rows(tx, id)?;
         let matching: Vec<_> = pending.iter().filter(|p| p.request_id == *id).collect();
-        match matching.as_slice() {
-            [claim] if **claim == request.binding.claim.pending() => (),
-            [] if existing.is_some() => (),
+        match (matching.as_slice(), &request.binding.claim) {
+            ([claim], Some(expected)) if **claim == expected.pending() => (),
+            // An unclaimed binding has no claim to release.
+            ([], None) => (),
+            ([], Some(_)) if existing.is_some() => (),
             _ => return Err(conflict()),
         }
         Ok(())
@@ -498,7 +557,9 @@ fn apply(ledger: &Ledger, request: &Request) -> Result<Acknowledgement> {
             )?;
         }
         crate::unit_request::crash_point("preparation-fenced");
-        super::used(ledger, &request.binding.claim, existing.is_some())?;
+        if let Some(claim) = &request.binding.claim {
+            super::used(ledger, claim, existing.is_some())?;
+        }
         crate::unit_request::crash_point("preparation-claim-released");
         let mut finished_ms = existing.as_ref().and_then(|receipt| receipt.finished_ms);
         crate::jobs::finish_once(ledger, &mut finished_ms, None)?;
@@ -730,7 +791,9 @@ fn validate_policy(
                 if job.is_some()
                     || !recorded
                     || tree.as_ref().is_none_or(|tree| {
-                        binding.claim.tree.drift(tree) == crate::cleanup::Drift::Identity
+                        binding.claim.as_ref().is_none_or(|claim| {
+                            claim.tree.drift(tree) == crate::cleanup::Drift::Identity
+                        })
                     })
                 {
                     return Err(conflict());
@@ -763,7 +826,12 @@ fn validate_cancelled(policy: &Policy, binding: &Binding) -> Result<()> {
         return Err(conflict());
     };
     crate::jobs::validate_id(operation_id)?;
-    if *request_id != binding.request_id || binding.claim.request_id != *request_id {
+    if *request_id != binding.request_id
+        || binding
+            .claim
+            .as_ref()
+            .is_none_or(|claim| claim.request_id != *request_id)
+    {
         return Err(conflict());
     }
     Ok(())
@@ -915,7 +983,10 @@ pub fn transfer_guarded(
         let (recorded, tree) = crate::launch::checkout_for_request(ledger, launch)?;
         if !recorded
             || tree.as_ref().is_none_or(|tree| {
-                binding.claim.tree.drift(tree) == crate::cleanup::Drift::Identity
+                binding
+                    .claim
+                    .as_ref()
+                    .is_none_or(|claim| claim.tree.drift(tree) == crate::cleanup::Drift::Identity)
             })
         {
             return Err(conflict());
@@ -970,7 +1041,7 @@ fn match_job(
     if job.id != launch.id || job.cwd != launch.cwd || job.host != launch.host || job.owner != launch.owner
         || job.pane != pane || job.cmd != *cmd || job.timeout_ms != *timeout_ms || job.idle_timeout_ms != *idle_timeout_ms
         || job.startup.as_ref().is_none_or(|startup| startup.version != 1 || startup.preparation.as_ref() != Some(binding)
-            || !matches!(&startup.scope, crate::jobs::ExecutionScope::Git { checkout } if binding.claim.tree.drift(checkout) != crate::cleanup::Drift::Identity))
+            || !matches!(&startup.scope, crate::jobs::ExecutionScope::Git { checkout } if binding.claim.as_ref().is_some_and(|claim| claim.tree.drift(checkout) != crate::cleanup::Drift::Identity)))
     { return Err(conflict()); }
     Ok(())
 }
@@ -1117,7 +1188,7 @@ mod tests {
             binding: Binding {
                 request_id: "a".into(),
                 request: ("/repo".into(), "worker".into(), None),
-                claim: Claim {
+                claim: Some(Claim {
                     tree: crate::cleanup::Tree {
                         repo: "/repo".into(),
                         path: "/repo/tree".into(),
@@ -1130,7 +1201,7 @@ mod tests {
                         }),
                     },
                     request_id: "a".into(),
-                },
+                }),
                 prepared: Some(Prepared {
                     binding: None,
                     pane_id: Some("w8:p1".into()),
@@ -1161,7 +1232,11 @@ mod tests {
             },
         )
         .unwrap();
-        crate::preparation_store::put_pending(ledger, &[request.binding.claim.pending()]).unwrap();
+        crate::preparation_store::put_pending(
+            ledger,
+            &[request.binding.claimed().unwrap().pending()],
+        )
+        .unwrap();
     }
 
     #[test]
@@ -1186,6 +1261,8 @@ mod tests {
                     changed
                         .binding
                         .claim
+                        .as_mut()
+                        .unwrap()
                         .tree
                         .identity
                         .as_mut()
@@ -1254,7 +1331,11 @@ mod tests {
         )
         .unwrap();
         assert!(apply(&ledger, &request).unwrap().released);
-        crate::preparation_store::put_pending(&ledger, &[request.binding.claim.pending()]).unwrap();
+        crate::preparation_store::put_pending(
+            &ledger,
+            &[request.binding.claimed().unwrap().pending()],
+        )
+        .unwrap();
         assert!(apply(&ledger, &request).is_err());
         assert_eq!(crate::preparation_store::pending(&ledger).unwrap().len(), 1);
         std::fs::remove_dir_all(ledger.dir).unwrap();
@@ -1281,7 +1362,7 @@ mod tests {
         let immutable: serde_json::Value = crate::preparation_store::receipts::value(&ledger, "a")
             .unwrap()
             .unwrap();
-        let first = request.binding.claim.pending();
+        let first = request.binding.claimed().unwrap().pending();
         let mut other = first.clone();
         other.request_id = "b".into();
         crate::preparation_store::put_pending(&ledger, &[first, other.clone()]).unwrap();

@@ -1146,8 +1146,20 @@ fn identityless_cancellation(ledger: &Ledger, id: &str) -> serde_json::Value {
     ticket
 }
 
-/// A saved preparation query keeps the release pending without a hold, so every pass
-/// attempts it again and learns the same answer.
+/// A saved preparation query of `request` on this host, for the identityless fixture.
+fn preparation_query(request: &serde_json::Value) -> serde_json::Value {
+    json!({
+        "version": crate::prepare::disposition::VERSION,
+        "request": request, "host": Host::local(), "binding": null,
+        "preparation": {
+            "version": crate::prepare::ENVELOPE_VERSION, "request_id": request["id"],
+            "repo": "/repo", "branch": "feat/held", "base": null,
+        },
+    })
+}
+
+/// A host that answers unresolved keeps the release pending without a hold, so every
+/// pass attempts it again and learns the same answer.
 #[test]
 fn a_release_attempt_that_learns_nothing_wakes_no_observation() {
     use std::os::unix::net::UnixDatagram;
@@ -1155,14 +1167,13 @@ fn a_release_attempt_that_learns_nothing_wakes_no_observation() {
     let _service = service(&ledger);
     let ticket = identityless_cancellation(&ledger, "stuck");
     let mut saved = cancellation_value(&ledger, "stuck");
-    saved["preparation"] = json!({
-        "version": crate::prepare::disposition::VERSION,
-        "request": saved["ticket"]["request"], "host": Host::local(), "binding": null,
-        "preparation": {
-            "version": crate::prepare::ENVELOPE_VERSION, "request_id": "stuck",
-            "repo": "/repo", "branch": "feat/held", "base": null,
-        },
-    });
+    // A job preparation whose gate this host never created: the answer is unresolved.
+    let mut request = saved["ticket"]["request"].clone();
+    request["action"] =
+        json!({"type": "job", "cmd": ["true"], "timeout_ms": null, "idle_timeout_ms": null});
+    request["repository"] =
+        json!({"path": "/repo", "origin": "origin", "relative": "repo", "working_root": "/"});
+    saved["preparation"] = preparation_query(&request);
     put_cancellation(&ledger, &saved);
     crate::store::put_tickets(&ledger, &[ticket]).unwrap();
     crate::host_store::put_snapshot(&ledger, &snapshot(100)).unwrap();
@@ -1189,6 +1200,101 @@ fn a_release_attempt_that_learns_nothing_wakes_no_observation() {
         std::io::ErrorKind::WouldBlock
     );
     drop(wakes);
+    std::fs::remove_dir_all(ledger.dir).unwrap();
+}
+
+/// A host answer that cannot change by itself holds the release. The next pass asks
+/// again only after the request's records change: here, an acknowledged retirement.
+#[test]
+fn a_release_the_host_cannot_progress_is_held_until_its_preparation_is_retired() {
+    use crate::prepare::disposition;
+    let ledger = Ledger::temporary();
+    let _service = service(&ledger);
+    let ticket = identityless_cancellation(&ledger, "stuck");
+    let mut saved = cancellation_value(&ledger, "stuck");
+    // A placement request never prepares a checkout, so the host answers mismatch.
+    saved["preparation"] = preparation_query(&saved["ticket"]["request"]);
+    put_cancellation(&ledger, &saved);
+    crate::store::put_tickets(&ledger, &std::slice::from_ref(&ticket)).unwrap();
+    crate::host_store::put_snapshot(&ledger, &snapshot(100)).unwrap();
+    let shell = Fake::new();
+    let policy = Policy::default();
+    let fleet = Fleet::cold(&shell, &ledger, &policy, "/".into(), vec![Host::local()]);
+    let tick = || {
+        work::tick(
+            &actions(&fleet, 100),
+            &crate::launch::ReleaseRetries::default(),
+            100,
+        )
+        .unwrap();
+    };
+    tick();
+    let attempted = cancellation_value(&ledger, "stuck");
+    assert_eq!(attempted["release"], "pending");
+    assert!(
+        attempted["held"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("do not match")
+    );
+    let revision = crate::job_store::cancellation_revision(&ledger, "stuck").unwrap();
+    tick();
+    assert_eq!(
+        crate::job_store::cancellation_revision(&ledger, "stuck").unwrap(),
+        revision,
+        "an unchanged host answer is not asked for again"
+    );
+    let hold = crate::holds::local(&ledger, "local", 100, 0)
+        .unwrap()
+        .into_iter()
+        .find(|h| h.code == "cancellation_held")
+        .unwrap();
+    assert_eq!(
+        hold.command_argv[..4],
+        ["dogsled", "retire-preparation", "stuck", "--cleanup"]
+    );
+    assert!(hold.reason.contains("do not match"));
+
+    let binding = json!({
+        "request_id": "stuck", "request": ["/repo", "feat/held", null], "prepared": null,
+        "claim": {"request_id": "stuck", "tree": {
+            "repo": "/repo", "path": "/repo/.worktrees/feat-held", "branch": "feat/held", "head": "",
+        }},
+    });
+    let audit = json!({
+        "operation_id": new_id(), "request_id": "stuck", "host": Host::local(),
+        "actor": {"host": "origin", "user": "501", "pane": null, "session": null},
+        "authority": {"kind": "cleanup"}, "reason": "retired", "recorded_ms": 100,
+    });
+    let retirement: disposition::Request = serde_json::from_value(json!({
+        "version": disposition::VERSION, "binding": binding, "outcome": "unknown",
+        "policy": {"kind": "prohibit", "basis": {"retired": {"audit": audit, "provenance": {
+            "version": 1, "request": ["/repo", "feat/held", null], "prepared": null,
+        }}}},
+    }))
+    .unwrap();
+    crate::preparation_store::retirements::put(
+        &ledger,
+        "stuck",
+        &crate::preparation_retirement::Intent {
+            version: 1,
+            request: Some(ticket["request"].clone()),
+            acknowledgement: Some(disposition::Acknowledgement {
+                version: retirement.version,
+                binding: retirement.binding.clone(),
+                policy: retirement.policy.clone(),
+                outcome: retirement.outcome.clone(),
+                released: true,
+            }),
+            disposition: retirement,
+            error: None,
+        },
+    )
+    .unwrap();
+    tick();
+    let settled = cancellation_value(&ledger, "stuck");
+    assert_eq!(settled["release"], "retired");
+    assert!(settled["held"].is_null());
     std::fs::remove_dir_all(ledger.dir).unwrap();
 }
 

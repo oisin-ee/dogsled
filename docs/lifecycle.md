@@ -363,6 +363,11 @@ For each preparation with an `origin/<branch>` base, Dogsled fetches that branch
 If the fetch fails, Dogsled refuses preparation instead of using a cached ref.
 A local branch or commit does not trigger a fetch.
 
+The host records the preparation intent before it waits for the repository lifecycle lock.
+If the lock wait fails, or the request is refused before setup, that failure is the recorded outcome.
+A later call for the same request replays the failure. It does not prepare the branch again.
+A receipt with only its intent shows that the host stopped before it recorded an outcome.
+
 A disposition records what happens to one preparation claim.
 The versioned receipt binds the request, checkout identity, claim, policy, and execution outcome.
 The host validates that identity before it writes a startup fence.
@@ -411,13 +416,21 @@ After admission, cancellation returns `status: "too_late"` with the saved result
 Cancellation never stops a process.
 An unreachable host leaves release pending.
 The service retries a pending release after admission, outside the admission lock, at most 16 per pass.
-A cancellation with no saved preparation identity is held as `cancellation_held`. Its release stays pending.
+Some releases cannot progress until an operator acts. The service holds these as `cancellation_held`, and their release stays pending:
+
+- The cancellation saved no preparation identity.
+- The host answers that the preparation was interrupted, and nothing is preparing it.
+- The host answers that its preparation records do not match the request.
+
 The service retries a held release only when its admission, preparation, or retirement records change.
 An acknowledged `retire-preparation` for the same request releases it with `release: "retired"`.
 A saved launch remains possibly executed until durable evidence proves otherwise.
 Only no-launch proof permits `not_started`.
 
 `retire-preparation` prohibits future dispatch for one historical request claim.
+It also retires a preparation that stopped before it claimed a checkout.
+That retirement records a disposition with no claim, and it releases nothing.
+An older release cannot read that disposition, so it refuses only that request.
 After host acknowledgement, it reports `outcome: "unknown"`, `future_dispatch: "prohibited"`, and `ownership: "released"`.
 It also reports `task: "unresolved"`.
 Retirement never removes a checkout, kills a process, or settles a task.

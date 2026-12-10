@@ -202,7 +202,12 @@ fn with_continuation_gates<T>(
             .and_then(|result| result.get("checkout").cloned())
             .map(serde_json::from_value::<crate::cleanup::Tree>)
             .transpose()?;
-        let captured = authority.binding.as_ref().map(|b| b.claim.tree.clone()).or(captured);
+        let captured = authority
+            .binding
+            .as_ref()
+            .and_then(|b| b.claim.as_ref())
+            .map(|claim| claim.tree.clone())
+            .or(captured);
         if let Some(tree) = captured {
             if tree.identity.is_none() {
                 return Err(worktree::refuse("historical checkout has no identity; continuation remains held"));

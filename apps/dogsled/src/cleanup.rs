@@ -1075,7 +1075,7 @@ impl Ownership {
                     request
                         .preparation
                         .iter()
-                        .map(|binding| &binding.claim.tree),
+                        .filter_map(|binding| binding.claim.as_ref().map(|claim| &claim.tree)),
                 )
                 .any(|saved| {
                     saved.identity == captured.identity

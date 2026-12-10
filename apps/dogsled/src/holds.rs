@@ -91,11 +91,14 @@ const RULES: &[Rule] = &[
     Rule {
         code: "cancellation_held",
         evidence: &[],
-        reason: "cancelled request saved no preparation identity; release stays held until its preparation is retired",
+        reason: "cancellation release cannot progress on its own; release stays held until its preparation is retired",
         command: &[
             "dogsled",
             "retire-preparation",
             "{id}",
+            // A request cancelled before launch has no owner item, so only explicit
+            // operator authority can retire it.
+            "--cleanup",
             "--reason",
             "release held cancellation preparation",
         ],
@@ -1314,11 +1317,9 @@ fn releases(
         let id = name.trim_end_matches(".json");
         match value {
             Some(value) if value["release"] == "pending" && value["held"].is_object() => {
-                holds.push(owned(
-                    "cancellation_held",
-                    format!("cancellation {id}"),
-                    id,
-                )?);
+                let mut hold = owned("cancellation_held", format!("cancellation {id}"), id)?;
+                hold.reason = format!("{} ({})", hold.reason, text(&value, "/held/reason"));
+                holds.push(hold);
             }
             Some(value) if value["release"] == "pending" => {
                 let mut hold = owned("cancellation", format!("cancellation {id}"), id)?;

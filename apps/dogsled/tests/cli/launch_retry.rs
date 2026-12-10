@@ -1079,6 +1079,32 @@ fn prepare_and_launch_wait_for_repository_lifecycle_lock() {
     }
 }
 
+#[test]
+fn a_preparation_refused_the_repository_lock_records_its_failure() {
+    let (rig, repo) = place::place_rig("lifecycle-unopenable");
+    // The lock cannot be opened, so the preparation fails before setup starts.
+    fs::create_dir(repo.join(".git/dogsled-lifecycle.lock")).unwrap();
+    let (code, error) = rig.json(&[
+        "host",
+        "prepare",
+        "--preparation-protocol",
+        "1",
+        "--repo",
+        repo.to_str().unwrap(),
+        "--branch",
+        "refused",
+        "--base",
+        "main",
+        "--request-id",
+        "a",
+    ]);
+    assert_ne!(code, 0, "{error}");
+    let receipt = rig.preparation_record("state", "receipt", "a").read();
+    assert!(receipt["prepared"].is_null(), "{receipt}");
+    assert_eq!(receipt["failure"]["request_id"], "a", "{receipt}");
+    assert_eq!(rig.preparations(), json!([]));
+}
+
 fn replace_unmarked_checkout(repo: &Path, tree: &Path, branch: &str) -> PathBuf {
     close::git(
         repo,
