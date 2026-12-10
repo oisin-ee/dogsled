@@ -124,7 +124,6 @@ internal fun MessageScreen(
             Modifier.padding(BrandTheme.screenGutter),
             verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
         ) {
-            thread?.now?.takeIf { it.running == true }?.let { ThreadNow(it) }
             if (composer != null && draft != null) {
                 ThreadDraft(composer, draft, thread?.header?.title, dispatch)
             }

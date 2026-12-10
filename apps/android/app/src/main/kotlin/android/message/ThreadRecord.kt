@@ -40,20 +40,15 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.Fold
-import app.Now
 import app.Record
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownTypography
 import ee.dogsled.android.R
-import ee.dogsled.android.designsystem.components.OwnerAvatar
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.compactGap
 import ee.dogsled.android.designsystem.theme.contentGap
@@ -90,7 +85,6 @@ internal fun ThreadRecord(
                             SelectionContainer { Text(record.text, style = MaterialTheme.typography.bodyMedium) }
                         }
                     }
-                    OwnerAvatar()
                 }
             } else {
                 RecordMeta(record, nowMs)
@@ -333,30 +327,6 @@ internal fun LiveThought(text: String) {
 internal fun LiveCall(name: String) {
     Text(
         stringResource(R.string.thread_running_call, name),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-@Composable
-internal fun ThreadNow(now: Now) {
-    // C2: asked age with workers still running and the last-turn duration.
-    val separator = stringResource(R.string.thread_summary_separator)
-    val title = now.ending ?: now.phase
-    val duration = now.seconds?.let { stringResource(R.string.thread_seconds, it.toLong()) }
-    val details = listOfNotNull(now.detail.takeUnless { it == title }, now.step)
-    Text(
-        buildAnnotatedString {
-            if (title != null) {
-                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(title) }
-                if (details.isNotEmpty() || duration != null) append(separator)
-            }
-            append(details.joinToString(separator))
-            if (duration != null) {
-                if (details.isNotEmpty()) append(separator)
-                withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(duration) }
-            }
-        },
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

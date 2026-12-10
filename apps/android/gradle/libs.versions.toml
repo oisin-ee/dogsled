@@ -1,2 +1,0 @@
-[libraries]
-markdown-m3 = { module = "com.mikepenz:multiplatform-markdown-renderer-m3", version = "0.45.0" }
