@@ -440,12 +440,7 @@ fn failed_branch_observation_retains_success_and_measurement_time() {
     let shell = crate::shell::System::default();
     let node = Node::new(&shell, &fixture.ledger, &fixture.policy, "/home");
     fixture.sample(10_800_100);
-    assert!(
-        branches
-            .observe(&node, &[checked], 10_800_100)
-            .unwrap()
-            .is_empty()
-    );
+    assert_eq!(branches.observe(&node, &[checked], 10_800_100).unwrap(), []);
     assert!(branches.results().is_empty(), "no proof of origin absence");
 }
 
