@@ -18,4 +18,4 @@ Keep shared themes in `apps/ios/Sources/DesignSystem/Theme` and called component
 
 Run `moon run ios:lint` on macOS with SwiftLint 0.65.1. Its strict checks reject fixed heights, single-line limits, text shrinking, global appearance overrides, and lint suppressions. Wrap or stack text instead. Size non-text artwork with `@ScaledMetric`. `moon run workspace:duplicates` rejects Swift copies and runs with lint. Do not exclude handwritten sources to pass either check. Review actual Simulator captures in light, dark, Increase Contrast, the largest accessibility text size, and Bold Text.
 
-Run `moon run :format :lint` and `cargo test -p dogsled-core` for applicable changes. Generated bindings belong to the generators. Do not edit them. Never commit `.env.dev` or copy its credentials into a report.
+Land ordinary PRs through the [machine-host landing command](README.md#landing-a-pull-request). Use the staged hook for cheap checks. Keep full suites and release acceptance at the release gate. Generated bindings belong to the generators. Do not edit them. Never commit `.env.dev` or copy its credentials into a report.
