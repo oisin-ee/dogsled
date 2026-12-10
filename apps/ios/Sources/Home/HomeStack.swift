@@ -1,13 +1,19 @@
 import struct App.AgentKey
+import struct App.LeadDemand
+import enum App.Panel
+import enum App.ThreadRegion
 import SwiftUI
 
-/// One observer follows the selected tab and its top route, including after an interactive pop.
+/// One observer follows the selected tab, top route, thread panel, and visible New lead sheet.
 struct HomeStack: View {
     let core: CoreRuntime
     @State private var tab = Destination.inbox
     @State private var inboxPath: [HomeDestination] = []
     @State private var leadsPath: [HomeDestination] = []
     @State private var detailHost: String?
+    @State private var panels: [AgentKey: Panel] = [:]
+    @State private var newLead = false
+    @State private var opening: UInt64?
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -17,10 +23,18 @@ struct HomeStack: View {
             }
             .badge(inboxBadge)
             Tab("Leads", systemImage: "person.2", value: .leads) {
-                listStack(path: $leadsPath) { LeadsScreen(core: core) }
+                listStack(path: $leadsPath) {
+                    LeadsScreen(core: core, opening: $opening) { newLead = true }
+                }
             }
             Tab("Fleet", systemImage: "server.rack", value: .fleet) {
                 NavigationStack { HostLoadScreen(core: core, detailHost: $detailHost) }
+            }
+        }
+        .sheet(isPresented: $newLead) {
+            NewLeadScreen(core: core) { handle in
+                opening = handle
+                newLead = false
             }
         }
         .onChange(of: demand, initial: true) { _, visible in observe(visible) }
@@ -38,8 +52,12 @@ struct HomeStack: View {
         NavigationStack(path: path) {
             content().navigationDestination(for: HomeDestination.self) { destination in
                 switch destination {
-                case let .message(target): AgentMessageScreen(core: core, target: target)
+                case let .message(target):
+                    AgentMessageScreen(core: core, target: target, panel: Binding(
+                        get: { panels[target, default: .chat] }, set: { panels[target] = $0 }
+                    ))
                 case let .ask(item): AskScreen(core: core, item: item)
+                case let .plan(host, id): AskScreen(core: core, host: host, id: id)
                 case let .prompt(item): InboxDetailScreen(core: core, item: item)
                 }
             }
@@ -51,7 +69,8 @@ struct HomeStack: View {
     }
 
     private enum Demand: Equatable {
-        case inbox, leads, hosts(String?), detail(HomeDestination), hidden
+        case inbox, leads(opening: UInt64?, composer: Bool), hosts(String?)
+        case thread(AgentKey, Panel), detail(HomeDestination), hidden
     }
 
     private var inboxBadge: Text? {
@@ -69,28 +88,69 @@ struct HomeStack: View {
 
     private var demand: Demand {
         if phase == .background { return .hidden }
+        let route: HomeDestination?
         switch tab {
-        case .inbox: return inboxPath.last.map(Demand.detail) ?? .inbox
-        case .leads: return leadsPath.last.map(Demand.detail) ?? .leads
+        case .inbox: route = inboxPath.last
+        case .leads: route = leadsPath.last
         case .fleet: return .hosts(detailHost)
         }
+        if let route {
+            if case let .message(target) = route { return .thread(target, panels[target, default: .chat]) }
+            return .detail(route)
+        }
+        if tab == .inbox { return .inbox }
+        let visibleOpening = opening.flatMap { handle in
+            core.view?.home?.list?.repos.contains { $0.starts.contains { $0.handle == handle } } == true
+                ? handle : nil
+        }
+        return .leads(opening: visibleOpening, composer: newLead)
     }
 
     private var showsClock: Bool {
         switch demand {
         case .inbox: core.view?.home?.list?.needs.isEmpty == false
         case let .hosts(id): id != nil
+        case let .thread(_, panel):
+            panel == .team || panel == .pulls || core.view?.home?.list?.needs.isEmpty == false
         case .hidden, .detail, .leads: false
         }
     }
 
     private func observe(_ demand: Demand) {
-        let host: String? = if case let .hosts(id) = demand { id } else { nil }
-        let detail: HomeDestination? = if case let .detail(route) = demand { route } else { nil }
-        let message: AgentKey? = if case let .message(key) = detail { key } else { nil }
-        core.dispatch(.home(.observe(listVisible: demand == .inbox || demand == .leads, detailHost: host)))
-        if core.view?.selection != detail?.target { core.dispatch(.select(detail?.target)) }
-        core.dispatch(.inbox(.observe(demand: detail?.inbox ?? .none)))
-        core.dispatch(.thread(.observe(target: message, regions: message == nil ? [] : [.header, .composer])))
+        var lead = LeadDemand(composer: false, opening: nil, agent: nil, fleet: false, metrics: false)
+        var listVisible = false
+        var host: String?
+        var route: HomeDestination?
+        var thread: AgentKey?
+        var panel: Panel = .chat
+        switch demand {
+        case .inbox: listVisible = true
+        case let .leads(opening, composer):
+            listVisible = true
+            lead.opening = opening
+            lead.composer = composer
+        case let .hosts(id):
+            host = id
+            lead.fleet = true
+        case let .thread(target, visiblePanel):
+            thread = target
+            panel = visiblePanel
+            // The thread renders the repository and pending items from the Home projection.
+            listVisible = true
+        case let .detail(destination): route = destination
+        case .hidden: break
+        }
+        let selection = thread ?? route?.target
+        core.dispatch(.home(.observe(listVisible: listVisible, detailHost: host)))
+        if core.view?.selection != selection { core.dispatch(.select(selection)) }
+        core.dispatch(.inbox(.observe(demand: route?.inbox ?? .none)))
+        var regions: [ThreadRegion] = []
+        if thread != nil {
+            regions.append(.header)
+            if panel == .chat { regions.append(.composer) }
+        }
+        core.dispatch(.thread(.observe(target: thread, regions: regions)))
+        core.dispatch(.team(.observe(region: thread.map { .detail(target: $0, panel: panel) } ?? .hidden)))
+        core.dispatch(.lead(.observe(lead)))
     }
 }

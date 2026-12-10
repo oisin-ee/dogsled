@@ -6,10 +6,23 @@ import struct App.AskView
 import struct App.ItemKey
 import SwiftUI
 
-/// HomeStack owns demand. The row address stays stable as the displayed ask advances or closes.
+/// HomeStack owns demand. A decision plan link names the ask without selecting a pane.
 struct AskScreen: View {
     let core: CoreRuntime
-    let item: ItemKey
+    let host: String
+    let id: String
+    let pane: String?
+
+    init(core: CoreRuntime, item: ItemKey) {
+        self.init(core: core, host: item.host, id: item.id, pane: item.pane)
+    }
+
+    init(core: CoreRuntime, host: String, id: String, pane: String? = nil) {
+        self.core = core
+        self.host = host
+        self.id = id
+        self.pane = pane
+    }
 
     var body: some View {
         Group {
@@ -39,9 +52,9 @@ struct AskScreen: View {
     }
 
     private var selected: AskView? {
-        guard let view = core.view, view.selection == AgentKey(host: item.host, pane: item.pane),
-              let ask = view.ask, ask.control.key.host == item.host, ask.control.key.id == item.id,
-              ask.pane == item.pane else { return nil }
+        guard let view = core.view, view.selection == pane.map({ AgentKey(host: host, pane: $0) }),
+              let ask = view.ask, ask.control.key.host == host, ask.control.key.id == id,
+              pane == nil || ask.pane == pane else { return nil }
         return ask
     }
 
