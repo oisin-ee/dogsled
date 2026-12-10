@@ -91,17 +91,36 @@ pub struct Plan {
 impl Plan {
     /// Keep only the entries of the checkout at `path`: its linked worktree, on a branch or
     /// detached, and the build output in it. A main checkout has only build output. `same`
-    /// compares two checkout paths on the surveyed host. A selection with no entry is an error,
-    /// so a mistyped path never reads as "nothing to remove".
-    pub fn retain_checkout(&mut self, path: &str, same: impl Fn(&str, &str) -> bool) -> Result<()> {
-        self.entries.retain(|e| match e.class.as_str() {
-            "worktrees" => same(&e.id, path),
-            "targets" => e.tree.as_ref().is_some_and(|t| same(&t.path, path)),
-            _ => false,
+    /// compares two checkout paths on the surveyed host. An empty `classes` slice keeps every
+    /// matching class. An empty selection is an error that includes any repository skips.
+    pub fn retain_checkout(
+        &mut self,
+        path: &str,
+        classes: &[String],
+        same: impl Fn(&str, &str) -> bool,
+    ) -> Result<()> {
+        let skipped = self
+            .entries
+            .iter()
+            .filter(|e| e.class == "repositories" && !e.removable)
+            .map(|e| format!("doctor skipped repository {}: {}", e.id, e.detail))
+            .collect::<Vec<_>>();
+        self.entries.retain(|e| {
+            (classes.is_empty() || classes.contains(&e.class))
+                && match e.class.as_str() {
+                    "worktrees" => same(&e.id, path),
+                    "targets" => e.tree.as_ref().is_some_and(|t| same(&t.path, path)),
+                    _ => false,
+                }
         });
         if self.entries.is_empty() {
+            let detail = if skipped.is_empty() {
+                "dogsled doctor lists the candidates".to_owned()
+            } else {
+                skipped.join("; ")
+            };
             return Err(Error::Invalid(format!(
-                "no cleanup candidate in checkout {path}; dogsled doctor lists the candidates"
+                "no cleanup candidate in checkout {path}; {detail}"
             )));
         }
         Ok(())
@@ -996,8 +1015,7 @@ fn readable(
                 "repositories",
                 repo.clone(),
                 format!(
-                    "{error}; repository entry {repo}; check {} and {} and cleanup.repositories",
-                    node.ledger.dir.join("state.db").display(),
+                    "{error}; repository entry {repo}; check {} and cleanup.repositories",
                     node.ledger.dir.join("state.db").display()
                 ),
                 false,
@@ -4117,21 +4135,43 @@ mod tests {
         };
 
         let mut one = plan();
-        one.retain_checkout("/repo/.worktrees/a", same).unwrap();
+        one.retain_checkout("/repo/.worktrees/a", &[], same)
+            .unwrap();
         assert_eq!(
             ids(&one),
             ["/repo/.worktrees/a", "/repo/.worktrees/a/target"]
         );
 
         let mut main = plan();
-        main.retain_checkout("/repo", same).unwrap();
+        main.retain_checkout("/repo", &[], same).unwrap();
         assert_eq!(ids(&main), ["/repo/target"]);
 
-        let error = plan().retain_checkout("/elsewhere", same).unwrap_err();
+        let error = plan().retain_checkout("/elsewhere", &[], same).unwrap_err();
         assert!(
             error
                 .to_string()
                 .contains("no cleanup candidate in checkout /elsewhere")
         );
+
+        let mut skipped = plan();
+        skipped.entries.push(entry(
+            "repositories",
+            "/repo".into(),
+            "deadline reached: lock /repo/.git/dogsled-lifecycle.lock".into(),
+            false,
+        ));
+        let error = skipped
+            .retain_checkout("/repo/.worktrees/c", &[], same)
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("doctor skipped repository /repo: deadline reached")
+        );
+
+        let error = plan()
+            .retain_checkout("/repo/.worktrees/a", &["branches".into()], same)
+            .unwrap_err();
+        assert!(error.to_string().contains("no cleanup candidate"));
     }
 }
