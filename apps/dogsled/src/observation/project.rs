@@ -777,6 +777,13 @@ fn reply_stamp(agent: &crate::probe::Agent) -> Option<dogsled_contract::agents::
     })
 }
 
+fn current_branch(agent: &crate::probe::Agent) -> Option<String> {
+    agent
+        .branch
+        .clone()
+        .or_else(|| agent.worktree.as_ref().map(|tree| tree.branch.clone()))
+}
+
 fn fleet_agents(local: &LocalInputs, reports: &[HostReport], now: u64) -> Option<Vec<AgentView>> {
     let mut agents = local.agents.clone()?;
     // Each host publishes how far its launch for a pane got, so a reader can tell a launched
@@ -791,6 +798,8 @@ fn fleet_agents(local: &LocalInputs, reports: &[HostReport], now: u64) -> Option
         let source = launches.iter().find(|launched| launched.pane == agent.pane);
         let fresh_source = source.filter(|_| local_fresh);
         agent.model = fresh_source.and_then(|a| a.session.label());
+        agent.effort = fresh_source.and_then(|a| a.session.thinking.clone());
+        agent.branch = fresh_source.and_then(current_branch);
         agent.said = fresh_source.and_then(|a| a.session.said.clone());
         agent.launch = source.and_then(|launched| launched.launch_progress.clone());
         agent.reply = source
@@ -807,6 +816,8 @@ fn fleet_agents(local: &LocalInputs, reports: &[HostReport], now: u64) -> Option
                 name: agent.name.clone(),
                 title: None,
                 model: fresh.then(|| agent.session.label()).flatten(),
+                effort: fresh.then(|| agent.session.thinking.clone()).flatten(),
+                branch: current_branch(agent),
                 said: fresh.then(|| agent.session.said.clone()).flatten(),
                 agent: agent.agent.clone(),
                 state: if fresh {
@@ -992,6 +1003,16 @@ fn portal_board(
     for (host, report) in view.hosts.iter_mut().zip(&status.hosts) {
         host.host_id = Some(report.host.id.clone());
         host.sampled_ms = report.sampled_ms;
+        if let Some(probe) = &report.probe {
+            let memory = &probe.memory;
+            host.memory_used_percent = (memory.total_bytes != 0).then(|| {
+                (100.0 * memory.used_bytes as f64 / memory.total_bytes as f64).clamp(0.0, 100.0)
+            });
+            host.disk_free_percent = probe
+                .disk_free_percent
+                .is_finite()
+                .then_some(probe.disk_free_percent);
+        }
     }
     view
 }

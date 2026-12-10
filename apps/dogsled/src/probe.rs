@@ -291,6 +291,9 @@ pub struct Agent {
     /// Canonical `host/owner/name` of the repository the agent's checkout names as `origin`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repository: Option<String>,
+    /// Current branch of the checkout, including its main worktree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
     /// The agent called `done`, and its turn that called it is its latest completion. Only a
     /// done agent is finished: idle alone means it waits for input.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -544,6 +547,7 @@ fn observe_agents(agents: Vec<RawAgent>) -> Vec<Agent> {
                 session: crate::facts::Session::default(),
                 worktree: None,
                 repository: None,
+                branch: None,
                 done: false,
                 finishing: false,
                 handoff: None,

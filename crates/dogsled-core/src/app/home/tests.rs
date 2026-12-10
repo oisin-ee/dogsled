@@ -8,8 +8,9 @@ use dogsled_contract::{
 use serde_json::{Value, json};
 
 use super::{
-    CheckState, Event, HomeList, HomeView, HostStatus, LegacyLink, LegacyResolution, ListState,
-    LiveStatus, NeedKind, NeedsBadge, NoticeKind, Pip, Progress, ReceiptKey, Unread,
+    CheckState, Event, HomeList, HomeView, HostStatus, LeadGrouping, LegacyLink, LegacyResolution,
+    ListState, LiveStatus, NeedKind, NeedPreviewKind, NeedsBadge, NoticeKind, Pip, Progress,
+    ReceiptKey, Unread,
 };
 use crate::{
     app::{AgentKey, Effect, Event as AppEvent},
@@ -88,6 +89,27 @@ fn home(shell: &Shell) -> HomeView {
 
 fn list(shell: &Shell) -> HomeList {
     home(shell).list.expect("the observed list")
+}
+
+fn host_receipts(shell: &mut Shell, entries: Vec<ReceiptKey>) {
+    let mut request = shell.receipt_reads.pop().expect("host receipt read");
+    let body = serde_json::to_vec(&dogsled_contract::portal_owner::ReplyReceipts { entries })
+        .expect("receipt list");
+    shell.answer(&mut request, reply(200, &body));
+}
+
+#[test]
+fn host_owner_and_pairing_metadata_project_through_the_shared_http_effect() {
+    let mut shell = shown();
+    let mut req = shell.owner_reads.pop().expect("host owner read");
+    assert!(req.operation.url.ends_with("/api/owner-session"));
+    shell.answer(&mut req, reply(200, br#"{"display_name":"Example Owner","entrance":"direct","paired_on":{"day":8,"month":12,"year":2026}}"#));
+    let view = home(&shell);
+    assert_eq!(view.owner.expect("owner").initials, "EO");
+    assert_eq!(
+        view.device.expect("device").label,
+        "Paired 8 Dec · direct entrance"
+    );
 }
 
 fn key(host: &str, pane: &str) -> AgentKey {
@@ -560,7 +582,7 @@ fn a_receipt_marks_only_its_exact_reply_read() {
     assert_eq!(
         unread(&shell),
         [Unread::Unknown, Unread::Unknown],
-        "no dot before storage"
+        "no dot before the host responds"
     );
     let receipt = |host: &str, session: &str, id: &str| ReceiptKey {
         host: host.into(),
@@ -569,37 +591,11 @@ fn a_receipt_marks_only_its_exact_reply_read() {
         id: id.into(),
     };
     let exact = receipt("local", "s1", "r1");
-    assert_eq!(
-        exact.storage_key(),
-        r#"dogsled:seen-reply:["local","w1","s1","r1"]"#,
-        "the legacy key"
-    );
-    assert_eq!(
-        ReceiptKey::from_storage_key(&exact.storage_key()),
-        Some(exact.clone())
-    );
-    let stored = |shell: &mut Shell, generation, entries| {
-        let identity = home(shell).identity;
-        shell.event(AppEvent::Home(Event::StoredReceipts {
-            identity,
-            generation,
-            entries,
-        }));
-    };
-    stored(
+    host_receipts(
         &mut shell,
-        2,
         vec![receipt("local", "s0", "r1"), receipt("local", "s1", "r0")],
     );
     assert_eq!(unread(&shell), [Unread::Unread, Unread::Unread]);
-    stored(&mut shell, 3, vec![exact.clone()]);
-    stored(&mut shell, 1, Vec::new());
-    assert_eq!(
-        unread(&shell),
-        [Unread::Read, Unread::Unread],
-        "the same pane on another host is another reply; an older generation is ignored"
-    );
-    // A read edge counts only for the exact reply that the confirmed history shows.
     let visible = |shell: &mut Shell, id: &str| {
         let identity = home(shell).identity;
         shell.event(AppEvent::Home(Event::VisibleReply {
@@ -607,11 +603,13 @@ fn a_receipt_marks_only_its_exact_reply_read() {
             target: key("local", "w1"),
             session: "s1".into(),
             id: id.into(),
-        }));
-        home(shell).accepted_reply
+        }))
     };
-    stored(&mut shell, 4, Vec::new());
-    assert_eq!(visible(&mut shell, "r1"), None, "no history is shown yet");
+    assert_eq!(
+        test_shell::http_requests(&visible(&mut shell, "r1")),
+        0,
+        "no history is shown yet"
+    );
     let turn = Turn {
         id: "r1".into(),
         role: Role::Assistant,
@@ -635,8 +633,23 @@ fn a_receipt_marks_only_its_exact_reply_read() {
         truncated: false,
     };
     shell.text(1, conversation(open, reset));
-    assert_eq!(visible(&mut shell, "r0"), None, "another reply");
-    assert_eq!(visible(&mut shell, "r1"), Some(exact));
+    assert_eq!(
+        test_shell::http_requests(&visible(&mut shell, "r0")),
+        0,
+        "another reply"
+    );
+    let mut write = http(visible(&mut shell, "r1"));
+    assert_eq!(write.operation.method, "POST");
+    assert!(write.operation.url.ends_with("/api/reply-receipts"));
+    let body = serde_json::to_vec(&exact).expect("posted receipt");
+    assert_eq!(write.operation.body, body);
+    assert_eq!(
+        unread(&shell),
+        [Unread::Unread, Unread::Unread],
+        "wait for durable acknowledgment"
+    );
+    shell.answer(&mut write, reply(200, &body));
+    assert_eq!(home(&shell).accepted_reply, Some(exact));
     assert_eq!(unread(&shell), [Unread::Read, Unread::Unread]);
 }
 
@@ -656,12 +669,11 @@ fn a_check_is_acknowledged_with_202_and_recovers_nothing() {
     assert_eq!(details.next_check.as_deref(), Some("In 5s"));
     assert_eq!(details.sampled.as_deref(), Some("4s ago"));
     assert!(details.check.as_ref().is_some_and(|check| check.enabled));
-    let local = shell.event(AppEvent::Home(Event::CheckHost { id: "local".into() }));
-    assert!(
-        local
-            .iter()
-            .all(|effect| !matches!(effect, Effect::Http(_))),
-        "never the local host"
+    let local = http(shell.event(AppEvent::Home(Event::CheckHost { id: "local".into() })));
+    assert!(local.operation.url.ends_with("/api/hosts/local/retry"));
+    assert_eq!(
+        home(&shell).hosts[0].check.as_ref().map(|c| &c.state),
+        Some(&CheckState::Requesting)
     );
     let effects = shell.event(AppEvent::Home(Event::CheckHost {
         id: "peer/1".into(),
@@ -754,11 +766,7 @@ fn the_home_view_stays_small_and_ignores_conversation_growth() {
     let open = writes(&effects)[0].1[0]["id"]
         .as_u64()
         .expect("a selection ID");
-    shell.event(AppEvent::Home(Event::StoredReceipts {
-        identity: home(&shell).identity,
-        generation: 1,
-        entries: Vec::new(),
-    }));
+    host_receipts(&mut shell, Vec::new());
     let size = |shell: &Shell| {
         let view = shell.core.view();
         let home = bincode::serialize(&view.home).expect("a Home view").len();
@@ -842,6 +850,82 @@ fn the_home_view_stays_small_and_ignores_conversation_growth() {
         with_leftovers < 8_192,
         "Home stays a small projection: {with_leftovers} B"
     );
+}
+
+#[test]
+fn a_manual_refresh_applies_one_stamped_board_and_inventory() {
+    let mut shell = shown();
+    let mut read = http(shell.event(AppEvent::Home(Event::Refresh)));
+    assert!(read.operation.url.ends_with("/api/board/refresh"));
+    assert_eq!(home(&shell).refresh, crate::region::Refresh::Refreshing);
+    assert_eq!(
+        test_shell::http_requests(&shell.event(AppEvent::Home(Event::Refresh))),
+        0
+    );
+    let mut b = test_shell::board();
+    b.generated_ms = 31;
+    let data = json!({"board": b, "agents": [agent("local", "w1", &json!({"branch":"topic", "state":"working"}))]});
+    use dogsled_contract::endpoints::*;
+    let response = crux_http::protocol::HttpResponse::status(200)
+        .header(
+            OBSERVATION_VERSION,
+            dogsled_contract::PORTAL_VERSION.to_string(),
+        )
+        .header(OBSERVATION_EPOCH, "serve")
+        .header(OBSERVATION_REVISION, "3")
+        .body(serde_json::to_vec(&data).expect("body"))
+        .build();
+    shell.answer(&mut read, crux_http::protocol::HttpResult::Ok(response));
+    assert_eq!(home(&shell).refresh, crate::region::Refresh::Idle);
+    assert!(
+        matches!(shell.core.view().board, crate::app::BoardRegion::Ready { data, .. } if data.generated_ms == 31)
+    );
+    assert_eq!(
+        list(&shell).repos[0].rows[0].branch.as_deref(),
+        Some("topic")
+    );
+    shell.event(AppEvent::Home(Event::SetGrouping(LeadGrouping::State)));
+    let groups = list(&shell).leads.sections.expect("state grouping");
+    assert_eq!(groups[0].label, "Working");
+}
+
+#[test]
+fn an_ask_card_and_host_meters_come_from_published_facts() {
+    let mut shell = shown();
+    let mut h = host("local", true, Some(2.0));
+    h["memory_used_percent"] = json!(61);
+    h["disk_free_percent"] = json!(19.9);
+    shell.text(
+        1,
+        snapshot(
+            1,
+            &json!([h]),
+            &json!([]),
+            &json!([agent("local", "w1", &json!({}))]),
+            &json!([]),
+        ),
+    );
+    shell.text(
+        1,
+        inbox(&json!([plan("local", "w1", "plan-1", 0)]), &json!([])),
+    );
+    let view = home(&shell);
+    assert_eq!(
+        view.bar.capacity.expect("capacity").label,
+        "2 of 8 cores busy"
+    );
+    assert_eq!(
+        view.hosts[0]
+            .facts
+            .as_ref()
+            .and_then(|f| f.resources_label.as_deref()),
+        Some("Memory 61% · Disk 19.9% free")
+    );
+    let item = &view.list.as_ref().expect("list").needs[0].items[0];
+    let preview = item.preview.as_ref().expect("preview");
+    assert_eq!(preview.kind, NeedPreviewKind::PlanReview);
+    assert_eq!(preview.primary_action, "Review plan");
+    assert!(preview.inline_on_phone);
 }
 
 fn size_of_home(home: &HomeView) -> usize {
@@ -1006,6 +1090,7 @@ fn a_late_older_board_read_does_not_change_home() {
 fn an_old_identitys_receipts_are_ignored() {
     let mut shell = shown();
     let old = home(&shell).identity;
+    let mut receipt_read = shell.receipt_reads.pop().expect("old host receipt read");
     let stamp = json!({"reply": {"session": "s1", "id": "r1"}});
     let snapshot_text = snapshot(
         1,
@@ -1023,16 +1108,13 @@ fn an_old_identitys_receipts_are_ignored() {
     assert_ne!(home(&shell).identity, old, "a new identity");
     shell.opened(2);
     shell.text(2, snapshot_text);
-    shell.event(AppEvent::Home(Event::StoredReceipts {
-        identity: old,
-        generation: 1,
-        entries: vec![ReceiptKey {
-            host: "local".into(),
-            pane: "w1".into(),
-            session: "s1".into(),
-            id: "r1".into(),
-        }],
-    }));
+    shell.answer(
+        &mut receipt_read,
+        reply(
+            200,
+            br#"{"entries":[{"host":"local","pane":"w1","session":"s1","id":"r1"}]}"#,
+        ),
+    );
     let unread = list(&shell).repos[0].rows[0]
         .reply
         .as_ref()
@@ -1065,11 +1147,7 @@ fn a_delayed_peers_visible_reply_is_not_accepted() {
     let open = writes(&effects)[0].1[0]["id"]
         .as_u64()
         .expect("a selection ID");
-    shell.event(AppEvent::Home(Event::StoredReceipts {
-        identity: home(&shell).identity,
-        generation: 1,
-        entries: Vec::new(),
-    }));
+
     let turn = Turn {
         id: "r1".into(),
         role: Role::Assistant,

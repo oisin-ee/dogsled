@@ -2,6 +2,7 @@
 //! accepts transcript updates; observations here never open a subscription.
 mod actions;
 mod activity;
+pub(in crate::app) use activity::now as now_view;
 mod commands;
 mod composer;
 mod history;
@@ -32,10 +33,10 @@ use dogsled_contract::{
 use facet::Facet;
 use serde::{Deserialize, Serialize};
 
+pub use super::command_menu::{CommandChoice, CommandKind, CommandMenu, CommandNotice};
 pub(super) use actions::file_capture;
 pub use actions::{Action, Header};
 pub use activity::{LiveEdge, Now, RunningCall};
-pub use commands::{CommandChoice, CommandKind, CommandMenu};
 pub use composer::{Composer, Delivery, Outgoing};
 pub use draft::Image;
 pub use history::{
@@ -387,12 +388,23 @@ pub(crate) fn sync(model: &mut Model) -> Cmd {
         .and(composer::sync_preview(model))
         .and(commands::sync(model))
 }
+pub(in crate::app) fn settings_target(model: &Model) -> Option<&AgentKey> {
+    model
+        .thread
+        .wants(Region::Composer)
+        .then_some(model.thread.target.as_ref())
+        .flatten()
+}
+
 pub(crate) fn clock(model: &mut Model, now: u64) -> Cmd {
     if model.thread.now_ms.is_some_and(|last| last >= now) {
         return Cmd::done();
     }
     model.thread.now_ms = Some(now);
-    if model.thread.wants(Region::Now) || model.thread.wants(Region::History) {
+    if model.thread.wants(Region::Now)
+        || model.thread.wants(Region::History)
+        || model.thread.wants(Region::Header)
+    {
         render()
     } else {
         Cmd::done()

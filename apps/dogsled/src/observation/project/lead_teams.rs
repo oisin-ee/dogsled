@@ -243,6 +243,16 @@ fn member(row: Member, item: Option<&Item>, hosts: &[HostReport]) -> TeamMember 
         } else {
             Kind::Agent
         },
+        profile_role: item.filter(|_| row.kind != "job").and_then(|item| {
+            use dogsled_contract::lead_work::WorkerProfileRole;
+            Some(match item.profile.as_deref()? {
+                "writer" => WorkerProfileRole::Writer,
+                "reviewer" => WorkerProfileRole::Reviewer,
+                "scout" => WorkerProfileRole::Scout,
+                "architect" => WorkerProfileRole::Architect,
+                _ => return None,
+            })
+        }),
         address,
         name: item
             .and_then(|item| item.name.clone())

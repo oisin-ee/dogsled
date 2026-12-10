@@ -4,8 +4,7 @@
 //! live stream and every error; the shell only executes.
 //!
 //! Home's duties (`dogsled_core::app::home`): a clock before each live delivery and
-//! once a second, the stored receipts on admission and on each change, a visible read
-//! edge, and each accepted reply stored. `Observe` and "Check now" come from the frame.
+//! once a second, and a visible read edge. The core shares read receipts through HTTP. `Observe` and "Check now" come from the frame.
 //!
 //! Browser callbacks never touch the core: they post a [`Job`] to the shell's mailbox,
 //! and one task of the page drains it. No `RefCell` or signal borrow is held while the
@@ -26,8 +25,7 @@ use gloo_timers::future::sleep;
 use web_sys::wasm_bindgen::{JsCast, closure::Closure};
 
 use dogsled_core::app::{
-    BoardRegion, Dogsled, Effect, Entrance, Event, ViewModel,
-    home::{Event as HomeEvent, ReceiptKey},
+    BoardRegion, Dogsled, Effect, Entrance, Event, ViewModel, home::Event as HomeEvent,
 };
 use dogsled_web::{HomeRegions, InboxRegions, LeadRegions, TeamRegions, ThreadRegions};
 
@@ -54,6 +52,10 @@ pub struct Regions {
     pub inbox: InboxRegions,
     pub thread: ThreadRegions,
     pub team: TeamRegions,
+    pub team_side_panel: Signal<Option<dogsled_core::app::team::TeamSidePanel>>,
+    pub portal_owner: Signal<Option<dogsled_core::app::home::OwnerIdentity>>,
+    pub this_device: Signal<Option<dogsled_core::app::home::ThisDevice>>,
+    pub refresh: Signal<dogsled_core::region::Refresh>,
 }
 
 impl Regions {
@@ -68,12 +70,32 @@ impl Regions {
             inbox: InboxRegions::new(),
             thread: ThreadRegions::new(),
             team: TeamRegions::new(),
+            team_side_panel: Signal::new(None),
+            portal_owner: Signal::new(None),
+            this_device: Signal::new(None),
+            refresh: Signal::new(dogsled_core::region::Refresh::Idle),
         }
     }
 
     fn update(mut self, view: ViewModel) {
         set(&mut self.entrance, view.entrance);
         set(&mut self.board, view.board);
+        set(
+            &mut self.portal_owner,
+            view.home.as_ref().and_then(|h| h.owner.clone()),
+        );
+        set(
+            &mut self.this_device,
+            view.home.as_ref().and_then(|h| h.device.clone()),
+        );
+        set(
+            &mut self.refresh,
+            view.home
+                .as_ref()
+                .map(|h| h.refresh.clone())
+                .unwrap_or_default(),
+        );
+        set(&mut self.team_side_panel, view.team_side_panel);
         self.home.update(view.home, view.live);
         self.team.update(view.team);
         self.lead.update(view.lead);
@@ -101,8 +123,6 @@ pub enum Job {
     Storage,
     /// This page's address got a pairing fragment without a new document load.
     Pair,
-    /// The stored read receipts changed, or the identity was admitted.
-    Receipts,
     /// A read edge of the shown conversation is visible.
     ReadEdge(Edge),
     /// The clock's period passed.
@@ -126,10 +146,7 @@ struct Inner {
     requests: Fence,
     /// Home's identity, as the last render showed it.
     home: Cell<Option<u64>>,
-    /// The generation of the last `StoredReceipts`.
-    receipts: Cell<u64>,
-    /// The last accepted reply that the shell stored.
-    accepted: RefCell<Option<ReceiptKey>>,
+
     /// Keeps the `storage` listener alive with the page.
     _storage: Option<Closure<dyn FnMut(web_sys::StorageEvent)>>,
     /// Keeps the `hashchange` listener alive with the page.
@@ -167,8 +184,6 @@ impl Shell {
             restore: Cell::new(None),
             requests: Fence::default(),
             home: Cell::new(None),
-            receipts: Cell::new(0),
-            accepted: RefCell::new(None),
         }));
         let pump = shell.clone();
         spawn_forever(async move {
@@ -179,7 +194,6 @@ impl Shell {
                     Job::Live(job) => pump.0.live.handle(&pump, job),
                     Job::Storage => pump.begin(pairing::restored()),
                     Job::Pair => pump.begin(pairing::initialize()),
-                    Job::Receipts => pump.send_receipts(),
                     Job::ReadEdge(edge) => pump.read_edge(edge),
                     Job::Tick => pump.clock(),
                 }
@@ -248,26 +262,10 @@ impl Shell {
         if self.0.identity.replace(view.identity) != view.identity {
             self.0.requests.advance();
         }
-        let home = view.home.as_ref().map(|home| home.identity);
-        let accepted = view
+        self.0
             .home
-            .as_ref()
-            .and_then(|home| home.accepted_reply.clone());
+            .set(view.home.as_ref().map(|home| home.identity));
         self.0.regions.update(view);
-        // Admission: send the stored receipts of the new identity, from the pump.
-        if home.is_some() && self.0.home.replace(home) != home {
-            self.0.jobs.push(Job::Receipts);
-        } else if home.is_none() {
-            self.0.home.set(None);
-        }
-        if accepted.is_some() && *self.0.accepted.borrow() != accepted {
-            if let Some(key) = &accepted
-                && !receipts::store(&key.storage_key())
-            {
-                tracing::debug!("receipts: the adapter has not loaded");
-            }
-            *self.0.accepted.borrow_mut() = accepted;
-        }
     }
 
     /// Sends the shell's clock (Home duty 1).
@@ -279,28 +277,6 @@ impl Shell {
         )]
         let now_ms = js_sys::Date::now() as u64;
         self.dispatch(Event::Home(HomeEvent::Clock { now_ms }));
-    }
-
-    /// Sends every stored receipt key with a higher generation (Home duty 3).
-    fn send_receipts(&self) {
-        let Some(identity) = self.0.home.get() else {
-            return;
-        };
-        let Some(keys) = receipts::keys() else {
-            // The script announces itself when it loads.
-            return;
-        };
-        let entries = keys
-            .iter()
-            .filter_map(|key| ReceiptKey::from_storage_key(key))
-            .collect();
-        let generation = self.0.receipts.get() + 1;
-        self.0.receipts.set(generation);
-        self.dispatch(Event::Home(HomeEvent::StoredReceipts {
-            identity,
-            generation,
-            entries,
-        }));
     }
 
     /// Reports a visible read edge (Home duty 4).

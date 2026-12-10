@@ -180,6 +180,8 @@ mod tests {
             host: host.into(),
             pane: pane.into(),
             model: None,
+            effort: None,
+            branch: None,
             said: None,
             name: Some("worker".into()),
             title: None,

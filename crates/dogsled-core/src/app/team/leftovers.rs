@@ -46,9 +46,17 @@ pub struct Leftover {
     pub detail: String,
     /// A recorded item names the branch and its host is current. The host still decides.
     pub can_drop: bool,
+    pub land: LeftoverLand,
     pub dropping: bool,
     pub status: Option<String>,
     pub failure: Option<DropFailure>,
+}
+
+#[derive(Facet, Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LeftoverLand {
+    pub label: String,
+    pub enabled: bool,
+    pub start: Option<super::StartView>,
 }
 
 #[derive(Facet, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -106,6 +114,7 @@ struct Drop {
 pub(super) struct State {
     rows: BTreeMap<Key, Row>,
     drops: BTreeMap<Key, Drop>,
+    lands: BTreeMap<Key, u64>,
 }
 
 fn records(model: &Model) -> &[RepositoryDecision] {
@@ -161,6 +170,7 @@ pub(super) fn sync(model: &mut Model) {
     model.team.sequence = sequence;
     let state = &mut model.team.leftovers;
     state.rows = rows;
+    state.lands.retain(|key, _| state.rows.contains_key(key));
     // A finished drop whose branch left the list has nothing more to show.
     let rows = &state.rows;
     state
@@ -178,7 +188,20 @@ fn row_view(model: &Model, key: &Key, row: &Row) -> Leftover {
         .get(key)
         .filter(|d| same(&d.facts, facts));
     // Retry only a refusal: a confirmed or uncertain drop may already have removed it.
-    let blocked = drop.is_some_and(|d| d.status != Status::Refused);
+    let start = model
+        .team
+        .leftovers
+        .lands
+        .get(key)
+        .and_then(|h| model.starts.view(*h, false));
+    let landing = start.as_ref().is_some_and(|s| {
+        !matches!(
+            s.phase,
+            super::StartPhase::Failed(_) | super::StartPhase::Refused
+        )
+    });
+    let dropping = drop.is_some_and(|d| d.status != Status::Refused);
+    let blocked = dropping || landing;
     let status = match drop.map(|d| d.status) {
         Some(Status::Dropping) => Some("Dropping".into()),
         Some(Status::Confirmed) => Some("Dropped.".into()),
@@ -202,6 +225,11 @@ fn row_view(model: &Model, key: &Key, row: &Row) -> Leftover {
         branch: name.clone(),
         detail: format!("{host} · {} · {pull_request}", commits(facts.ahead)),
         can_drop: row.eligible && droppable(facts) && !blocked,
+        land: LeftoverLand {
+            label: "Have a lead land it".into(),
+            enabled: row.eligible && !blocked && repo_slug(repository).is_some(),
+            start,
+        },
         dropping: drop.is_some_and(|d| d.status == Status::Dropping),
         status,
         failure: drop.and_then(|d| d.failure.clone()),
@@ -239,6 +267,54 @@ pub(in crate::app) fn view(model: &Model) -> Option<Leftovers> {
         rows,
         unavailable,
     })
+}
+
+fn repo_slug(repository: &str) -> Option<&str> {
+    let slug = repository.strip_prefix("github.com/")?;
+    let (owner, name) = slug.split_once('/')?;
+    (!owner.is_empty() && !name.is_empty() && !name.contains('/')).then_some(slug)
+}
+
+pub(super) fn land(model: &mut Model, instance: u64, nonce: &[u8]) -> Cmd {
+    let Some((key, view)) = model
+        .team
+        .leftovers
+        .rows
+        .iter()
+        .find(|(_, r)| r.instance == instance)
+        .map(|(key, row)| (key.clone(), row_view(model, key, row)))
+    else {
+        return Cmd::done();
+    };
+    let facts = &model.team.leftovers.rows[&key].facts;
+    if !view.land.enabled
+        || !records(model)
+            .iter()
+            .filter(|d| d.repository == key.0)
+            .flat_map(|d| &d.branches)
+            .any(|b| b == facts)
+    {
+        return Cmd::done();
+    }
+    let Some(repo) = repo_slug(&key.0) else {
+        return Cmd::done();
+    };
+    let body = dogsled_contract::agents::CreateLeadBody {
+        repo: repo.into(),
+        prompt: format!(
+            "Review and land the leftover branch {:?} in this repository. Verify the branch and its pull request before making changes.",
+            key.2
+        ),
+        attachments: Vec::new(),
+        host: Some(key.1.clone()),
+        model: None,
+        thinking: None,
+    };
+    let Some((handle, command)) = super::lead_start::submit(model, nonce, body) else {
+        return Cmd::done();
+    };
+    model.team.leftovers.lands.insert(key, handle);
+    command
 }
 
 /// Drop exactly the displayed row, while the portal still publishes the same facts.

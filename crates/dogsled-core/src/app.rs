@@ -20,6 +20,7 @@ use crate::{
 };
 
 pub mod ask;
+pub mod command_menu;
 mod draft;
 pub mod home;
 pub mod inbox;
@@ -190,6 +191,7 @@ pub struct ViewModel {
     pub message_draft: Option<MessageDraft>,
     pub thread: Option<thread::ThreadView>,
     pub team: Option<team::TeamView>,
+    pub team_side_panel: Option<team::TeamSidePanel>,
     pub lead: Option<lead::View>,
 }
 
@@ -255,6 +257,7 @@ impl App for Dogsled {
             .and(ask::sync(model))
             .and(inbox::sync(model))
             .and(thread::sync(model))
+            .and(home::sync(model))
             .and(team::sync(model))
             .and(lead::sync(model))
     }
@@ -274,6 +277,7 @@ impl App for Dogsled {
             message_draft: draft::view(model),
             thread: thread::view(model),
             team: team::view(model),
+            team_side_panel: team::side_panel(model),
             lead: lead::view(model),
         }
     }

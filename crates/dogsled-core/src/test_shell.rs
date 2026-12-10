@@ -162,6 +162,8 @@ pub(crate) fn board_reply(board: &BoardView, epoch: &str, revision: u64) -> Http
 /// A test shell. Each step returns its effects, except each `Open`, which the shell keeps
 /// to deliver on. Every live operation is also recorded, in order.
 pub(crate) struct Shell {
+    pub(crate) receipt_reads: Vec<Request<PortalHttp>>,
+    pub(crate) owner_reads: Vec<Request<PortalHttp>>,
     pub(crate) core: Core<Dogsled>,
     /// Every `Open` stream request, oldest first. `deliver` resolves the newest.
     pub(crate) streams: Vec<Request<LiveOperation>>,
@@ -173,6 +175,8 @@ impl Shell {
     pub(crate) fn new() -> Self {
         Self {
             core: Core::new(),
+            receipt_reads: Vec::new(),
+            owner_reads: Vec::new(),
             streams: Vec::new(),
             live: Vec::new(),
         }
@@ -195,6 +199,17 @@ impl Shell {
                     } else {
                         Some(Effect::Live(request))
                     }
+                }
+                Effect::Http(request)
+                    if request.operation.method == "GET"
+                        && request.operation.url.ends_with("/api/reply-receipts") =>
+                {
+                    self.receipt_reads.push(request);
+                    None
+                }
+                Effect::Http(request) if request.operation.url.ends_with("/api/owner-session") => {
+                    self.owner_reads.push(request);
+                    None
                 }
                 effect => Some(effect),
             })

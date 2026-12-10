@@ -739,6 +739,8 @@ mod tests {
                 reachable: false,
                 busy: None,
                 cores: 0,
+                memory_used_percent: None,
+                disk_free_percent: None,
                 eligible: false,
                 reason: Some("connection refused".into()),
                 retry_ms: None,

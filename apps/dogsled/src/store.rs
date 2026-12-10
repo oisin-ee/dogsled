@@ -19,7 +19,7 @@ const BASE_REVISION: i64 = 10;
 
 /// Additive revisions leave `user_version` alone. Before version 19, a store with
 /// no recorded revision starts at `BASE_REVISION`. Never lower a newer revision.
-const REVISION: i64 = 22;
+const REVISION: i64 = 23;
 const CLOSE_STAGE_TIMES: &str = "CREATE TABLE IF NOT EXISTS close_stage_times (
     operation TEXT NOT NULL REFERENCES host_operations_entries(row_key) ON DELETE CASCADE,
     stage TEXT NOT NULL,
@@ -50,6 +50,7 @@ pub(crate) fn schema() -> String {
         crate::web_store::SCHEMA,
         crate::web_store::asks::SCHEMA,
         crate::pairing::SCHEMA,
+        crate::web::REPLY_RECEIPTS_SCHEMA,
         crate::job_store::SCHEMA,
         crate::preparation_store::SCHEMA,
         crate::host_store::SCHEMA,
@@ -159,6 +160,15 @@ fn revise(tx: &Transaction<'_>, from: i64) -> Result<()> {
     }
     if from < 22 {
         crate::web_store::legacy::migrate(tx, crate::ledger::now_ms())?;
+    }
+    if from < 23 {
+        tx.execute_batch(crate::web::REPLY_RECEIPTS_SCHEMA)?;
+        let branch_column: i64 = tx.query_row("SELECT count(*) FROM pragma_table_info('host_snapshot_probe_agent_panes') WHERE name='current_branch'", [], |row| row.get(0))?;
+        if branch_column == 0 {
+            tx.execute_batch(
+                "ALTER TABLE host_snapshot_probe_agent_panes ADD COLUMN current_branch TEXT;",
+            )?;
+        }
     }
     tx.execute_batch(REVISION_SCHEMA)?;
     tx.execute(

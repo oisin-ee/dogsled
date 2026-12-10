@@ -506,6 +506,42 @@ fn consecutive_starts_keep_their_own_sidebar_row_and_ready_notice() {
     assert!(c.can_send && c.notice.is_none());
 }
 #[test]
+fn a_new_lead_slash_uses_the_draft_repository_and_only_edits_the_prompt() {
+    let (mut shell, mut snapshot) = open();
+    composer(&mut shell);
+    for agent in snapshot.agents.as_mut().unwrap() {
+        agent.repository = Some("github.com/owner/repo".into());
+    }
+    none(publish(&mut shell, &mut snapshot));
+    none(draft(
+        &mut shell,
+        DraftIntent::Repository("owner/repo".into()),
+    ));
+    none(draft(
+        &mut shell,
+        DraftIntent::Location(Some("peer".into())),
+    ));
+    let mut read = one(draft(&mut shell, DraftIntent::Text("/rev".into())));
+    assert_eq!(summary(&read).1, "/api/agents/peer/w1/settings");
+    none(shell.answer(&mut read, reply(200, br#"{"model":null,"thinking":"off","models":[],"commands":[{"name":"review","source":"extension"}]}"#)));
+    assert_eq!(
+        view(&shell).composer.unwrap().commands.unwrap().choices[0].name,
+        "review"
+    );
+    none(draft(
+        &mut shell,
+        DraftIntent::ChooseCommand("review".into()),
+    ));
+    assert_eq!(view(&shell).composer.unwrap().text, "/review ");
+}
+
+fn answer_receipts(s: &mut Shell, entries: Value) {
+    let mut read = s.receipt_reads.pop().expect("host receipt read");
+    let data = json!({"entries": entries}).to_string();
+    none(s.answer(&mut read, reply(200, data.as_bytes())));
+}
+
+#[test]
 fn home_uses_the_exact_reply_and_launch_choices_belong_only_to_the_new_draft() {
     let (mut s, mut f) = open();
     let demand = Demand {
@@ -524,7 +560,6 @@ fn home_uses_the_exact_reply_and_launch_choices_belong_only_to_the_new_draft() {
     let catalog = json!({"models":[{"model":{"provider":"p","id":"a"},"thinking":["high"],"name":"Fast","scoped":true},{"model":{"provider":"p","id":"b"},"thinking":["low"]}]});
     none(s.answer(&mut models, reply(200, catalog.to_string().as_bytes())));
     let home = |s: &Shell| s.core.view().home.unwrap();
-    let identity = home(&s).identity;
     let unread = |s: &Shell| {
         home(s)
             .list
@@ -536,11 +571,7 @@ fn home_uses_the_exact_reply_and_launch_choices_belong_only_to_the_new_draft() {
             .collect::<Vec<_>>()
     };
     assert!(home(&s).list.unwrap().since_you_left.is_none());
-    none(s.event(AppEvent::Home(home::Event::StoredReceipts {
-        identity,
-        generation: 1,
-        entries: vec![],
-    })));
+    answer_receipts(&mut s, json!([]));
     for (i, word) in [(0, "First"), (1, "Second")] {
         let a = &mut f.agents.as_mut().unwrap()[i];
         a.said = Some(word.into());
@@ -551,16 +582,11 @@ fn home_uses_the_exact_reply_and_launch_choices_belong_only_to_the_new_draft() {
         none(publish(&mut s, &mut f))
     }
     assert_eq!(unread(&s), ["Second", "First"]);
-    none(s.event(AppEvent::Home(home::Event::StoredReceipts {
-        identity,
-        generation: 2,
-        entries: vec![home::ReceiptKey {
-            host: "peer".into(),
-            pane: "w1".into(),
-            session: "same".into(),
-            id: "edge".into(),
-        }],
-    })));
+    s.event(AppEvent::Home(home::Event::Clock { now_ms: 20_000 }));
+    answer_receipts(
+        &mut s,
+        json!([{"host":"peer","pane":"w1","session":"same","id":"edge"}]),
+    );
     assert_eq!(unread(&s), ["First"]);
     none(draft(
         &mut s,

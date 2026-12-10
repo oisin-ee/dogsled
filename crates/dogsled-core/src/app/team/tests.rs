@@ -32,7 +32,7 @@ fn fixture() -> PortalSnapshot {
     ]}])).unwrap();
     s.lead_teams=Some(serde_json::from_value(json!([
         {"lead_id":"a","host":"local","pane":"lead","address":{"host":"local","pane":"lead"},"members":[
-        {"item_id":"w","kind":"agent","address":{"host":"peer","pane":"w1"},"name":"Worker","state":"working"},
+        {"item_id":"w","kind":"agent","address":{"host":"peer","pane":"w1"},"name":"Worker","state":"working","profile_role":"writer"},
         {"item_id":"closed","kind":"agent","name":"Old","state":"closed"},
         {"item_id":"j","kind":"job","address":{"host":"local","pane":"job"},"name":"Cmd","state":"ended"},
         {"item_id":"q","kind":"agent","name":"Help","state":"blocked"}],"receipts":[]},
@@ -105,6 +105,57 @@ fn row(s: &Shell, branch: &str) -> Leftover {
         .find(|r| r.branch == branch)
         .unwrap()
 }
+#[test]
+fn a_wide_detail_keeps_its_tab_and_shows_team_and_todos() {
+    let (mut shell, _) = open();
+    let target = key("local", "lead");
+    select(&mut shell, &target);
+    none(observe(
+        &mut shell,
+        Region::WideDetail {
+            target: target.clone(),
+            panel: Panel::Chat,
+        },
+    ));
+    assert!(matches!(body(&shell), Body::Chat));
+    let side = shell.core.view().team_side_panel.expect("side panel");
+    assert_eq!(side.target, target);
+    assert!(!side.todos.sections.is_empty());
+    assert_eq!(side.now.running_workers, Some(1));
+    assert!(
+        side.members
+            .groups
+            .iter()
+            .flat_map(|g| &g.rows)
+            .any(|r| r.role == MemberRole::Writer && r.kind == "Writer")
+    );
+    none(panel(&mut shell, &target, Panel::Chat));
+    assert!(shell.core.view().team_side_panel.is_none());
+}
+
+#[test]
+fn a_leftover_starts_one_lead_on_the_branch_host() {
+    let (mut shell, _) = open();
+    let start = Event::LandLeftover {
+        instance: row(&shell, "one").instance,
+        request_nonce: vec![0x31; 16],
+    };
+    let post = one(event(&mut shell, start.clone()));
+    let (method, path, body) = summary(&post);
+    assert_eq!((method.as_str(), path.as_str()), ("POST", "/api/leads"));
+    assert_eq!(body["repo"], "o/r");
+    assert_eq!(body["host"], "local");
+    assert!(
+        body["prompt"]
+            .as_str()
+            .is_some_and(|s| s.contains("\"one\""))
+    );
+    let row = row(&shell, "one");
+    assert!(row.land.start.is_some());
+    assert!(!row.can_drop && !row.land.enabled);
+    none(event(&mut shell, start));
+}
+
 fn drop_it(s: &mut Shell, instance: u64) -> Vec<Effect> {
     event(s, Event::DropLeftover { instance })
 }

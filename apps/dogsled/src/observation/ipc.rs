@@ -899,12 +899,16 @@ async fn retry_command(
         .iter()
         .find(|report| report.host.id == host)
         .or_else(|| reports.iter().find(|report| report.host.label == host));
-    let Some(selected) = selected.filter(|report| !report.host.is_local()) else {
+    let Some(selected) = selected.filter(|report| join_active || !report.host.is_local()) else {
         return failure(socket, "unknown_host", &format!("unknown host {host}")).await;
     };
-    let mut bytes = serde_json::to_vec(&RetryAck {
-        retry_token: dirty.retry_peer(selected.host.id.clone(), join_active),
-    })?;
+    let retry_token = if selected.host.is_local() {
+        dirty.mark(crate::service::wake::LOCAL);
+        format!("local-{}", crate::ledger::now_ms())
+    } else {
+        dirty.retry_peer(selected.host.id.clone(), join_active)
+    };
+    let mut bytes = serde_json::to_vec(&RetryAck { retry_token })?;
     bytes.push(b'\n');
     write(socket, &bytes).await
 }

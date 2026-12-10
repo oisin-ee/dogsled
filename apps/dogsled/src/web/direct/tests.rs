@@ -102,6 +102,71 @@ async fn guard_requires_one_device_bearer_but_not_for_assets() {
     );
 }
 
+#[tokio::test]
+async fn paired_devices_share_exact_host_receipts_and_keep_their_own_device_date() {
+    let mut state = state("127.0.0.1:17467".parse().unwrap());
+    let mut publication = test_support::empty(&state.web);
+    let key = serde_json::json!({"host":"local","pane":"w1","session":"s1","id":"r1"});
+    publication.snapshot.as_mut().unwrap().agents = Some(
+        serde_json::from_value(serde_json::json!([
+            {"host":"local","pane":"w1","state":"idle","reply":{"session":"s1","id":"r1"}}
+        ]))
+        .unwrap(),
+    );
+    let (_sender, portal) = watch::channel(publication);
+    state.portal = portal;
+    state.owner_display_name = Some("Example Owner".into());
+    let phone = pairing::mint(&state.web, "phone").unwrap();
+    let tablet = pairing::mint(&state.web, "tablet").unwrap();
+    let app = router(state);
+    let get = |path, token| request(Method::GET, path, &[token]);
+    let denied = app
+        .clone()
+        .oneshot(request(Method::GET, "/api/reply-receipts", &[]))
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+    let mark = |key: &serde_json::Value| {
+        let mut r = request(Method::POST, "/api/reply-receipts", &[&phone]);
+        r.headers_mut()
+            .insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+        *r.body_mut() = Body::from(key.to_string());
+        r
+    };
+    let mut wrong = key.clone();
+    wrong["session"] = serde_json::json!("other");
+    assert_eq!(
+        app.clone().oneshot(mark(&wrong)).await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+    for _ in 0..2 {
+        assert_eq!(
+            app.clone().oneshot(mark(&key)).await.unwrap().status(),
+            StatusCode::OK
+        );
+    }
+    let read = app
+        .clone()
+        .oneshot(get("/api/reply-receipts", tablet.as_str()))
+        .await
+        .unwrap();
+    assert_eq!(read.status(), StatusCode::OK);
+    assert_eq!(read.headers()[header::CACHE_CONTROL], "no-store");
+    let body = axum::body::to_bytes(read.into_body(), 4096).await.unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({"entries":[key]})
+    );
+    let meta = app
+        .oneshot(get("/api/owner-session", tablet.as_str()))
+        .await
+        .unwrap();
+    let body = axum::body::to_bytes(meta.into_body(), 4096).await.unwrap();
+    let meta: dogsled_contract::portal_owner::OwnerSession = serde_json::from_slice(&body).unwrap();
+    assert_eq!(meta.display_name.as_deref(), Some("Example Owner"));
+    assert!(meta.paired_on.is_some());
+}
+
 async fn authenticate(socket: &mut live::tests::Socket, token: &str) {
     let frame = dogsled_contract::live::ClientFrame::Authenticate {
         token: token.into(),

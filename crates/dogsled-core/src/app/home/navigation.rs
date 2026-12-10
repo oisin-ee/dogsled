@@ -15,8 +15,8 @@ use dogsled_contract::{
 
 use super::{
     Ending, HomeList, LeadRow, LegacyLink, LegacyResolution, ListState, Model, NeedCard, NeedItem,
-    NeedKind, NeedsBadge, Notice, NoticeKind, Pip, Progress, PromptKey, ReceiptKey, Reply,
-    RepoSection, Unread, age_label,
+    NeedKind, NeedPreview, NeedPreviewKind, NeedsBadge, Notice, NoticeKind, Pip, Progress,
+    PromptKey, ReceiptKey, Reply, RepoSection, Unread, age_label,
 };
 use crate::{
     app::{
@@ -173,6 +173,31 @@ pub(in crate::app) fn owner<'a>(
     })
 }
 
+pub(super) fn host_counts(model: &Model) -> Option<BTreeMap<&str, (u32, u32)>> {
+    let p = &model.live.publications;
+    let agents = p.agents.as_deref()?;
+    let teams = p
+        .snapshot
+        .as_ref()?
+        .lead_teams
+        .as_deref()
+        .unwrap_or_default();
+    let join = Join::new(p.board()?, agents, teams);
+    let mut counts = BTreeMap::<_, (u32, u32)>::new();
+    for agent in agents
+        .iter()
+        .filter(|a| a.agent.as_deref() != Some("dogsled-job"))
+    {
+        let count = counts.entry(agent.host.as_str()).or_default();
+        if join.is_lead(agent) {
+            count.0 = count.0.saturating_add(1);
+        } else {
+            count.1 = count.1.saturating_add(1);
+        }
+    }
+    Some(counts)
+}
+
 /// An inbox item and its target host. An idle worker's item takes its board row's host.
 struct Item<'a> {
     item: &'a InboxItem,
@@ -299,6 +324,7 @@ pub(super) fn list(model: &Model, paused: bool) -> (HomeList, Vec<Vec<u64>>) {
             needs,
             lead_count,
             since_you_left: None,
+            leads: super::LeadsGrouping::default(),
             repos,
         },
         ages,
@@ -446,6 +472,10 @@ impl<'a> Context<'a> {
                 pane: agent.pane.clone(),
             },
             lead_id: team.map(|team| team.lead_id.clone()),
+            branch: agent
+                .branch
+                .clone()
+                .or_else(|| todo.and_then(|t| t.branch.clone())),
             title: agent_title(todo.map(|todo| todo.current.as_str()), agent),
             secondary: agent
                 .said
@@ -486,12 +516,11 @@ impl<'a> Context<'a> {
                 (key.host.as_str(), key.pane.as_str()) == address
                     || owner.is_some_and(|owner| lead == Some(owner))
             };
-            let need = self.item(item);
             if let Some((_, (card, ages))) = cards
                 .iter_mut()
                 .find(|(lead, (card, _))| matches(&card.owner, *lead))
             {
-                card.items.push(need);
+                card.items.push(self.item(item, &card.title, &card.owner));
                 ages.push(item.item.age_ms);
             } else if let Some(row) = repos
                 .iter()
@@ -499,6 +528,7 @@ impl<'a> Context<'a> {
                 .find(|row| matches(&row.key, row.lead_id.as_deref()))
             {
                 let lead = row.lead_id.as_deref();
+                let need = self.item(item, &row.title, &row.key);
                 cards.push((lead, (self.card(row, item, need), vec![item.item.age_ms])));
             }
         }
@@ -535,8 +565,15 @@ impl<'a> Context<'a> {
         }
     }
 
-    fn item(&self, item: &Item<'_>) -> NeedItem {
+    fn item(&self, item: &Item<'_>, lead: &str, owner: &AgentKey) -> NeedItem {
         let source = item.item;
+        let (kind, action) = match source.kind {
+            InboxKind::Ask if source.plan => (NeedPreviewKind::PlanReview, "Review plan"),
+            InboxKind::Ask => (NeedPreviewKind::Questions, "Answer"),
+            InboxKind::Prompt => (NeedPreviewKind::Permission, "Answer"),
+            InboxKind::UnseenWorker => (NeedPreviewKind::FinishedOrIdle, "Open thread"),
+            InboxKind::Blocked => (NeedPreviewKind::Blocked, "Open thread"),
+        };
         NeedItem {
             host: item.host.to_owned(),
             pane: source.pane.clone(),
@@ -554,6 +591,21 @@ impl<'a> Context<'a> {
                 source.title.clone()
             },
             age: age_label(source.age_ms.saturating_add(self.elapsed)),
+            preview: Some(NeedPreview {
+                kind,
+                questions: source.questions,
+                lead: lead.into(),
+                repository: self
+                    .join
+                    .agents
+                    .get(&(owner.host.as_str(), owner.pane.as_str()))
+                    .and_then(|a| a.repository.as_deref())
+                    .or(source.repository.as_deref())
+                    .map(repository_name)
+                    .map(str::to_owned),
+                primary_action: action.into(),
+                inline_on_phone: kind == NeedPreviewKind::PlanReview,
+            }),
             dismiss: dismiss::control(self.model, source),
         }
     }
@@ -623,6 +675,86 @@ pub(super) fn observe_replies(model: &mut Model) {
         }
     }
 }
+pub(super) fn grouped(m: &Model, repos: &[RepoSection]) -> super::LeadsGrouping {
+    use super::{LeadGrouping, LeadsGrouping};
+    let rows = repos.iter().flat_map(|repo| &repo.rows);
+    let is_unread = |row: &LeadRow| {
+        row.reply
+            .as_ref()
+            .is_some_and(|r| r.unread == Unread::Unread)
+    };
+    let unread_count = m
+        .home
+        .seen
+        .as_ref()
+        .map(|_| super::count(rows.clone().filter(|row| is_unread(row))));
+    let sections = match m.home.grouping {
+        LeadGrouping::Repository => None,
+        LeadGrouping::Unread => {
+            let mut rows: Vec<_> = rows.filter(|r| is_unread(r)).cloned().collect();
+            rows.sort_by_key(|row| {
+                let stamp = row.reply.as_ref().map(|r| ReceiptKey {
+                    host: row.key.host.clone(),
+                    pane: row.key.pane.clone(),
+                    session: r.session.clone(),
+                    id: r.id.clone(),
+                });
+                std::cmp::Reverse(stamp.and_then(|key| m.home.reply_order.get(&key)))
+            });
+            Some(vec![RepoSection {
+                repository: None,
+                label: "Unread".into(),
+                starts: Vec::new(),
+                rows,
+            }])
+        }
+        LeadGrouping::State => {
+            let [mut needs, mut working, mut idle, mut done, mut unavailable] =
+                ["Needs you", "Working", "Idle", "Done", "Unavailable"].map(|label| RepoSection {
+                    repository: None,
+                    label: label.into(),
+                    starts: Vec::new(),
+                    rows: Vec::new(),
+                });
+            for row in rows {
+                let section = if row.stale {
+                    &mut unavailable
+                } else if matches!(row.ending, Some(Ending::Ask | Ending::Blocked))
+                    || waiting(m, &row.key)
+                {
+                    &mut needs
+                } else if row.running {
+                    &mut working
+                } else if row.ending == Some(Ending::Done) {
+                    &mut done
+                } else {
+                    &mut idle
+                };
+                section.rows.push(row.clone());
+            }
+            working.starts = repos
+                .iter()
+                .flat_map(|repo| &repo.starts)
+                .cloned()
+                .collect();
+            Some(
+                [needs, working, idle, done, unavailable]
+                    .into_iter()
+                    .filter(|s| !s.rows.is_empty() || !s.starts.is_empty())
+                    .collect(),
+            )
+        }
+    };
+    LeadsGrouping {
+        selected: m.home.grouping,
+        repository_label: "By repository".into(),
+        state_label: "By state".into(),
+        unread_label: unread_count.map_or_else(|| "Unread".into(), |n| format!("Unread {n}")),
+        unread_count,
+        sections,
+    }
+}
+
 pub(super) fn catch_up(m: &Model, repos: &[RepoSection]) -> Vec<super::UnreadLead> {
     let mut rows: Vec<_> = repos
         .iter()

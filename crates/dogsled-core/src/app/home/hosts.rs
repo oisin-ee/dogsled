@@ -11,8 +11,8 @@ use dogsled_contract::{
 };
 
 use super::{
-    Check, CheckState, Event, HostCheck, HostDetails, HostMeter, HostStatus, Model, Reading,
-    project,
+    Check, CheckState, Event, FleetCapacity, HostCheck, HostDetails, HostFacts, HostMeter,
+    HostStatus, Model, Reading, project,
 };
 use crate::{
     api_request,
@@ -45,23 +45,101 @@ const fn paused(portal: &Freshness) -> bool {
     matches!(portal, Freshness::Stale(_) | Freshness::Unavailable(_))
 }
 
-pub(super) fn meters(board: &BoardView, paused: bool) -> Vec<HostMeter> {
-    board
-        .hosts
-        .iter()
-        .map(|host| HostMeter {
-            id: id(host).to_owned(),
-            label: host.label.clone(),
-            reading: reading(host),
-            status: if paused {
-                HostStatus::Paused
-            } else if host.reachable {
-                HostStatus::Live
-            } else {
-                HostStatus::Delayed
-            },
+pub(super) fn meters(model: &Model) -> Vec<HostMeter> {
+    let p = &model.live.publications;
+    let counts = super::navigation::host_counts(model);
+    p.board()
+        .into_iter()
+        .flat_map(|b| &b.hosts)
+        .map(|host| {
+            let delayed = paused(&p.lanes.portal);
+            HostMeter {
+                id: id(host).to_owned(),
+                label: host.label.clone(),
+                reading: reading(host),
+                status: if delayed {
+                    HostStatus::Paused
+                } else if host.reachable {
+                    HostStatus::Live
+                } else {
+                    HostStatus::Delayed
+                },
+                facts: Some(facts(
+                    model,
+                    host,
+                    counts
+                        .as_ref()
+                        .map(|counts| counts.get(host.label.as_str()).copied().unwrap_or_default()),
+                )),
+                check: Some(control(model, id(host))),
+            }
         })
         .collect()
+}
+
+fn facts(model: &Model, host: &HostView, counts: Option<(u32, u32)>) -> HostFacts {
+    let sampled = host
+        .sampled_ms
+        .zip(model.home.now_ms)
+        .map(|(sample, now)| sample_age(now.saturating_sub(sample)));
+    let memory = host.memory_used_percent.filter(|p| p.is_finite());
+    let disk = host.disk_free_percent.filter(|p| p.is_finite());
+    let resources = memory
+        .map(|p| format!("Memory {p:.0}%"))
+        .into_iter()
+        .chain(disk.map(|p| format!("Disk {p:.1}% free")))
+        .collect::<Vec<_>>();
+    let counts_label = counts.map(|(leads, workers)| {
+        format!(
+            "{leads} {} · {workers} {}",
+            if leads == 1 { "lead" } else { "leads" },
+            if workers == 1 { "worker" } else { "workers" }
+        )
+    });
+    let counts_label = match (counts_label, &sampled) {
+        (Some(counts), Some(sample)) => {
+            Some(format!("{counts} · sampled {}", sample.to_lowercase()))
+        }
+        (None, Some(sample)) => Some(format!("Sampled {}", sample.to_lowercase())),
+        (counts, None) => counts,
+    };
+    HostFacts {
+        leads: counts.map(|(n, _)| n),
+        workers: counts.map(|(_, n)| n),
+        sampled,
+        counts_label,
+        memory_used_percent: memory,
+        disk_free_percent: disk,
+        resources_label: (!resources.is_empty()).then(|| resources.join(" · ")),
+    }
+}
+
+pub(super) fn capacity(model: &Model) -> Option<FleetCapacity> {
+    let board = model.live.publications.board()?;
+    let (busy, cores) = board
+        .hosts
+        .iter()
+        .filter_map(reading)
+        .fold((0., 0u32), |(busy, cores), sample| {
+            (busy + sample.busy, cores.saturating_add(sample.cores))
+        });
+    (cores != 0 && busy.is_finite()).then(|| FleetCapacity {
+        busy,
+        cores,
+        label: format!("{busy:.0} of {cores} cores busy"),
+    })
+}
+
+fn control(model: &Model, wanted: &str) -> HostCheck {
+    HostCheck {
+        enabled: eligible(model, wanted),
+        state: model
+            .home
+            .checks
+            .get(wanted)
+            .map(|check| check.state.clone())
+            .unwrap_or_default(),
+    }
 }
 
 /// Only a finite reading of a host with cores is known. As the legacy meter: the text rounds
@@ -105,18 +183,6 @@ pub(super) fn details(model: &Model) -> Option<HostDetails> {
     {
         details.push("Inbox: items on this host could not be read.".to_owned());
     }
-    let check = (id(host) != "local").then(|| {
-        let state = model
-            .home
-            .checks
-            .get(wanted)
-            .map(|check| check.state.clone())
-            .unwrap_or_default();
-        HostCheck {
-            enabled: eligible(model, wanted),
-            state,
-        }
-    });
     Some(HostDetails {
         id: wanted.to_owned(),
         state: if paused {
@@ -144,7 +210,7 @@ pub(super) fn details(model: &Model) -> Option<HostDetails> {
         stale_warning: delayed
             .then(|| "Readings are last known. Some work may be out of date.".to_owned()),
         details,
-        check,
+        check: Some(control(model, wanted)),
     })
 }
 
@@ -167,7 +233,7 @@ fn sample_age(ms: u64) -> String {
     }
 }
 
-/// "Check now": one request for a current, published peer, unless one is pending.
+/// "Check now": one request for a current, published host, unless one is pending.
 pub(super) fn check(model: &mut Model, wanted: String) -> Command<Effect, AppEvent> {
     if !eligible(model, &wanted) {
         return Command::done();
@@ -208,10 +274,9 @@ pub(super) fn check(model: &mut Model, wanted: String) -> Command<Effect, AppEve
 /// check of that peer is pending.
 fn eligible(model: &Model, wanted: &str) -> bool {
     let publications = &model.live.publications;
-    wanted != "local"
-        && publications
-            .board()
-            .is_some_and(|board| host(board, wanted).is_some())
+    publications
+        .board()
+        .is_some_and(|board| host(board, wanted).is_some())
         && !paused(&publications.lanes.portal)
         && publications.lanes.board == Freshness::Current
         && model

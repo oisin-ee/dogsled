@@ -173,6 +173,8 @@ impl From<&board::HostLine> for HostView {
             reachable: host.reachable,
             busy: host.busy,
             cores: host.cores,
+            memory_used_percent: None,
+            disk_free_percent: None,
             eligible: host.eligible,
             reason: host.reason.clone(),
             retry_ms: host.retry_ms,

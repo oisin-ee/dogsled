@@ -16,6 +16,8 @@ pub mod inbox;
 mod live;
 mod metrics;
 pub mod oneshot;
+mod owner;
+pub(crate) use owner::REPLY_RECEIPTS_SCHEMA;
 mod peer_stream;
 pub mod producer;
 pub mod settings;
@@ -85,6 +87,7 @@ pub struct AppState {
     agents: Arc<std::sync::OnceLock<Option<Arc<crate::herdr_socket::Client>>>>,
     token: guard::Token,
     web: Ledger,
+    owner_display_name: Option<String>,
     /// Only the host's private producer socket and serve-owned IPC bypass portal guards.
     private_producer: bool,
     /// One-shot fallback servers own their own interactive lifetime.
@@ -113,6 +116,7 @@ impl AppState {
             agents: Arc::new(socket),
             token,
             web,
+            owner_display_name: None,
             private_producer: false,
             standalone_interactive: false,
             stop: CancellationToken::new(),
@@ -230,7 +234,8 @@ async fn run_until(
     let (sender, receiver) = watch::channel(PortalState::default());
     let (listener, state) = listen(ledger, port, receiver).await?;
     let shell = leads.shell.clone();
-    let state = state.with_leads(leads);
+    let mut state = state.with_leads(leads);
+    state.owner_display_name = web.owner_display_name.clone();
     let port = state.port;
     let _reader = spawn_reader(ledger.clone(), sender, state.stop.clone());
     println!(
@@ -318,6 +323,7 @@ async fn listen(
 fn owner_router(direct: bool) -> Router<AppState> {
     Router::new()
         .route("/api/board", get(board))
+        .merge(owner::routes())
         .route("/api/live", get(live::upgrade))
         .merge(agents::router())
         .merge(branches::router())

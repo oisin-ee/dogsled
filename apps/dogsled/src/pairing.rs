@@ -117,6 +117,19 @@ fn list(ledger: &Ledger) -> Result<Vec<Device>> {
     })
 }
 
+pub(crate) fn created_ms(ledger: &Ledger, id: &str) -> Result<Option<i64>> {
+    use rusqlite::OptionalExtension;
+    store::read(ledger, |tx| {
+        Ok(tx
+            .query_row(
+                "SELECT created_ms FROM paired_devices WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    })
+}
+
 pub(crate) fn revoke(ledger: &Ledger, id: &str) -> Result<bool> {
     store::write(ledger, |tx| {
         Ok(tx.execute("DELETE FROM paired_devices WHERE id = ?1", [id])? != 0)

@@ -7,7 +7,7 @@ use crate::app::inventory;
 use dogsled_contract::{
     RowView, TodoView,
     agents::EndTurnKind,
-    lead_work::{LeadTeam, TeamMemberKind as Kind, TeamMemberState as State},
+    lead_work::{LeadTeam, TeamMemberKind as Kind, TeamMemberState as State, WorkerProfileRole},
 };
 use facet::Facet;
 use serde::{Deserialize, Serialize};
@@ -122,6 +122,7 @@ pub struct MemberRow {
     pub id: String,
     pub name: String,
     pub kind: String,
+    pub role: MemberRole,
     pub branch: Option<String>,
     pub address: Option<AgentKey>,
     pub ending: Option<Ending>,
@@ -130,6 +131,30 @@ pub struct MemberRow {
     pub activity: Option<String>,
     pub seconds: Option<u64>,
 }
+#[derive(Facet, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub enum MemberRole {
+    Worker,
+    Writer,
+    Reviewer,
+    Scout,
+    Architect,
+    Job,
+}
+
+impl MemberRole {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Worker => "Worker",
+            Self::Writer => "Writer",
+            Self::Reviewer => "Reviewer",
+            Self::Scout => "Scout",
+            Self::Architect => "Architect",
+            Self::Job => "Job",
+        }
+    }
+}
+
 pub(super) fn view(model: &Model, team: Option<&LeadTeam>) -> Members {
     let Some(team) = team else {
         return Members {
@@ -177,12 +202,21 @@ pub(super) fn view(model: &Model, team: Option<&LeadTeam>) -> Members {
                 && !matches!(member.state, State::Closed | State::Dropped | State::Ended)
                 && status_only(model, a).is_none()
         });
+        let role = match (worker, member.profile_role) {
+            (false, _) => MemberRole::Job,
+            (true, Some(WorkerProfileRole::Writer)) => MemberRole::Writer,
+            (true, Some(WorkerProfileRole::Reviewer)) => MemberRole::Reviewer,
+            (true, Some(WorkerProfileRole::Scout)) => MemberRole::Scout,
+            (true, Some(WorkerProfileRole::Architect)) => MemberRole::Architect,
+            (true, None) => MemberRole::Worker,
+        };
         groups[group].rows.push(MemberRow {
             id: member.item_id.clone(),
             name: member.name.clone(),
+            role,
             kind: format!(
                 "{}{}",
-                if worker { "Worker" } else { "Job" },
+                role.label(),
                 if member.state == State::Closed {
                     " · closed"
                 } else {

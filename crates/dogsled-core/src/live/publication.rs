@@ -69,6 +69,7 @@ pub(crate) struct Publications {
     /// stays small. It is cleared with the identity, with the rest of this state.
     replaced: BTreeSet<String>,
     pub(crate) agents: Option<Vec<AgentView>>,
+    agents_stamp: Option<(String, u64)>,
     pub(crate) catalogue: Option<RepoList>,
     /// The Dogsled release of the serving portal.
     pub(crate) version: Option<String>,
@@ -117,6 +118,38 @@ impl Publications {
         self.keep(view, &stamp.epoch, stamp.revision)
     }
 
+    pub(crate) fn read_board_and_agents(
+        &mut self,
+        data: dogsled_contract::endpoints::BoardAndAgents,
+        stamp: &ObservationStamp,
+    ) -> bool {
+        if !self.keep(data.board, &stamp.epoch, stamp.revision) {
+            return false;
+        }
+        self.keep_agents(Some(data.agents), &stamp.epoch, stamp.revision);
+        true
+    }
+
+    fn keep_agents(&mut self, agents: Option<Vec<AgentView>>, epoch: &str, revision: u64) {
+        if self.replaced.contains(epoch)
+            || self
+                .agents_stamp
+                .as_ref()
+                .is_some_and(|(e, r)| e == epoch && *r > revision)
+        {
+            return;
+        }
+        self.agents_stamp = Some((epoch.to_owned(), revision));
+        mark(
+            &mut self.lanes.agents,
+            agents.is_some(),
+            "Agents unavailable",
+        );
+        if agents.is_some() {
+            self.agents = agents;
+        }
+    }
+
     /// Apply an accepted portal event. A status leaves the inbox alone. Returns whether the
     /// event's board was accepted.
     pub(crate) fn portal(&mut self, event: PortalEvent) -> bool {
@@ -144,15 +177,7 @@ impl Publications {
                 false
             }
         };
-        let agents = snapshot.agents.take();
-        mark(
-            &mut self.lanes.agents,
-            agents.is_some(),
-            "Agents unavailable",
-        );
-        if agents.is_some() {
-            self.agents = agents;
-        }
+        self.keep_agents(snapshot.agents.take(), &snapshot.epoch, snapshot.revision);
         let catalogue = snapshot.repos.take();
         mark(
             &mut self.lanes.catalogue,

@@ -63,6 +63,7 @@ fn item(kind: NeedKind, id: &str, title: &str) -> NeedItem {
         revision: 1,
         title: title.into(),
         age: "4 m".into(),
+        preview: None,
         dismiss: None,
     }
 }
@@ -170,6 +171,7 @@ fn the_sidebar_highlights_the_routed_lead_or_the_workers_proved_root() {
                 pane: "root".into(),
             },
             lead_id: None,
+            branch: None,
             title: "Same title".into(),
             secondary: host.into(),
             running: false,
@@ -282,6 +284,8 @@ fn meter(reading: Option<Reading>, status: HostStatus) -> HostMeter {
         label: "netcup".into(),
         reading,
         status,
+        facts: None,
+        check: None,
     }
 }
 
