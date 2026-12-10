@@ -37,7 +37,7 @@ targetTemplates:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ee.dogsled.ios
         INFOPLIST_FILE: Info.plist
-        # Momo and Kaya from the Sled Run art (assets/loader/sled-rig.png).
+        # Momo and Kaya from the Sled Run art (momokaya-brand brand/animation/sled-run/sled-rig.png).
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       configs:
         Release:

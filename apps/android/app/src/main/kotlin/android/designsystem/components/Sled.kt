@@ -42,7 +42,7 @@ import kotlin.math.sin
 // The Sled Run loader, as the web portal draws it (apps/web/src/sled.rs and
 // apps/web/assets/sled.css). The sled faces left, so the scenery scrolls to the
 // right under it. Lengths are in scene units: the scene is 300 by 168 units.
-// SledRig.kt holds the rig of Momo and Kaya: assets/loader/derive.py writes it.
+// SledRig.kt holds the rig of Momo and Kaya: momokaya-brand brand/animation/sled-run/derive.py writes it.
 
 /** A sine wave over time: `amplitude * sin(2π seconds / period + phase)`. */
 internal class SledWave(

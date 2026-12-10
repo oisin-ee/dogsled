@@ -4,7 +4,7 @@ import SwiftUI
 // apps/web/assets/sled.css). The sled faces left, so the scenery scrolls to the right
 // under it. Lengths are in scene units: the scene is 300 by 168 units, the inline
 // track 34 by 12. SledRig.swift holds the rig of Momo and Kaya:
-// assets/loader/derive.py writes it.
+// momokaya-brand brand/animation/sled-run/derive.py writes it.
 
 /// A region that is loading: Momo and Kaya ride the sled above the title.
 /// VoiceOver reads the title.
