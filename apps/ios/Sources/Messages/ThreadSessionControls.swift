@@ -30,53 +30,60 @@ struct ThreadSessionControls: View {
                     .accessibilityLabel("Model: \(picker.label)")
             }
             .buttonStyle(.bordered)
-            .disabled(!picker.hasOptions || settings.state != .idle)
-
-            if let effort = picker.effort {
-                Menu {
-                    ForEach(picker.levels, id: \.self) { level in
-                        Button { change(.effort(level), from: settings) } label: {
-                            if level == effort { Label(level, systemImage: "checkmark") } else { Text(level) }
-                        }
-                    }
-                } label: {
-                    Text(effort).accessibilityLabel("Effort: \(effort)")
-                }
-                .buttonStyle(.bordered)
-                .disabled(picker.levels.isEmpty || settings.state != .idle)
-            }
+            // The approved phone composer has one model chip; its sheet also sets the effort.
+            .disabled((!picker.hasOptions && picker.levels.isEmpty) || settings.state != .idle)
         } else {
             if let model = settings.recordedModel { Text(model).accessibilityLabel("Model: \(model)") }
             if let effort = settings.recordedEffort { Text(effort).accessibilityLabel("Effort: \(effort)") }
         }
     }
 
+    @ViewBuilder private func effortSection(_ shown: SessionSettings) -> some View {
+        if let picker = shown.picker, let effort = picker.effort, !picker.levels.isEmpty {
+            Section("Effort") {
+                ForEach(picker.levels, id: \.self) { level in
+                    Button { change(.effort(level), from: shown) } label: {
+                        HStack {
+                            Text(level)
+                            Spacer(minLength: 8)
+                            if level == effort { Image(systemName: "checkmark").accessibilityHidden(true) }
+                        }
+                    }
+                    .accessibilityAddTraits(level == effort ? .isSelected : [])
+                }
+            }
+        }
+    }
+
     private var modelSheet: some View {
         NavigationStack {
             List {
+                if let current, !current.readOnly { effortSection(current) }
                 if let current, let picker = current.picker, !current.readOnly {
-                    ForEach(picker.choices, id: \.model) { choice in
-                        Button {
-                            change(.model(choice.model), from: current)
-                            choosingModel = false
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(choice.name)
-                                    Text(choice.model.provider).font(.caption).foregroundStyle(.secondary)
+                    Section("Model") {
+                        ForEach(picker.choices, id: \.model) { choice in
+                            Button {
+                                change(.model(choice.model), from: current)
+                                choosingModel = false
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(choice.name)
+                                        Text(choice.model.provider).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 8)
+                                    if choice.selected { Image(systemName: "checkmark").accessibilityHidden(true) }
                                 }
-                                Spacer(minLength: 8)
-                                if choice.selected { Image(systemName: "checkmark").accessibilityHidden(true) }
                             }
+                            .accessibilityAddTraits(choice.selected ? .isSelected : [])
                         }
-                        .accessibilityAddTraits(choice.selected ? .isSelected : [])
+                        let end = picker.offset + UInt32(picker.choices.count)
+                        if picker.offset > 0 {
+                            Button("Previous models") { browse(offset: picker.offset - min(picker.offset, Self.pageSize)) }
+                        }
+                        if end < picker.total { Button("More models") { browse(offset: end) } }
+                        if picker.total == 0 { Text("No matching models") }
                     }
-                    let end = picker.offset + UInt32(picker.choices.count)
-                    if picker.offset > 0 {
-                        Button("Previous models") { browse(offset: picker.offset - min(picker.offset, Self.pageSize)) }
-                    }
-                    if end < picker.total { Button("More models") { browse(offset: end) } }
-                    if picker.total == 0 { Text("No matching models") }
                 }
             }
             .disabled(current?.state != .idle)
@@ -85,7 +92,7 @@ struct ThreadSessionControls: View {
             .onChange(of: current?.generation) { _, _ in
                 if choosingModel { browse() }
             }
-            .navigationTitle("Model")
+            .navigationTitle("Model and effort")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosingModel = false } } }
         }

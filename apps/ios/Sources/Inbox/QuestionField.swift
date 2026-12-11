@@ -24,8 +24,6 @@ struct QuestionField<HostImage: View, Answer: View>: View {
             case .minor: Text("Minor").font(.subheadline)
             case .normal: EmptyView()
             }
-            if let context, context != field.context { Text(context).foregroundStyle(.secondary) }
-            if let fieldContext = field.context { Text(fieldContext).foregroundStyle(.secondary) }
             if let content = field.content { Text(verbatim: content.source).textSelection(.enabled) }
             if field.mediaPlacement == .above, let media = field.media { QuestionMedia(media: media, hostImage: hostImage) }
             input.disabled(!editable)
@@ -41,6 +39,9 @@ struct QuestionField<HostImage: View, Answer: View>: View {
                 Text(field.question)
                     .font(.brandDisplay(.title2)).foregroundStyle(Color.primary)
                     .accessibilityAddTraits(.isHeader)
+                // The approved answer page shows the context as plain text under the question.
+                if let context, context != field.context { Text(context).font(.body).foregroundStyle(Color.secondary) }
+                if let fieldContext = field.context { Text(fieldContext).font(.body).foregroundStyle(Color.secondary) }
             }
             .textCase(nil)
         }
@@ -59,22 +60,31 @@ struct QuestionField<HostImage: View, Answer: View>: View {
         }
     }
 
+    private func choice(_ option: OptionView, selected: String, empty: String) -> some View {
+        Label {
+            Text(option.label)
+        } icon: {
+            Image(systemName: option.selected ? selected : empty)
+        }
+    }
+
+    @ViewBuilder private func recommended(_ option: OptionView) -> some View {
+        if option.recommended {
+            Label("Recommended", systemImage: "sparkles").font(.caption.weight(.semibold))
+                .foregroundStyle(Color.brandPrimary)
+        }
+    }
+
     private func choices(_ options: [OptionView], empty: String, selected: String) -> some View {
         ForEach(options.indices, id: \.self) { index in
             let option = options[index]
             Button {
                 edit(.choose(option.label))
             } label: {
-                Label {
-                    VStack(alignment: .leading) {
-                        Text(option.label)
-                        if option.recommended {
-                            Label("Recommended", systemImage: "sparkles").font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.brandPrimary)
-                        }
-                    }
-                } icon: {
-                    Image(systemName: option.selected ? selected : empty)
+                // The approved choice card puts Recommended at its trailing edge; narrow rows stack it.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { choice(option, selected: selected, empty: empty); Spacer(minLength: 0); recommended(option) }
+                    VStack(alignment: .leading, spacing: 4) { choice(option, selected: selected, empty: empty); recommended(option) }
                 }
             }
             .accessibilityAddTraits(option.selected ? .isSelected : [])

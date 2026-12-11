@@ -49,6 +49,8 @@ struct AskPage: View {
                         Section(data.path == nil ? "Note for the agent" : "Note for the whole plan") { Text(data.general) }
                     }
                 }
+                // The approved answer page gives each choice and the note its own card.
+                .listRowSpacing(data.path == nil ? 8 : nil)
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: data.outcome) { _, outcome in
                     if outcome != nil { reader.scrollTo(AskScrollTarget.heading, anchor: .top) }
@@ -143,6 +145,8 @@ struct AskPage: View {
             readStatus
             writeStatus
         }
+        // The approved header is plain text above the question, not a card.
+        .listRowBackground(Color.clear)
     }
 
     private var questionByline: some View {
