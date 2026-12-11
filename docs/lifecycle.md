@@ -302,11 +302,13 @@ A restart ends a Pi agent and starts it again in the same pane, on the same sess
 The conversation, name, model, and thinking level stay. A child also keeps its profile prompts, its `pi_args`, its child contract, and its unit seed.
 The agent's children stay in its custody, and its inbox keeps its records.
 
-The same restart runs from `dogsled restart`, the MCP `restart` tool, and `/restart` in Pi.
+The same restart runs from `dogsled restart`, the MCP `restart` tool, `/restart` in Pi, and **Restart session** in the portal.
 
 | Caller | What it can restart |
+| --- | --- |
 | An agent | Itself, and a child in its custody, on any host. |
 | The owner: a terminal that runs no agent | Any Pi session. |
+| The owner: the portal | Any Pi session on a connected host. |
 
 Only Pi restarts. Dogsled refuses another harness and names it.
 Dogsled also refuses a Pi that it did not launch when the Pi start command has a flag that the session does not keep, such as `--tools` or `-e`. The refusal names the flags. Quit that Pi and start it again yourself.
@@ -324,6 +326,7 @@ An agent that asked to restart another agent gets the result in its inbox.
 A restart ends in one of these states:
 
 | State | Meaning |
+| --- | --- |
 | `done` | Pi runs the session again in the same terminal. |
 | `failed` | Pi did not agree to quit and keeps running, or Pi did not start again. Dogsled keeps the cause, Pi's last output, and the command that resumes the session by hand. |
 | `abandoned` | The pane closed, its terminal changed, or another session started in the pane. |
@@ -332,10 +335,16 @@ Run the same restart again to retry a failed one. When Pi is no longer running, 
 A Pi whose extension is older than restart support does not answer, so the restart fails and Pi keeps running.
 When serve stops during a restart, the next serve continues it. A start that serve did not see end is recorded as failed and can be retried.
 
+In the portal, open the agent and press **Restart session** in its header.
+The header shows "Restarts after this turn" until Pi quits, then "Starting again on its session".
+The pane's host publishes where its restarts are, so the portal shows the same state for a local and a remote agent.
+A failed restart keeps the agent in the list as `stopped`. Its header shows the cause, the command that resumes the session by hand, and the end of Pi's output.
+Press **Restart session** again to retry it.
+
 While a restart is open, custody reads the restarting agent's session as running, and the inbox keeps the records of its terminal.
 A failed or abandoned restart releases both, so the usual orphan rules apply again.
 
-Source: [`src/restart.rs`](../apps/dogsled/src/restart.rs), [`src/restart/driver.rs`](../apps/dogsled/src/restart/driver.rs), and [`pi/settings.ts`](../packages/pi-dogsled/pi/settings.ts).
+Source: [`src/restart.rs`](../apps/dogsled/src/restart.rs), [`src/restart/driver.rs`](../apps/dogsled/src/restart/driver.rs), [`src/restart/marks.rs`](../apps/dogsled/src/restart/marks.rs), and [`pi/settings.ts`](../packages/pi-dogsled/pi/settings.ts).
 
 ## Repository lock and checkout identity
 

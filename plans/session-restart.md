@@ -113,6 +113,12 @@ Each unit is one PR. R2 starts after R1 merges.
 
 - Owns: `RestartAgent` in `crates/dogsled-contract`; `Action::Restart` in `crates/dogsled-core/src/app/thread/actions.rs`; the menu item in `apps/web/src/menus.rs`; `POST /api/agents/{host}/{pane}/restart` and its machine action in `apps/dogsled/src/web/agents.rs`.
 - Acceptance: in the local dev stack, restart a local and a remote agent from the portal. Watch the pending state and the result.
+- As built:
+  - The pane's host publishes its open and failed restarts in the `restarts` extension of its `host` domain. The portal reads them as `AgentView.restart`, because `PortalSnapshot` denies unknown fields and `AgentView` does not.
+  - A failed restart keeps its pane listed as `stopped`, so the owner can read the cause and retry.
+  - A refusal is a typed 409 `RestartRefused`.
+  - The model and effort picker reads Pi's settings again when serve stamps a new publication. Before this, it stayed hidden after a restart.
+  - Acceptance ran on a disposable two-host rig (netcup and momokaya-2), because the dev stack has no peer.
 
 ## Questions
 
