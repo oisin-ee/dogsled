@@ -491,6 +491,34 @@ pub(super) fn assert_settlement_decisions_preserve_reasons_and_recheck_reference
     std::fs::remove_dir_all(ledger.dir).unwrap();
 }
 
+#[test]
+fn only_a_request_younger_than_its_record_window_proves_no_start() {
+    let ledger = Ledger::temporary();
+    // Retention may already have removed a launch that ended just after this request began.
+    let limit =
+        crate::ledger::now_ms() - crate::jobs::RECORD_KEEP_MS + crate::jobs::VALIDITY_SKEW_MS;
+    for (id, created_ms, proves) in [
+        ("old", limit - 60_000, false),
+        ("young", limit + 60_000, true),
+    ] {
+        let proof = crate::jobs::UnstartedRelease {
+            id: id.into(),
+            validity: crate::jobs::Validity::new(created_ms),
+            owner: "owner".into(),
+            owner_host: "origin".into(),
+        };
+        let confirmed = crate::jobs::confirm_unstarted(&ledger, &proof);
+        assert_eq!(confirmed.is_ok(), proves, "{id}: {confirmed:?}");
+        assert_eq!(
+            crate::job_store::unstarted_finished(&ledger, id)
+                .unwrap()
+                .is_some(),
+            proves
+        );
+    }
+    std::fs::remove_dir_all(ledger.dir).unwrap();
+}
+
 fn unstarted_settlement_evidence(ledger: &Ledger) {
     let request = settlement_request("unstarted");
     crate::jobs::record_request_validity(ledger, &request.id, request.validity).unwrap();

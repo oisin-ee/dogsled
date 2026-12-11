@@ -545,19 +545,131 @@ fn settlement(unit: &Prepared) -> Result<Value> {
     })
 }
 
+/// A committed unit with no result and no settlement event.
+fn open(attempt: &Attempt) -> bool {
+    attempt.result.is_none()
+        && attempt.unit.as_ref().is_some_and(|unit| {
+            unit.committed.is_some()
+                && unit.abandoned.is_none()
+                && unit.returned.is_none()
+                && unit.stopped.is_none()
+                && unit.terminal_receipt.is_none()
+        })
+}
+
 /// Filter eligible terminal units. The caller must also validate a saved no-launch witness
 /// and prohibition under admission; terminal ticket state alone proves nothing.
 /// Whether the attempt alone still allows a not-started event. Every condition that
 /// refuses only ever becomes true later, never false, except a missing commitment.
 fn unsettled(attempt: &Attempt) -> bool {
-    attempt.unit.as_ref().is_some_and(|unit| {
-        unit.committed.is_some()
-            && unit.abandoned.is_none()
-            && unit.returned.is_none()
-            && unit.stopped.is_none()
-            && unit.terminal_receipt.is_none()
-            && attempt.launch.is_none()
-            && attempt.result.is_none()
+    open(attempt) && attempt.launch.is_none()
+}
+
+/// A committed unit whose launch the origin saved, with no result and no settlement event.
+/// Only its execution host can tell whether the worker started.
+fn unconfirmed(attempt: &Attempt) -> bool {
+    open(attempt) && attempt.launch.is_some()
+}
+
+/// The request's only ticket, when it ended without a launch result.
+fn ended<'a>(tickets: &'a [work::Ticket], id: &str) -> Option<&'a work::Ticket> {
+    let mut matching = tickets.iter().filter(|ticket| ticket.request.id == id);
+    let ticket = matching.next()?;
+    (matching.next().is_none() && matches!(ticket.state.as_str(), "failed" | "cancelled"))
+        .then_some(ticket)
+}
+
+/// The committed units whose ticket ended after their launch was saved but without a result.
+/// The service release schedule asks each execution host to confirm that nothing started.
+pub(crate) fn unconfirmed_units<'a>(
+    ledger: &Ledger,
+    attempts: &'a [Attempt],
+) -> Result<Vec<&'a Attempt>> {
+    let open: Vec<_> = attempts.iter().filter(|a| unconfirmed(a)).collect();
+    if open.is_empty() {
+        return Ok(open);
+    }
+    let closed = resource_closed_items(ledger)?;
+    let tickets = work::queue(ledger)?;
+    Ok(open
+        .into_iter()
+        .filter(|attempt| {
+            !resource_only(attempt, &closed)
+                && attempt
+                    .unit
+                    .as_ref()
+                    .is_some_and(|unit| ended(&tickets, &unit.execution.request_id).is_some())
+        })
+        .collect())
+}
+
+/// Settle a unit `not_started` on its execution host's proof. The host refuses while it
+/// holds a launch, a job or a preparation claim for the request, or while its records may
+/// be incomplete. Before it answers, it prohibits every future dispatch of the request.
+/// The admission lock orders the fresh admission and ticket reads with the event, so a
+/// changed request, launch or ticket settles nothing.
+pub(crate) fn confirm_unstarted(fleet: &Fleet, attempt: &Attempt) -> Result<()> {
+    let (Some(unit), Some(launch)) = (&attempt.unit, &attempt.launch) else {
+        return Ok(());
+    };
+    let id = &unit.execution.request_id;
+    if launch.id != *id
+        || attempt
+            .host
+            .as_ref()
+            .is_none_or(|host| host.id != launch.host)
+    {
+        return Err(conflict("unit launch does not match its selected host"));
+    }
+    let proof = crate::jobs::UnstartedRelease {
+        id: id.clone(),
+        validity: launch
+            .validity
+            .ok_or_else(|| conflict("unit launch has no request validity"))?,
+        owner: launch.owner.clone(),
+        owner_host: launch
+            .owner_host
+            .clone()
+            .ok_or_else(|| conflict("unit launch has no origin host"))?,
+    };
+    let host = crate::hosts::request_host(fleet, id, &launch.host)?;
+    if fleet.confirm_unstarted(&host, &proof)?.request != proof {
+        return Err(conflict("unstarted confirmation changed"));
+    }
+    admissions::lock(fleet.ledger, id, || {
+        let Some(mut current) = admissions::get(fleet.ledger, id)? else {
+            return Ok(());
+        };
+        let tickets = work::queue(fleet.ledger)?;
+        let Some(ticket) = ended(&tickets, id) else {
+            return Ok(());
+        };
+        if !unconfirmed(&current)
+            || current.launch != attempt.launch
+            || current.host != attempt.host
+            || current.request != attempt.request
+            || serde_json::to_value(&ticket.request)? != current.request
+        {
+            return Ok(());
+        }
+        let reason = format!(
+            "host {} confirmed that the launch never started: ticket {} {}: {}",
+            host.label,
+            ticket.id,
+            ticket.state,
+            ticket.error.as_deref().unwrap_or("no error recorded")
+        );
+        let Some(unit) = current.unit.as_mut() else {
+            return Ok(());
+        };
+        unit.abandoned = Some(NotStarted {
+            version: 1,
+            event_id: format!("{}-not-started", unit.execution.request_id),
+            origin: unit.origin.clone(),
+            execution: unit.execution.clone(),
+            result: NotStartedResult::NotStarted { reason },
+        });
+        admissions::put(fleet.ledger, id, &current)
     })
 }
 
@@ -674,8 +786,8 @@ impl Scope<'_> {
 /// hosts prove nothing; this never manufactures stopped from owner-side probes or closed
 /// items. Only the execution host proves a stop, and the owner imports that proof.
 /// An acknowledged settlement needs no repair: the owner acknowledges only after
-/// `settlements` ran a refresh, so such units are skipped in every scope. A saved stop is
-/// final, so its unit is skipped too.
+/// `settlements` ran a refresh, so such units are skipped in every scope. A saved stop or
+/// not-started event is final, so its unit is skipped too.
 /// Every in-scope remote unit on one host is read with one ssh call; units outside
 /// the scope or already acknowledged never enter a host's batch.
 fn resource_closed_items(ledger: &Ledger) -> Result<std::collections::BTreeSet<String>> {
@@ -704,6 +816,7 @@ fn refreshable(
                 && unit.reference_release.is_none()
                 && unit.settlement_ack.is_none()
                 && unit.stopped.is_none()
+                && unit.abandoned.is_none()
                 && scope.includes(&unit.execution)
         })
 }

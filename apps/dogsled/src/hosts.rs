@@ -873,6 +873,26 @@ impl<'a> Fleet<'a> {
         }
     }
 
+    /// An older peer has no `confirm-unstarted` and refuses only this request.
+    pub(crate) fn confirm_unstarted(
+        &self,
+        host: &Host,
+        request: &crate::jobs::UnstartedRelease,
+    ) -> Result<crate::jobs::UnstartedAck> {
+        if host.is_local() {
+            crate::jobs::confirm_unstarted(self.ledger, request)
+        } else {
+            self.remote(
+                host,
+                &[
+                    "confirm-unstarted".into(),
+                    "--input".into(),
+                    serde_json::to_string(request)?,
+                ],
+            )
+        }
+    }
+
     pub fn reserve(
         &self,
         host: &Host,
