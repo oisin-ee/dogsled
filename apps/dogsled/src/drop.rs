@@ -177,7 +177,8 @@ fn orphaned(fleet: &Fleet<'_>, item: &Item) -> Result<bool> {
         Some(custody) => custody,
         None => crate::custody::ensure(fleet.ledger, item)?,
     };
-    let (panes, session) = crate::custody::evidence(fleet.shell, &custody.custodian_pane);
+    let (panes, session) =
+        crate::custody::evidence(fleet.ledger, fleet.shell, &custody.custodian_pane);
     Ok(crate::custody::classify(&custody, &panes, &session) == crate::custody::Status::Orphaned)
 }
 

@@ -572,7 +572,7 @@ async fn settings_requests(
     let stream = tokio_stream::wrappers::ReceiverStream::new(receiver).map(|request| {
         let event = match request {
             Some(request) => axum::response::sse::Event::default()
-                .event("settings")
+                .event(if request.quit { "quit" } else { "settings" })
                 .json_data(request),
             None => axum::response::sse::Event::default()
                 .event("error")

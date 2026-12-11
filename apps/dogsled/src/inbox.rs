@@ -380,6 +380,54 @@ pub(crate) fn put_in(tx: &rusqlite::Transaction<'_>, record: Record) -> Result<(
     records_store::put_records(tx, &terminal, &all)
 }
 
+/// Take back the record `id` from `terminal`'s inbox in the caller's transaction, while no
+/// reader has claimed it. A claimed or final record stays.
+pub(crate) fn withdraw_in(tx: &rusqlite::Transaction<'_>, terminal: &str, id: &str) -> Result<()> {
+    validate_terminal(terminal)?;
+    let mut all = records_store::records(tx, terminal)?;
+    let before = all.len();
+    all.retain(|record| record.id != id || record.state != State::Pending);
+    if all.len() != before {
+        records_store::put_records(tx, terminal, &all)?;
+    }
+    Ok(())
+}
+
+/// Put a note from dogsled in the inbox of the agent `to`, which runs on this host. `id`
+/// makes it idempotent. `Ok(false)` when that agent no longer runs in its terminal or has no
+/// reader: nothing would deliver it.
+pub(crate) fn note(
+    ledger: &Ledger,
+    shell: &dyn crate::shell::Shell,
+    to: &Sender,
+    id: &str,
+    text: String,
+    now: u64,
+) -> Result<bool> {
+    let (Some(pane), Some(terminal)) = (to.pane.clone(), to.terminal.clone()) else {
+        return Ok(false);
+    };
+    let record = Record {
+        id: id.into(),
+        terminal,
+        pane,
+        from: Sender::dogsled(),
+        kind: "message".into(),
+        text,
+        ask: None,
+        created_ms: now,
+        state: State::Pending,
+        lease: Backoff::default(),
+        reason: None,
+        done_ms: None,
+    };
+    match put_checked(ledger, shell, record, None) {
+        Ok(_) => Ok(true),
+        Err(Error::Invalid(_) | Error::Refused { .. }) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 /// Put one legacy continuation record. The caller's durable receipt owns replay protection and
 /// fixes the record ID. A retry after a crash finds the same record and changes nothing.
 pub(crate) fn put_continuation(ledger: &Ledger, record: Record) -> Result<Record> {
@@ -1107,7 +1155,7 @@ impl Listing {
 /// The service's inbox lane: maintain this host's inboxes, then follow up what it sent.
 pub fn tick(fleet: &crate::hosts::ActionFleet, now: u64) -> Result<()> {
     crate::unit_request::refresh(fleet, crate::unit_request::Scope::All)?;
-    let live: Vec<String> = fleet
+    let mut live: Vec<String> = fleet
         .reports()?
         .into_iter()
         .find(|report| report.host.is_local())
@@ -1122,6 +1170,12 @@ pub fn tick(fleet: &crate::hosts::ActionFleet, now: u64) -> Result<()> {
         .unwrap_or_default();
     // Without a snapshot, nothing is known to be gone.
     if !live.is_empty() {
+        // A restarting terminal runs no agent until Pi starts again. Its records wait.
+        live.extend(
+            crate::restart::holds(fleet.ledger)?
+                .into_iter()
+                .map(|hold| hold.terminal),
+        );
         maintain(fleet.ledger, &live, now)?;
     }
     reconcile(fleet, now)

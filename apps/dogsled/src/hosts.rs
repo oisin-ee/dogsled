@@ -211,6 +211,7 @@ fn unsupported_refusal(
     let refusal = match command.as_str() {
         "drop-recorded" => crate::error::Refusal::DropUnsupported,
         "close-lead" => crate::error::Refusal::CloseLeadUnsupported,
+        "restart" | "restart-state" => crate::error::Refusal::RestartUnsupported,
         _ => return None,
     };
     let rejection = format!("error: unrecognized subcommand '{command}'");

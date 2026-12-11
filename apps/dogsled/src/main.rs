@@ -66,6 +66,7 @@ mod profiles;
 mod quota;
 mod repos;
 mod repository;
+mod restart;
 mod rows;
 mod runtime;
 mod service;
@@ -1888,6 +1889,9 @@ fn host(cmd: HostCommand, node: &Node<'_>) -> Result<ExitCode> {
             String::new,
         )?,
         HostCommand::Snapshot => print(true, &node.snapshot()?, String::new)?,
+        cmd @ (HostCommand::Restart { .. } | HostCommand::RestartState { .. }) => {
+            restart::host(node.ledger, node.shell, cmd)?;
+        }
         HostCommand::Todos => print(
             true,
             &observation::read::view::<Vec<board::TodoSections>>(

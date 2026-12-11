@@ -267,12 +267,17 @@ pub fn classify(custody: &Custody, panes: &PaneState, session: &SessionState) ->
 }
 
 /// Read the recording host's evidence about the custodian pane.
+///
+/// A custodian whose restart is open runs no agent until Pi starts again on the same session
+/// file in the same terminal. Its session reads as running, so its children stay owned. A
+/// restart that failed or was abandoned holds nothing.
 #[must_use]
 pub fn evidence(
+    ledger: &Ledger,
     shell: &dyn crate::shell::Shell,
     custodian_pane: &str,
 ) -> (PaneState, SessionState) {
-    let Ok(panes) = crate::cleanup::current_panes(shell) else {
+    let Ok((panes, terminals)) = crate::cleanup::pane_snapshot(shell) else {
         return (PaneState::Unreadable, SessionState::Unreadable);
     };
     if !panes.iter().any(|pane| pane.pane_id == custodian_pane) {
@@ -282,6 +287,16 @@ pub fn evidence(
         return (PaneState::Live, SessionState::Unreadable);
     };
     let agent = agents.iter().find(|agent| agent.pane == custodian_pane);
+    if agent.is_none_or(|agent| agent.agent.is_none()) {
+        let Ok(holds) = crate::restart::holds(ledger) else {
+            return (PaneState::Live, SessionState::Unreadable);
+        };
+        if let Some(hold) = holds.into_iter().find(|hold| {
+            hold.pane == custodian_pane && terminals.get(custodian_pane) == Some(&hold.terminal)
+        }) {
+            return (PaneState::Live, SessionState::Running(hold.session_file));
+        }
+    }
     let session = match agent {
         None => SessionState::Ended,
         Some(agent) => match agent.agent_session.clone() {
@@ -368,7 +383,7 @@ pub fn claim(
     // The evidence is read before the lock, so the lock never waits on a pane list.
     // It describes the current custodian, never the origin owner.
     let probed = custodian_pane(ledger, &request.item)?;
-    let (panes, session) = evidence(shell, &probed);
+    let (panes, session) = evidence(ledger, shell, &probed);
     // The lock carries the host error. A refusal is kept apart, so the caller can tell
     // a refused claim from a host that could not read or write its records.
     let mut refused: Option<Refusal> = None;
@@ -704,7 +719,7 @@ mod tests {
         let custody = Custody::origin(&item);
         // The pane survives, but the owner's agent session ended.
         let shell = shell_with_idle_owner();
-        let (panes, session) = evidence(&shell, "w1:p1");
+        let (panes, session) = evidence(&ledger, &shell, "w1:p1");
         assert_eq!(panes, PaneState::Live);
         assert_eq!(session, SessionState::Ended);
         assert_eq!(classify(&custody, &panes, &session), Status::Orphaned);
@@ -718,7 +733,7 @@ mod tests {
         ensure(&ledger, &item).unwrap();
         // The pane id lives, but another session runs there.
         let shell = shell_with_owner("other-session");
-        let (panes, session) = evidence(&shell, "w1:p1");
+        let (panes, session) = evidence(&ledger, &shell, "w1:p1");
         assert_eq!(panes, PaneState::Live);
         let custody = get(&ledger, "child").unwrap().expect("the custody exists");
         assert_eq!(classify(&custody, &panes, &session), Status::Orphaned);
@@ -946,7 +961,7 @@ mod tests {
         // The evidence is read for the origin owner, which is gone.
         let probed = custodian_pane(&ledger, "child").unwrap();
         assert_eq!(probed, "w1:p1");
-        let (panes, session) = evidence(&shell_without_owner(), &probed);
+        let (panes, session) = evidence(&ledger, &shell_without_owner(), &probed);
         // The custody moves to a live custodian before the claim takes the lock.
         let ClaimOutcome::Claimed { custody } =
             claim(&ledger, &request(&host(), 0), &shell_without_owner()).unwrap()

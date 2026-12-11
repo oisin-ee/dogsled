@@ -291,6 +291,19 @@ pub struct LeadArgs {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RestartArgs {
+    /// The child's Herdr pane, or its name or ID. Omit it to restart yourself.
+    #[serde(default)]
+    pub target: Option<String>,
+    #[serde(default)]
+    pub host: Option<String>,
+    /// A message the restarted agent receives in its inbox, which starts its next turn.
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
 pub struct CloseArgs {
     /// The child's Herdr pane, its name or ID, or a lead's name.
     pub pane: String,
@@ -699,6 +712,35 @@ impl Server {
             };
             let started = crate::leads::create(&context, &args.repo, &args.message, None, None)?;
             Ok(serde_json::to_value(started)?)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Restart a Pi session in its own pane on its own session file: yourself without a target, or a child in your custody. \
+        Pi quits when its current turn ends and starts again with the same conversation, name, model, thinking level, and launch flags. \
+        Its children and inbox stay. Give a message to start the restarted agent's next turn. \
+        After you restart yourself, end your turn at once: the restart waits for it. Call it again on a failed restart to retry.",
+        annotations(destructive_hint = true)
+    )]
+    async fn restart(&self, Parameters(args): Parameters<RestartArgs>) -> Result<String, String> {
+        self.call(move |fleet| {
+            let own = args.target.is_none();
+            let view = crate::restart::command(
+                fleet,
+                args.target.as_deref(),
+                args.host.as_deref(),
+                args.message,
+            )?;
+            let mut value = serde_json::to_value(&view)?;
+            value["summary"] = Value::String(view.line());
+            if own && view.phase == crate::restart::Phase::Quitting {
+                value["next"] = Value::String(
+                    "End your turn now with end_turn; Pi restarts on this session when the turn ends."
+                        .into(),
+                );
+            }
+            Ok(value)
         })
         .await
     }

@@ -304,6 +304,21 @@ pub enum Command {
         #[arg(long)]
         rerun_teardown: bool,
     },
+    /// Restart a Pi session in its own pane on its own session file. Pi quits when its current
+    /// turn ends and starts again with the same name, model, thinking level, and launch flags;
+    /// its children stay in its custody. Without an agent, an agent restarts itself. An agent
+    /// restarts only itself and its own children; a terminal that runs no agent restarts any
+    /// Pi session. Run it again on a failed restart to retry it.
+    Restart {
+        /// The agent's name or Herdr pane. Defaults to the calling agent.
+        agent: Option<String>,
+        /// The agent's host. Defaults to the host of its open item, else local.
+        #[arg(long)]
+        host: Option<String>,
+        /// A message that the restarted agent receives in its inbox, which starts a turn.
+        #[arg(long)]
+        message: Option<String>,
+    },
     /// Claim custody of an orphaned child on this host.
     Claim {
         item: String,
@@ -961,6 +976,15 @@ pub enum HostCommand {
     QuotaStore,
     /// Read the service's rendered todo snapshot; no task state.
     Todos,
+    /// Restart a Pi session on this host, for a request from another host.
+    Restart {
+        #[arg(long)]
+        input: String,
+    },
+    /// The state of one restart operation on this host.
+    RestartState {
+        id: String,
+    },
     /// Put one inbox record, sent from another host.
     InboxPut {
         #[arg(long)]

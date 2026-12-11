@@ -60,6 +60,11 @@ pub(crate) struct Request {
     /// A request without a change asks Pi to report its current settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<SettingsChange>,
+    /// Asks Pi to quit when its current turn ends, so that its session can restart. Pi
+    /// receives it as a `quit` event, which an extension without restart support ignores, so
+    /// only a Pi that will quit answers it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quit: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -75,7 +80,12 @@ pub(crate) enum Command {
     Change(SettingsChange),
     Refresh,
     Subscribe(ProducerEvidence),
-    Result { id: String, result: Applied },
+    Result {
+        id: String,
+        result: Applied,
+    },
+    /// Ask the Pi of this session to quit when its turn ends. Its answer is its settings.
+    Quit(ProducerEvidence),
 }
 
 pub(crate) fn bounded(value: &str, max: usize) -> bool {
@@ -229,9 +239,13 @@ impl Authority {
             Command::Current => Ok(self.state()?.entry(&pane)?.publication.settings.clone()),
             Command::Change(change) => {
                 validate_change(&change)?;
-                self.request(pane, Some(change)).await
+                self.request(pane, Some(change), false).await
             }
-            Command::Refresh => self.request(pane, None).await,
+            Command::Refresh => self.request(pane, None, false).await,
+            Command::Quit(evidence) => {
+                self.state()?.evidence(&pane, &evidence)?;
+                self.request(pane, None, true).await
+            }
             Command::Result { id, result } => self.applied(&pane, &id, result),
             Command::Subscribe(_) => Err(Failure::new(
                 "invalid_settings",
@@ -299,6 +313,7 @@ impl Authority {
         &self,
         pane: String,
         change: Option<SettingsChange>,
+        quit: bool,
     ) -> Outcome<AgentSettings> {
         let (id, response) = {
             let mut state = self.state()?;
@@ -326,6 +341,7 @@ impl Authority {
                     id: id.clone(),
                     evidence: entry.publication.evidence.clone(),
                     change,
+                    quit,
                 })
                 .map_err(|_| Failure::unavailable())?;
             let (reply, response) = oneshot::channel();

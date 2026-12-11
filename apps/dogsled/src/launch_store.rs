@@ -15,6 +15,29 @@ pub(crate) fn progress(ledger: &Ledger, id: &str) -> Result<Option<Progress>> {
     store::read(ledger, |tx| load_progress(tx, id))
 }
 
+/// The open, confirmed launch that started the agent in `pane`: the one in `terminal` first.
+/// Herdr gives a restored pane a new terminal, so an older terminal still names the launch.
+/// A restart of that agent starts it again with the same launch flags.
+pub(crate) fn running_on(
+    ledger: &Ledger,
+    pane: &str,
+    terminal: &str,
+) -> Result<Option<crate::work::Launch>> {
+    store::read(ledger, |tx| {
+        let mut statement = tx.prepare_cached(
+            "SELECT * FROM launch_progress
+             WHERE pane = ?1 AND confirmed = 1 AND closed_ms IS NULL
+             ORDER BY terminal IS ?2 DESC, id DESC LIMIT 1",
+        )?;
+        let mut records = statement.query([pane, terminal])?;
+        Ok(records
+            .next()?
+            .map(progress_row)
+            .transpose()?
+            .map(|progress| progress.request))
+    })
+}
+
 fn load_progress(tx: &Transaction<'_>, id: &str) -> Result<Option<Progress>> {
     let mut statement = tx.prepare_cached("SELECT * FROM launch_progress WHERE id = ?1")?;
     let mut records = statement.query([id])?;

@@ -145,6 +145,29 @@ test("a request without a change reports the commands Pi has loaded since it sta
   session.stop();
 });
 
+test("a quit request is answered before Pi quits once, and a stale one is ignored", async () => {
+  const f = fixture();
+  const steps: string[] = [];
+  const ctx = { ...f.ctx, shutdown: () => steps.push("shutdown") } as unknown as ExtensionContext;
+  const session = new SessionSettings(f.pi, f.client, "w1:p1", evidence, ctx, () =>
+    steps.push(`answered:${f.calls.length}`),
+  );
+  await session.quit({ id: "quit", evidence: { ...evidence, session_id: "old" }, quit: true });
+  assert.deepEqual([f.calls.length, steps], [0, []]);
+  await session.quit({ id: "quit", evidence, quit: true });
+  await session.quit({ id: "again", evidence, quit: true });
+  assert.deepEqual(
+    f.calls.map((call) => call.path),
+    [
+      "/api/agents/w1%3Ap1/settings/requests/quit/result",
+      "/api/agents/w1%3Ap1/settings/requests/again/result",
+    ],
+  );
+  assert.deepEqual(steps, ["answered:1", "shutdown"]);
+  assert.deepEqual(f.setters, []);
+  session.stop();
+});
+
 test("false setModel reports credentials refusal without changing thinking", async () => {
   const f = fixture();
   f.refuse();
