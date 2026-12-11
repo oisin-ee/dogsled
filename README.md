@@ -586,7 +586,8 @@ Each pane also has `stalled_since_ms` and `state_since_ms`. The latter records t
 The service stops with an error if a measurement fails. The last complete snapshot remains available.
 
 On Linux, the smallest finite `memory.max` from the process cgroup through its ancestors governs memory.
-Used memory is that scope's `memory.current` minus `inactive_file` from `memory.stat`.
+The probe subtracts `inactive_file`, `active_file`, and `slab_reclaimable` from that scope's `memory.current`.
+These [cgroup v2 counters](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory-interface-files) estimate what the kernel can reclaim without swapping.
 Without a finite limit, memory comes from `/proc/meminfo`: total minus `MemAvailable`.
 With a finite limit, the probe measures both and reports the scope with less free memory.
 On macOS, memory comes from `vm_stat` and `sysctl hw.memsize`, and `pressure_level` from `sysctl kern.memorystatus_vm_pressure_level` (1 normal, 2 warn, 4 critical).

@@ -785,7 +785,7 @@ pub fn memory(shell: &dyn Shell) -> Result<Memory> {
 }
 
 /// The smallest finite ancestor limit governs the process. Measure that
-/// scope's working set, excluding inactive file cache.
+/// scope's working set, excluding reclaimable file cache and slab.
 fn cgroup_memory(shell: &dyn Shell) -> Result<Option<Memory>> {
     let Ok(cgroup) = shell.read_file("/proc/self/cgroup") else {
         return Ok(None);
@@ -826,13 +826,20 @@ fn cgroup_memory(shell: &dyn Shell) -> Result<Option<Memory>> {
         .parse()
         .map_err(|_| parse_error("memory.current", &current))?;
     let stat = shell.read_file(&scope.join("memory.stat").display().to_string())?;
-    let inactive: u64 = stat
-        .lines()
-        .find_map(|line| line.strip_prefix("inactive_file "))
-        .and_then(|value| value.trim().parse().ok())
-        .ok_or_else(|| parse_error("memory.stat inactive_file", &stat))?;
+    let bytes = |key: &str| {
+        stat.lines()
+            .filter_map(|line| line.split_once(' '))
+            .find(|(name, _)| *name == key)
+            .and_then(|(_, value)| value.trim().parse::<u64>().ok())
+            .ok_or_else(|| parse_error(&format!("memory.stat {key}"), &stat))
+    };
+    // Use the file reclaim lists, not "file", which also includes tmpfs and shmem.
+    let used_bytes = current
+        .saturating_sub(bytes("inactive_file")?)
+        .saturating_sub(bytes("active_file")?)
+        .saturating_sub(bytes("slab_reclaimable")?);
     Ok(Some(Memory {
-        used_bytes: current.saturating_sub(inactive),
+        used_bytes,
         total_bytes,
         pressure_level: None,
     }))
@@ -1338,35 +1345,49 @@ mod tests {
         let shell = Fake::new();
         shell
             .on("read /proc/self/cgroup", "0::/\n")
-            .on("read /sys/fs/cgroup/memory.max", &(4 * gib).to_string())
-            .on("read /sys/fs/cgroup/memory.current", &(3 * gib).to_string())
-            .on("read /sys/fs/cgroup/memory.stat", "inactive_file 0\n")
+            .on("read /sys/fs/cgroup/memory.max", &(8 * gib).to_string())
+            .on(
+                "read /sys/fs/cgroup/memory.current",
+                &(15 * gib / 2).to_string(),
+            )
+            .on(
+                "read /sys/fs/cgroup/memory.stat",
+                "inactive_file 1879048192\nactive_file 1610612736\nslab_reclaimable 805306368\n",
+            )
             .on(
                 "read /proc/meminfo",
-                "MemTotal: 67108864 kB\nMemAvailable: 524288 kB\n",
+                "MemTotal: 16777216 kB\nMemAvailable: 2621440 kB\n",
             );
-        // Host has 0.5 GiB free, less than the cgroup's 1 GiB.
+        // With 4 GiB reclaimable, the cgroup has 4.5 GiB available. The host has only 2.5.
         assert_eq!(
             memory(&shell).unwrap(),
             Memory {
-                used_bytes: 64 * gib - gib / 2,
-                total_bytes: 64 * gib,
+                used_bytes: 27 * gib / 2,
+                total_bytes: 16 * gib,
                 pressure_level: None,
             }
         );
         shell.on(
             "read /proc/meminfo",
-            "MemTotal: 67108864 kB\nMemAvailable: 2097152 kB\n",
+            "MemTotal: 16777216 kB\nMemAvailable: 7864320 kB\n",
         );
-        // Host now has 2 GiB free; the cgroup's 1 GiB governs.
+        // The cgroup now governs and clears the 3 GiB reserve.
         assert_eq!(
             memory(&shell).unwrap(),
             Memory {
-                used_bytes: 3 * gib,
-                total_bytes: 4 * gib,
+                used_bytes: 7 * gib / 2,
+                total_bytes: 8 * gib,
                 pressure_level: None,
             }
         );
+        // At the same charge, swap-backed file pages and unreclaimable slab give no credit.
+        shell.on(
+            "read /sys/fs/cgroup/memory.stat",
+            "file 3221225472\nshmem 3221225472\nslab_unreclaimable 1073741824\n\
+             active_file 0\ninactive_file 0\nslab_reclaimable 0\n",
+        );
+        let measured = memory(&shell).unwrap();
+        assert_eq!(measured.total_bytes - measured.used_bytes, gib / 2);
     }
 
     #[test]
@@ -1424,7 +1445,7 @@ mod tests {
             )
             .on(
                 "read /sys/fs/cgroup/user.slice/user-1000.slice/memory.stat",
-                "anon 1000\ninactive_file 3000\n",
+                "anon 1000\ninactive_file 3000\nactive_file 0\nslab_reclaimable 0\n",
             );
         assert_eq!(
             memory(&shell).unwrap(),
@@ -1437,7 +1458,10 @@ mod tests {
         shell
             .on("read /sys/fs/cgroup/memory.max", "4096")
             .on("read /sys/fs/cgroup/memory.current", "2000")
-            .on("read /sys/fs/cgroup/memory.stat", "inactive_file 500\n");
+            .on(
+                "read /sys/fs/cgroup/memory.stat",
+                "inactive_file 500\nactive_file 0\nslab_reclaimable 0\n",
+            );
         assert_eq!(
             memory(&shell).unwrap(),
             Memory {
