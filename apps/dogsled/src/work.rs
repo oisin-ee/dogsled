@@ -1271,15 +1271,19 @@ pub(crate) fn no_launch_proof(ledger: &Ledger, ticket: &Ticket) -> Result<bool> 
     }) {
         return Ok(false);
     }
-    let current = crate::admissions::get_as::<Value>(ledger, &ticket.request.id)?;
+    Ok(saved.ticket.id == ticket.id && never_launched(ledger, &saved)?)
+}
+
+/// The origin's own evidence that it never launched the request: the cancellation saw no
+/// launch, and the admission has not changed since. Retirement is no part of it.
+fn never_launched(ledger: &Ledger, saved: &Cancellation) -> Result<bool> {
+    let current = crate::admissions::get_as::<Value>(ledger, &saved.ticket.request.id)?;
     let matches = ["request", "host", "launch", "result", "placement"]
         .iter()
         .all(|field| {
             current.as_ref().map(|a| &a[field]) == saved.admission.as_ref().map(|a| &a[field])
         });
-    Ok(saved.ticket.id == ticket.id
-        && matches
-        && saved.outcome == crate::prepare::disposition::Outcome::NotStarted)
+    Ok(matches && saved.outcome == crate::prepare::disposition::Outcome::NotStarted)
 }
 
 /// One bounded pass. Released and held records cost no host call and no queue write.
@@ -3567,8 +3571,12 @@ pub(crate) fn release_unstarted_jobs(fleet: &Fleet) -> Result<()> {
             continue;
         }
         let result = (|| {
+            // Releasing ownership settles no task, so a retirement does not veto it: the
+            // retirement already released the preparation. The host refuses if it holds any
+            // execution evidence for the request.
             let proven = crate::admissions::lock(fleet.ledger, &request.id, || {
-                no_launch_proof(fleet.ledger, &saved.ticket)
+                cancellation(fleet.ledger, request)?
+                    .map_or(Ok(false), |current| never_launched(fleet.ledger, &current))
             })?;
             if !proven {
                 return Err(Error::Invalid("unstarted origin proof changed".into()));
