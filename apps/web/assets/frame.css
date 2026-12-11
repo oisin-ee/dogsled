@@ -328,9 +328,8 @@
   color: var(--text-muted);
 }
 
-/* Most Back links and the lead's action sheet opener are phone-only. */
-.console-provider .console-shell .frame-back,
-.console-provider .console-shell .lead-header > .frame-more {
+/* Most Back links are phone-only. */
+.console-provider .console-shell .frame-back {
   display: none;
 }
 
@@ -858,11 +857,6 @@
 }
 .console-provider[data-phone="true"] .console-shell .lead-header > .frame-back {
   grid-column: 1;
-  grid-row: 1;
-}
-.console-provider[data-phone="true"] .console-shell .lead-header > .frame-more {
-  display: inline-flex;
-  grid-column: 3;
   grid-row: 1;
 }
 
