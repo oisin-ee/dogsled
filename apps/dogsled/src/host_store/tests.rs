@@ -7,9 +7,10 @@ use super::{
     snapshot, sweep_request, trees, watchdog,
 };
 use super::{
-    LEGACY_MARK_ON_PANE_SQL, MARK_BY_ITEM_SQL, MARK_WITH_SESSION_ON_PANE_SQL, MARKS_OWNER,
-    NATIVE_DONE_MARK_SQL, OPERATIONS_OWNER, PENDING_OWNER_CLOSE_SQL, mark_for_item,
-    mark_with_session_on_pane, native_done_mark, pending_owner_close,
+    CUSTODY_OF_ITEM_SQL, LEGACY_MARK_ON_PANE_SQL, MARK_BY_ITEM_SQL, MARK_NAMES_ITEM_SQL,
+    MARK_WITH_SESSION_ON_PANE_SQL, MARKS_OWNER, NATIVE_DONE_MARK_SQL, OPERATIONS_OWNER,
+    PENDING_OWNER_CLOSE_SQL, mark_for_item, mark_names_item, mark_with_session_on_pane,
+    native_done_mark, pending_owner_close,
 };
 use crate::done::Mark;
 use crate::preservation::{CloseMode, Operation, Stage};
@@ -110,6 +111,25 @@ fn p2_a1_mark_for_item_falls_back_to_null_only_on_the_same_pane() {
         assert_eq!(mark_for_item(tx, "pane", "missing")?, Some(legacy));
         assert_eq!(mark_for_item(tx, "other", "missing")?, None);
         assert!(mark_for_item(tx, "pane", "").is_err());
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_mark_names_only_its_own_item() {
+    let ledger = ledger();
+    save_handoffs(
+        &ledger,
+        [
+            handoff("pane", None, Some("legacy")),
+            handoff("old-pane", Some("item"), None),
+        ],
+    );
+    store::history(&ledger, |tx| {
+        assert!(mark_names_item(tx, "item")?);
+        assert!(!mark_names_item(tx, "other")?);
+        assert!(!mark_names_item(tx, "")?);
         Ok(())
     })
     .unwrap();
@@ -262,6 +282,13 @@ fn p2_a1_exact_checks_use_their_indexes() {
     let queries = [
         (MARK_WITH_SESSION_ON_PANE_SQL, pane, marks, pane_indexes),
         (MARK_BY_ITEM_SQL, &[MARKS_OWNER, "item"], marks, identity),
+        (MARK_NAMES_ITEM_SQL, &[MARKS_OWNER, "item"], marks, identity),
+        (
+            CUSTODY_OF_ITEM_SQL,
+            &["local", "item"],
+            "host_custodies_entries",
+            &["host_custody_item"],
+        ),
         (LEGACY_MARK_ON_PANE_SQL, pane, marks, pane_indexes),
         (
             NATIVE_DONE_MARK_SQL,
@@ -285,7 +312,11 @@ fn p2_a1_exact_checks_use_their_indexes() {
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             assert!(!details.is_empty(), "no query plan for {sql}");
-            for detail in details {
+            // Sorting the rows an index found is not a table read.
+            for detail in details
+                .iter()
+                .filter(|detail| *detail != "USE TEMP B-TREE FOR ORDER BY")
+            {
                 assert!(
                     !detail.starts_with(&format!("SCAN {table}")),
                     "{sql}: {detail}"

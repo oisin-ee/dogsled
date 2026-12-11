@@ -1315,18 +1315,12 @@ pub(crate) fn expire_request(ledger: &Ledger, id: &str, now: u64) -> Result<bool
                         return Ok(false);
                     }
                 }
-                for item in crate::items::list(ledger)?
-                    .iter()
-                    .filter(|item| item.id == id)
+                if let Some(item) = crate::store::read(ledger, |tx| crate::tables::item(tx, id))?
+                    && !crate::items::retention_ready(ledger, &item, now)?
                 {
-                    if !crate::items::retention_ready(ledger, item, now)? {
-                        return Ok(false);
-                    }
+                    return Ok(false);
                 }
-                if crate::done::list(ledger)?
-                    .iter()
-                    .any(|mark| mark.item.as_deref() == Some(id))
-                {
+                if crate::done::names_item(ledger, id)? {
                     return Ok(false);
                 }
                 if !work::references_released(ledger, id)? {

@@ -1191,6 +1191,11 @@ pub fn list(ledger: &Ledger) -> Result<Vec<Mark>> {
     Ok(crate::host_store::marks(ledger)?.into_values().collect())
 }
 
+/// Whether a mark names `item`, without reading the other marks.
+pub(crate) fn names_item(ledger: &Ledger, item: &str) -> Result<bool> {
+    crate::store::read(ledger, |tx| crate::host_store::mark_names_item(tx, item))
+}
+
 /// Keep explicit branch disposal even when the origin is on another host.
 pub fn dropped(ledger: &Ledger, item: &crate::items::Item, now: u64) -> Result<()> {
     marks_transaction(ledger, |tx| {
