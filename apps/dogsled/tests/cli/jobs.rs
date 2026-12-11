@@ -1848,6 +1848,68 @@ fn a_started_job_whose_processes_are_gone_ends_as_lost() {
     live.wait().unwrap();
 }
 
+/// A started job with no process record ends only by the operator, and only while no other
+/// process names it. The caller's own shell, as over SSH, carries the id and does not count.
+#[test]
+fn the_operator_ends_an_unrecorded_job_that_no_process_names() {
+    let rig = Rig::new("end-lost-job");
+    set_clock(&rig, now());
+    let id = format!("unrecorded-{}", std::process::id());
+    for job_id in [id.as_str(), "recorded"] {
+        let mut job = complete(job_id);
+        job["started_ms"] = json!(now() - 1_000);
+        job["ended_ms"] = Value::Null;
+        job["exit"] = Value::Null;
+        job["state"] = json!("working");
+        put_job(&rig, job_id, &job, "the output");
+    }
+    let mut live = Command::new("sleep").arg("60").spawn().unwrap();
+    rig.database()
+        .execute(
+            "INSERT INTO job_processes (job, wrapper, process_group) VALUES ('recorded', ?1, ?1)",
+            [live.id()],
+        )
+        .unwrap();
+    let refused = rig.run(&["end-lost-job", "recorded"]);
+    assert!(!refused.status.success(), "{refused:?}");
+    let mut wrapper = Command::new("sh")
+        .args(["-c", "sleep 60; :", &id])
+        .spawn()
+        .unwrap();
+    let refused = rig.run(&["end-lost-job", &id]);
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(
+        String::from_utf8_lossy(&refused.stderr)
+            .contains(&format!("process {} names it", wrapper.id())),
+        "{refused:?}"
+    );
+    assert_eq!(rig.job(&id)["state"], "working");
+    wrapper.kill().unwrap();
+    wrapper.wait().unwrap();
+    let direct = rig.cmd(&["end-lost-job", &id]);
+    let mut remote = Command::new("sh");
+    remote.args(["-c", "\"$0\" end-lost-job \"$1\"; exit $?"]);
+    remote.arg(direct.get_program()).arg(&id);
+    for (key, value) in direct.get_envs() {
+        match value {
+            Some(value) => remote.env(key, value),
+            None => remote.env_remove(key),
+        };
+    }
+    let ended = remote.output().unwrap();
+    assert!(ended.status.success(), "{ended:?}");
+    let job = rig.job(&id);
+    assert_eq!(job["state"], "blocked", "{job}");
+    assert_eq!(job["reason"], "lost: no process record; ended by operator");
+    assert!(
+        job["exit"].is_null() && job["ended_ms"].as_u64().is_some(),
+        "{job}"
+    );
+    assert_eq!(rig.job("recorded")["state"], "working");
+    live.kill().unwrap();
+    live.wait().unwrap();
+}
+
 /// An uncertain job never expires. Its age changes nothing.
 #[test]
 fn an_uncertain_job_never_expires() {
