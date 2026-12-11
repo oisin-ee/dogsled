@@ -50,8 +50,12 @@ impl Operation {
     }
 }
 
+/// The last lines of Pi's output that show anything.
 fn tail(output: &str) -> String {
-    let lines: Vec<&str> = output.lines().collect();
+    let lines: Vec<&str> = output
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
     lines[lines.len().saturating_sub(OUTPUT_LINES)..].join("\n")
 }
 

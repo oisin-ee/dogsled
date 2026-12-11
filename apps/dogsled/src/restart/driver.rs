@@ -148,6 +148,21 @@ fn advance(
     }
 }
 
+/// Why Pi did not start. Herdr's own reason replaces its command line, which the operation's
+/// resume command already shows; Pi's output tells the rest.
+fn not_started(error: &Error) -> String {
+    let reason = match error.root() {
+        Error::Command { stderr, .. } => serde_json::from_str::<serde_json::Value>(stderr)
+            .ok()
+            .and_then(|reply| reply.pointer("/error/message")?.as_str().map(str::to_owned)),
+        _ => None,
+    };
+    format!(
+        "Pi did not start: {}",
+        reason.unwrap_or_else(|| error.to_string())
+    )
+}
+
 /// Whether `agent` is the operation's Pi session. Herdr may not report the session yet.
 fn runs(agent: &crate::probe::Agent, op: &Operation) -> bool {
     agent.agent.as_deref() == Some("pi")
@@ -221,7 +236,7 @@ fn start(ledger: &Ledger, shell: &dyn Shell, mut op: Operation) -> Result<()> {
         crate::launch::start_native(ledger, shell, &args, &op.pane, &op.terminal, &still_open);
     if let Err(error) = started {
         let output = crate::launch::startup_output(shell, &op.pane);
-        return end(ledger, op, Phase::Failed, error.to_string(), output);
+        return end(ledger, op, Phase::Failed, not_started(&error), output);
     }
     let agent = crate::probe::agent_list(shell)?
         .into_iter()

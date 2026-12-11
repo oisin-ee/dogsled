@@ -595,17 +595,51 @@ dogsled-read-edge { display: block; height: 1px; }
 .console-provider .console-shell .lead-notices:empty {
   display: none;
 }
-.console-provider .console-shell .restart-notice .restart-output,
-.console-provider .console-shell .restart-notice .restart-resume {
+/* A failed restart is the page's main content while Pi is away. */
+.console-provider .console-shell .lead-notices:has(.restart-notice[role="alert"]) {
+  max-height: 320px;
+}
+.console-provider .console-shell .restart-notice {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* The cause of a failed restart is never cut short, and a long path wraps. */
+.console-provider .console-shell .restart-notice [data-slot="item-content"] {
+  min-width: 0;
+}
+.console-provider .console-shell .restart-notice [data-slot="item-description"] {
   display: block;
-  max-width: 100%;
+  -webkit-line-clamp: unset;
+}
+.console-provider .console-shell .restart-notice .restart-output {
+  display: flex;
+  flex-direction: column-reverse;
+  max-height: calc(8 * 1.5 * 12px + 4px);
   margin: 4px 0 0;
   padding: 2px 6px;
+  overflow: auto;
   background: light-dark(var(--sunken), var(--raised));
   border-radius: 4px;
   font: 12px/1.5 var(--console-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.console-provider .console-shell .restart-notice .restart-resume {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.console-provider .console-shell .restart-notice .restart-resume code {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 6px;
+  overflow-x: auto;
+  background: light-dark(var(--sunken), var(--raised));
+  border-radius: 4px;
+  font: 12px/1.5 var(--console-mono);
+  white-space: nowrap;
 }
 .console-provider .console-shell .lead-chat {
   grid-column: 1;

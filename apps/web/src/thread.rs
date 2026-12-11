@@ -203,8 +203,8 @@ pub(crate) fn action(screen: Screen, generation: u64, which: Action) {
     }
 }
 
-/// Where the agent's restart is. A failure keeps its cause and the command that resumes the
-/// session by hand.
+/// Where the agent's restart is. A failure keeps its cause, the end of Pi's output, and the
+/// command that resumes the session by hand. Restart session retries it.
 #[component]
 pub(crate) fn Restarting(notice: RestartNotice) -> Element {
     if notice.resume.is_none() {
@@ -215,10 +215,15 @@ pub(crate) fn Restarting(notice: RestartNotice) -> Element {
             ItemContent {
                 ItemTitle { strong { "{notice.title}" } }
                 if let Some(cause) = &notice.cause { ItemDescription { "{cause}" } }
-                if let Some(output) = &notice.output { pre { class: "restart-output", "{output}" } }
                 if let Some(resume) = &notice.resume {
-                    ItemDescription { "Resume it by hand in its pane, or press Restart session to retry:" }
-                    code { class: "restart-resume", "{resume}" }
+                    div { class: "restart-resume",
+                        span { "Resume by hand:" }
+                        code { tabindex: "0", "{resume}" }
+                    }
+                }
+                // The newest lines stay in view; earlier ones scroll.
+                if let Some(output) = &notice.output {
+                    pre { class: "restart-output", aria_label: "Pi's output", tabindex: "0", span { "{output}" } }
                 }
             }
         }
