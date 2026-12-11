@@ -121,7 +121,7 @@ pub(super) fn transition(tx: &Transaction<'_>, op: &Operation, from: Phase) -> R
     let changed = tx.execute(
         "UPDATE restarts SET requester = ?2, message = ?3, phase = ?4, error = ?5, output = ?6,
             attempts = ?7, quit_ms = ?8, updated_ms = ?9, finished_ms = ?10, reported_ms = ?11,
-            report_error = ?12
+            report_error = ?12, argv = ?14
          WHERE id = ?1 AND phase = ?13",
         params![
             op.id,
@@ -137,6 +137,7 @@ pub(super) fn transition(tx: &Transaction<'_>, op: &Operation, from: Phase) -> R
             op.reported_ms.map(integer).transpose()?,
             op.report_error,
             crate::rows::name(&from)?,
+            serde_json::to_string(&op.argv)?,
         ],
     )?;
     Ok(changed == 1)

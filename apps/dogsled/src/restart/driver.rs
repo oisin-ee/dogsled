@@ -71,10 +71,11 @@ fn advance(
         }
         Some(_) => (),
     }
-    // Herdr lists a pane whose agent just exited with no agent for a moment.
-    let agent = agents
-        .iter()
-        .find(|agent| agent.pane == op.pane && agent.agent.is_some());
+    // Herdr lists a pane whose agent just exited with no agent, but still with its name,
+    // for a moment. It refuses that name to a new agent until it drops the entry.
+    let entry = agents.iter().find(|agent| agent.pane == op.pane);
+    let agent = entry.filter(|agent| agent.agent.is_some());
+    let exiting = entry.is_some_and(|entry| entry.agent.is_none() && entry.name.is_some());
     match (op.phase, agent) {
         // A pass that starts Pi records the result before it ends. This one was cut short.
         (Phase::Starting, agent) => {
@@ -121,6 +122,7 @@ fn advance(
             }
             Ok(())
         }
+        (_, None) if exiting => Ok(()),
         (_, None) => start(ledger, shell, op),
     }
 }
@@ -283,4 +285,31 @@ fn report(fleet: &Fleet<'_>, now: u64) -> Result<()> {
         crate::store::write(fleet.ledger, |tx| store::transition(tx, &op, phase))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::probe::Agent;
+
+    #[test]
+    fn pi_starts_again_only_after_herdr_frees_its_name() {
+        let ledger = Ledger::temporary();
+        let op = super::super::tests::open(&ledger, Phase::Quitting);
+        let terminals = BTreeMap::from([("w1:p1".to_owned(), "term_1".to_owned())]);
+        // Pi exited, but Herdr still holds its name for a moment.
+        let exiting = [Agent {
+            pane: "w1:p1".into(),
+            name: Some("lead".into()),
+            state: "idle".into(),
+            ..Agent::default()
+        }];
+        let shell = crate::shell::Fake::new();
+        advance(&ledger, &shell, op.clone(), &terminals, &exiting).unwrap();
+        let stored = crate::store::read(&ledger, |tx| store::get(tx, &op.id))
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.phase, Phase::Quitting);
+        assert_eq!(*shell.calls.lock().unwrap(), Vec::<String>::new());
+    }
 }

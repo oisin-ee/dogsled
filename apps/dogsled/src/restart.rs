@@ -154,6 +154,10 @@ impl View {
         let subject = format!("{} ({} on {})", self.name, self.pane, self.host);
         match self.phase {
             Phase::Requested => format!("restart {}: {subject} is being asked to quit", self.id),
+            // A retry runs only after Pi quit.
+            Phase::Quitting if self.attempts > 1 => {
+                format!("restart {}: {subject} starts again on its session", self.id)
+            }
             Phase::Quitting => format!(
                 "restart {}: {subject} restarts on its session when its current turn ends",
                 self.id
@@ -373,7 +377,7 @@ pub fn cli(
         return Err(Error::Invalid("not a restart command".into()));
     };
     let view = command(fleet, agent.as_deref(), host.as_deref(), message)?;
-    crate::print(json, &view, || view.line())?;
+    crate::print(json, &view, || format!("{}\n", view.line()))?;
     Ok(std::process::ExitCode::SUCCESS)
 }
 
@@ -514,46 +518,10 @@ fn resume_argv(
     shell: &dyn Shell,
     pane: &str,
     terminal: &str,
-    (session_file, session_id): (&str, &str),
+    session: (&str, &str),
 ) -> Result<Vec<String>> {
-    if let Some(launch) = crate::launch_store::running_on(ledger, pane, terminal)? {
-        // A unit child's session is its launch: Pi binds the unit only to that session.
-        if launch.unit.is_some() && launch.id != session_id {
-            return Err(Error::Invalid(format!(
-                "Pi in {pane} runs session {session_id}, not the session of launch {}",
-                launch.id
-            )));
-        }
-        let crate::work::Action::Agent { kind, profile, .. } = &launch.action else {
-            return Err(Error::Invalid(format!("{pane} runs no agent launch")));
-        };
-        if kind != "pi" {
-            return Err(Error::Invalid(format!(
-                "{pane} runs {kind}; restart supports only Pi"
-            )));
-        }
-        let profile = profile.as_deref().map(crate::profiles::load).transpose()?;
-        let receipts = ledger.child("launches");
-        let files = crate::work::Files::at(&receipts.dir, &launch.id);
-        if !std::path::Path::new(&files.contract).is_file() {
-            return Err(Error::Invalid(format!(
-                "the child contract {} of {pane} is missing, so a restart would lose it",
-                files.contract
-            )));
-        }
-        let unit = launch.unit.is_some().then(|| {
-            receipts
-                .dir
-                .join(format!("{}.unit.json", launch.id))
-                .display()
-                .to_string()
-        });
-        return Ok(crate::work::resume_argv(
-            session_file,
-            unit.as_deref(),
-            &files,
-            profile.as_ref(),
-        ));
+    if let Some(argv) = launch_argv(ledger, pane, terminal, session)? {
+        return Ok(argv);
     }
     let info = crate::probe::process_info(shell, pane)?
         .ok_or_else(|| Error::Invalid(format!("{pane} is not a pane on this host")))?;
@@ -567,7 +535,57 @@ fn resume_argv(
             foreign.join(", ")
         )));
     }
-    Ok(vec!["--session".into(), session_file.into()])
+    Ok(vec!["--session".into(), session.0.into()])
+}
+
+/// The start flags of the launched child in `pane`: its launch's profile, contract, and
+/// unit, as they are now. `None` when no open launch started the agent in that pane.
+fn launch_argv(
+    ledger: &Ledger,
+    pane: &str,
+    terminal: &str,
+    (session_file, session_id): (&str, &str),
+) -> Result<Option<Vec<String>>> {
+    let Some(launch) = crate::launch_store::running_on(ledger, pane, terminal)? else {
+        return Ok(None);
+    };
+    // A unit child's session is its launch: Pi binds the unit only to that session.
+    if launch.unit.is_some() && launch.id != session_id {
+        return Err(Error::Invalid(format!(
+            "Pi in {pane} runs session {session_id}, not the session of launch {}",
+            launch.id
+        )));
+    }
+    let crate::work::Action::Agent { kind, profile, .. } = &launch.action else {
+        return Err(Error::Invalid(format!("{pane} runs no agent launch")));
+    };
+    if kind != "pi" {
+        return Err(Error::Invalid(format!(
+            "{pane} runs {kind}; restart supports only Pi"
+        )));
+    }
+    let profile = profile.as_deref().map(crate::profiles::load).transpose()?;
+    let receipts = ledger.child("launches");
+    let files = crate::work::Files::at(&receipts.dir, &launch.id);
+    if !std::path::Path::new(&files.contract).is_file() {
+        return Err(Error::Invalid(format!(
+            "the child contract {} of {pane} is missing, so a restart would lose it",
+            files.contract
+        )));
+    }
+    let unit = launch.unit.is_some().then(|| {
+        receipts
+            .dir
+            .join(format!("{}.unit.json", launch.id))
+            .display()
+            .to_string()
+    });
+    Ok(Some(crate::work::resume_argv(
+        session_file,
+        unit.as_deref(),
+        &files,
+        profile.as_ref(),
+    )))
 }
 
 /// Ask Pi to quit when its turn ends. A Pi that does not agree keeps running, and a new
@@ -611,6 +629,17 @@ fn quit_failure(failure: &crate::observation::settings::Failure) -> String {
 
 /// Retry the failed restart of a pane that runs no agent.
 fn retry(ledger: &Ledger, ask: &Ask, terminal: &str, now: u64) -> Result<Operation> {
+    // A retry starts a child with its launch flags as they are now, so a fixed profile counts.
+    let fresh = match crate::store::read(ledger, |tx| store::latest_on(tx, &ask.pane))? {
+        Some(op) if op.phase == Phase::Failed && op.terminal == terminal => launch_argv(
+            ledger,
+            &ask.pane,
+            terminal,
+            (&op.session_file, &op.session_id),
+        )?
+        .map(|argv| (op.id, argv)),
+        _ => None,
+    };
     crate::store::write(ledger, |tx| {
         if let Some(open) = store::open_on(tx, &ask.pane)? {
             return Ok(open);
@@ -633,6 +662,11 @@ fn retry(ledger: &Ledger, ask: &Ask, terminal: &str, now: u64) -> Result<Operati
         op.reported_ms = None;
         op.report_error = None;
         op.requester = ask.requester.clone();
+        if let Some((id, argv)) = &fresh
+            && *id == op.id
+        {
+            op.argv.clone_from(argv);
+        }
         if ask.message.is_some() {
             op.message.clone_from(&ask.message);
         }
@@ -664,7 +698,7 @@ pub(crate) fn holds(ledger: &Ledger) -> Result<Vec<Hold>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::custody::{PaneState, SessionState};
     use crate::shell::Fake;
@@ -690,7 +724,7 @@ mod tests {
         }
     }
 
-    fn open(ledger: &Ledger, phase: Phase) -> Operation {
+    pub(crate) fn open(ledger: &Ledger, phase: Phase) -> Operation {
         let op = Operation {
             id: "r-1".into(),
             pane: "w1:p1".into(),
@@ -758,6 +792,21 @@ mod tests {
             crate::custody::evidence(&ledger, &shell(r#"{"result":{"agents":[]}}"#), "w1:p1");
         assert_eq!(evidence, (PaneState::Live, SessionState::Ended));
         assert_eq!(holds(&ledger).unwrap(), []);
+    }
+
+    #[test]
+    fn a_transition_records_the_start_flags_a_retry_computed() {
+        let ledger = Ledger::temporary();
+        let mut op = open(&ledger, Phase::Failed);
+        op.argv = vec!["--session".into(), SESSION.into(), "--fixed".into()];
+        op.phase = Phase::Quitting;
+        assert!(
+            crate::store::write(&ledger, |tx| store::transition(tx, &op, Phase::Failed)).unwrap()
+        );
+        let stored = crate::store::read(&ledger, |tx| store::get(tx, "r-1"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.argv, op.argv);
     }
 
     #[test]
