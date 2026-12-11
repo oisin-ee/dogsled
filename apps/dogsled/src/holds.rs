@@ -469,13 +469,6 @@ impl Hold {
 
 /// Read atomic records only: no execution locks, clock refresh or reconciliation.
 fn records(ledger: &Ledger, directory: &str) -> Result<Vec<(String, Option<Value>)>> {
-    if directory == "admissions" {
-        // Admissions live in state.db; holds name each by its request id.
-        return Ok(crate::admissions::entries(ledger)?
-            .into_iter()
-            .map(|(id, value)| (id, Some(value)))
-            .collect());
-    }
     macro_rules! records {
         ($module:ident, $suffix:literal) => {{
             crate::preparation_store::$module::keyed(ledger)?
@@ -551,7 +544,7 @@ fn owner_panes<'a>(
     ledger: &Ledger,
     host: &str,
     validities: &[crate::job_store::OwnedValidity],
-    records: impl Iterator<Item = &'a (String, Option<Value>)>,
+    requests: impl Iterator<Item = (&'a str, &'a Value)>,
     tickets: &[crate::work::Ticket],
     jobs: &[crate::jobs::Job],
 ) -> Result<Owners> {
@@ -597,16 +590,8 @@ fn owner_panes<'a>(
     for (id, failure) in crate::inbox::notification_failures(ledger)? {
         owners.insert(id, (failure.owner, failure.owner_host));
     }
-    for (name, value) in records {
-        let Some(value) = value else {
-            continue;
-        };
-        let request = value
-            .get("request")
-            .or_else(|| value.pointer("/envelope/request"));
-        if let Some(request) =
-            request.filter(|request| request.get("owner").and_then(Value::as_str).is_some())
-        {
+    for (name, request) in requests {
+        if request.get("owner").and_then(Value::as_str).is_some() {
             let id = name
                 .trim_end_matches(".json")
                 .trim_end_matches(".progress")
@@ -645,10 +630,22 @@ fn owner_panes<'a>(
     Ok(owners)
 }
 
-fn job_requests<'a>(
+/// The saved request of each record, by record name.
+fn saved_requests(records: &[(String, Option<Value>)]) -> impl Iterator<Item = (&str, &Value)> {
+    records.iter().filter_map(|(name, value)| {
+        let value = value.as_ref()?;
+        let request = value
+            .get("request")
+            .or_else(|| value.pointer("/envelope/request"))?;
+        Some((name.as_str(), request))
+    })
+}
+
+fn job_requests(
     jobs: &[crate::jobs::Job],
     tickets: &[crate::work::Ticket],
-    records: impl Iterator<Item = &'a (String, Option<Value>)>,
+    admissions: &[(&str, &crate::work::Attempt)],
+    launches: &[(String, Option<Value>)],
 ) -> BTreeSet<String> {
     jobs.iter()
         .map(|job| job.id.clone())
@@ -659,7 +656,20 @@ fn job_requests<'a>(
                 .map(|ticket| ticket.request.id.clone()),
         )
         .chain(
-            records
+            admissions
+                .iter()
+                .filter(|(_, attempt)| {
+                    attempt
+                        .request
+                        .pointer("/action/type")
+                        .and_then(Value::as_str)
+                        == Some("job")
+                })
+                .map(|(id, _)| (*id).to_owned()),
+        )
+        .chain(
+            launches
+                .iter()
                 .filter(|(_, value)| {
                     value
                         .as_ref()
@@ -787,19 +797,14 @@ struct SettlementReports<'a> {
 }
 
 impl<'a> SettlementReports<'a> {
-    fn read(ledger: &Ledger, owners: &'a Owners, now: u64) -> Self {
+    fn read(
+        ledger: &Ledger,
+        snapshot: &crate::work::SettlementSnapshot,
+        owners: &'a Owners,
+        now: u64,
+    ) -> Self {
         let mut reports = Self::default();
-        let decisions =
-            match crate::work::settlements(ledger, owners.keys().map(String::as_str), now) {
-                Ok(decisions) => decisions,
-                Err(error) => {
-                    let reason = error.to_string();
-                    reports
-                        .invalid
-                        .extend(owners.keys().map(|id| (id.as_str(), reason.clone())));
-                    return reports;
-                }
-            };
+        let decisions = snapshot.decide(ledger, owners.keys().map(String::as_str), now);
         reports.backfilled = decisions.backfilled;
         for (id, decision) in decisions.decisions {
             match decision {
@@ -866,7 +871,9 @@ pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<H
     let mut holds = Vec::new();
     // Validity holds and their owners come from this one read.
     let validities = crate::job_store::owned_validities(ledger)?;
-    let admissions = records(ledger, "admissions")?;
+    // The admissions come from the settlement snapshot, so they are decoded only once.
+    let snapshot = crate::work::SettlementSnapshot::capture(ledger)?;
+    let attempts = snapshot.admissions()?;
     let mut launches = crate::launch_store::progress_entries(ledger)?;
     let grants = records(ledger, "placement-grants")?;
     let tickets = crate::work::queue(ledger)?;
@@ -875,12 +882,22 @@ pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<H
         ledger,
         host,
         &validities,
-        admissions.iter().chain(&launches).chain(&grants),
+        attempts
+            .iter()
+            .map(|&(id, attempt)| (id, &attempt.request))
+            .chain(saved_requests(&launches))
+            .chain(saved_requests(&grants)),
         &tickets,
         &jobs,
     )?;
-    let job_requests = job_requests(&jobs, &tickets, admissions.iter().chain(&launches));
-    let decisions = SettlementReports::read(ledger, &owners, now);
+    let job_requests = job_requests(&jobs, &tickets, &attempts, &launches);
+    let decisions = SettlementReports::read(ledger, &snapshot, &owners, now);
+    // Only an unsettled admission can be held; serialize just those.
+    let admissions = attempts
+        .iter()
+        .filter(|(id, _)| !decisions.settled.contains(*id))
+        .map(|&(id, attempt)| Ok((id.to_owned(), Some(serde_json::to_value(attempt)?))))
+        .collect::<Result<Vec<_>>>()?;
     if !decisions.backfilled.is_empty() {
         for (id, progress) in &mut launches {
             if let Some(finished) = decisions.backfilled.get(id)
