@@ -337,7 +337,8 @@ fn owner_reference_hold_from(
             "retention admission identity changed",
         ));
     }
-    if let Some(saved) = settlement_cancellation(ledger, &request, snapshot)?
+    let cancellation = settlement_cancellation(ledger, &request, snapshot)?;
+    if let Some(saved) = &cancellation
         && (saved.release == "pending"
             || (matches!(request.action, Action::Job { .. })
                 && saved.outcome == crate::prepare::disposition::Outcome::NotStarted
@@ -353,6 +354,11 @@ fn owner_reference_hold_from(
         );
     }
     if let Some(placement) = &attempt.placement {
+        // The origin saves its selection before it asks any host, and a host that declines
+        // keeps no grant. A placement cancelled while recorded has no grant to complete.
+        if cancellation.is_some() && matches!(placement.phase, PlacementPhase::Recorded) {
+            return Ok(None);
+        }
         if placement.completion_ack != Some(true) {
             return Ok(Some("missing placement completion acknowledgement"));
         }

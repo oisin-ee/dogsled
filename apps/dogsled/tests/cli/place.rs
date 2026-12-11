@@ -361,6 +361,41 @@ fn queued_placement_accepts_symlinked_repository_root() {
     assert_eq!(rig.log("setup.log").lines().count(), 1);
 }
 
+/// A placement cancelled while queued never reached a host, so nothing holds it.
+#[test]
+fn a_placement_cancelled_in_the_queue_holds_nothing() {
+    let (rig, repo) = place_rig("cancelled-queued-place");
+    rig.config("free_core_fraction_min = 2\n");
+    let publisher = super::observation::seeded(&rig);
+    let (code, queued) = rig.json(&[
+        "place",
+        "--host",
+        "local",
+        "--repo",
+        repo.to_str().unwrap(),
+        "--branch",
+        "cancelled",
+        "--base",
+        "main",
+    ]);
+    assert_eq!(code, 1, "{queued}");
+    drop(publisher);
+    let id = queued["request_id"].as_str().unwrap();
+    assert_eq!(rig.admission(id)["placement"]["phase"], "recorded");
+    let (code, cancelled) = rig.json(&["cancel", queued["ticket"].as_str().unwrap()]);
+    assert_eq!(code, 0, "{cancelled}");
+    // The service starts after the cancellation, so its first holds come after it too.
+    let _service = rig.serve();
+    let frame = wait_publication(&rig, |frame| frame["local"]["host"]["holds"].is_array());
+    let held: Vec<_> = frame["local"]["host"]["holds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|hold| hold.to_string().contains(id))
+        .collect();
+    assert_eq!(held, Vec::<&Value>::new());
+}
+
 #[test]
 fn cancellation_basis_refuses_invalid_operation_or_request_without_releasing_claim() {
     for case in ["operation", "request"] {
