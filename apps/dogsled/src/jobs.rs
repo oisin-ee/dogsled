@@ -877,20 +877,102 @@ fn settle(
     let Some((expected, reason)) = found else {
         return Ok(());
     };
+    end_lost(ledger, &expected, reason).map(drop)
+}
+
+/// End `expected` as `blocked` with `reason`, unless its record changed since the proof.
+/// The caller holds the job's record lock.
+fn end_lost(ledger: &Ledger, expected: &Job, reason: &str) -> Result<Option<Job>> {
     let mut ended = None;
     finish_once(ledger, &mut ended, expected.validity.map(|v| v.created_ms))?;
     let ended = ended.ok_or_else(|| Error::Invalid("lost job completion missing".into()))?;
     crate::store::write(ledger, |tx| {
         // A record that changed since the proof is the wrapper's own evidence.
-        if crate::job_store::load(tx, id)?.as_ref() != Some(&expected) {
-            return Ok(());
+        if crate::job_store::load(tx, &expected.id)?.as_ref() != Some(expected) {
+            return Ok(None);
         }
         let mut job = expected.clone();
         job.state = "blocked".into();
         job.reason = Some(reason.into());
         job.ended_ms = Some(ended);
-        crate::job_store::save(tx, &job)
+        crate::job_store::save(tx, &job)?;
+        Ok(Some(job))
     })
+}
+
+pub(crate) const LOST_UNRECORDED: &str = "lost: no process record; ended by operator";
+
+/// Operator repair for a job that started before this host recorded job processes. Without
+/// that record the service can never prove the job gone, so it never ends. The operator ends
+/// it after checking its pane. Refused unless the job started, has not ended, and has no
+/// process record, and while any process except this command's own ancestry names the job
+/// in its command line, as the job's `dogsled exec` wrapper does.
+pub fn end_unrecorded(ledger: &Ledger, shell: &dyn Shell, id: &str) -> Result<Job> {
+    validate_id(id)?;
+    store(ledger).with_lock(id, || {
+        let job = crate::store::read(ledger, |tx| {
+            let job = crate::job_store::load(tx, id)?;
+            Ok(job.map(|job| (job, crate::job_store::processes(tx, id))))
+        })?;
+        let refuse = |why: String| Err(Error::Invalid(format!("job {id}: {why}")));
+        let Some((job, processes)) = job else {
+            return refuse("no job record on this host".into());
+        };
+        if job.started_ms.is_none() || job.ended_ms.is_some() {
+            return refuse("only a started job that has not ended can be lost".into());
+        }
+        if processes?.is_some() {
+            return refuse(
+                "its processes are recorded; the service ends it when they are gone".into(),
+            );
+        }
+        if let Some(pid) = naming_process(shell, id)? {
+            return refuse(format!("process {pid} names it in its command line"));
+        }
+        end_lost(ledger, &job, LOST_UNRECORDED)?
+            .ok_or_else(|| Error::Invalid(format!("job {id} changed; check it again")))
+    })
+}
+
+/// A process, other than this one and its ancestors, whose command line has `id` as a whole
+/// word. A remote caller's shell and `mise` carry the id in their own command lines.
+fn naming_process(shell: &dyn Shell, id: &str) -> Result<Option<u32>> {
+    let table = shell
+        .run_ok(
+            "ps",
+            &["-axww".into(), "-o".into(), "pid=,ppid=,args=".into()],
+        )?
+        .stdout;
+    let rows: Vec<(u32, u32, &str)> = table
+        .lines()
+        .filter_map(|line| {
+            let (process, rest) = line.trim_start().split_once(char::is_whitespace)?;
+            let (parent, args) = rest.trim_start().split_once(char::is_whitespace)?;
+            Some((process.parse().ok()?, parent.parse().ok()?, args))
+        })
+        .collect();
+    if rows.is_empty() {
+        return Err(Error::Invalid("the process table is unreadable".into()));
+    }
+    let parents: std::collections::BTreeMap<u32, u32> =
+        rows.iter().map(|(pid, ppid, _)| (*pid, *ppid)).collect();
+    let mut ancestry = std::collections::BTreeSet::new();
+    let mut next = Some(std::process::id());
+    while let Some(pid) = next.filter(|pid| *pid != 0 && ancestry.insert(*pid)) {
+        next = parents.get(&pid).copied();
+    }
+    let word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-';
+    Ok(rows
+        .into_iter()
+        .filter(|(pid, _, _)| !ancestry.contains(pid))
+        .find(|(_, _, args)| {
+            args.match_indices(id).any(|(at, _)| {
+                let before = args.as_bytes().get(at.wrapping_sub(1)).copied();
+                let after = args.as_bytes().get(at + id.len()).copied();
+                !before.is_some_and(word) && !after.is_some_and(word)
+            })
+        })
+        .map(|(pid, _, _)| pid))
 }
 
 /// The states a job holds when it finished. A job in any other state keeps its record and

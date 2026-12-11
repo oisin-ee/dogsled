@@ -317,6 +317,8 @@ After the command starts, the wrapper records its own process ID and the command
 A wrapper that is killed records no end. The job is then `lost`. The service ends a lost job as `blocked` with no exit code, and `stop` ends it at once.
 The host proves a job lost in one of two ways: it restarted more than 5 minutes after the job started, or neither the wrapper nor any process of the group still exists.
 A job without a process record, such as one started by an older release, is lost only after a restart. A live or reused process ID keeps the job running.
+On the job's host, `dogsled end-lost-job ID` ends such a job as `blocked` with the reason `lost: no process record; ended by operator`.
+Check the job's pane first: the command refuses only while another process has the job ID in its command line, and the job's command alone does not.
 Both timeout defaults are unlimited. Durations accept integer `ms`, `s`, `m`, and `h` suffixes.
 The sidebar shows `working`, then `idle` for success or `blocked` for failure, with a `dogsled` exit or timeout token.
 

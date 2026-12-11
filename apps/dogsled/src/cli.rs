@@ -222,6 +222,12 @@ pub enum Command {
         #[arg(last = true, required = true)]
         cmd: Vec<String>,
     },
+    /// End a started job on this host that has no process record, after you checked that its
+    /// pane runs nothing. Jobs started before this host recorded job processes need it.
+    /// Refused while any other process names the job in its command line.
+    EndLostJob {
+        id: String,
+    },
     /// List jobs across the fleet.
     Ps {
         #[arg(long)]

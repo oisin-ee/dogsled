@@ -1454,6 +1454,15 @@ fn inspect(fleet: &Fleet, command: Command, json_output: bool) -> Result<ExitCod
             return crate::observation::peers::retry_command(fleet, &host, json_output);
         }
         Command::Stop { id } => stop(fleet, &id)?,
+        Command::EndLostJob { id } => {
+            let job = jobs::end_unrecorded(fleet.ledger, fleet.shell, &id)?;
+            crate::print(json_output, &job, || {
+                format!(
+                    "ended job {id}: {}\n",
+                    job.reason.as_deref().unwrap_or_default()
+                )
+            })?;
+        }
         Command::Wait { id, .. } => return Ok(ExitCode::from(wait_job(fleet, &id)? as u8)),
         Command::Logs { id, follow } => logs(fleet, &id, follow)?,
         _ => return Err(Error::Invalid("unexpected command dispatcher".into())),
