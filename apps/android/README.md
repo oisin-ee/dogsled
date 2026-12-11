@@ -50,3 +50,20 @@ For direct Gradle builds, set `dogsled.apiUrl` (or `ANDROID_API_URL`) to `http:/
 Release builds require a tailnet address. The release job supplies `dogsled.approvedOrigin` (or `DOGSLED_APPROVED_ORIGIN`) separately from a protected environment secret. The two origins must match exactly. Keep the approved origin, APK, and decoded policy out of Git, logs, and public artifacts.
 
 The release verifier reads the compiled policy with [AAPT2](https://developer.android.com/tools/aapt2#dump). It checks the packaged `BuildConfig` with [apkanalyzer](https://developer.android.com/tools/apkanalyzer#commands). The release runner needs Android SDK Command-Line Tools in `cmdline-tools/latest`.
+
+## Distribution
+
+The `android-distribution` workflow uploads one signed release APK to [Firebase App Distribution](https://firebase.google.com/docs/app-distribution/android/distribute-cli), for the owner's tester group only. Dispatch it on `main` or on a release tag. `scripts/distribute.sh` takes the version name from `.release-please-manifest.json` and the version code from the workflow run number. It runs `android:release-check`, verifies the signature with `apksigner`, and uploads with the Firebase CLI. It prints no tool output that could hold the origin or a download link, because the repository's logs are public.
+
+The protected `android-distribution` environment holds these values:
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `DOGSLED_APPROVED_ORIGIN` | secret | The same tailnet origin as `native-release`. |
+| `ANDROID_UPLOAD_KEYSTORE_B64` | secret | The upload keystore, base64-encoded. Keep the original outside GitHub: every later update must be signed with the same key. |
+| `ANDROID_UPLOAD_KEYSTORE_PASSWORD`, `ANDROID_UPLOAD_KEY_ALIAS`, `ANDROID_UPLOAD_KEY_PASSWORD` | secret | The keystore password, key alias, and key password. |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | secret | A service-account key with the Firebase App Distribution Admin role. |
+| `FIREBASE_APP_ID` | secret | The Android app's Firebase App ID, for `ee.dogsled.android`. |
+| `FIREBASE_TESTER_GROUPS` | variable | The tester group aliases, comma-separated. |
+
+Without `DOGSLED_ANDROID_KEYSTORE`, a release build stays unsigned, as in the release proof.
