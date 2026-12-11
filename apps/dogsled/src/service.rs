@@ -64,6 +64,8 @@ impl Lane {
 struct LaneDiagnostics {
     unrecorded: std::collections::BTreeMap<&'static str, (Option<String>, String)>,
     sockets: std::collections::BTreeMap<&'static str, (u64, Option<String>)>,
+    /// Finished lane passes that the next observation pass adds to its timing window.
+    costs: Vec<(&'static str, crate::observation::timing::Cost)>,
 }
 
 impl LaneDiagnostics {
@@ -114,6 +116,10 @@ impl LaneDiagnostics {
         self.record(ledger, lane.name(), error.as_deref());
     }
 
+    fn spent(&mut self, lane: Lane, cost: crate::observation::timing::Cost) {
+        self.costs.push((lane.name(), cost));
+    }
+
     fn sockets<'a>(&mut self, ledger: &Ledger, meters: impl Iterator<Item = &'a accept::Meter>) {
         for meter in meters {
             self.socket(ledger, meter);
@@ -140,7 +146,7 @@ impl LaneDiagnostics {
 
 #[derive(Debug)]
 pub(crate) enum Event {
-    Finished(usize, Result<()>),
+    Finished(usize, Result<()>, crate::observation::timing::Cost),
     LanesReady,
     CheckQuota,
     StopLanes,
@@ -346,8 +352,7 @@ impl Workers {
         let release_retries = Arc::clone(&self.release_retries);
         let branch_probes = Arc::clone(&self.branch_probes);
         self.handles[lane] = Some(std::thread::spawn(move || {
-            let _ = send.send(Event::Finished(
-                lane,
+            let (result, cost) = crate::observation::timing::cost(|| {
                 actions(
                     &ledger,
                     &policy,
@@ -356,8 +361,9 @@ impl Workers {
                     published,
                     &release_retries,
                     &branch_probes,
-                ),
-            ));
+                )
+            });
+            let _ = send.send(Event::Finished(lane, result, cost));
         }));
     }
 
@@ -615,7 +621,8 @@ impl Observation {
                 once,
             ),
         );
-        self.exchange.timings.flush(Instant::now(), |line| {
+        let cpu = crate::observation::timing::Cpu::now();
+        self.exchange.timings.flush(Instant::now(), cpu, |line| {
             let sockets = self
                 .server
                 .meters()
@@ -894,10 +901,17 @@ impl Service {
             let interval_due = Instant::now() >= next;
             let baseline_due = baseline.take_if(|at| Instant::now() >= *at).is_some();
             let domains = self.dirty.take();
-            self.diagnostics
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .sockets(node.ledger, self.observation.server.meters());
+            let costs = {
+                let mut diagnostics = self
+                    .diagnostics
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                diagnostics.sockets(node.ledger, self.observation.server.meters());
+                std::mem::take(&mut diagnostics.costs)
+            };
+            for (lane, cost) in costs {
+                self.observation.exchange.timings.lane(lane, cost);
+            }
             let refreshed = self.observation.timed_refresh(
                 node,
                 policy,
@@ -1008,8 +1022,8 @@ impl Service {
                     return Ok(false);
                 }
                 Ok(Event::Swept(result)) => finish_sweep(&mut self.sweep, &self.dirty, result)?,
-                Ok(Event::Finished(lane, result)) => {
-                    self.finish_once_lane(node, policy, lane, result)?;
+                Ok(Event::Finished(lane, result, cost)) => {
+                    self.finish_once_lane(node, policy, lane, (result, cost))?;
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => return Ok(true),
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
@@ -1024,16 +1038,20 @@ impl Service {
         node: &Node<'_>,
         policy: &Policy,
         lane: usize,
-        result: Result<()>,
+        finished: (Result<()>, crate::observation::timing::Cost),
     ) -> Result<()> {
         let Some(workers) = &mut self.workers else {
             return Err(Error::Invalid("unexpected action completion".into()));
         };
         workers.finished(lane)?;
-        self.diagnostics
+        let (result, cost) = finished;
+        let mut diagnostics = self
+            .diagnostics
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .action(node.ledger, LANES[lane], result);
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        diagnostics.action(node.ledger, LANES[lane], result);
+        diagnostics.spent(LANES[lane], cost);
+        drop(diagnostics);
         self.dirty.mark(wake::LEDGER);
         if LANES[lane] == Lane::Handoff {
             self.observation.timed_refresh(

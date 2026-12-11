@@ -586,6 +586,17 @@ Rollback must retain receipts, fences, and recovery refs.
 
 At startup, `dogsled serve` raises its soft open file limit toward the hard limit, up to the macOS per-process ceiling. It caps observation and producer connections to leave file descriptors for other service work. The portal and gateway also cap their connections. If a socket cannot bind or a server exits before a stop request, the command exits with an error. Accept errors cause a retry, not an exit. The observation and producer lanes show accept failures, and the timing logs show connection and accept-error counts.
 
+## Service timing
+
+Each minute, `dogsled serve` logs one `dogsled serve timing:` line.
+The line counts observation passes and the wake domains that started them.
+`cpu process=` is the CPU time in milliseconds of every service thread, including threads that ended.
+`cpu main=` is the CPU time of the main service thread, which runs the observation passes.
+Each `lane <name>=count/wall/cpu` entry counts the lane passes that finished in the window, with their wall and CPU time in milliseconds.
+A `-` means that a CPU clock could not be read.
+Its CPU time counts only the lane's own thread, not the threads or processes that the lane starts.
+Each `phase <name>=count/total/max` entry gives the wall time of one observation step in milliseconds.
+
 ## In progress
 
 Service retention expires eligible finished records after 30 days. It keeps records with unresolved references.
