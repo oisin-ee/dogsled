@@ -1,0 +1,97 @@
+name: Android distribution
+
+# Uploads one signed APK to Firebase App Distribution, for the owner's tester
+# group only. Dispatch it on main or on a release tag, never on a pull
+# request: the APK holds the private origin.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: android-distribution
+  cancel-in-progress: false
+
+permissions:
+  contents: read # Check out the ref and read the release manifest.
+  packages: read # Install private npm and Maven packages.
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  MOON_CACHE: 'off'
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  upload:
+    name: Upload to Firebase App Distribution
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment: android-distribution
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Free disk space for the native build
+        run: sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /usr/share/swift /usr/local/share/powershell
+      - name: Install Rust and the targets in rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
+        with:
+          auto-install: true
+          cache: false
+      - name: Install dependencies
+        env:
+          PNPM_CONFIG__AUTH: '{"https://npm.pkg.github.com":{"@oisin-ee":{"authToken":"${{ github.token }}"}}}'
+        run: pnpm install --frozen-lockfile
+      - name: Select the pinned JDK
+        run: |
+          home="$(proto exec --tools-from-config -- printenv JAVA_HOME)"
+          "$home/bin/java" -version
+          echo "JAVA_HOME=$home" >> "$GITHUB_ENV"
+      - name: Install the Android SDK packages and select the pinned NDK
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          pin=$(python3 -c 'import tomllib; print(tomllib.load(open("crates/dogsled-core/boltffi.toml", "rb"))["targets"]["android"]["ndk_version"])')
+          "$tools/sdkmanager" --install 'platforms;android-37.0' 'build-tools;37.0.0' platform-tools "ndk;$pin"
+          test -x "$tools/apkanalyzer"
+          test -f "$ANDROID_HOME/ndk/$pin/source.properties"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$pin" >> "$GITHUB_ENV"
+      - name: Disable Gradle build and configuration caches
+        run: |
+          gradle_home="$RUNNER_TEMP/distribution-gradle"
+          mkdir -m 700 "$gradle_home"
+          printf '%s\n' org.gradle.caching=false org.gradle.configuration-cache=false > "$gradle_home/gradle.properties"
+          echo "GRADLE_USER_HOME=$gradle_home" >> "$GITHUB_ENV"
+      - name: Install the Firebase CLI
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          mkdir -m 700 distribution-tools
+          cd distribution-tools
+          curl -fsSLo firebase https://github.com/firebase/firebase-tools/releases/download/v15.38.1/firebase-tools-linux
+          sha256sum -c <<'SUMS'
+          46852e021161ae0207cd880c08b21cb312747522643b14fee4126b5810803428  firebase
+          SUMS
+          chmod 700 firebase
+          echo "FIREBASE_CLI=$PWD/firebase" >> "$GITHUB_ENV"
+      - name: Build, check, sign, and upload the release APK
+        env:
+          DOGSLED_APPROVED_ORIGIN: ${{ secrets.DOGSLED_APPROVED_ORIGIN }}
+          ANDROID_UPLOAD_KEYSTORE_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_B64 }}
+          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          FIREBASE_TESTER_GROUPS: ${{ vars.FIREBASE_TESTER_GROUPS }}
+          BUILD_NUMBER: ${{ github.run_number }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PNPM_CONFIG__AUTH: '{"https://npm.pkg.github.com":{"@oisin-ee":{"authToken":"${{ github.token }}"}}}'
+        run: bash apps/android/scripts/distribute.sh
+      - name: Delete products, the upload key, Gradle home, tools, and moon state
+        if: always()
+        run: |
+          git clean -ffdxq
+          rm -rf "$RUNNER_TEMP/distribution-gradle" "$RUNNER_TEMP/distribution-tools"

@@ -36,6 +36,24 @@ fun quoted(value: String): String = "\"" + value.replace("\\", "\\\\").replace("
 val configuredApiUrl = setting("apiUrl", "ANDROID_API_URL")
 val approvedReleaseOrigin = setting("approvedOrigin", "DOGSLED_APPROVED_ORIGIN")
 
+// The distribution job (scripts/distribute.sh) supplies the release version and the upload key.
+// Without the key, the release stays unsigned.
+val releaseVersionName =
+    providers.environmentVariable("DOGSLED_VERSION_NAME").orElse("0.1.0").map { name ->
+        require(Regex("""[0-9]+\.[0-9]+\.[0-9]+""").matches(name)) { "DOGSLED_VERSION_NAME must be <major>.<minor>.<patch>." }
+        name
+    }
+val releaseVersionCode =
+    providers.environmentVariable("DOGSLED_VERSION_CODE").orElse("1").map { code ->
+        requireNotNull(code.toIntOrNull()?.takeIf { it in 1..2_100_000_000 }) { "DOGSLED_VERSION_CODE must be a positive integer." }
+    }
+val uploadKeystore = providers.environmentVariable("DOGSLED_ANDROID_KEYSTORE")
+
+fun uploadSecret(environment: String): String =
+    requireNotNull(providers.environmentVariable(environment).orNull?.takeIf { it.isNotEmpty() }) {
+        "DOGSLED_ANDROID_KEYSTORE needs $environment."
+    }
+
 android {
     namespace = "ee.dogsled.android"
     compileSdk = 37
@@ -45,10 +63,23 @@ android {
         minSdk = 26
         targetSdk = 37
         ndk { abiFilters += nativeAbis }
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = releaseVersionCode.get()
+        versionName = releaseVersionName.get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_URL", quoted(configuredApiUrl.get()))
+    }
+    signingConfigs {
+        if (uploadKeystore.isPresent) {
+            create("upload") {
+                storeFile = file(uploadKeystore.get())
+                storePassword = uploadSecret("DOGSLED_ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = uploadSecret("DOGSLED_ANDROID_KEY_ALIAS")
+                keyPassword = uploadSecret("DOGSLED_ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        getByName("release") { signingConfig = signingConfigs.findByName("upload") }
     }
     buildFeatures {
         buildConfig = true
