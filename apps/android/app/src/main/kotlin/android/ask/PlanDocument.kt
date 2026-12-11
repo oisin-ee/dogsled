@@ -1,26 +1,26 @@
 package ee.dogsled.android.ask
 
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
+import app.AskPassage
 import app.Change
 import app.Diff
 import app.Event
@@ -28,46 +28,49 @@ import app.Note
 import ee.dogsled.android.R
 import ee.dogsled.android.RegionFailure
 import ee.dogsled.android.designsystem.components.LoadingContent
+import ee.dogsled.android.designsystem.components.MarkdownText
+import ee.dogsled.android.designsystem.theme.BrandTheme
+import ee.dogsled.android.designsystem.theme.compactGap
 
+/**
+ * Plan prose as the Markdown passages that the core splits it into. Holding a passage notes
+ * its source lines, so a passage is not a navigation surface and its links open nothing.
+ */
 @Composable
-internal fun SelectablePlanText(
-    source: String,
-    annotate: Boolean,
-    firstLine: ULong,
+internal fun PlanProse(
+    passages: List<AskPassage>,
     notes: List<Note>,
-    note: (String, UInt, UInt) -> Unit,
+    note: ((AskPassage) -> Unit)?,
 ) {
-    var selection by remember(source) { mutableStateOf(TextRange.Zero) }
     val highlight = MaterialTheme.colorScheme.secondaryContainer
-    val text =
-        remember(source, firstLine, notes, highlight) {
-            buildAnnotatedString {
-                append(source)
-                var start = 0
-                source.split('\n').forEachIndexed { index, line ->
-                    val number = firstLine + index.toULong()
-                    val end = start + line.length
-                    if (notes.any { number in it.startLine..it.endLine }) addStyle(SpanStyle(background = highlight), start, end)
-                    if (line.trimStart().startsWith("#")) addStyle(SpanStyle(fontWeight = FontWeight.Bold), start, end)
-                    start = end + 1
-                }
+    val shape = MaterialTheme.shapes.extraSmall
+    val style = MaterialTheme.typography.bodyLarge
+    val haptics = LocalHapticFeedback.current
+    val label = stringResource(R.string.add_note)
+    val current by rememberUpdatedState(note)
+    Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap)) {
+        for (passage in passages) {
+            val marked = notes.any { it.startLine <= passage.endLine && passage.startLine <= it.endLine }
+            val mark = if (marked) Modifier.background(highlight, shape) else Modifier
+            if (note == null) {
+                SelectionContainer { MarkdownText(passage.text, mark, style, linkColor = null) }
+            } else {
+                val hold =
+                    mark
+                        .pointerInput(passage) {
+                            detectTapGestures(onLongPress = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                current?.invoke(passage)
+                            })
+                        }.semantics {
+                            onLongClick(label) {
+                                current?.invoke(passage)
+                                true
+                            }
+                        }
+                MarkdownText(passage.text, hold, style, linkColor = null)
             }
         }
-    // Only the OS selection handles are local state. The text always comes from this revision.
-    BasicTextField(
-        value = TextFieldValue(text, selection),
-        onValueChange = { selection = it.selection },
-        readOnly = true,
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = LocalContentColor.current),
-        modifier = Modifier.fillMaxWidth(),
-    )
-    if (annotate && !selection.collapsed) {
-        val quote = source.substring(selection.min, selection.max)
-        TextButton(enabled = quote.isNotBlank(), onClick = {
-            val start = source.take(selection.min).count { it == '\n' }.toUInt() + 1u
-            val end = start + quote.dropLast(1).count { it == '\n' }.toUInt()
-            note(quote, start, end)
-        }) { Text(stringResource(R.string.add_note)) }
     }
 }
 

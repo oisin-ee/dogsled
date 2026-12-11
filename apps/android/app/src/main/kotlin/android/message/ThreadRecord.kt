@@ -19,10 +19,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -30,8 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -44,12 +40,10 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import app.Fold
 import app.Record
-import com.mikepenz.markdown.m3.Markdown
-import com.mikepenz.markdown.m3.markdownTypography
 import ee.dogsled.android.R
+import ee.dogsled.android.designsystem.components.MarkdownText
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.compactGap
 import ee.dogsled.android.designsystem.theme.contentGap
@@ -83,20 +77,15 @@ internal fun ThreadRecord(
                             Modifier.padding(BrandTheme.contentGap),
                             verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap),
                         ) {
-                            SelectionContainer { Text(record.text, style = MaterialTheme.typography.bodyMedium) }
+                            SelectionContainer { MarkdownText(record.text, linkColor = MaterialTheme.colorScheme.onPrimary) }
                         }
                     }
                 }
             } else {
                 RecordMeta(record, nowMs)
                 record.delivery?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
-                SelectionContainer {
-                    if (record.role == "assistant") {
-                        AgentMarkdown(record.text)
-                    } else {
-                        Text(record.text, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
+                // Every record body is Markdown, as in the portal.
+                SelectionContainer { MarkdownText(record.text) }
             }
         } else {
             Disclosure(toolOpen, onClick = { toolOpen = !toolOpen }) {
@@ -131,31 +120,6 @@ internal fun ThreadRecord(
                 Text(stringResource(if (loadingId == record.id) R.string.loading else R.string.thread_show_rest))
             }
         }
-    }
-}
-
-@Composable
-private fun AgentMarkdown(text: String) {
-    val body = MaterialTheme.typography.bodyMedium
-    val platformHandler = LocalUriHandler.current
-    // Agent text is untrusted. Do not send intent:, file:, or custom schemes to the platform.
-    val externalLinks =
-        remember(platformHandler) {
-            object : UriHandler {
-                override fun openUri(uri: String) {
-                    when (uri.toUri().scheme?.lowercase()) {
-                        "http", "https", "mailto" -> platformHandler.openUri(uri)
-                    }
-                }
-            }
-        }
-    CompositionLocalProvider(LocalUriHandler provides externalLinks) {
-        Markdown(
-            content = text,
-            modifier = Modifier.fillMaxWidth(),
-            typography = markdownTypography(text = body, paragraph = body, list = body),
-            error = { Text(text, modifier = it, style = body) },
-        )
     }
 }
 

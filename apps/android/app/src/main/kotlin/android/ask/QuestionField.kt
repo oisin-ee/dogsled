@@ -25,13 +25,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import app.ContentView
 import app.FieldInput
 import app.FieldView
 import app.MediaPlacement
 import app.MediaView
 import app.OptionView
 import ee.dogsled.android.R
+import ee.dogsled.android.designsystem.components.MarkdownText
 import ee.dogsled.android.designsystem.theme.BrandTheme
 import ee.dogsled.android.designsystem.theme.compactGap
 import ee.dogsled.android.designsystem.theme.contentGap
@@ -50,7 +53,7 @@ internal fun QuestionField(
     Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.contentGap)) {
         Text(title, style = MaterialTheme.typography.headlineSmall)
         field.context?.let { Text(it) }
-        field.content?.let { Text(it.source) }
+        field.content?.let { QuestionContent(it) }
         val media = field.media
         val above = field.mediaPlacement == MediaPlacement.ABOVE
         if (media != null && above) mediaContent(media)
@@ -148,7 +151,7 @@ private fun AnswerOption(
             }
         }
     }
-    option.content?.let { Text(it.source) }
+    option.content?.let { QuestionContent(it) }
     option.note?.let { note ->
         OutlinedTextField(
             value = note.text,
@@ -158,5 +161,15 @@ private fun AnswerOption(
             isError = note.missing,
             modifier = Modifier.fillMaxWidth(),
         )
+    }
+}
+
+/** Content that the agent marks as Markdown renders; other content shows its source. */
+@Composable
+private fun QuestionContent(content: ContentView) {
+    if (content.markdown) {
+        MarkdownText(content.source, style = MaterialTheme.typography.bodyLarge)
+    } else {
+        Text(content.source, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
     }
 }

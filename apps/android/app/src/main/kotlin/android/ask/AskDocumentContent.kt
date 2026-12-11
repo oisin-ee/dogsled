@@ -20,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import app.AskBlock
 import app.AskData
 import app.AskIntent
+import app.AskPassage
 import app.AskSettled
 import app.AskView
 import app.AttachmentState
@@ -42,10 +43,8 @@ internal fun LazyListScope.askDocument(
         when (block) {
             is AskBlock.Prose -> {
                 key(view.control, block.startLine) {
-                    SelectablePlanText(block.text, view.writable, block.startLine, data.notes) { _, start, end ->
-                        val offset = block.startLine.toUInt() - 1u
-                        act(AskIntent.BeginNote(offset + start, offset + end))
-                    }
+                    val note: (AskPassage) -> Unit = { act(AskIntent.BeginNote(it.startLine.toUInt(), it.endLine.toUInt())) }
+                    PlanProse(block.passages, data.notes, note.takeIf { view.writable })
                 }
             }
 

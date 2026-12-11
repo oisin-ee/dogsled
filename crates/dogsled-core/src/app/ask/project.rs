@@ -1,5 +1,6 @@
 use dogsled_contract::{
     asks::{Block, OutcomeKind},
+    documents::passages,
     questions::{Question, QuestionKind, answer_text},
 };
 use facet::Facet;
@@ -23,12 +24,24 @@ pub enum AskBlock {
         start_line: u64,
         end_line: u64,
         text: String,
+        /// The same text in the parts that a native shell shows and notes one at a time.
+        passages: Vec<AskPassage>,
     },
     Question {
         field: Box<FieldView>,
         answered: bool,
         image_answer: Option<Vec<String>>,
     },
+}
+
+/// A Markdown block of plan prose, or one item of a top-level list. Its lines count in the
+/// revision, and a note on them anchors in that revision.
+#[derive(Facet, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskPassage {
+    pub start_line: u64,
+    pub end_line: u64,
+    /// Markdown that shows this passage on its own.
+    pub text: String,
 }
 
 /// A question of the previous revision that the latest revision no longer asks: the agent
@@ -121,6 +134,14 @@ fn data(model: &Model, doc: &Document, host: &str) -> Option<AskData> {
                 start_line: *start_line as u64,
                 end_line: *end_line as u64,
                 text: text.clone(),
+                passages: passages(text)
+                    .into_iter()
+                    .map(|passage| AskPassage {
+                        start_line: (start_line + passage.start_line - 1) as u64,
+                        end_line: (start_line + passage.end_line - 1) as u64,
+                        text: passage.text,
+                    })
+                    .collect(),
             },
             Block::Question { question } => {
                 ordinal = ordinal.saturating_add(1);
