@@ -2503,6 +2503,30 @@ pub fn agent_args(
     Ok(args)
 }
 
+/// The Pi arguments that resume a child's session, from the same inputs as `agent_argv`.
+/// The session keeps the child's name, model, and thinking level, and its transcript holds
+/// the task, so none of them is given again. Its profile's prompt files and `pi_args`, the
+/// child contract, and the unit seed are given again, as at launch. The unit seed's session
+/// selection is replaced by the session file.
+pub(crate) fn resume_argv(
+    session: &str,
+    unit_file: Option<&str>,
+    files: &Files,
+    profile: Option<&crate::profiles::Profile>,
+) -> Vec<String> {
+    let mut args = vec!["--session".to_owned(), session.to_owned()];
+    if let Some(file) = unit_file {
+        args.extend(["--todo-unit-file".to_owned(), file.to_owned()]);
+    }
+    args.extend(
+        profile
+            .map(crate::profiles::Profile::resume_flags)
+            .unwrap_or_default(),
+    );
+    args.extend(["--append-system-prompt".to_owned(), files.contract.clone()]);
+    args
+}
+
 /// Encode argv without dispatch. The launch owner records a typed budget refusal before
 /// allocation; every dispatch still uses `agent_args` to enforce the limit.
 pub(crate) fn agent_argv(
@@ -4223,5 +4247,46 @@ mod line_limit_tests {
         let dir = std::path::PathBuf::from(format!("/{}", "d".repeat(1_000)));
         let files = Files::at(&dir, "r-1");
         assert!(agent_args("pi", "n", &[], &files, None).is_err());
+    }
+
+    #[test]
+    fn a_resumed_child_keeps_its_launch_flags_but_not_what_its_session_keeps() {
+        let profile = crate::profiles::Profile {
+            model: Some("tier/scout".into()),
+            thinking: Some("low".into()),
+            prompt_paths: vec!["/p/_shared/lead.md".into(), "/p/scout/prompt.md".into()],
+            pi_args: vec!["--tools".into(), "read".into()],
+            ..crate::profiles::Profile::default()
+        };
+        let contract = ["--append-system-prompt".to_owned(), files().contract];
+        let args = resume_argv("/s/a.jsonl", None, &files(), Some(&profile));
+        let mut expected = vec![
+            "--session",
+            "/s/a.jsonl",
+            "--append-system-prompt",
+            "/p/_shared/lead.md",
+            "--append-system-prompt",
+            "/p/scout/prompt.md",
+            "--tools",
+            "read",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+        expected.extend(contract.clone());
+        assert_eq!(args, expected);
+
+        // A unit child keeps its seed, but its session is selected by file, not by id.
+        let args = resume_argv("/s/b.jsonl", Some("/l/r-1.unit.json"), &files(), None);
+        let mut expected = [
+            "--session",
+            "/s/b.jsonl",
+            "--todo-unit-file",
+            "/l/r-1.unit.json",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        expected.extend(contract);
+        assert_eq!(args, expected);
     }
 }

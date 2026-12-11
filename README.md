@@ -426,6 +426,8 @@ dogsled ask "Which API owns this operation?"
 dogsled blocked "The required host is unavailable."
 ```
 
+`dogsled restart [AGENT] [--host H] [--message TEXT]` restarts a Pi session in its own pane, on its own session file. Pi quits when its current turn ends and starts again with the same conversation, name, model, thinking level, and launch flags. Its children and inbox stay. An agent restarts itself and its own children; a terminal that runs no agent restarts any Pi session. The MCP `restart` tool and `/restart` in Pi do the same. Run it again to retry a failed restart. See [Restart a session](docs/lifecycle.md#restart-a-session).
+
 `drop` deletes a closed child's retained local and origin branches, including unmerged commits. Only the item's owner can use it, except on an orphan: when the origin's evidence proves the owner pane is gone or its session ended, any session can drop it. It refuses a branch checked out in a worktree. Already absent branches count as success. The item and its done mark stay settled and leave the board.
 
 ### Claim custody and accept a result
@@ -1026,6 +1028,7 @@ The extension adds host status before each prompt, registers the tools, and draw
 - **Alt+W or `/work`** opens or reuses the Herdr split. Without Herdr, it expands or collapses the widget in place, without a popup or editor replacement. Alt+J/K moves selection, Alt+] changes views, and Alt+I shows inline details. Typing stays in the editor. Alt+S stops jobs, Alt+C cancels queued work, and Alt+M sends agent messages. Stop and cancel require confirmation. Completed job history starts collapsed.
 - **`/dogsled`**, the control panel, with four tabs: Status (hosts with their retry state, then your rows; Enter on a host reads it again now), Hosts (reconnect, rename, enable, disable, add), Profiles (Enter edits `prompt.md`), and Inbox. The widget steps aside while the panel is open.
 - **The inbox reader** and a renderer that shows each record's kind, sender, and text, folded past twelve lines.
+- **`/restart [message]`** restarts this Pi in its pane on the same session, as `dogsled restart` does. Pi quits when its current turn ends and starts again; the message starts its next turn.
 
 Without `HERDR_PANE_ID`, the extension starts no Dogsled polling or jobs. The shared display can still show todos and reports Dogsled unavailable. `$DOGSLED_BIN` selects the binary.
 

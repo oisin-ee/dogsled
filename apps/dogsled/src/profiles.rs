@@ -150,6 +150,14 @@ impl Profile {
                 args.extend([flag.to_owned(), value.clone()]);
             }
         }
+        args.extend(self.resume_flags());
+        args
+    }
+
+    /// The Pi flags that a resumed session needs again: its prompt files and `pi_args`. The
+    /// session keeps its model and thinking level.
+    pub fn resume_flags(&self) -> Vec<String> {
+        let mut args = Vec::new();
         for path in &self.prompt_paths {
             args.extend(["--append-system-prompt".to_owned(), path.clone()]);
         }

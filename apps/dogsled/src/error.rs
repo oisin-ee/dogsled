@@ -145,6 +145,8 @@ pub enum Refusal {
     DropUnsupported,
     /// The lead's host runs a version without the owner's close of a lead.
     CloseLeadUnsupported,
+    /// The agent's host runs a version without session restart.
+    RestartUnsupported,
 }
 
 impl Refusal {
@@ -175,6 +177,7 @@ impl Refusal {
             Self::DropRefused => "DROP_REFUSED",
             Self::DropUnsupported => "DROP_UNSUPPORTED",
             Self::CloseLeadUnsupported => "CLOSE_LEAD_UNSUPPORTED",
+            Self::RestartUnsupported => "RESTART_UNSUPPORTED",
         }
     }
 
@@ -205,6 +208,7 @@ impl Refusal {
             Self::DropRefused,
             Self::DropUnsupported,
             Self::CloseLeadUnsupported,
+            Self::RestartUnsupported,
         ]
         .into_iter()
         .find(|r| r.code() == code)
@@ -257,6 +261,9 @@ impl Refusal {
             Self::DropUnsupported => "upgrade Dogsled on the recording host to drop branches there",
             Self::CloseLeadUnsupported => {
                 "upgrade Dogsled on the lead's host to close a lead and its work there; nothing was closed"
+            }
+            Self::RestartUnsupported => {
+                "upgrade Dogsled on the agent's host to restart it there; nothing was restarted"
             }
         }
     }

@@ -340,7 +340,9 @@ fn classify<'a>(fleet: &Fleet, items: &[&'a Item]) -> Classified<'a> {
         };
         let (panes, session) = evidence
             .entry(custody.custodian_pane.clone())
-            .or_insert_with(|| crate::custody::evidence(fleet.shell, &custody.custodian_pane))
+            .or_insert_with(|| {
+                crate::custody::evidence(fleet.ledger, fleet.shell, &custody.custodian_pane)
+            })
             .clone();
         match crate::custody::classify(&custody, &panes, &session) {
             Status::Owned => classified.owned.push(item),

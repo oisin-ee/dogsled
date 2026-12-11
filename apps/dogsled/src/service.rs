@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 pub(crate) mod accept;
+mod restarts;
 mod scheduler;
 #[cfg(test)]
 mod tests;
@@ -152,6 +153,7 @@ pub(crate) enum Event {
     StopLanes,
     LanesFinished(Result<()>),
     LeadsFinished(Result<()>),
+    RestartsFinished(Result<()>),
     ServerStopped,
     /// A durable request (cleanup or quota refresh) may be pending.
     Wake,
@@ -852,10 +854,12 @@ fn run(
         })
         .ok();
     let leads = LeadWorker::start(node, once, &send);
+    let restarts = restarts::RestartWorker::start(node, policy, once, &send);
     let next = Instant::now();
     updates(node, policy, once, requests);
     Service {
         leads,
+        restarts,
         _listener: listener,
         scheduler,
         observation,
@@ -874,6 +878,7 @@ fn run(
 /// The observation loop owns publication, cleanup, and the one-shot action pass.
 struct Service {
     leads: LeadWorker,
+    restarts: restarts::RestartWorker,
     _listener: Option<Listener>,
     scheduler: Option<scheduler::Scheduler>,
     observation: Observation,
@@ -940,6 +945,7 @@ impl Service {
                 self.requested |= crate::sweep::pending(node.ledger)?;
             }
             self.leads.wake();
+            self.restarts.wake();
             if !self.wait(
                 node,
                 policy,
@@ -967,6 +973,7 @@ impl Service {
                 && self.scheduler.is_none()
                 && self.workers.as_ref().is_none_or(Workers::idle)
                 && self.leads.thread.is_none()
+                && self.restarts.thread.is_none()
                 && self.sweep.is_none()
             {
                 self.observation.server.finish()?;
@@ -982,6 +989,7 @@ impl Service {
                 .as_ref()
                 .is_some_and(|workers| workers.completed.iter().all(|done| *done))
                 && self.leads.thread.is_none()
+                && self.restarts.thread.is_none()
                 && self.sweep.is_none()
             {
                 self.observation.server.finish()?;
@@ -993,6 +1001,7 @@ impl Service {
             {
                 Ok(Event::Wake) => {
                     self.leads.wake();
+                    self.restarts.wake();
                     if !self.draining {
                         self.requested |= crate::sweep::pending(node.ledger)?;
                     }
@@ -1000,6 +1009,7 @@ impl Service {
                 Ok(Event::Restart) => {
                     self.draining = true;
                     self.leads.drain();
+                    self.restarts.drain();
                 }
                 Ok(Event::LanesFinished(result)) => {
                     if let Some(scheduler) = self.scheduler.take() {
@@ -1017,6 +1027,7 @@ impl Service {
                     }
                 }
                 Ok(Event::LeadsFinished(result)) => self.leads.finished(result)?,
+                Ok(Event::RestartsFinished(result)) => self.restarts.finished(result)?,
                 Ok(Event::ServerStopped) => {
                     self.observation.server.finish()?;
                     return Ok(false);

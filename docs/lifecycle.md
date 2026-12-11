@@ -290,6 +290,53 @@ Its leftover branches show in the portal's toolbar list, where **Drop** deletes 
 
 Source: [`src/lead_prune.rs`](../src/lead_prune.rs), [`src/close.rs`](../src/close.rs), and [`src/runtime.rs`](../src/runtime.rs).
 
+## Restart a session
+
+```sh
+dogsled restart                       # the calling agent restarts itself
+dogsled restart api-dups --message 'Continue with the tests.'
+dogsled restart w9:p1 --host netcup
+```
+
+A restart ends a Pi agent and starts it again in the same pane, on the same session file.
+The conversation, name, model, and thinking level stay. A child also keeps its profile prompts, its `pi_args`, its child contract, and its unit seed.
+The agent's children stay in its custody, and its inbox keeps its records.
+
+The same restart runs from `dogsled restart`, the MCP `restart` tool, and `/restart` in Pi.
+
+| Caller | What it can restart |
+| An agent | Itself, and a child in its custody, on any host. |
+| The owner: a terminal that runs no agent | Any Pi session. |
+
+Only Pi restarts. Dogsled refuses another harness and names it.
+Dogsled also refuses a Pi that it did not launch when the Pi start command has a flag that the session does not keep, such as `--tools` or `-e`. The refusal names the flags. Quit that Pi and start it again yourself.
+
+A restart never interrupts a turn:
+
+1. The pane's host records the restart. Each pane has at most one open restart; a second request gets the open one.
+2. The Dogsled Pi extension agrees to quit through serve. Pi quits when its current turn ends. An agent that restarts itself must end its turn.
+3. The host's serve waits until the same terminal is back at its shell prompt.
+4. Serve starts Pi again with `herdr agent start` in that terminal, with `--session <file>` and the launch flags.
+5. When Herdr reports Pi on the same session file, the restart is done. The optional message goes to the agent's inbox and starts its next turn.
+
+An agent that asked to restart another agent gets the result in its inbox.
+
+A restart ends in one of these states:
+
+| State | Meaning |
+| `done` | Pi runs the session again in the same terminal. |
+| `failed` | Pi did not agree to quit and keeps running, or Pi did not start again. Dogsled keeps the cause, Pi's last output, and the command that resumes the session by hand. |
+| `abandoned` | The pane closed, its terminal changed, or another session started in the pane. |
+
+Run the same restart again to retry a failed one. When Pi is no longer running, the retry starts it again at once.
+A Pi whose extension is older than restart support does not answer, so the restart fails and Pi keeps running.
+When serve stops during a restart, the next serve continues it. A start that serve did not see end is recorded as failed and can be retried.
+
+While a restart is open, custody reads the restarting agent's session as running, and the inbox keeps the records of its terminal.
+A failed or abandoned restart releases both, so the usual orphan rules apply again.
+
+Source: [`src/restart.rs`](../apps/dogsled/src/restart.rs), [`src/restart/driver.rs`](../apps/dogsled/src/restart/driver.rs), and [`pi/settings.ts`](../packages/pi-dogsled/pi/settings.ts).
+
 ## Repository lock and checkout identity
 
 Repository lifecycle operations share a lock in the canonical Git common directory.

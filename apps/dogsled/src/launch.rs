@@ -2855,7 +2855,7 @@ pub(crate) fn startup_error(shell: &dyn Shell, pane: &str, error: Error) -> Erro
 
 /// Read startup diagnostics from the terminal even when no agent was recognized.
 /// A missing pane or failed read must not replace the original launch failure.
-fn startup_output(shell: &dyn Shell, pane: &str) -> Option<String> {
+pub(crate) fn startup_output(shell: &dyn Shell, pane: &str) -> Option<String> {
     let output = shell
         .run_ok(
             "herdr",

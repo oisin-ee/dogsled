@@ -1206,6 +1206,7 @@ fn cleanup_command(fleet: &Fleet, command: Command, json_output: bool) -> Result
             let closing = close(fleet, &pane, host.as_deref(), rerun_teardown)?;
             crate::print(json_output, &closing, || closing.line())?;
         }
+        cmd @ Command::Restart { .. } => return crate::restart::cli(fleet, cmd, json_output),
         command => return inspect(fleet, command, json_output),
     }
     Ok(ExitCode::SUCCESS)

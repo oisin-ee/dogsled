@@ -64,6 +64,7 @@ export default function dogsled(pi: ExtensionAPI) {
 			retire_preparation: "deferred",
 			repo_open: "deferred",
 			drop: "deferred",
+			restart: "deferred",
 		},
 		// Close, lead, and repo_open run for up to the server's ten-minute setup budget. The
 		// default 60 s request timeout would report them failed while they still run.
@@ -83,7 +84,9 @@ export default function dogsled(pi: ExtensionAPI) {
 	// The host's serve owns live activity and model settings on every host.
 	const serve = new ServeClient();
 	registerActivity(pi, serve, owner);
-	registerSettings(pi, serve, owner);
+	// A restart quits Pi when its turn ends. Inbox records that arrive meanwhile wait for the
+	// restarted Pi, which reads the same terminal's inbox.
+	registerSettings(pi, serve, owner, () => inbox.stop());
 	// Plan mode reads an approved plan's revision from the host's serve.
 	const planMode = registerPlanMode(pi, todo.approve, serve);
 	// One handler owns the tool call: the unit bridge first, then the plan-mode gate.
@@ -402,6 +405,18 @@ export default function dogsled(pi: ExtensionAPI) {
 		if (workOpen) collapseWork(ctx);
 		else await openWork(ctx, "all");
 	}
+	pi.registerCommand("restart", {
+		description: "Restart this Pi in its pane on the same session: same conversation, name, model, and flags. Text after it becomes the first message.",
+		handler: async (args, ctx) => {
+			const message = args.trim();
+			try {
+				const line = await exec(["restart", ...(message ? ["--message", message] : [])]);
+				ctx.ui.notify(line.trim(), "info");
+			} catch (error) {
+				ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+			}
+		},
+	});
 	pi.registerCommand("work", {
 		description: "Expand or collapse work above the editor (Alt+W)",
 		handler: async (_args, ctx) => { await toggleWork(ctx); },

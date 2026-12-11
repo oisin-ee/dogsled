@@ -123,17 +123,22 @@ function commands(pi: Pick<ExtensionAPI, "getCommands">): Command[] {
 
 type Api = Pick<ExtensionAPI, "setModel" | "setThinkingLevel" | "getThinkingLevel" | "getCommands">;
 
+/** Called once when Pi agrees to quit for a restart, before it asks Pi to shut down. */
+export type OnQuit = () => void;
+
 /** One subscription and publication lifetime per native session. */
 export class SessionSettings {
   private readonly controller = new AbortController();
   private publication: Promise<void> = Promise.resolve();
   private watching = false;
+  private quitting = false;
   private readonly path: string;
 
   private readonly pi: Api;
   private readonly client: Client;
   private readonly evidence: Evidence;
   private readonly ctx: ExtensionContext;
+  private readonly onQuit: OnQuit;
 
   constructor(
     pi: Api,
@@ -141,11 +146,13 @@ export class SessionSettings {
     pane: string,
     evidence: Evidence,
     ctx: ExtensionContext,
+    onQuit: OnQuit = () => undefined,
   ) {
     this.pi = pi;
     this.client = client;
     this.evidence = evidence;
     this.ctx = ctx;
+    this.onQuit = onQuit;
     this.path = `/api/agents/${encodeURIComponent(pane)}/settings`;
   }
 
@@ -195,8 +202,9 @@ export class SessionSettings {
         const events = await this.client.events(`${this.path}/requests?${query}`, signal);
         for await (const event of events) {
           if (signal.aborted) break;
-          if (event.event !== "settings") continue;
-          await this.apply(JSON.parse(event.data));
+          if (event.event === "quit") await this.quit(JSON.parse(event.data));
+          else if (event.event === "settings") await this.apply(JSON.parse(event.data));
+          else continue;
           delay = 250;
         }
       } catch {
@@ -205,6 +213,35 @@ export class SessionSettings {
       if (!signal.aborted) await sleep(delay, signal);
       delay = Math.min(delay * 2, 10_000);
     }
+  }
+
+  /**
+   * Serve asks this session to quit so that it restarts on the same session file. Pi agrees by
+   * answering with its settings, then quits when its current turn ends. Serve starts it again
+   * once the shell is back. An extension without this handler never answers, so serve knows
+   * that Pi will not quit. A repeated request is answered again.
+   */
+  async quit(value: unknown): Promise<void> {
+    if (
+      this.controller.signal.aborted ||
+      !request(value) ||
+      value.change !== undefined ||
+      value.evidence.session_file !== this.evidence.session_file ||
+      value.evidence.session_id !== this.evidence.session_id
+    )
+      return;
+    await this.publication.catch(() => undefined);
+    if (this.controller.signal.aborted) return;
+    await this.client.json(
+      "POST",
+      `${this.path}/requests/${encodeURIComponent(value.id)}/result`,
+      { evidence: this.evidence, settings: this.current() },
+      this.controller.signal,
+    );
+    if (this.quitting) return;
+    this.quitting = true;
+    this.onQuit();
+    this.ctx.shutdown();
   }
 
   async apply(value: unknown): Promise<void> {
@@ -242,7 +279,12 @@ export class SessionSettings {
   }
 }
 
-export function registerSettings(pi: ExtensionAPI, client: Client, pane: string | undefined): void {
+export function registerSettings(
+  pi: ExtensionAPI,
+  client: Client,
+  pane: string | undefined,
+  onQuit: OnQuit = () => undefined,
+): void {
   const catalogueFlag = "dogsled-model-catalogue";
   pi.registerFlag(catalogueFlag, {
     type: "boolean",
@@ -261,7 +303,7 @@ export function registerSettings(pi: ExtensionAPI, client: Client, pane: string 
       const session_file = ctx.sessionManager.getSessionFile(),
         session_id = ctx.sessionManager.getSessionId();
       if (!text(session_file, 4096) || !text(session_id, 1024)) return;
-      session = new SessionSettings(pi, client, pane, { session_file, session_id }, ctx);
+      session = new SessionSettings(pi, client, pane, { session_file, session_id }, ctx, onQuit);
       session.start();
     } catch {
       /* Missing session evidence leaves settings unavailable. */

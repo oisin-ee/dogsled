@@ -1721,10 +1721,13 @@ fn idle_panes(node: &Node<'_>, now: u64, seen: &Seen) -> Result<BTreeMap<String,
     // compare, a recorded lead pane stays protected; so does its workspace, which closes
     // only when every pane in it is idle.
     let leads = crate::lead_store::list(node.ledger)?;
+    // A pane whose Pi restarts runs an idle shell until Pi starts again.
+    let restarting = crate::restart::holds(node.ledger)?;
     let eligible = |pane: &Pane| {
         !pane.focused
             && caller.as_deref() != Some(pane.pane_id.as_str())
             && !crate::leads::protected(&leads, &pane.pane_id, None)
+            && !restarting.iter().any(|hold| hold.pane == pane.pane_id)
     };
     let mut idle = BTreeMap::new();
     let jobs = crate::jobs::list(node.ledger)?;
