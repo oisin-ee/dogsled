@@ -9,7 +9,7 @@ use dioxus::prelude::*;
 use dioxus_icons::lucide::{
     BellRing, ChartNoAxesColumnIncreasing, ChevronLeft, ClipboardCheck, ExternalLink, Files,
     Folder, GitBranch, GitPullRequest, Inbox as InboxIcon, ListTodo, MessageSquare, Plus, Scale,
-    Search, Server, Smartphone, Users, UsersRound, X,
+    Search, Server, Smartphone, Square, Users, UsersRound, X,
 };
 use dioxus_primitives::scroll_area::ScrollDirection;
 
@@ -128,9 +128,9 @@ pub fn Frame() -> Element {
     crate::thread::use_closed_route();
     crate::thread::use_visibility(route.clone(), wide);
     crate::team::use_visibility(route.clone(), wide);
-    // An overlay belongs to the screen that opened it.
-    use_effect(use_reactive!(|route| {
-        let _ = &route;
+    // An overlay belongs to the screen that opened it. The lead's action sheet exists only on phones.
+    use_effect(use_reactive!(|route, phone| {
+        let _ = (&route, phone);
         overlays.dismiss();
     }));
     use_effect(use_reactive!(|route, phone| {
@@ -683,13 +683,24 @@ fn LeadHeader(host: String, pane: String, aside: Option<AgentKey>, needs_you: bo
                         X { size: 16, "aria-hidden": "true" }
                     }
                 }
+                // A wide header shows every lead action; only the phone folds them into a sheet.
+                if !phone {
+                    Button { variant: ButtonVariant::Outline, r#type: "button", disabled: !allows(Action::Interrupt), onclick: move |_| if let Some(g) = generation { crate::thread::action(screen, g, Action::Interrupt) },
+                        Square { size: 14, "aria-hidden": "true" }
+                        "Interrupt"
+                    }
+                    Button { variant: ButtonVariant::Outline, r#type: "button", disabled: !allows(Action::Close), onclick: move |_| if let Some(g) = generation { crate::thread::action(screen, g, Action::Close) },
+                        X { size: 14, "aria-hidden": "true" }
+                        "Close session"
+                    }
+                }
                 Button { class: "herdr-control", variant: ButtonVariant::Outline, r#type: "button", disabled: !allows(Action::Focus), onclick: move |_| if let Some(g) = generation { crate::thread::action(screen, g, Action::Focus) },
                     title: "Open in Herdr on {machine}",
                     ExternalLink { size: 14, "aria-hidden": "true" }
                     "Open in Herdr"
                 }
             }
-            div { class: "lead-menu", ThreadMenuButton {} }
+            if phone { div { class: "lead-menu", ThreadMenuButton {} } }
             div { class: "lead-tabs",
                 // The approved phone thread has no Ask tab: its ask card answers the ask.
                 if !phone && let Some(to) = ask { Link { class: "lead-ask-tab", to, AskTabIcon {} "Ask" } }
@@ -700,7 +711,7 @@ fn LeadHeader(host: String, pane: String, aside: Option<AgentKey>, needs_you: bo
                 }
             }
         }
-        ThreadMenu { target, title: title.to_owned(), host: machine.to_owned(), header: header.clone(), generation, conversation: aside }
+        if phone { ThreadMenu { target, title: title.to_owned(), host: machine.to_owned(), header: header.clone(), generation, conversation: aside } }
     }
 }
 
