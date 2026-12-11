@@ -477,6 +477,12 @@ fn operation(
                 "Pi in {pane} reports no session file; a session that is not saved cannot be resumed"
             ))
         })?;
+    // Pi writes its session file with its first message.
+    if !std::path::Path::new(&session_file).is_file() {
+        return Err(Error::Invalid(format!(
+            "Pi in {pane} has not saved its session yet, so there is nothing to resume; it saves it with its first message. Nothing was restarted"
+        )));
+    }
     let session_id = crate::transcript::pi_session_id(&session_file)?;
     let argv = resume_argv(ledger, shell, pane, terminal, (&session_file, &session_id))?;
     let name = agent
@@ -530,8 +536,9 @@ fn resume_argv(
     })?;
     let foreign = argv::foreign(&args);
     if !foreign.is_empty() {
+        let them = if foreign.len() == 1 { "it" } else { "them" };
         return Err(Error::Invalid(format!(
-            "Pi in {pane} was started with {}, which its session does not keep, so a restart would drop them; quit it and start it again yourself",
+            "Pi in {pane} was started with {}, which its session does not keep, so a restart would drop {them}; quit it and start it again yourself",
             foreign.join(", ")
         )));
     }
@@ -759,6 +766,17 @@ pub(crate) mod tests {
         let error = request(&ledger, &shell, &ask(), 5).unwrap_err().to_string();
         assert!(error.contains("runs claude"), "{error}");
         assert_eq!(holds(&ledger).unwrap(), []);
+    }
+
+    #[test]
+    fn a_session_pi_has_not_saved_is_not_restarted() {
+        let ledger = Ledger::temporary();
+        let shell = shell(
+            r#"{"result":{"agents":[{"pane_id":"w1:p1","agent":"pi","terminal_id":"term_1",
+                "agent_session":{"kind":"path","value":"/nonexistent/s.jsonl"}}]}}"#,
+        );
+        let error = request(&ledger, &shell, &ask(), 5).unwrap_err().to_string();
+        assert!(error.contains("has not saved its session"), "{error}");
     }
 
     #[test]
