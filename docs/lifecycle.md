@@ -457,6 +457,8 @@ Some releases cannot progress until an operator acts. The service holds these as
 
 The service retries a held release only when its admission, preparation, or retirement records change.
 An acknowledged `retire-preparation` for the same request releases it with `release: "retired"`.
+If the cancellation saw no launch, the service then releases the job's ownership on its execution host.
+The host refuses if it holds a job, a launch, or a pending claim for the request.
 A saved launch remains possibly executed until durable evidence proves otherwise.
 Only no-launch proof permits `not_started`.
 

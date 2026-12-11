@@ -745,6 +745,68 @@ fn a_request_its_host_never_prepared_retires_there() {
     assert_eq!(remote_retire(&rig), (0, result));
 }
 
+/// A job that failed at reservation never started, so retiring it releases its ownership
+/// on the origin and on its host. The retirement settles no task.
+#[test]
+fn a_retired_job_that_never_started_releases_its_ownership() {
+    let (rig, repo) = place::place_rig("retire-unstarted-job");
+    let request = json!({"id":"a","action":{"type":"job","cmd":["true"],"timeout_ms":null,"idle_timeout_ms":null,"validity":rig.job_validity()},"host":"netcup","branch":"retire","base":null,"cwd":repo,"repository":{"path":repo,"origin":rig.dir.join("place-origin.git"),"relative":"repo space","working_root":repo},"workspace":"w1","workspace_name":"caller","owner":"w1:p1","owner_host":"local"});
+    let error = "netcup: Reserve: unavailable";
+    rig.put_tickets(&json!([{"id":"ticket-a","request":request,"created_ms":rig.origin_ms,"finished_ms":rig.origin_ms,
+        "state":"failed","waiting":false,"waiting_until_ms":null,"notified":true,"result":null,"error":error,"retry":{"attempts":0,"next_ms":0}}]));
+    let request = rig.tickets()[0]["request"].clone();
+    rig.put_validity("a", &rig.job_validity());
+    rig.put_admission(
+        "a",
+        &json!({"request":request,"launch":null,"error":error,"host":{"id":"8103","label":"netcup","target":"netcup-dev"}}),
+    );
+    remote(&rig);
+    let script = fs::read_to_string(rig.dir.join("bin/ssh")).unwrap();
+    let peer = script.replace(
+        "'prepared '*)\n    case",
+        "'prepared '*|'release-unstarted '*)\n    case",
+    );
+    assert_ne!(peer, script);
+    rig.script("ssh", &peer);
+    service(&rig);
+    // With no preparation identity, the cancellation's release waits for an operator.
+    assert_eq!(rig.cancellation("a")["outcome"], "not_started");
+    assert!(rig.cancellation("a")["held"].is_object());
+    let publisher = rig.serve();
+    wait_publication(&rig, |frame| {
+        frame["views"]["hosts"]["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|host| host["id"] == "8103" && host["target"] == "netcup-dev")
+    });
+    let (code, result) = remote_retire(&rig);
+    assert_eq!(code, 0, "{result}");
+    retired(&result);
+    drop(publisher);
+    service(&rig);
+    assert_eq!(rig.cancellation("a")["release"], "retired");
+    let _observer = rig.serve();
+    let frame = wait_publication(&rig, |frame| frame["local"]["host"]["holds"].is_array());
+    let held: Vec<_> = frame["local"]["host"]["holds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|hold| hold["request_id"] == "a")
+        .collect();
+    assert_eq!(held, Vec::<&Value>::new());
+    let reserve = rig
+        .cmd(&["host", "reserve", "--id", "a", "--job-validity", "2"])
+        .args(["--job-created-ms", &rig.origin_ms.to_string()])
+        .env("DOGSLED_STATE", rig.dir.join("peer-state"))
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&reserve.stderr).contains("released without execution"),
+        "{reserve:?}"
+    );
+}
+
 #[test]
 fn unknown_and_duplicate_claims_refuse() {
     let (rig, _) = prepared("retire-refusals", "a");
