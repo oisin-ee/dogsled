@@ -1,6 +1,12 @@
 # Restart an agent session
 
-Status: proposed. No part of this plan is approved or implemented.
+Status: approved by the owner on 2026-12-11 with every recommended answer. R1 is in progress.
+
+Decisions:
+
+- Outside sessions: restart those whose start command has only flags the session keeps. Refuse others and name the flags.
+- Entry points: all four (portal, CLI, MCP, Pi `/restart`).
+- Mid-turn: restart when the turn ends.
 
 ## Goal
 
