@@ -1329,6 +1329,16 @@ fn host_jobs(cmd: HostCommand, node: &Node<'_>) -> Result<()> {
             jobs::stop(node.ledger, node.shell, &id)?;
             print(true, &serde_json::json!({"stopped":true}), String::new)?;
         }
+        HostCommand::ReleaseUnstarted { input } => print(
+            true,
+            &jobs::release_unstarted(node.ledger, &serde_json::from_str(&input)?)?,
+            String::new,
+        )?,
+        HostCommand::ConfirmUnstarted { input } => print(
+            true,
+            &jobs::confirm_unstarted(node.ledger, &serde_json::from_str(&input)?)?,
+            String::new,
+        )?,
         _ => return Err(Error::Invalid("not a job command".into())),
     }
     Ok(())
@@ -1831,7 +1841,9 @@ fn host(cmd: HostCommand, node: &Node<'_>) -> Result<ExitCode> {
         cmd @ (HostCommand::Job { .. }
         | HostCommand::Jobs
         | HostCommand::Logs { .. }
-        | HostCommand::Stop { .. }) => host_jobs(cmd, node)?,
+        | HostCommand::Stop { .. }
+        | HostCommand::ReleaseUnstarted { .. }
+        | HostCommand::ConfirmUnstarted { .. }) => host_jobs(cmd, node)?,
         HostCommand::Checkout {
             path,
             origin,
@@ -1891,11 +1903,6 @@ fn host(cmd: HostCommand, node: &Node<'_>) -> Result<ExitCode> {
             String::new,
         )?,
         HostCommand::PlacementFinished { input } => print_placement_finished(node, &input)?,
-        HostCommand::ReleaseUnstarted { input } => print(
-            true,
-            &jobs::release_unstarted(node.ledger, &serde_json::from_str(&input)?)?,
-            String::new,
-        )?,
         cmd @ HostCommand::Reserve { .. } => return host_reserve(cmd, node),
         cmd @ (HostCommand::PreparationLookup { .. }
         | HostCommand::Prepared { .. }

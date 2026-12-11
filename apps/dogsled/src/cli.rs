@@ -1078,6 +1078,11 @@ pub enum HostCommand {
         #[arg(long)]
         input: String,
     },
+    /// Prove that a request never started on this host, and prohibit its future dispatch.
+    ConfirmUnstarted {
+        #[arg(long)]
+        input: String,
+    },
     Reserve {
         #[arg(long)]
         id: String,

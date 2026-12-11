@@ -83,6 +83,16 @@ The provider must match execution and the complete origin before releasing a hel
 
 A committed unit whose ticket ended `failed` or `cancelled` settles as `not_started`, with the ticket and its error as the reason. This needs the saved admission to hold no launch request and no result, so no worker can have started. The event is written under the admission lock by refresh, `unit observe`, and `unit settlements`. Delivery and acknowledgement follow the abandonment events above. A pending ticket, or a failure after a launch request was saved, stays `unresolved` until host evidence settles it. Such a unit cannot be committed again.
 
+The service asks the execution host about each unit whose ticket ended after its launch request was saved.
+The host runs `host confirm-unstarted` under the request's preparation and launch locks.
+It refuses while it holds a launch record, a job, or a preparation claim for the request.
+It also refuses a request older than 30 days less the 5 minute clock skew allowance, because retention may have removed its launch records.
+Otherwise it saves the same fence as an unstarted release, so no later dispatch can start the request, and returns the acknowledgement.
+The origin then checks the admission and ticket again under the admission lock and settles the unit `not_started`.
+The reason names the host and the ticket.
+A refusal, an unreachable host, or an older peer without the command settles nothing; the service tries again with backoff and logs each new error once.
+Refresh no longer asks the host about a unit that has a `not_started` event, because that event is final.
+
 ## Origin reference release
 
 Settlement delivery does not release the execution binding or its recovery references.

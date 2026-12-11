@@ -821,35 +821,22 @@ fn remote_refusal_correlates_full_launch_and_rejects_contradictions() {
     let (code, events) = rig.json(&["unit", "settlements"]);
     assert_eq!(code, 0, "{events}");
     assert_eq!(events[0]["result"]["kind"], "not_started");
+    // The not-started event is final: refresh never asks the host again, so a later
+    // contradictory answer cannot change it.
+    let reads = rig.log("ssh.log").matches("host unit-receipts").count();
+    let saved = admission(&rig, &execution);
     let mut changed = receipt;
     changed["failed"] = json!("contradictory refusal");
-    remote_reply(&rig, id, &changed);
-    let saved = admission(&rig, &execution);
+    let impossible = json!({"ack":acknowledgement(&execution,&input),"sessionId":id,"replyEntryId":"reply","text":"impossible return"});
+    for contradiction in [changed, impossible] {
+        remote_reply(&rig, id, &contradiction);
+        assert_eq!(rig.json(&["unit", "settlements"]).1, events);
+        assert_eq!(admission(&rig, &execution), saved);
+    }
     assert_eq!(
-        rejected_refresh(
-            &rig,
-            &["unit", "settlements"],
-            id,
-            "contradictory refusal evidence"
-        ),
-        events
+        rig.log("ssh.log").matches("host unit-receipts").count(),
+        reads
     );
-    assert_eq!(admission(&rig, &execution), saved);
-    remote_reply(
-        &rig,
-        id,
-        &json!({"ack":acknowledgement(&execution,&input),"sessionId":id,"replyEntryId":"reply","text":"impossible return"}),
-    );
-    assert_eq!(
-        rejected_refresh(
-            &rig,
-            &["unit", "settlements"],
-            id,
-            "host terminal evidence does not match commitment"
-        ),
-        events
-    );
-    assert_eq!(admission(&rig, &execution), saved);
 }
 
 /// The ssh stub's `host unit-receipts` reply: one entry carrying `evidence`.
@@ -2239,8 +2226,9 @@ fn refresh_reads_every_unit_on_one_remote_host_with_one_ssh() {
     assert_eq!(receipt_calls(&rig), 1);
     assert_ne!(admission(&rig, &first), before[0]);
     assert_ne!(admission(&rig, &second), before[1]);
+    // Both units now hold a final not-started event, so no later refresh reads them.
     assert_eq!(rig.json(&["unit", "settlements"]).0, 0);
-    assert_eq!(receipt_calls(&rig), 2);
+    assert_eq!(receipt_calls(&rig), 1);
 }
 
 #[test]

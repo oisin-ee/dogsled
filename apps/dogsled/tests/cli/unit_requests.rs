@@ -1006,6 +1006,51 @@ fn unfinished_or_possibly_launched_tickets_never_settle() {
 }
 
 #[test]
+fn a_host_that_confirms_no_start_settles_a_possibly_launched_unit() {
+    let (rig, execution, ticket) = committed_queued("unit-host-confirms-no-start");
+    let id = execution["requestId"].as_str().unwrap().to_owned();
+    let mut attempt = rig.admission(&id);
+    let request = attempt["request"].clone();
+    attempt["host"] = json!({"id":"local","label":"local"});
+    attempt["launch"] = json!({"id":id,"validity":request["validity"],"action":{"type":"agent","kind":"pi","name":"n","message":"m"},"host":"local","cwd":"/tmp","pane":null,"workspace":null,"workspace_name":null,"owner":request["owner"],"owner_host":request["owner_host"]});
+    rig.put_admission(&id, &attempt);
+    rig.put_request_owner(
+        &id,
+        request["owner"].as_str().unwrap(),
+        request["owner_host"].as_str().unwrap(),
+    );
+    set_ticket(&rig, "failed", json!("startup response lost"));
+    // A host that holds a job for the request may have started it.
+    rig.put_job(&id, &json!({"id":id,"cmd":["test"],"cwd":"/","host":"local","owner":request["owner"],"pane":"job-pane","state":"idle","exit":0,"signal":null,"reason":null,"started_ms":1,"ended_ms":2,"timeout_ms":null,"idle_timeout_ms":null}));
+    let out = rig.run(&["serve", "--once"]);
+    assert!(out.status.success(), "{out:?}");
+    let (_, state) = operation(&rig, "observe", &execution_input(&execution));
+    assert_eq!(state["phase"], "unresolved", "{state}");
+    assert!(rig.run(&["state", "job", &id, "--delete"]).status.success());
+    let out = rig.run(&["serve", "--once"]);
+    assert!(out.status.success(), "{out:?}");
+    let (_, state) = operation(&rig, "observe", &execution_input(&execution));
+    assert_eq!(state["phase"], "not_started", "{state}");
+    let text = state["settlement"]["result"]["reason"].as_str().unwrap();
+    assert!(
+        text.contains("host local confirmed that the launch never started")
+            && text.contains(&ticket),
+        "{text}"
+    );
+    // The host fenced the request before it answered: no later dispatch can start it.
+    let fenced: Option<i64> = rig
+        .database()
+        .query_row(
+            "SELECT unstarted_finished_ms FROM job_validity WHERE id = ?1",
+            [&id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(fenced.is_some());
+    assert!(!rig.log("herdr.log").contains("agent start"));
+}
+
+#[test]
 fn settling_does_not_touch_other_owners_or_prepared_units() {
     let (rig, execution, ticket) = committed_queued("unit-settle-scope");
     assert!(rig.run(&["cancel", &ticket]).status.success());

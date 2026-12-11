@@ -703,6 +703,7 @@ struct ReleaseFailure {
 enum ReleaseCandidate<'a> {
     RefusedJob(&'a Launch),
     OwnedItem(&'a crate::items::Item, &'a work::Attempt),
+    UnconfirmedUnit(&'a work::Attempt),
 }
 
 impl ReleaseRetries {
@@ -723,7 +724,7 @@ impl ReleaseRetries {
             .map(|item| (item.id.clone(), item))
             .collect();
         let attempts = crate::admissions::all(fleet.ledger)?;
-        let candidates: std::collections::BTreeMap<_, _> = attempts
+        let mut candidates: std::collections::BTreeMap<_, _> = attempts
             .iter()
             .filter_map(|attempt| {
                 let launch = attempt.launch.as_ref()?;
@@ -751,6 +752,14 @@ impl ReleaseRetries {
                 }
             })
             .collect();
+        for attempt in crate::unit_request::unconfirmed_units(fleet.ledger, &attempts)? {
+            if let Some(launch) = &attempt.launch {
+                candidates.insert(
+                    launch.id.clone(),
+                    ReleaseCandidate::UnconfirmedUnit(attempt),
+                );
+            }
+        }
         failures.retain(|id, _| candidates.contains_key(id));
         for (id, candidate) in candidates {
             if failures
@@ -766,6 +775,10 @@ impl ReleaseRetries {
                 ReleaseCandidate::OwnedItem(item, attempt) => (
                     "ordinary reference release",
                     release_owned_item(fleet, item, attempt),
+                ),
+                ReleaseCandidate::UnconfirmedUnit(attempt) => (
+                    "unit no-start confirmation",
+                    crate::unit_request::confirm_unstarted(fleet, attempt),
                 ),
             };
             match result {

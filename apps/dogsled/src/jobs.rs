@@ -64,6 +64,27 @@ pub(crate) fn release_unstarted(
     ledger: &Ledger,
     request: &UnstartedRelease,
 ) -> Result<UnstartedAck> {
+    fence_unstarted(ledger, request, false)
+}
+
+/// The host's own proof that a request never started here, for an origin that saved a
+/// launch but holds no result. A launch or job record completes no earlier than the
+/// request's creation less the clock skew allowance, and retention keeps it for
+/// `RECORD_KEEP_MS` after that. So while the request is younger than this, the absence of
+/// every launch, job and preparation claim under the launch locks proves that nothing
+/// started. The fence of an unstarted release then prohibits every future dispatch.
+pub(crate) fn confirm_unstarted(
+    ledger: &Ledger,
+    request: &UnstartedRelease,
+) -> Result<UnstartedAck> {
+    fence_unstarted(ledger, request, true)
+}
+
+fn fence_unstarted(
+    ledger: &Ledger,
+    request: &UnstartedRelease,
+    confirm: bool,
+) -> Result<UnstartedAck> {
     validate_id(&request.id)?;
     if request.owner.is_empty()
         || request.owner_host.is_empty()
@@ -77,6 +98,16 @@ pub(crate) fn release_unstarted(
         .child("preparation-receipts")
         .with_lock(&request.id, || {
             ledger.child("launches").with_lock(&request.id, || {
+                if confirm
+                    && advance_clock(ledger, now_ms())?
+                        .saturating_sub(request.validity.created_ms)
+                        .saturating_add(VALIDITY_SKEW_MS)
+                        > RECORD_KEEP_MS
+                {
+                    return Err(Error::Invalid(
+                        "request is too old to prove that it never started".into(),
+                    ));
+                }
                 if record(ledger, &request.id)?.is_some()
                     || crate::launch_store::exists(ledger, &request.id)?
                     || crate::prepare::held(ledger, &request.id)?
