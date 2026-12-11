@@ -297,6 +297,17 @@ fn close_request(rig: &Rig) -> (i64, String, bool) {
     .unwrap()
 }
 
+/// What the service recorded for the close, so a kept checkout names its hold.
+fn close_outcome(rig: &Rig) -> Option<String> {
+    rig.database()
+        .query_row(
+            "SELECT outcome FROM close_requests WHERE item = 'i1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
 fn close_notice(rig: &Rig, requested_ms: i64, kind: &str) -> Value {
     let inbox = rig.inbox("term_owner");
     let notices: Vec<_> = inbox
@@ -331,8 +342,8 @@ fn close_returns_closing_then_service_closes_and_notifies_owner() {
     assert_eq!(state, "pending");
     assert!(!told);
     serve_close_once(&rig);
+    assert!(!tree.exists(), "{:?}", close_outcome(&rig));
     assert!(rig.items()[0]["closed_ms"].is_number());
-    assert!(!tree.exists());
     assert_eq!(close_request(&rig), (requested_ms, "closed".into(), true));
     close_notice(&rig, requested_ms, "closed");
 }
@@ -399,7 +410,7 @@ fn close_hold_names_the_holder_and_service_does_not_retry_it() {
     assert_eq!(state, "pending");
     assert!(!told);
     serve_close_once(&rig);
-    assert!(!tree.exists());
+    assert!(!tree.exists(), "{:?}", close_outcome(&rig));
     assert_eq!(close_request(&rig), (retry_ms, "closed".into(), true));
     close_notice(&rig, retry_ms, "closed");
 }
@@ -797,6 +808,7 @@ fn detached_tool(rig: &Rig, tree: &Path, attributed: bool) -> Owned {
     command
         .args(["--exact", "close::detached_tool_process", "--quiet"])
         .env(DETACHED_TOOL, "1")
+        .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
         .current_dir(tree);
     if attributed {
@@ -813,12 +825,13 @@ fn detached_tool(rig: &Rig, tree: &Path, attributed: bool) -> Owned {
 
 const DETACHED_TOOL: &str = "DOGSLED_TEST_DETACHED_TOOL";
 
-/// The body of `detached_tool`: it works in its checkout until the test reaps it. Run
-/// directly by the harness, it returns at once.
+/// The body of `detached_tool`: it works in its checkout until the test reaps it. Its stdin
+/// is the test's pipe, so it also ends when the test does. Run directly by the harness, it
+/// returns at once.
 #[test]
 fn detached_tool_process() {
     if std::env::var_os(DETACHED_TOOL).is_some() {
-        std::thread::sleep(std::time::Duration::from_secs(60));
+        let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut Vec::new());
     }
 }
 
