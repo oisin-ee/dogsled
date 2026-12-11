@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.56.0](https://github.com/oisin-ee/dogsled/compare/v0.55.1...v0.56.0) (2026-12-11)
+
+
+### Features
+
+* **android:** distribute signed release APKs through Firebase App Distribution ([#798](https://github.com/oisin-ee/dogsled/issues/798)) ([a507427](https://github.com/oisin-ee/dogsled/commit/a50742795ce82df0c513537e6e6a7acd059d18dc))
+* **serve:** log per-lane and process CPU time in the timing line ([#794](https://github.com/oisin-ee/dogsled/issues/794)) ([2edd094](https://github.com/oisin-ee/dogsled/commit/2edd09446b03e296bfe521ce0c0bca854c65ecb8))
+
+
+### Bug Fixes
+
+* **dev:** serve the apps' entrance on loopback in the development stack ([#797](https://github.com/oisin-ee/dogsled/issues/797)) ([76d9a9e](https://github.com/oisin-ee/dogsled/commit/76d9a9ee3ffcfc01eccfc52c5948d622df35bb79))
+* **jobs:** let the operator end a started job that has no process record ([#800](https://github.com/oisin-ee/dogsled/issues/800)) ([5374194](https://github.com/oisin-ee/dogsled/commit/5374194af11ac6ef7d80f3626ddb88afb42f7f8c))
+* **probe:** count reclaimable cgroup memory toward admission ([#796](https://github.com/oisin-ee/dogsled/issues/796)) ([d20f275](https://github.com/oisin-ee/dogsled/commit/d20f27518fbe3486abc1c909c0a1f38b23672acc))
+* **units:** settle a possibly launched unit on its host's no-start proof ([#801](https://github.com/oisin-ee/dogsled/issues/801)) ([660c90d](https://github.com/oisin-ee/dogsled/commit/660c90db91b18cf0256302ade54e80b245d9cee8))
+
 ## [0.55.1](https://github.com/oisin-ee/dogsled/compare/v0.55.0...v0.55.1) (2026-12-11)
 
 
