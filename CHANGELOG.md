@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.56.1](https://github.com/oisin-ee/dogsled/compare/v0.56.0...v0.56.1) (2026-12-11)
+
+
+### Performance Improvements
+
+* **admission:** project a cancellation onto its own ticket only ([#805](https://github.com/oisin-ee/dogsled/issues/805)) ([fe9d522](https://github.com/oisin-ee/dogsled/commit/fe9d5221b6fbbeb9a142a92eaff3ce73a605512c))
+* **holds:** decode the admissions once per holds pass ([#802](https://github.com/oisin-ee/dogsled/issues/802)) ([888cbd0](https://github.com/oisin-ee/dogsled/commit/888cbd04a6e85e99549b6f383b5e6f59ee77fc8f))
+* **retention:** read one launch's item, mark and custody by key ([#804](https://github.com/oisin-ee/dogsled/issues/804)) ([58b78dd](https://github.com/oisin-ee/dogsled/commit/58b78dd31a552128da24b75798d051c6b8d81f56))
+
 ## [0.56.0](https://github.com/oisin-ee/dogsled/compare/v0.55.1...v0.56.0) (2026-12-11)
 
 
