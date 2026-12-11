@@ -585,6 +585,9 @@ enum MachineAction {
     Close {
         pane: String,
     },
+    Restart {
+        pane: String,
+    },
 }
 
 async fn machine_action(state: AppState, host: String, action: MachineAction) -> Response {
@@ -627,6 +630,13 @@ async fn machine_action(state: AppState, host: String, action: MachineAction) ->
                 command.extend(keys);
             }
             MachineAction::Focus { pane } => command.extend(["focus".into(), pane]),
+            // The pane's host runs the restart operation and publishes where it is.
+            MachineAction::Restart { pane } => {
+                let ask = serde_json::to_string(&owner_restart(pane))?;
+                let answer: crate::restart::Answer =
+                    fleet.remote_setup(target, &["restart".into(), "--input".into(), ask])?;
+                return Ok(restart_answer(answer));
+            }
             MachineAction::Close { pane } => {
                 // The lead's host proves the lead, closes it, and prunes its work.
                 if published_lead(&state, &target.label, &pane) {
@@ -668,6 +678,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/agents/{host}/{pane}/keys", post(keys))
         .route("/api/agents/{host}/{pane}/focus", post(focus))
         .route("/api/agents/{host}/{pane}/close", post(close))
+        .route("/api/agents/{host}/{pane}/restart", post(restart))
         .route("/api/leads", post(create_lead))
         .route("/api/repos", get(repos))
         .route("/api/models", get(models))
@@ -843,6 +854,7 @@ fn view_of(
         autonomous: None,
         decisions: None,
         ending: None,
+        restart: None,
     }
 }
 
@@ -1149,6 +1161,67 @@ async fn close(
     match socket.close_pane(&pane) {
         Ok(_) => StatusCode::ACCEPTED.into_response(),
         Err(error) => error_response(&error),
+    }
+}
+
+/// Restart the agent's Pi session when its turn ends, or retry its failed restart. The pane's
+/// host runs the operation, and the owner follows it in the published agent.
+async fn restart(
+    State(state): State<AppState>,
+    Path((host, pane)): Path<(String, String)>,
+) -> Response {
+    if host != crate::hosts::LOCAL {
+        return machine_action(state, host, MachineAction::Restart { pane }).await;
+    }
+    let outcome = tokio::task::spawn_blocking(move || {
+        let launch = state.leads.as_ref().ok_or_else(|| {
+            crate::error::Error::Invalid("restart is unavailable on this server".into())
+        })?;
+        crate::restart::request(
+            &state.web,
+            launch.shell.as_ref(),
+            &owner_restart(pane),
+            crate::ledger::now_ms(),
+        )
+    })
+    .await;
+    match outcome {
+        Ok(Ok(view)) => restart_answer(crate::restart::Answer::Operation(Box::new(view))),
+        Ok(Err(crate::error::Error::Invalid(reason))) => {
+            restart_answer(crate::restart::Answer::Refused(reason))
+        }
+        Ok(Err(error)) => error_response(&error),
+        Err(error) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({"error": error.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+/// The owner's restart request. It names no pane, so no agent inbox hears the result.
+fn owner_restart(pane: String) -> crate::restart::Ask {
+    crate::restart::Ask {
+        pane,
+        terminal: None,
+        requester: crate::inbox::Sender {
+            name: Some("the owner's portal".into()),
+            host: crate::inbox::hostname(),
+            ..crate::inbox::Sender::default()
+        },
+        message: None,
+    }
+}
+
+fn restart_answer(answer: crate::restart::Answer) -> Response {
+    use dogsled_contract::endpoints::{RestartError, RestartRefused};
+    match answer {
+        crate::restart::Answer::Operation(_) => StatusCode::ACCEPTED.into_response(),
+        crate::restart::Answer::Refused(reason) => (
+            StatusCode::CONFLICT,
+            Json(RestartError::RestartRefused(RestartRefused::new(reason))),
+        )
+            .into_response(),
     }
 }
 

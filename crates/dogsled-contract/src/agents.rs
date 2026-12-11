@@ -88,6 +88,48 @@ pub struct AgentView {
     /// with no `end_turn`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ending: Option<EndTurnKind>,
+    /// A restart of the agent's Pi session that is open, or that failed and can be retried.
+    /// A pane with such a restart is listed while Pi is away, with the state `stopped`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restart: Option<RestartMark>,
+}
+
+/// Where a restart of a Pi session is, as its host publishes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RestartPhase {
+    /// Pi is being asked to quit.
+    Requested,
+    /// Pi quits when its turn ends; then it starts again.
+    Quitting,
+    /// Pi is starting again in its pane.
+    Starting,
+    /// Pi did not start again. Restarting the agent again retries the start.
+    Failed,
+}
+
+/// An open or failed restart of one Pi session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestartMark {
+    pub phase: RestartPhase,
+    /// Starts asked for: each retry after a failure adds one.
+    pub attempts: u64,
+    /// Why the restart failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The end of Pi's output in the pane after a failed start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+    /// The command that resumes the session by hand in the pane's shell.
+    pub resume: String,
+}
+
+impl RestartPhase {
+    /// Pi was not restarted yet, and the operation still runs.
+    #[must_use]
+    pub fn open(self) -> bool {
+        !matches!(self, Self::Failed)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

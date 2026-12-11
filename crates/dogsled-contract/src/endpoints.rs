@@ -611,6 +611,12 @@ crate::endpoint!(
 
 crate::endpoint!(FocusAgent, Post, "/api/agents/{host}/{pane}/focus", AgentPath, (), (), (), NoError, success: 202);
 crate::endpoint!(CloseAgent, Post, "/api/agents/{host}/{pane}/close", AgentPath, (), (), (), NoError, success: 202);
+// The agent's host refused the restart and said why: another harness, a session Pi has not
+// saved, a start flag the session does not keep, or a Pi that did not agree to quit.
+crate::error_body!(RestartRefused, status: 409, { reason: String });
+crate::endpoint_errors!(RestartError { RestartRefused });
+// Restart the agent's Pi session in its pane when its turn ends, or retry a failed restart.
+crate::endpoint!(RestartAgent, Post, "/api/agents/{host}/{pane}/restart", AgentPath, (), (), (), RestartError, success: 202);
 crate::endpoint!(
     GetAgentFiles,
     Get,

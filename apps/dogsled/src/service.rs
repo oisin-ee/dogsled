@@ -854,7 +854,7 @@ fn run(
         })
         .ok();
     let leads = LeadWorker::start(node, once, &send);
-    let restarts = restarts::RestartWorker::start(node, policy, once, &send);
+    let restarts = restarts::RestartWorker::start(node, policy, once, &send, dirty.clone());
     let next = Instant::now();
     updates(node, policy, once, requests);
     Service {

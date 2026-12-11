@@ -526,6 +526,8 @@ pub(crate) struct Ownership {
     pub(crate) current: bool,
     pub(crate) autonomy: Option<Arc<crate::autonomy::Extension>>,
     pub(crate) autonomy_state: Option<Availability>,
+    /// The host's open restarts, and its failed ones that can be retried.
+    pub(crate) restarts: Option<Arc<Vec<crate::restart::marks::Mark>>>,
 }
 
 impl Ownership {
@@ -541,6 +543,11 @@ impl Ownership {
             && (fresh || self.autonomy_state.is_none())
         {
             self.replace_autonomy(crate::autonomy::HostExtension::decode(host));
+        }
+        if let Some(host) = host
+            && (fresh || self.restarts.is_none())
+        {
+            self.restarts = crate::restart::marks::decode(host).map(Arc::new);
         }
     }
 

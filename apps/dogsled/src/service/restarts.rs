@@ -1,5 +1,6 @@
 //! Restart operations drain on their own thread: a start waits up to two minutes for Pi, and
 //! an open operation is checked every second, which no publication or routine lane can wait for.
+//! The host publishes its open restarts, so a change to them refreshes the ledger observation.
 
 use super::Event;
 use crate::config::Policy;
@@ -21,6 +22,7 @@ impl RestartWorker {
         policy: &Policy,
         once: bool,
         send: &mpsc::Sender<Event>,
+        dirty: super::wake::Dirty,
     ) -> Self {
         let (wake, pending) = mpsc::sync_channel(1);
         let stop = Arc::new(AtomicBool::new(false));
@@ -39,12 +41,20 @@ impl RestartWorker {
                 home,
                 vec![crate::hosts::Host::local()],
             );
+            let mut published = None;
             let result = (|| {
                 // The stop check is the admission point for one pass. Once admitted, a start
                 // runs through its durable result write; a new serve resumes the rest.
                 while !stopping.load(Ordering::Acquire) {
                     let open = match crate::restart::driver::pass(&fleet) {
-                        Ok(open) => open,
+                        Ok(open) => {
+                            // A request or a retry from another process, or this pass.
+                            if published.as_ref() != Some(&open.operations) {
+                                dirty.mark(super::wake::LEDGER);
+                                published = Some(open.operations.clone());
+                            }
+                            open.any()
+                        }
                         Err(error) if once => return Err(error),
                         Err(error) => {
                             eprintln!("dogsled service restarts: {error}");

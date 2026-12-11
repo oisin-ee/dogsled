@@ -22,6 +22,7 @@ pub(super) mod lead_starts;
 pub(super) mod lead_teams;
 pub(super) mod pull_requests;
 pub(super) mod repository_decisions;
+pub(crate) mod restarts;
 
 /// Every domain carries its gaps with its data. `None` means no usable input, not empty
 /// success. Retained source values remain useful, but their failures travel with them.
@@ -563,6 +564,9 @@ fn portal_views(
     let status = board.map(|(_, status)| status);
     let views = &mut input.views;
     let mut agents = fleet_agents(local, reports, input.published_ms);
+    if let Some(agents) = agents.as_mut() {
+        restarts::attach(agents, reports, ownership, input.published_ms);
+    }
     let autonomy = autonomy::project(
         &local.hostname,
         reports,
@@ -833,6 +837,7 @@ fn fleet_agents(local: &LocalInputs, reports: &[HostReport], now: u64) -> Option
                 autonomous: None,
                 decisions: None,
                 ending: fresh.then(|| crate::lifecycle::ending(agent)).flatten(),
+                restart: None,
             }));
         }
     }

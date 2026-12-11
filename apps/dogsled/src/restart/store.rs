@@ -196,6 +196,19 @@ pub(super) fn open(tx: &Transaction<'_>) -> Result<Vec<Operation>> {
     )
 }
 
+/// Each failed operation that is still the newest of its pane.
+pub(super) fn failed_latest(tx: &Transaction<'_>) -> Result<Vec<Operation>> {
+    many(
+        tx,
+        "SELECT * FROM restarts AS old WHERE phase = 'failed'
+           AND NOT EXISTS (SELECT 1 FROM restarts AS new WHERE new.pane = old.pane
+               AND (new.created_ms > old.created_ms
+                    OR (new.created_ms = old.created_ms AND new.id > old.id)))
+         ORDER BY created_ms, id",
+        [],
+    )
+}
+
 /// Finished operations whose requester has not heard the result.
 pub(super) fn unreported(tx: &Transaction<'_>) -> Result<Vec<Operation>> {
     many(

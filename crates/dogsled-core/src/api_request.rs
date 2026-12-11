@@ -207,6 +207,22 @@ impl StatusDeclared for endpoints::SettingsRefusal {
         (reply.code == "settings_unavailable").then_some(Self::Unpublished)
     }
 }
+impl StatusDeclared for endpoints::RestartError {
+    fn from_status(_: u16) -> Option<Self> {
+        None
+    }
+    /// Only the refusal's body says why the agent's host refused the restart.
+    fn classify(status: u16, body: Option<&[u8]>) -> Option<Self> {
+        if status != 409 {
+            return None;
+        }
+        let body = body.filter(|b| b.len() <= 4096)?;
+        match dogsled_contract::Failure::<Self>::decode(status, Some(body)) {
+            Ok(dogsled_contract::Failure::Declared(refused)) => Some(refused),
+            _ => None,
+        }
+    }
+}
 impl StatusDeclared for endpoints::AgentSwitchError {
     fn from_status(status: u16) -> Option<Self> {
         (status == 409).then_some(Self::AgentSwitchConflict(endpoints::AgentSwitchConflict {}))

@@ -595,6 +595,18 @@ dogsled-read-edge { display: block; height: 1px; }
 .console-provider .console-shell .lead-notices:empty {
   display: none;
 }
+.console-provider .console-shell .restart-notice .restart-output,
+.console-provider .console-shell .restart-notice .restart-resume {
+  display: block;
+  max-width: 100%;
+  margin: 4px 0 0;
+  padding: 2px 6px;
+  background: light-dark(var(--sunken), var(--raised));
+  border-radius: 4px;
+  font: 12px/1.5 var(--console-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .console-provider .console-shell .lead-chat {
   grid-column: 1;
   grid-row: 3;

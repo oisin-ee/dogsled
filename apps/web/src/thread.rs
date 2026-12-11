@@ -1,6 +1,7 @@
 //! The selected session's visible regions. Selection belongs to the existing inbox/router adapter.
 use crate::{
-    home::{Alert, Screen, error_view, set, use_screen},
+    components::item::{Item, ItemContent, ItemDescription, ItemTitle, ItemVariant},
+    home::{Alert, Screen, Status, error_view, set, use_screen},
     routes::Route,
 };
 use dioxus::prelude::*;
@@ -8,7 +9,7 @@ use dogsled_core::app::{
     AgentKey, Event,
     thread::{
         Action, Availability, Composer, Event as ThreadEvent, Header, HistoryDetail, HistoryPage,
-        Intent, LiveEdge, Now, Outgoing, Region, ThreadError, ThreadView,
+        Intent, LiveEdge, Now, Outgoing, Region, RestartNotice, ThreadError, ThreadView,
     },
 };
 
@@ -199,6 +200,28 @@ pub(crate) fn action(screen: Screen, generation: u64, which: Action) {
         })
     {
         act(screen, generation, Intent::Action(which));
+    }
+}
+
+/// Where the agent's restart is. A failure keeps its cause and the command that resumes the
+/// session by hand.
+#[component]
+pub(crate) fn Restarting(notice: RestartNotice) -> Element {
+    if notice.resume.is_none() {
+        return rsx! { Status { class: "restart-notice", "{notice.title}" } };
+    }
+    rsx! {
+        Item { class: "restart-notice", variant: ItemVariant::Outline, role: "alert",
+            ItemContent {
+                ItemTitle { strong { "{notice.title}" } }
+                if let Some(cause) = &notice.cause { ItemDescription { "{cause}" } }
+                if let Some(output) = &notice.output { pre { class: "restart-output", "{output}" } }
+                if let Some(resume) = &notice.resume {
+                    ItemDescription { "Resume it by hand in its pane, or press Restart session to retry:" }
+                    code { class: "restart-resume", "{resume}" }
+                }
+            }
+        }
     }
 }
 

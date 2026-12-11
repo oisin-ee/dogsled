@@ -9,6 +9,7 @@
 
 mod argv;
 pub(crate) mod driver;
+pub(crate) mod marks;
 mod store;
 mod watch;
 

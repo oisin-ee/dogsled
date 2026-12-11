@@ -4,7 +4,9 @@ use crate::app::PortalHttp;
 use crate::{
     app::{
         MessageDraft,
-        inbox::tests::{agent_event, agents, key, one, portal, requests, select, summary},
+        inbox::tests::{
+            agent_event, agents, key, one, portal, requests, select, snapshot, summary,
+        },
     },
     test_shell::{self, Shell, reply},
 };
@@ -457,6 +459,62 @@ fn a_header_reads_only_the_files_part_and_actions_stay_with_their_native_session
     none(s.answer(&mut close, reply(202, b"")));
     assert_eq!(s.core.view().selection, Some(target()));
     assert_eq!(shown(&s).header.unwrap().files, None);
+}
+#[test]
+fn a_pi_session_restarts_from_its_header_and_retries_while_pi_is_away() {
+    let pi = |state: &str, restart: serde_json::Value| json!([{"host": "peer", "pane": "w1", "state": state, "agent": "pi", "restart": restart}]);
+    let mut s = portal(&json!([]), &pi("working", json!(null)));
+    let id = select(&mut s, &target());
+    s.text(1, agent_event(id, "w1", "native", None));
+    let _files = observe(&mut s, vec![Region::Header]);
+    let header = |s: &Shell| shown(s).header.unwrap();
+    assert!(header(&s).allowed.contains(&Action::Restart));
+    // The agent's host refused, and said why.
+    let mut refused = one(act(&mut s, Intent::Action(Action::Restart)));
+    assert_eq!(
+        summary(&refused),
+        (
+            "POST".into(),
+            "/api/agents/peer/w1/restart".into(),
+            json!(null)
+        )
+    );
+    let reason = "w1 runs a session Pi has not saved yet";
+    let body = json!({"RestartRefused": {"reason": reason}}).to_string();
+    none(s.answer(&mut refused, reply(409, body.as_bytes())));
+    let Some(ThreadError::NotSent(view)) = header(&s).feedback else {
+        panic!("a refused restart")
+    };
+    assert_eq!(view.description.as_deref(), Some(reason));
+    // Accepted: the header waits for the turn to end, as the host published.
+    let mut accepted = one(act(&mut s, Intent::Action(Action::Restart)));
+    none(s.answer(&mut accepted, reply(202, b"")));
+    let resume = "pi --session /s/a.jsonl";
+    let quitting = json!({"phase": "quitting", "attempts": 1, "resume": resume});
+    s.text(1, snapshot(2, &pi("working", quitting)));
+    let waiting = header(&s);
+    assert_eq!(waiting.restart.unwrap().title, "Restarts after this turn");
+    assert!(waiting.allowed.contains(&Action::Interrupt));
+    assert!(!waiting.allowed.contains(&Action::Restart));
+    // Pi did not start again. Its pane has no session, and only a retry applies.
+    let failed = json!({"phase": "failed", "attempts": 1, "error": "Pi did not start",
+        "output": "Invalid mode", "resume": resume});
+    s.text(1, snapshot(3, &pi("stopped", failed)));
+    let away = json!({"type": "agent", "id": id, "event": {"kind": "pane.agent_status_changed",
+        "pane": "w1", "state": "stopped", "session": {"availability": "unavailable"}}});
+    s.text(1, away.to_string());
+    let stopped = header(&s);
+    assert_eq!(stopped.allowed, vec![Action::Restart]);
+    let notice = stopped.restart.unwrap();
+    assert_eq!(notice.cause.as_deref(), Some("Pi did not start"));
+    assert_eq!(notice.output.as_deref(), Some("Invalid mode"));
+    assert_eq!(notice.resume.as_deref(), Some(resume));
+    let mut retry = one(act(&mut s, Intent::Action(Action::Restart)));
+    assert_eq!(summary(&retry).1, "/api/agents/peer/w1/restart");
+    assert_eq!(header(&s).pending, Some(Action::Restart));
+    assert!(header(&s).allowed.is_empty());
+    none(s.answer(&mut retry, reply(202, b"")));
+    assert_eq!(header(&s).pending, None);
 }
 #[test]
 fn sibling_continuations_keep_their_page_and_expire_on_a_splice() {

@@ -2,7 +2,7 @@
 //! sheet adds a history entry for the same address so browser Back closes it.
 use crate::components::avatar::{Avatar, AvatarFallback};
 use dioxus::prelude::*;
-use dioxus_icons::lucide::{Ellipsis, Settings, Square, User, X};
+use dioxus_icons::lucide::{Ellipsis, RotateCcw, Settings, Square, User, X};
 use dogsled_core::app::thread::{Action, Header};
 
 use crate::components::button::{Button, ButtonVariant};
@@ -271,6 +271,10 @@ pub fn ThreadMenu(
                 }
                 Button { class: "frame-menu-item herdr-control", variant: ButtonVariant::Ghost, r#type: "button", disabled: !allows(Action::Focus), onclick: move |_| run(Action::Focus),
                     "Herdr · {host} ↗"
+                }
+                Button { class: "frame-menu-item", variant: ButtonVariant::Ghost, r#type: "button", disabled: !allows(Action::Restart), onclick: move |_| run(Action::Restart),
+                    RotateCcw { size: 16, "aria-hidden": "true" }
+                    "Restart session"
                 }
                 Button { class: "frame-menu-item", variant: ButtonVariant::Ghost, r#type: "button", disabled: !allows(Action::Close), onclick: move |_| run(Action::Close),
                     X { size: 16, "aria-hidden": "true" }
