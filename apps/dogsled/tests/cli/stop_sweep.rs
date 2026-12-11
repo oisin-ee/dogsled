@@ -762,12 +762,16 @@ fn claude_and_codex_stop_deliver_cleanup_and_request_the_next_pass() {
 /// and reaps the service, so no service outlives its test.
 struct Service(#[allow(dead_code)] Owned);
 
+/// Wait for the service with no time claim. A loaded host can take seconds to start it.
 fn until(check: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(6);
+    until_before(Instant::now() + PROCESS_DEADLINE, check);
+}
+
+fn until_before(deadline: Instant, check: impl Fn() -> bool) {
     while !check() {
         assert!(
             Instant::now() < deadline,
-            "service did not respond before the next interval"
+            "service did not respond before {deadline:?}"
         );
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -795,10 +799,14 @@ fn stop_wakes_the_service_without_waiting_for_the_publication_interval() {
         );
         String::from_utf8(out.stdout).unwrap()
     };
-    let mut service = command(&["serve", "--interval", "60"]);
+    let interval = Duration::from_secs(3600);
+    let mut service = command(&["serve", "--interval", &interval.as_secs().to_string()]);
     service.stdout(Stdio::null()).stderr(Stdio::null());
+    // No interval pass can run before this, so a sweep before it came from the wake.
+    let next_interval = Instant::now() + interval;
     let _service = Service(Owned::spawn(&mut service));
-    until(|| !rig.state(&["host"]).is_null());
+    let until = |check: &dyn Fn() -> bool| until_before(next_interval, check);
+    until(&|| !rig.state(&["host"]).is_null());
     assert!(
         fs::metadata(rig.dir.join("state/sweep.sock"))
             .unwrap()
@@ -807,11 +815,11 @@ fn stop_wakes_the_service_without_waiting_for_the_publication_interval() {
     );
     assert!(rig.state(&["sweep"]).is_null());
     request();
-    until(|| !rig.state(&["sweep"]).is_null());
-    until(|| rig.state(&["sweep-request"]).is_null());
+    until(&|| !rig.state(&["sweep"]).is_null());
+    until(&|| rig.state(&["sweep-request"]).is_null());
     let first = rig.state(&["sweep"]);
     request();
-    until(|| rig.state(&["sweep"]) != first);
+    until(&|| rig.state(&["sweep"]) != first);
 }
 
 #[test]
