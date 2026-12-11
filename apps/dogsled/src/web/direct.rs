@@ -1,4 +1,5 @@
-//! The tailnet entrance has its own bind lifetime and admits paired devices only.
+//! The paired-device entrance has its own bind lifetime and admits paired devices only.
+//! It listens on the tailnet address, or on loopback for the development stack.
 
 use std::collections::HashMap;
 use std::net::SocketAddrV4;
@@ -46,26 +47,30 @@ pub(super) async fn listen(
 }
 
 async fn attempt(state: &AppState, shell: Arc<dyn Shell>, web: Web, limit: usize) -> Result<()> {
-    let origin = tokio::task::spawn_blocking(move || pairing::direct_origin(shell.as_ref(), &web))
-        .await
-        .map_err(|error| Error::Invalid(error.to_string()))??;
-    let address: SocketAddrV4 = origin
-        .strip_prefix("http://")
-        .and_then(|authority| authority.parse().ok())
-        .ok_or_else(|| Error::Invalid("invalid direct origin".into()))?;
+    let addresses: Vec<SocketAddrV4> =
+        tokio::task::spawn_blocking(move || pairing::direct_addresses(shell.as_ref(), &web))
+            .await
+            .map_err(|error| Error::Invalid(error.to_string()))??
+            .into_iter()
+            .map(|(_, address)| address)
+            .collect();
+    let Some(&address) = addresses.first() else {
+        return Err(Error::Invalid("no direct address".into()));
+    };
     let listener = TcpListener::bind(address)
         .await
         .map_err(|error| Error::Invalid(format!("bind direct listener {address}: {error}")))?;
-    serve(listener, state.clone(), address, limit).await
+    serve(listener, state.clone(), addresses, limit).await
 }
 
 async fn serve(
     listener: TcpListener,
     mut state: AppState,
-    address: SocketAddrV4,
+    addresses: Vec<SocketAddrV4>,
     limit: usize,
 ) -> Result<()> {
-    let direct = Arc::new(Direct::new(address));
+    let address = listener.local_addr()?;
+    let direct = Arc::new(Direct::new(addresses));
     state.entrance = Entrance::Direct(direct.clone());
     state.port = address.port();
     let ledger = state.web.clone();
@@ -79,18 +84,20 @@ async fn serve(
 
 #[derive(Debug)]
 pub(super) struct Direct {
-    authority: String,
-    origin: String,
+    /// Each `Host` that reaches the listener, with the only `Origin` it admits.
+    authorities: Vec<(String, String)>,
     pub(super) pending: Arc<Semaphore>,
     pub(super) stop: CancellationToken,
     devices: Mutex<HashMap<String, watch::Sender<u16>>>,
 }
 
 impl Direct {
-    pub(super) fn new(address: SocketAddrV4) -> Self {
+    pub(super) fn new(addresses: Vec<SocketAddrV4>) -> Self {
         Self {
-            authority: address.to_string(),
-            origin: format!("http://{address}"),
+            authorities: addresses
+                .into_iter()
+                .map(|address| (address.to_string(), format!("http://{address}")))
+                .collect(),
             pending: Arc::new(Semaphore::new(32)),
             stop: CancellationToken::new(),
             devices: Mutex::default(),
@@ -104,14 +111,18 @@ impl Direct {
         path: &str,
         headers: &HeaderMap,
     ) -> Option<Response> {
-        if !headers
-            .get_all(header::HOST)
-            .iter()
-            .map(axum::http::HeaderValue::as_bytes)
-            .eq([self.authority.as_bytes()])
-        {
+        let mut hosts = headers.get_all(header::HOST).iter();
+        let origin = match (hosts.next(), hosts.next()) {
+            (Some(host), None) => self
+                .authorities
+                .iter()
+                .find(|(authority, _)| authority.as_bytes() == host.as_bytes())
+                .map(|(_, origin)| origin),
+            _ => None,
+        };
+        let Some(origin) = origin else {
             return Some(StatusCode::FORBIDDEN.into_response());
-        }
+        };
         let live = path == "/api/live" && *method == Method::GET;
         if (live || !method.is_safe())
             && headers.contains_key(header::ORIGIN)
@@ -119,7 +130,7 @@ impl Direct {
                 .get_all(header::ORIGIN)
                 .iter()
                 .map(axum::http::HeaderValue::as_bytes)
-                .eq([self.origin.as_bytes()])
+                .eq([origin.as_bytes()])
         {
             return Some(StatusCode::FORBIDDEN.into_response());
         }

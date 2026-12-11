@@ -89,6 +89,9 @@ pub struct Web {
     pub gateway_port: Option<u16>,
     /// A port on this host's Tailscale IPv4 address for paired devices. Unset means disabled.
     pub direct_port: Option<u16>,
+    /// Serve the paired-device entrance on 127.0.0.1, in place of the Tailscale address, for
+    /// an iOS Simulator or an Android emulator on this host. The development stack sets it.
+    pub direct_loopback: bool,
     /// Display name of this portal’s owner, on both entrances.
     pub owner_display_name: Option<String>,
 }
@@ -99,6 +102,7 @@ impl Default for Web {
             port: 7465,
             gateway_port: None,
             direct_port: None,
+            direct_loopback: false,
             owner_display_name: None,
         }
     }
@@ -200,6 +204,10 @@ pub fn parse(text: &str) -> std::result::Result<Policy, toml::de::Error> {
                 "web.direct_port must differ from web.port",
             ));
         }
+    } else if policy.web.direct_loopback {
+        return Err(serde::de::Error::custom(
+            "web.direct_loopback needs web.direct_port",
+        ));
     }
     Ok(policy)
 }
@@ -260,6 +268,13 @@ mod tests {
         );
         assert!(parse("[web]\ndirect_port = 7465").is_err());
         assert!(parse("[web]\ngateway_port = 17467\ndirect_port = 17467").is_ok());
+        assert!(
+            !parse("[web]\ndirect_port = 17467")
+                .unwrap()
+                .web
+                .direct_loopback
+        );
+        assert!(parse("[web]\ndirect_loopback = true").is_err());
     }
 
     #[test]

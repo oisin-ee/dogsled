@@ -8,11 +8,13 @@ Install Xcode with an iOS 26 Simulator runtime, XcodeGen, and SwiftLint 0.65.1. 
 
 ## Development
 
-The debug build uses `DOGSLED_STACK_API_URL`. Set it to the direct HTTP origin for this device. A simulator cannot prove camera pairing.
+The debug build uses `DOGSLED_STACK_API_URL`. `moon run dev-ios` sets it to the development stack's own entrance, `http://127.0.0.1:<DOGSLED_API_PORT>`, which the stack serves on loopback. To pair the Simulator:
 
-1. Run `dogsled pair` for this device.
-2. Tap **Scan** and scan the QR code in the app.
+1. While the stack runs, run `moon run dev-pair -- --name simulator`.
+2. Paste the **iOS Simulator** link into **Pairing link**, and tap **Pair**.
 3. After admission, check the host, repository, and row counts.
+
+A simulator cannot prove camera pairing. For a device, set `DOGSLED_STACK_API_URL` to the host's direct HTTP origin, run `dogsled pair` on that host, tap **Scan**, and scan the QR code.
 
 The Keychain keeps the pair on this device. **Forget this device** deletes the local pair. It does not revoke the credential on the server.
 

@@ -18,7 +18,7 @@ The Compose shell pairs with the direct entrance and executes the core's Http, L
 4. Set `gpr.user` and `gpr.key` in your private Gradle properties, or set `GITHUB_ACTOR` and `GITHUB_TOKEN`.
 5. From the workspace root, run `moon run dev-android`.
 
-The launcher boots an owned read-only AVD instance and stops it when the command exits. The dev stack sets `ANDROID_API_URL` to use `10.0.2.2` inside the emulator. Debug and release builds both generate their network policy from this setting.
+The launcher boots an owned read-only AVD instance and stops it when the command exits. The dev stack sets `ANDROID_API_URL` to use `10.0.2.2` inside the emulator. Debug and release builds both generate their network policy from this setting. The stack serves that entrance on the host's loopback address, which the emulator reaches as `10.0.2.2`. To pair the emulator, run `moon run dev-pair -- --name emulator` while the stack runs, and scan the **Android emulator** code with the emulator's back camera.
 
 ## Snapshot baseline maintenance
 

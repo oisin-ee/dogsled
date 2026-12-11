@@ -18,6 +18,8 @@
 #   serve | web    Run `dogsled serve` or `dogsled web`.
 #   observed       Wait until `dogsled observation current` succeeds.
 #   ready          Wait for a published board on the loopback entrance.
+#   pair [option…] Run `dogsled pair` against the running stack, with the
+#                  stack's environment from .dev-environment/.env.
 #
 # The waits are one-shot processes or log lines, not process-compose
 # readiness probes (see process-compose.yaml). The reset at exit also runs
@@ -55,7 +57,7 @@ layout() {
 	fi
 	[[ ${DOGSLED_STATE:-} == "$serve/state" ]] || die "DOGSLED_STATE must be $serve/state"
 	[[ ${DOGSLED_CONFIG:-} == "$serve/config.toml" ]] || die "DOGSLED_CONFIG must be $serve/config.toml"
-	: "${DOGSLED_DEV_WEB_PORT:?}"
+	: "${DOGSLED_DEV_WEB_PORT:?}" "${DOGSLED_API_PORT:?}"
 	# Unix socket paths hold at most 103 bytes on macOS. Dogsled puts its
 	# observation sockets below XDG_RUNTIME_DIR when the state path is too
 	# long; the longest is `dogsled/<32 hex>-producer.sock` (54 bytes with
@@ -157,6 +159,10 @@ prepare() {
 
 			[web]
 			port = $DOGSLED_DEV_WEB_PORT
+			# The apps' entrance, on loopback: the Simulator's 127.0.0.1 and
+			# the emulator's 10.0.2.2 (DOGSLED_STACK_API_URL, ANDROID_API_URL).
+			direct_port = $DOGSLED_API_PORT
+			direct_loopback = true
 		EOF
 	)
 	echo "dev-dogsled: $("$herdr" --version) at $herdr; socket $socket; state $serve/state"
@@ -216,6 +222,19 @@ observed() {
 	die "dogsled serve published no observation"
 }
 
+# Pair the stack's Simulator or emulator. The stack's files exist only while
+# it runs. `dogsled pair` prints one link and QR code for each app.
+pair() {
+	local environment=$root/.dev-environment/.env name
+	[[ -r $environment ]] || die "missing $environment: run moon run dev first"
+	for name in DOGSLED_DEV_SERVE DOGSLED_STATE DOGSLED_CONFIG DOGSLED_DEV_WEB_PORT DOGSLED_API_PORT; do
+		export "$name=$(awk -F= -v key="$name" '$1 == key {print substr($0, length(key) + 2)}' "$environment")"
+	done
+	layout
+	[[ -d $serve/state ]] || die "no running stack at $serve: run moon run dev first"
+	private "$serve/bin/dogsled" pair "$@"
+}
+
 ready() {
 	local board
 	for _ in $(seq 1 120); do
@@ -254,5 +273,6 @@ ready)
 	layout
 	ready
 	;;
-*) die "usage: dev-dogsled.sh up|herdr|serve|web|observed|ready" ;;
+pair) pair "$@" ;;
+*) die "usage: dev-dogsled.sh up|herdr|serve|web|observed|ready|pair" ;;
 esac
