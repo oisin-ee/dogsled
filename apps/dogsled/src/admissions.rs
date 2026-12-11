@@ -207,16 +207,6 @@ pub(crate) fn settlement_rows(tx: &Transaction<'_>) -> Result<BTreeMap<String, R
     Ok(result)
 }
 
-/// Every `(request id, attempt)` pair in its serialized form.
-pub(crate) fn entries(ledger: &Ledger) -> Result<Vec<(String, Value)>> {
-    store::read(ledger, |tx| {
-        select(tx, "1 ORDER BY rowid", None)?
-            .into_iter()
-            .map(|(id, attempt)| Ok((id, serde_json::to_value(attempt)?)))
-            .collect()
-    })
-}
-
 /// Every attempt in its serialized form.
 pub(crate) fn values(ledger: &Ledger) -> Result<Vec<Value>> {
     all(ledger)?

@@ -2716,7 +2716,7 @@ fn completion_from_admission_with(
         attempt.launch.as_ref().is_some_and(|launch| {
             let item = snapshot.map_or_else(
                 || crate::store::read(ledger, |tx| crate::tables::item(tx, id)),
-                |rows| Ok(index_row(&rows.items, id)?.cloned()),
+                |rows| Ok(retained_row(&rows.items, id)?.cloned()),
             );
             item.is_ok_and(|item| {
                 item.is_some_and(|item| {
@@ -3676,10 +3676,12 @@ pub(crate) fn settlement_rows<T>(
     Ok(records)
 }
 
-struct SettlementSnapshot {
+/// One read of the settlement evidence for every request, so a caller that needs the
+/// admissions too, such as the holds pass, reads and decodes them only once.
+pub(crate) struct SettlementSnapshot {
     admissions: SettlementRows<Attempt>,
-    items: BTreeMap<String, Result<Item>>,
-    tickets: BTreeMap<String, Result<Ticket>>,
+    items: SettlementRows<Item>,
+    tickets: SettlementRows<Ticket>,
     pending: Result<BTreeSet<String>>,
     preserving: Result<BTreeSet<String>>,
     custodies: Result<BTreeMap<String, crate::custody::Custody>>,
@@ -3690,39 +3692,51 @@ struct SettlementSnapshot {
 }
 
 /// Preserve the normal bulk read, but isolate damaged rows with the owner's keyed reader.
-/// This slow path is only for a failed table decode, never for a healthy store.
+/// This slow path is only for a failed table decode, never for a healthy store. It reads
+/// every key the table holds, so the snapshot does not depend on the requests asked about.
 fn settlement_index<T>(
+    tx: &rusqlite::Transaction<'_>,
     rows: Result<Vec<T>>,
     keys: impl Fn(&T) -> &str,
-    ids: &[&str],
+    stored_keys: &str,
     one: impl Fn(&str) -> Result<Option<T>>,
-) -> BTreeMap<String, Result<T>> {
-    match rows {
-        Ok(rows) => rows
+) -> SettlementRows<T> {
+    if let Ok(rows) = rows {
+        return Ok(rows
             .into_iter()
             .map(|row| (keys(&row).into(), Ok(row)))
-            .collect(),
-        Err(_) => ids
-            .iter()
-            .filter_map(|id| one(id).transpose().map(|row| ((*id).into(), row)))
-            .collect(),
+            .collect());
     }
+    let mut statement = tx.prepare_cached(stored_keys)?;
+    let ids = statement
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(ids
+        .into_iter()
+        .filter_map(|id| one(&id).transpose().map(|row| (id, row)))
+        .collect())
 }
 
 impl SettlementSnapshot {
-    fn read(tx: &rusqlite::Transaction<'_>, ids: &[&str]) -> Self {
+    pub(crate) fn capture(ledger: &Ledger) -> Result<Self> {
+        crate::store::read(ledger, |tx| Ok(Self::read(tx)))
+    }
+
+    fn read(tx: &rusqlite::Transaction<'_>) -> Self {
         Self {
             admissions: crate::admissions::settlement_rows(tx),
             items: settlement_index(
+                tx,
                 crate::tables::items(tx),
                 |item| &item.id,
-                ids,
+                "SELECT id FROM items",
                 |id| crate::tables::item(tx, id),
             ),
             tickets: settlement_index(
+                tx,
                 crate::tables::tickets(tx),
                 |ticket| &ticket.request.id,
-                ids,
+                "SELECT DISTINCT request_id FROM tickets",
                 |id| crate::tables::ticket_by_request(tx, id),
             ),
             pending: crate::preparation_store::pending_rows(tx)
@@ -3767,7 +3781,7 @@ impl SettlementSnapshot {
     fn shared_hold(&self, id: &str) -> Result<Option<&'static str>> {
         shared_hold_from(
             || Ok(self.pending.as_ref().map_err(retained_error)?.contains(id)),
-            || Ok(index_row(&self.tickets, id)?.is_some_and(|ticket| active_ticket(ticket, id))),
+            || Ok(retained_row(&self.tickets, id)?.is_some_and(|ticket| active_ticket(ticket, id))),
             || {
                 Ok(self
                     .preserving
@@ -3859,32 +3873,50 @@ pub(crate) struct SettlementBatch<'a> {
     pub backfilled: BTreeMap<String, Option<u64>>,
 }
 
-/// Capture fresh evidence on every pass; a later request can claim a released reference.
+impl SettlementSnapshot {
+    /// Capture fresh evidence on every pass; a later request can claim a released
+    /// reference. Decide each request against this one snapshot.
+    pub(crate) fn decide<'a>(
+        &self,
+        ledger: &Ledger,
+        ids: impl IntoIterator<Item = &'a str>,
+        now: u64,
+    ) -> SettlementBatch<'a> {
+        let decisions = ids
+            .into_iter()
+            .map(|id| (id, decide_settlement(ledger, self, id, now)))
+            .collect();
+        SettlementBatch {
+            decisions,
+            backfilled: self.launch.backfilled.take(),
+        }
+    }
+
+    /// Every admission of the snapshot, or the first error that kept one unread.
+    pub(crate) fn admissions(&self) -> Result<Vec<(&str, &Attempt)>> {
+        self.admissions
+            .as_ref()
+            .map_err(retained_error)?
+            .iter()
+            .map(|(id, attempt)| Ok((id.as_str(), attempt.as_ref().map_err(retained_error)?)))
+            .collect()
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn settlements<'a>(
     ledger: &Ledger,
     ids: impl IntoIterator<Item = &'a str>,
     now: u64,
 ) -> Result<SettlementBatch<'a>> {
-    let ids: BTreeSet<_> = ids.into_iter().collect();
-    if ids.is_empty() {
-        return Ok(SettlementBatch::default());
-    }
-    let ids: Vec<_> = ids.into_iter().collect();
-    let snapshot = crate::store::read(ledger, |tx| Ok(SettlementSnapshot::read(tx, &ids)))?;
-    let decisions = ids
-        .into_iter()
-        .map(|id| (id, decide_settlement(ledger, &snapshot, id, now)))
-        .collect();
-    Ok(SettlementBatch {
-        decisions,
-        backfilled: snapshot.launch.backfilled.into_inner(),
-    })
+    Ok(SettlementSnapshot::capture(ledger)?.decide(ledger, ids, now))
 }
 
 // A point read is the same decision on a batch of one.
 #[cfg(test)]
 pub(crate) fn settlement(ledger: &Ledger, id: &str, now: u64) -> Result<Settlement> {
-    settlements(ledger, [id], now)?
+    SettlementSnapshot::capture(ledger)?
+        .decide(ledger, [id], now)
         .decisions
         .remove(id)
         .expect("one settlement requested")
