@@ -694,6 +694,12 @@ pub(crate) fn check_request_validity(ledger: &Ledger, request: &Request) -> Resu
         .map_err(|error| validity_refusal(error, &request.id))
 }
 
+/// Check the validity that a request carries against this host's clock.
+pub(crate) fn check_supplied_validity(ledger: &Ledger, request: &Request) -> Result<()> {
+    crate::jobs::check_validity(ledger, request.validity.as_ref())
+        .map_err(|error| validity_refusal(error, &request.id))
+}
+
 fn validity_refusal(error: Error, id: &str) -> Error {
     let error = match error {
         Error::Refused { code, detail } => Error::Refused {

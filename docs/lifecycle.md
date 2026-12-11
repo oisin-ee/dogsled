@@ -353,6 +353,8 @@ Preparation, placement, agent dispatch, and job execution retain one immutable r
 The origin records validity once and sends the same evidence through admission and startup.
 The execution host refuses missing, changed, unsupported, expired, or excessive future-dated validity before new side effects.
 It rechecks validity at preparation and dispatch boundaries.
+A host records the request's validity and owner when it grants a reservation.
+A host that declines records nothing, so it holds nothing for that request.
 A refusal does not release an unresolved preparation claim.
 Request-scoped retirement remains a separate operation.
 

@@ -214,31 +214,60 @@ pub(crate) fn receive_owned_validity(
     receive_validity(ledger, id, incoming, Some((owner, owner_host)))
 }
 
+/// Every refusal of `receive_owned_validity`, with nothing recorded. A host checks a
+/// request with this before it decides, and binds only the request that it grants.
+pub(crate) fn check_owned_validity(
+    ledger: &Ledger,
+    id: &str,
+    incoming: Option<Validity>,
+    owner: &str,
+    owner_host: Option<&str>,
+) -> Result<()> {
+    if owner.is_empty() || owner_host == Some("") {
+        return Err(refuse(crate::error::Refusal::JobValidityUnprovable));
+    }
+    admit_validity(ledger, id, incoming, Some((owner, owner_host))).map(drop)
+}
+
 fn receive_validity(
     ledger: &Ledger,
     id: &str,
     incoming: Option<Validity>,
     owner: Option<(&str, Option<&str>)>,
 ) -> Result<()> {
-    validate_id(id)?;
-    let matches_saved = |tx: &rusqlite::Transaction<'_>| {
-        let saved = crate::job_store::validity(tx, id)?;
-        if saved.is_none() {
-            return Ok(false);
-        }
-        match_request_validity(saved, incoming)?;
-        if let Some((pane, host)) = owner
-            && !crate::job_store::owner_matches_in(tx, id, pane, host)?
-        {
-            return Err(refuse(crate::error::Refusal::JobValidityUnprovable));
-        }
-        Ok(true)
-    };
-    if crate::store::read(ledger, matches_saved).map_err(|error| match error {
-        Error::Deadline(_) => error,
-        _ => refuse(crate::error::Refusal::JobValidityUnprovable),
-    })? {
+    if admit_validity(ledger, id, incoming, owner)? {
         return Ok(());
+    }
+    crate::store::write(ledger, |tx| {
+        if matches_saved(tx, id, incoming, owner)? {
+            return Ok(());
+        }
+        let validity =
+            incoming.ok_or_else(|| refuse(crate::error::Refusal::JobValidityUnprovable))?;
+        issue_validity_in(tx, id, validity)?;
+        if let Some((pane, host)) = owner {
+            crate::job_store::remember_owner_in(tx, id, pane, host)?;
+        }
+        Ok(())
+    })
+}
+
+/// Whether a matching binding exists. Without one, a request that other records already
+/// name is refused: missing authority never repairs itself.
+fn admit_validity(
+    ledger: &Ledger,
+    id: &str,
+    incoming: Option<Validity>,
+    owner: Option<(&str, Option<&str>)>,
+) -> Result<bool> {
+    validate_id(id)?;
+    if crate::store::read(ledger, |tx| matches_saved(tx, id, incoming, owner)).map_err(|error| {
+        match error {
+            Error::Deadline(_) => error,
+            _ => refuse(crate::error::Refusal::JobValidityUnprovable),
+        }
+    })? {
+        return Ok(true);
     }
     if crate::admissions::exists(ledger, id)? || crate::launch_store::exists(ledger, id)? {
         return Err(refuse(crate::error::Refusal::JobValidityUnprovable));
@@ -256,18 +285,26 @@ fn receive_validity(
         return Err(refuse(crate::error::Refusal::JobValidityUnprovable));
     }
     check_validity(ledger, incoming.as_ref())?;
-    crate::store::write(ledger, |tx| {
-        if matches_saved(tx)? {
-            return Ok(());
-        }
-        let validity =
-            incoming.ok_or_else(|| refuse(crate::error::Refusal::JobValidityUnprovable))?;
-        issue_validity_in(tx, id, validity)?;
-        if let Some((pane, host)) = owner {
-            crate::job_store::remember_owner_in(tx, id, pane, host)?;
-        }
-        Ok(())
-    })
+    Ok(false)
+}
+
+fn matches_saved(
+    tx: &rusqlite::Transaction<'_>,
+    id: &str,
+    incoming: Option<Validity>,
+    owner: Option<(&str, Option<&str>)>,
+) -> Result<bool> {
+    let saved = crate::job_store::validity(tx, id)?;
+    if saved.is_none() {
+        return Ok(false);
+    }
+    match_request_validity(saved, incoming)?;
+    if let Some((pane, host)) = owner
+        && !crate::job_store::owner_matches_in(tx, id, pane, host)?
+    {
+        return Err(refuse(crate::error::Refusal::JobValidityUnprovable));
+    }
+    Ok(true)
 }
 
 /// Compare a non-job transport stamp with its recorded authority. Missing authority

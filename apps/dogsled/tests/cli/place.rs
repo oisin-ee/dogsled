@@ -1521,6 +1521,40 @@ fn concurrent_reservation_replays_publish_one_hold() {
     assert_eq!(rig.reservations().as_array().unwrap().len(), 1);
 }
 
+/// A host binds a request's authority only when it grants capacity, so a host that
+/// declines keeps nothing that someone must release later.
+#[test]
+fn a_declined_reservation_binds_nothing() {
+    let rig = Rig::short("declined-binds-nothing");
+    rig.snapshot("state", rig.origin_ms, 0.0, 8);
+    let created = rig.origin_ms.to_string();
+    let job = [
+        "host",
+        "reserve",
+        "--id",
+        "job",
+        "--job-validity",
+        "2",
+        "--job-created-ms",
+        &created,
+    ];
+    let placement = placement_envelope(&rig, "placement");
+    for (eligible, expected) in [(false, 1), (true, 0)] {
+        rig.config(if eligible {
+            ""
+        } else {
+            "free_core_fraction_min = 2\n"
+        });
+        let (code, reply) = rig.json(&job);
+        assert_eq!(code, expected, "{reply}");
+        let (code, reply) = reserve_delivery(&rig, &placement);
+        assert_eq!(code, expected, "{reply}");
+        for id in ["job", "placement"] {
+            assert_eq!(rig.validity(id).is_null(), !eligible, "{id}");
+        }
+    }
+}
+
 #[test]
 fn reservation_replay_rejects_changed_identity_and_old_peer() {
     let rig = Rig::short("placement-conflicts");
