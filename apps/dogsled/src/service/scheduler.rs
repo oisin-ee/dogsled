@@ -179,16 +179,21 @@ impl Schedule {
                     draining = true;
                     Ok(())
                 }
-                Ok(Event::Finished(lane, result)) => self.workers.finished(lane).and_then(|()| {
-                    self.diagnostics
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .action(node.ledger, LANES[lane], result);
-                    if LANES[lane] == Lane::Quota && quota_wake && !draining {
-                        quota_wake = self.quota(node, policy, send)?;
-                    }
-                    Ok(())
-                }),
+                Ok(Event::Finished(lane, result, cost)) => {
+                    self.workers.finished(lane).and_then(|()| {
+                        let mut diagnostics = self
+                            .diagnostics
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        diagnostics.action(node.ledger, LANES[lane], result);
+                        diagnostics.spent(LANES[lane], cost);
+                        drop(diagnostics);
+                        if LANES[lane] == Lane::Quota && quota_wake && !draining {
+                            quota_wake = self.quota(node, policy, send)?;
+                        }
+                        Ok(())
+                    })
+                }
                 Ok(Event::LanesReady | Event::Wake | Event::CheckQuota) | Err(Timeout) => Ok(()),
                 Err(Disconnected) => {
                     return Err(Error::Invalid("service lane scheduler disconnected".into()));

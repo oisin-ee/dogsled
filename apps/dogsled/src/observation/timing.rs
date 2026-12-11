@@ -1,6 +1,7 @@
 //! Bounded, service-local observation timings. No observation payload enters the log.
 
 use crate::service::wake;
+use nix::time::ClockId;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::time::{Duration, Instant};
@@ -16,6 +17,54 @@ pub(crate) fn measure<T>(
     let result = operation();
     phases.push((name, started.elapsed()));
     result
+}
+
+/// The wall time and the CPU time of the calling thread that one operation used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Cost {
+    pub(crate) wall: Duration,
+    pub(crate) cpu: Option<Duration>,
+}
+
+/// Run `operation` and measure it. Threads and processes that it starts are not counted.
+pub(crate) fn cost<T>(operation: impl FnOnce() -> T) -> (T, Cost) {
+    let started = Instant::now();
+    let cpu = clock(ClockId::CLOCK_THREAD_CPUTIME_ID);
+    let result = operation();
+    let cost = Cost {
+        wall: started.elapsed(),
+        cpu: spent(clock(ClockId::CLOCK_THREAD_CPUTIME_ID), cpu),
+    };
+    (result, cost)
+}
+
+/// The CPU time of this process (every thread, including ended ones) and of the calling
+/// thread. A clock that cannot be read is `None`.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Cpu {
+    pub(crate) process: Option<Duration>,
+    pub(crate) thread: Option<Duration>,
+}
+
+impl Cpu {
+    pub(crate) fn now() -> Self {
+        Self {
+            process: clock(ClockId::CLOCK_PROCESS_CPUTIME_ID),
+            thread: clock(ClockId::CLOCK_THREAD_CPUTIME_ID),
+        }
+    }
+}
+
+fn clock(id: ClockId) -> Option<Duration> {
+    nix::time::clock_gettime(id).ok().map(Duration::from)
+}
+
+fn spent(end: Option<Duration>, start: Option<Duration>) -> Option<Duration> {
+    end.zip(start).map(|(end, start)| end.saturating_sub(start))
+}
+
+fn millis(duration: Option<Duration>) -> String {
+    duration.map_or_else(|| "-".into(), |duration| duration.as_millis().to_string())
 }
 
 const WINDOW: Duration = Duration::from_secs(60);
@@ -36,12 +85,21 @@ struct Phase {
     max: Duration,
 }
 
+#[derive(Debug, Default)]
+struct Lane {
+    count: u64,
+    wall: Duration,
+    cpu: Option<Duration>,
+}
+
 #[derive(Debug)]
 pub(crate) struct PassTimings {
     started: Instant,
     passes: u64,
     wakes: [u64; DOMAINS.len()],
     phases: BTreeMap<&'static str, Phase>,
+    lanes: BTreeMap<&'static str, Lane>,
+    cpu: Option<Cpu>,
 }
 
 impl Default for PassTimings {
@@ -57,7 +115,23 @@ impl PassTimings {
             passes: 0,
             wakes: [0; DOMAINS.len()],
             phases: BTreeMap::new(),
+            lanes: BTreeMap::new(),
+            cpu: None,
         }
+    }
+
+    /// One finished service lane pass. A lane whose CPU time was unreadable once reports none.
+    pub(crate) fn lane(&mut self, name: &'static str, cost: Cost) {
+        let lane = self.lanes.entry(name).or_insert_with(|| Lane {
+            cpu: Some(Duration::ZERO),
+            ..Lane::default()
+        });
+        lane.count = lane.count.saturating_add(1);
+        lane.wall = lane.wall.saturating_add(cost.wall);
+        lane.cpu = lane
+            .cpu
+            .zip(cost.cpu)
+            .map(|(total, cpu)| total.saturating_add(cpu));
     }
 
     pub(crate) fn phase(&mut self, name: &'static str, elapsed: Duration) {
@@ -76,13 +150,31 @@ impl PassTimings {
         }
     }
 
-    pub(crate) fn flush(&mut self, now: Instant, mut write: impl FnMut(String)) {
+    /// `cpu` is sampled on the main service thread, which runs the passes. The first sample
+    /// starts the CPU count, so the first window counts CPU only from its first flush.
+    pub(crate) fn flush(&mut self, now: Instant, cpu: Cpu, mut write: impl FnMut(String)) {
+        let since = *self.cpu.get_or_insert(cpu);
         if now.saturating_duration_since(self.started) < WINDOW {
             return;
         }
         let mut line = format!("dogsled serve timing: passes={} wakes", self.passes);
         for ((name, _), count) in DOMAINS.iter().zip(self.wakes) {
             let _ = write!(line, " {name}={count}");
+        }
+        let _ = write!(
+            line,
+            " cpu process={} main={}",
+            millis(spent(cpu.process, since.process)),
+            millis(spent(cpu.thread, since.thread)),
+        );
+        for (name, lane) in &self.lanes {
+            let _ = write!(
+                line,
+                " lane {name}={}/{}/{}",
+                lane.count,
+                lane.wall.as_millis(),
+                millis(lane.cpu),
+            );
         }
         for (name, phase) in &self.phases {
             let _ = write!(
@@ -98,6 +190,8 @@ impl PassTimings {
         self.passes = 0;
         self.wakes.fill(0);
         self.phases.clear();
+        self.lanes.clear();
+        self.cpu = Some(cpu);
     }
 }
 
@@ -112,24 +206,32 @@ mod tests {
         let mut lines = Vec::new();
         timings.pass(wake::LEDGER);
         timings.phase("collect", Duration::from_millis(12));
-        timings.flush(start + Duration::from_nanos(59_999_999_999), |line| {
-            lines.push(line);
-        });
+        timings.flush(
+            start + Duration::from_nanos(59_999_999_999),
+            Cpu::default(),
+            |line| {
+                lines.push(line);
+            },
+        );
         assert_eq!(lines.len(), 0);
-        timings.flush(start + WINDOW, |line| lines.push(line));
+        timings.flush(start + WINDOW, Cpu::default(), |line| lines.push(line));
         assert_eq!(lines.len(), 1);
         assert!(lines[0].contains("passes=1"));
         assert!(lines[0].contains("phase collect=1/12/12"));
-        timings.flush(start + WINDOW, |line| lines.push(line));
-        timings.flush(start + WINDOW + Duration::from_secs(59), |line| {
-            lines.push(line);
-        });
+        timings.flush(start + WINDOW, Cpu::default(), |line| lines.push(line));
+        timings.flush(
+            start + WINDOW + Duration::from_secs(59),
+            Cpu::default(),
+            |line| {
+                lines.push(line);
+            },
+        );
         assert_eq!(lines.len(), 1);
-        timings.flush(start + WINDOW * 2, |line| lines.push(line));
+        timings.flush(start + WINDOW * 2, Cpu::default(), |line| lines.push(line));
         assert_eq!(lines.len(), 2);
         assert_eq!(
             lines[1],
-            "dogsled serve timing: passes=0 wakes ledger=0 local=0 peers=0 branches=0 details=0 scheduled=0"
+            "dogsled serve timing: passes=0 wakes ledger=0 local=0 peers=0 branches=0 details=0 scheduled=0 cpu process=- main=-"
         );
     }
 
@@ -142,11 +244,11 @@ mod tests {
         }
         timings.phase("publish.replace", Duration::from_millis(3));
         let mut lines = Vec::new();
-        timings.flush(start + WINDOW, |line| lines.push(line));
+        timings.flush(start + WINDOW, Cpu::default(), |line| lines.push(line));
         assert_eq!(
             lines,
             [
-                "dogsled serve timing: passes=0 wakes ledger=0 local=0 peers=0 branches=0 details=0 scheduled=0 phase collect=3/30/19 phase publish.replace=1/3/3"
+                "dogsled serve timing: passes=0 wakes ledger=0 local=0 peers=0 branches=0 details=0 scheduled=0 cpu process=- main=- phase collect=3/30/19 phase publish.replace=1/3/3"
             ]
         );
     }
@@ -161,11 +263,11 @@ mod tests {
         timings.pass(SCHEDULED);
         timings.pass(0);
         let mut lines = Vec::new();
-        timings.flush(start + WINDOW, |line| lines.push(line));
+        timings.flush(start + WINDOW, Cpu::default(), |line| lines.push(line));
         assert_eq!(
             lines,
             [
-                "dogsled serve timing: passes=5 wakes ledger=2 local=1 peers=1 branches=1 details=1 scheduled=1"
+                "dogsled serve timing: passes=5 wakes ledger=2 local=1 peers=1 branches=1 details=1 scheduled=1 cpu process=- main=-"
             ]
         );
     }
@@ -177,12 +279,46 @@ mod tests {
         timings.pass(u8::MAX);
         timings.phase("activity.views", Duration::from_millis(2));
         let mut lines = Vec::new();
-        timings.flush(start + WINDOW * 10, |line| lines.push(line));
-        timings.flush(start + WINDOW * 10, |line| lines.push(line));
+        timings.flush(start + WINDOW * 10, Cpu::default(), |line| lines.push(line));
+        timings.flush(start + WINDOW * 10, Cpu::default(), |line| lines.push(line));
         assert_eq!(
             lines,
             [
-                "dogsled serve timing: passes=1 wakes ledger=1 local=1 peers=1 branches=1 details=1 scheduled=1 phase activity.views=1/2/2"
+                "dogsled serve timing: passes=1 wakes ledger=1 local=1 peers=1 branches=1 details=1 scheduled=1 cpu process=- main=- phase activity.views=1/2/2"
+            ]
+        );
+    }
+
+    #[test]
+    fn lanes_and_cpu_count_from_the_previous_flush() {
+        let start = Instant::now();
+        let mut timings = PassTimings::new(start);
+        let cpu = |process, thread| Cpu {
+            process: Some(Duration::from_millis(process)),
+            thread: Some(Duration::from_millis(thread)),
+        };
+        let mut lines = Vec::new();
+        timings.flush(start, cpu(1_000, 400), |line| lines.push(line));
+        let cost = |wall, cpu: Option<u64>| Cost {
+            wall: Duration::from_millis(wall),
+            cpu: cpu.map(Duration::from_millis),
+        };
+        timings.lane("children", cost(900, Some(300)));
+        timings.lane("children", cost(100, Some(20)));
+        timings.lane("inbox", cost(50, None));
+        timings.flush(start + WINDOW, cpu(4_000, 1_400), |line| lines.push(line));
+        timings.lane("inbox", cost(5, Some(1)));
+        timings.flush(start + WINDOW * 2, cpu(4_500, 1_500), |line| {
+            lines.push(line);
+        });
+        let prefix = "dogsled serve timing: passes=0 wakes ledger=0 local=0 peers=0 branches=0 details=0 scheduled=0";
+        assert_eq!(
+            lines,
+            [
+                format!(
+                    "{prefix} cpu process=3000 main=1000 lane children=2/1000/320 lane inbox=1/50/-"
+                ),
+                format!("{prefix} cpu process=500 main=100 lane inbox=1/5/1"),
             ]
         );
     }
