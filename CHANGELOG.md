@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.55.1](https://github.com/oisin-ee/dogsled/compare/v0.55.0...v0.55.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **cancel:** release a retired never-started job on its execution host ([#792](https://github.com/oisin-ee/dogsled/issues/792)) ([a804f6f](https://github.com/oisin-ee/dogsled/commit/a804f6ff778f70affe31ccd5cae280b1c7f9918e))
+* **placement:** settle a placement cancelled before any host was asked ([#790](https://github.com/oisin-ee/dogsled/issues/790)) ([91e0394](https://github.com/oisin-ee/dogsled/commit/91e0394c9dc7213f6a917ffbfed2b2b242f6f74f))
+* **validity:** bind request authority only when a host grants capacity ([#793](https://github.com/oisin-ee/dogsled/issues/793)) ([6de01d2](https://github.com/oisin-ee/dogsled/commit/6de01d2853e0367c3d130f74baca85ed13d5af90))
+
 ## [0.55.0](https://github.com/oisin-ee/dogsled/compare/v0.54.0...v0.55.0) (2026-12-11)
 
 
