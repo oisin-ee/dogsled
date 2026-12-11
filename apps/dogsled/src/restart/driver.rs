@@ -24,8 +24,23 @@ const KEEP_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 const PRUNE_MS: u64 = 60 * 60 * 1000;
 static PRUNED_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// One pass over this host's operations and watches. Answers whether one is still open.
-pub(crate) fn pass(fleet: &Fleet<'_>) -> Result<bool> {
+/// What a pass leaves open on this host.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct Open {
+    /// Each open operation's ID, phase and attempt. The host publishes these.
+    pub(crate) operations: Vec<(String, Phase, u64)>,
+    /// A watch on another host's restart for a requester here.
+    pub(crate) watching: bool,
+}
+
+impl Open {
+    pub(crate) fn any(&self) -> bool {
+        !self.operations.is_empty() || self.watching
+    }
+}
+
+/// One pass over this host's operations and watches.
+pub(crate) fn pass(fleet: &Fleet<'_>) -> Result<Open> {
     let ledger = fleet.ledger;
     let open = crate::store::read(ledger, store::open)?;
     if !open.is_empty() {
@@ -46,8 +61,14 @@ pub(crate) fn pass(fleet: &Fleet<'_>) -> Result<bool> {
         crate::store::write(ledger, |tx| store::prune(tx, now.saturating_sub(KEEP_MS)))?;
         PRUNED_MS.store(now, std::sync::atomic::Ordering::Relaxed);
     }
-    let still_open = !crate::store::read(ledger, store::open)?.is_empty();
-    Ok(still_open || watching)
+    let operations = crate::store::read(ledger, store::open)?
+        .into_iter()
+        .map(|op| (op.id, op.phase, op.attempts))
+        .collect();
+    Ok(Open {
+        operations,
+        watching,
+    })
 }
 
 fn advance(
@@ -127,6 +148,21 @@ fn advance(
     }
 }
 
+/// Why Pi did not start. Herdr's own reason replaces its command line, which the operation's
+/// resume command already shows; Pi's output tells the rest.
+fn not_started(error: &Error) -> String {
+    let reason = match error.root() {
+        Error::Command { stderr, .. } => serde_json::from_str::<serde_json::Value>(stderr)
+            .ok()
+            .and_then(|reply| reply.pointer("/error/message")?.as_str().map(str::to_owned)),
+        _ => None,
+    };
+    format!(
+        "Pi did not start: {}",
+        reason.unwrap_or_else(|| error.to_string())
+    )
+}
+
 /// Whether `agent` is the operation's Pi session. Herdr may not report the session yet.
 fn runs(agent: &crate::probe::Agent, op: &Operation) -> bool {
     agent.agent.as_deref() == Some("pi")
@@ -200,7 +236,7 @@ fn start(ledger: &Ledger, shell: &dyn Shell, mut op: Operation) -> Result<()> {
         crate::launch::start_native(ledger, shell, &args, &op.pane, &op.terminal, &still_open);
     if let Err(error) = started {
         let output = crate::launch::startup_output(shell, &op.pane);
-        return end(ledger, op, Phase::Failed, error.to_string(), output);
+        return end(ledger, op, Phase::Failed, not_started(&error), output);
     }
     let agent = crate::probe::agent_list(shell)?
         .into_iter()

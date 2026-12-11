@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 
 pub use super::command_menu::{CommandChoice, CommandKind, CommandMenu, CommandNotice};
 pub(super) use actions::file_capture;
-pub use actions::{Action, Header};
+pub use actions::{Action, Header, RestartNotice};
 pub use activity::{LiveEdge, Now, RunningCall};
 pub use composer::{Composer, Delivery, Outgoing};
 pub use draft::Image;
@@ -123,6 +123,7 @@ pub enum Completion {
     Uploaded(Result<String, RequestFailure<NoError>>),
     Preview(media::Fetched),
     Action(Action, Result<(), RequestFailure<NoError>>),
+    Restart(Result<(), RequestFailure<dogsled_contract::endpoints::RestartError>>),
     Files(Result<dogsled_contract::files::FilesState, RequestFailure<NoError>>),
     Commands(Result<AgentSettings, RequestFailure<SettingsRefusal>>),
 }
@@ -428,17 +429,17 @@ pub(crate) fn update(model: &mut Model, event: Event) -> Cmd {
         Event::Act { generation, intent }
             if model.thread.generation == generation && model.thread.target.is_some() =>
         {
+            if let Intent::Action(action) = intent
+                && model.thread.wants(Region::Header)
+            {
+                return actions::act(model, action);
+            }
             let Some(key) = model.thread.key().cloned() else {
                 return Cmd::done();
             };
             match intent {
                 Intent::Latest | Intent::Page(_) if model.thread.wants(Region::History) => {
                     history::navigate(model, intent)
-                }
-                Intent::Action(action)
-                    if model.thread.wants(Region::Header) && healthy(model, &key) =>
-                {
-                    actions::issue(model, key, action)
                 }
                 intent
                     if model.thread.wants(Region::Composer) && composer::writable(model, &key) =>
@@ -453,6 +454,7 @@ pub(crate) fn update(model: &mut Model, event: Event) -> Cmd {
             Completion::Uploaded(result) => composer::uploaded(model, &stamp, result),
             Completion::Preview(result) => composer::previewed(model, &stamp, result),
             Completion::Action(action, result) => actions::finished(model, &stamp, action, result),
+            Completion::Restart(result) => actions::restarted(model, &stamp, result),
             Completion::Files(result) => actions::files(model, &stamp, result),
             Completion::Commands(result) => commands::received(model, &stamp, result),
         },

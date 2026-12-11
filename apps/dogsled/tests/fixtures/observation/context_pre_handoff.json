@@ -122,6 +122,11 @@
       },
       "repo_open": 1,
       "request_validity": 1,
+      "restarts": {
+        "panes": [],
+        "status": "ready",
+        "version": 1
+      },
       "running": true,
       "sampled_ms": 10000,
       "service_lanes": [],

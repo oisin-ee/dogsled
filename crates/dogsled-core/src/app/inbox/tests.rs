@@ -48,7 +48,7 @@ pub(in crate::app) fn agents() -> Value {
     ])
 }
 
-fn snapshot(revision: u64, agents: &Value) -> String {
+pub(in crate::app) fn snapshot(revision: u64, agents: &Value) -> String {
     let mut snapshot = test_shell::snapshot("serve", revision);
     snapshot.board = Some(
         serde_json::from_value(json!({"hosts": hosts(), "repos": [], "generated_ms": 1}))

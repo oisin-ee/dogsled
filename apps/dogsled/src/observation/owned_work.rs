@@ -156,6 +156,10 @@ pub(super) fn serialize_host(
         }
         Err(_) => json!({"version": crate::autonomy::VERSION, "status": "unavailable"}),
     };
+    value[crate::restart::marks::EXTENSION] = crate::restart::marks::publish(
+        ledger,
+        report.snapshot.as_ref().map(|snapshot| &snapshot.probe),
+    );
     Ok(value)
 }
 

@@ -17,7 +17,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 /// Retains the open-agent refresh cadence from `3705fa1e:web/src/agent_view.rs` (`POLL_MS`).
-const DETAIL_TICK: Duration = Duration::from_secs(5);
+pub(super) const DETAIL_TICK: Duration = Duration::from_secs(5);
 
 /// A JSON control byte can become six bytes (`\\u00XX`). The envelope allowance covers
 /// session identity, agent metadata and the screen framing, without reserving that memory.
@@ -98,6 +98,9 @@ pub(crate) struct Detail {
     pub conversation: Content<Conversation>,
     pub screen: Content<Screen>,
     pub files: FilesState,
+    /// The stamp of the settings this Pi session published. Absent until it publishes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<u64>,
 }
 
 impl Detail {
@@ -116,6 +119,7 @@ impl Detail {
             conversation: Content::Pending,
             screen: Content::Pending,
             files: FilesState::Pending,
+            settings: None,
         }
     }
 
@@ -126,6 +130,7 @@ impl Detail {
             conversation: Content::Unavailable(reason.into()),
             screen: Content::Unavailable(reason.into()),
             files: FilesState::Unavailable(reason.into()),
+            settings: None,
         }
     }
 }
@@ -324,6 +329,7 @@ enum Tick {
     Files,
     Activity,
     Transcript,
+    Settings,
     #[cfg(test)]
     Barrier(std::sync::mpsc::SyncSender<()>),
     #[cfg(test)]
@@ -384,6 +390,7 @@ struct Registry {
     workers: BTreeMap<String, Worker>,
     retired: Vec<std::thread::JoinHandle<()>>,
     client: Option<Client>,
+    settings: Option<super::settings::Authority>,
     #[cfg(test)]
     files_shell: Option<Arc<dyn crate::shell::Shell>>,
 }
@@ -427,9 +434,16 @@ impl Interests {
         &self,
         mut feed: ActivityFeed,
         mut previous: Arc<ActivityFrame>,
+        mut settings: Option<tokio::sync::watch::Receiver<u64>>,
         mut stop: tokio::sync::oneshot::Receiver<()>,
     ) {
         loop {
+            let published = async {
+                match settings.as_mut() {
+                    Some(settings) => settings.changed().await.is_ok(),
+                    None => std::future::pending().await,
+                }
+            };
             tokio::select! {
                 biased;
                 _ = &mut stop => break,
@@ -437,6 +451,20 @@ impl Interests {
                     if changed.is_err() {
                         break;
                     }
+                }
+                open = published => {
+                    if !open {
+                        settings = None;
+                    }
+                    // Each worker reads its own session's stamp; only viewed panes have one.
+                    let registry = self
+                        .0
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    for worker in registry.workers.values() {
+                        worker.settings_changed();
+                    }
+                    continue;
                 }
             }
             let current = feed.borrow_and_update().clone();
@@ -536,15 +564,27 @@ impl Default for Collector {
 }
 
 impl Collector {
-    pub fn with_activity(mut feed: ActivityFeed) -> Result<Self> {
+    /// Details follow Pi's live activity and the settings that `settings` holds.
+    pub fn with_activity(
+        mut feed: ActivityFeed,
+        settings: super::settings::Authority,
+    ) -> Result<Self> {
         let mut collector = Self::default();
         let interests = collector.interests.clone();
         let previous = feed.borrow_and_update().clone();
+        let published = settings.changes();
+        interests
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .settings = Some(settings);
         let (stop, stopped) = tokio::sync::oneshot::channel();
         let runtime = tokio::runtime::Builder::new_current_thread().build()?;
         let thread = std::thread::Builder::new()
             .name("detail-activity".into())
-            .spawn(move || runtime.block_on(interests.follow_activity(feed, previous, stopped)))?;
+            .spawn(move || {
+                runtime.block_on(interests.follow_activity(feed, previous, published, stopped));
+            })?;
         collector.activity = Some((stop, thread));
         Ok(collector)
     }
@@ -695,6 +735,7 @@ impl Registry {
                         dirty.clone(),
                         output.clone(),
                         self.client.clone(),
+                        self.settings.clone(),
                         Arc::clone(&self.sequence),
                         #[cfg(test)]
                         self.files_shell.clone(),
@@ -815,12 +856,19 @@ impl Worker {
         }
     }
 
+    /// A settings tick captures nothing, so a burst of them costs no Herdr or transcript read.
+    fn settings_changed(&self) {
+        let _ = self.stop.wake.send(Tick::Settings);
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn start(
         agent: &Agent,
         session: Session,
         dirty: crate::service::wake::Dirty,
         output: watch::Sender<Option<Arc<Payload>>>,
         client: Option<Client>,
+        settings: Option<super::settings::Authority>,
         sequence: Arc<AtomicU64>,
         #[cfg(test)] files_shell: Option<Arc<dyn crate::shell::Shell>>,
     ) -> Self {
@@ -874,7 +922,7 @@ impl Worker {
                     .clone();
                 let due = !manual && std::time::Instant::now() >= next_capture;
                 match tick {
-                    Some(Tick::Files) if !due => (),
+                    Some(Tick::Files | Tick::Settings) if !due => (),
                     Some(Tick::Transcript) if !due => {
                         if let Some(session) = &detail.session {
                             detail.conversation = capture.conversation(&agent, session);
@@ -887,6 +935,7 @@ impl Worker {
                     }
                 }
                 detail.files = FilesRead::state_for(&slot, detail.session.as_ref(), &agent);
+                detail.settings = stamp(settings.as_ref(), &agent.pane, detail.session.as_ref());
                 #[cfg(test)]
                 reads.store(capture.transcript_reads, Ordering::Release);
                 if done.load(Ordering::Acquire) {
@@ -924,6 +973,15 @@ impl Worker {
             transcript_reads,
         }
     }
+}
+
+/// The stamp of the settings that `session` published in `pane`, if it published any.
+fn stamp(
+    settings: Option<&super::settings::Authority>,
+    pane: &str,
+    session: Option<&Session>,
+) -> Option<u64> {
+    settings?.stamp(pane, session?)
 }
 
 /// An independently cancellable Git reader, with a single bounded latest-result slot.

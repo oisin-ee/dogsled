@@ -761,6 +761,43 @@ fn settings_show_applied_effort_and_switches_wait_for_publication() {
     ));
 }
 #[test]
+fn the_picker_reads_settings_again_when_pi_publishes_them() {
+    // A restarted Pi shows idle before it publishes its settings. Serve stamps the
+    // publication, and only a new stamp, not a repeat of the same event, reads them again.
+    let stamped = |id: u64, stamp: Option<u64>| {
+        let event: dogsled_contract::agents::AgentEvent = serde_json::from_value(json!({
+            "session": {"availability": "available", "key": "resumed"},
+            "kind": "pane.agent_status_changed", "pane": "w1", "state": "idle",
+            "settings": stamp,
+        }))
+        .unwrap();
+        test_shell::text(&dogsled_contract::live::ServerFrame::Agent {
+            id,
+            event: Box::new(event),
+        })
+    };
+    let (mut s, _) = open();
+    let t = key("peer", "w1");
+    let id = select(&mut s, &t);
+    none(s.text(1, stamped(id, None)));
+    let demand = Demand {
+        agent: Some(t),
+        ..Demand::default()
+    };
+    let mut read = one(observe(&mut s, demand));
+    assert_eq!(summary(&read).1, "/api/agents/peer/w1/settings");
+    none(s.answer(&mut read, reply(404, br#"{"code":"settings_unavailable"}"#)));
+    let settings = view(&s).settings.unwrap();
+    assert!(settings.picker.is_none() && settings.error.is_none());
+    none(s.text(1, stamped(id, None)));
+    let mut read = one(s.text(1, stamped(id, Some(4))));
+    assert_eq!(summary(&read).1, "/api/agents/peer/w1/settings");
+    let published = json!({"model":{"provider":"p","id":"m"},"thinking":"low","models":[{"model":{"provider":"p","id":"m"},"thinking":["low","high"]}]});
+    none(s.answer(&mut read, reply(200, published.to_string().as_bytes())));
+    let picker = view(&s).settings.unwrap().picker.unwrap();
+    assert_eq!(picker.effort.as_deref(), Some("low"));
+}
+#[test]
 fn metrics_keeps_only_the_requested_report_and_filters_without_http() {
     let (mut s, _) = open();
     let mut a = one(observe(

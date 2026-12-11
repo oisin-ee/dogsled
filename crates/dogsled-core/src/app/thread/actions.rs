@@ -1,6 +1,7 @@
 //! Header controls and the selected checkout’s shared files read. Only an explicit action writes.
 use super::{
-    AgentKey, Cmd, Completion, Key, Model, Region, Stamp, completed, healthy, path, refusal, render,
+    AgentKey, Cmd, Completion, Key, Model, Region, Stamp, completed, connected, healthy, path,
+    refusal, render,
 };
 use crate::{
     api_request,
@@ -9,9 +10,9 @@ use crate::{
 };
 use dogsled_contract::{
     NoError, RowView,
-    agents::KeysBody,
+    agents::{KeysBody, RestartMark, RestartPhase},
     autonomy::AutonomyCause,
-    endpoints::{CloseAgent, FocusAgent, GetAgentFiles, SendAgentKeys},
+    endpoints::{CloseAgent, FocusAgent, GetAgentFiles, RestartAgent, RestartError, SendAgentKeys},
     files::FilesState,
 };
 use facet::Facet;
@@ -24,6 +25,37 @@ pub enum Action {
     Interrupt,
     Focus,
     Close,
+    /// Restart the agent's Pi session when its turn ends, or retry its failed restart.
+    Restart,
+}
+/// Where the selected agent's restart is, as its host published it.
+#[derive(Facet, Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RestartNotice {
+    pub title: String,
+    /// Why the restart failed.
+    pub cause: Option<String>,
+    /// The end of Pi's output after a failed start.
+    pub output: Option<String>,
+    /// The command that resumes the session by hand in the agent's pane.
+    pub resume: Option<String>,
+}
+impl RestartNotice {
+    fn of(mark: &RestartMark) -> Self {
+        let title = match mark.phase {
+            // A retry runs only after Pi quit.
+            RestartPhase::Quitting if mark.attempts > 1 => "Starting again on its session",
+            RestartPhase::Requested | RestartPhase::Quitting => "Restarts after this turn",
+            RestartPhase::Starting => "Starting again on its session",
+            RestartPhase::Failed => "Restart failed",
+        };
+        let failed = mark.phase == RestartPhase::Failed;
+        Self {
+            title: title.into(),
+            cause: mark.error.clone().filter(|_| failed),
+            output: mark.output.clone().filter(|_| failed),
+            resume: failed.then(|| mark.resume.clone()),
+        }
+    }
 }
 #[derive(Facet, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Header {
@@ -46,6 +78,7 @@ pub struct Header {
     pub allowed: Vec<Action>,
     pub pending: Option<Action>,
     pub feedback: Option<super::ThreadError>,
+    pub restart: Option<RestartNotice>,
 }
 #[derive(Default)]
 pub(super) struct State {
@@ -89,10 +122,38 @@ fn row<'a>(model: &'a Model, target: &AgentKey) -> Option<&'a RowView> {
         })
 }
 pub(super) use crate::app::team::{team, todos};
+/// The key that the header's actions use, and the actions it allows now. Pi away after a
+/// failed restart has no session to bind, so the pane alone keys its retry.
+pub(super) fn permits(model: &Model, target: &AgentKey) -> (Option<Key>, Vec<Action>) {
+    let agent = inventory(model, target);
+    let restart = agent.and_then(|a| a.restart.as_ref());
+    let pi = agent.is_some_and(|a| a.agent.as_deref() == Some("pi"));
+    match model.thread.key() {
+        Some(key) if healthy(model, key) => {
+            let mut allowed = vec![Action::Interrupt, Action::Focus, Action::Close];
+            if pi && restart.is_none_or(|r| !r.phase.open()) {
+                allowed.push(Action::Restart);
+            }
+            (Some(key.clone()), allowed)
+        }
+        None if pi
+            && restart.is_some_and(|r| r.phase == RestartPhase::Failed)
+            && connected(model, target) =>
+        {
+            let key = Key {
+                target: target.clone(),
+                session: String::new(),
+            };
+            (Some(key), vec![Action::Restart])
+        }
+        key => (key.cloned(), Vec::new()),
+    }
+}
 pub(super) fn header(model: &Model, target: &AgentKey) -> Header {
     let s = &model.thread;
     let action = &s.actions;
-    let key = s.key();
+    let (key, mut allowed) = permits(model, target);
+    let key = key.as_ref();
     let a = inventory(model, target);
     let row = row(model, target);
     let team = team(model, target);
@@ -102,11 +163,9 @@ pub(super) fn header(model: &Model, target: &AgentKey) -> Header {
         .find_map(|t| (!t.current.trim().is_empty()).then_some(t.current.as_str()));
     let counts = crate::app::team::todo_counts(model, target);
     let pending = key.and_then(|k| action.pending.get(k)).map(|(_, a)| *a);
-    let allowed = if key.is_some_and(|k| healthy(model, k)) && pending.is_none() {
-        vec![Action::Interrupt, Action::Focus, Action::Close]
-    } else {
-        Vec::new()
-    };
+    if pending.is_some() {
+        allowed.clear();
+    }
     let pulls = crate::app::team::pull_count(model, target, team);
     let published = action.inventory_state.as_ref();
     let state = selected_event(model, target)
@@ -185,6 +244,17 @@ pub(super) fn header(model: &Model, target: &AgentKey) -> Header {
         allowed,
         pending,
         feedback: key.and_then(|k| action.feedback.get(k)).cloned(),
+        restart: a.and_then(|a| a.restart.as_ref()).map(RestartNotice::of),
+    }
+}
+/// Issue `action` when the header allows it now.
+pub(super) fn act(model: &mut Model, action: Action) -> Cmd {
+    let Some(target) = model.thread.target.clone() else {
+        return Cmd::done();
+    };
+    match permits(model, &target) {
+        (Some(key), allowed) if allowed.contains(&action) => issue(model, key, action),
+        _ => Cmd::done(),
     }
 }
 pub(super) fn issue(model: &mut Model, key: Key, action: Action) -> Cmd {
@@ -198,10 +268,13 @@ pub(super) fn issue(model: &mut Model, key: Key, action: Action) -> Cmd {
         .pending
         .insert(key.clone(), (stamp.clone(), action));
     model.thread.actions.feedback.remove(&key);
-    let receive = move |r| completed(stamp, Completion::Action(action, r));
     let origin = model.session.api_url();
     let token = model.session.token();
     let path = path(&key);
+    let receive = {
+        let stamp = stamp.clone();
+        move |r| completed(stamp, Completion::Action(action, r))
+    };
     match action {
         Action::Interrupt => api_request::portal_write::<SendAgentKeys, _, _>(
             origin,
@@ -218,6 +291,11 @@ pub(super) fn issue(model: &mut Model, key: Key, action: Action) -> Cmd {
         Action::Close => {
             api_request::portal_write::<CloseAgent, _, _>(origin, token, &path, &(), receive)
         }
+        Action::Restart => {
+            api_request::portal_write::<RestartAgent, _, _>(origin, token, &path, &(), move |r| {
+                completed(stamp, Completion::Restart(r))
+            })
+        }
     }
     .and(render())
 }
@@ -226,6 +304,35 @@ pub(super) fn finished(
     stamp: &Stamp,
     action: Action,
     result: Result<(), RequestFailure<NoError>>,
+) -> Cmd {
+    settle(model, stamp, action, result, |never| match never {})
+}
+/// The agent's host refused the restart and said why. Nothing was restarted.
+pub(super) fn restarted(
+    model: &mut Model,
+    stamp: &Stamp,
+    result: Result<(), RequestFailure<RestartError>>,
+) -> Cmd {
+    settle(
+        model,
+        stamp,
+        Action::Restart,
+        result,
+        |RestartError::RestartRefused(refused)| {
+            super::ThreadError::NotSent(crate::messages::error(
+                "Restart refused",
+                &refused.reason,
+                None,
+            ))
+        },
+    )
+}
+fn settle<D>(
+    model: &mut Model,
+    stamp: &Stamp,
+    action: Action,
+    result: Result<(), RequestFailure<D>>,
+    declared: impl FnOnce(D) -> super::ThreadError,
 ) -> Cmd {
     if !model
         .thread
@@ -247,7 +354,7 @@ pub(super) fn finished(
                 f,
                 "Action not confirmed",
                 "Check the agent before trying again.",
-                |never| match never {},
+                declared,
             ),
         );
     } else if action == Action::Close && stamp.current(model) {

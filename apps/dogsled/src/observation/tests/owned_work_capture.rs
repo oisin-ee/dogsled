@@ -348,5 +348,9 @@ fn owned_work_wire_capture_failure_preserves_base_report() {
         host.as_object_mut().unwrap().remove("autonomy").unwrap(),
         json!({"version": 1, "fleet": false, "agents": [], "decisions": []})
     );
+    assert_eq!(
+        host.as_object_mut().unwrap().remove("restarts").unwrap(),
+        json!({"version": 1, "status": "ready", "panes": []})
+    );
     assert_eq!(host, serde_json::to_value(&report).unwrap());
 }

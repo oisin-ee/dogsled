@@ -308,6 +308,7 @@ mod tests {
             autonomous: None,
             decisions: None,
             ending,
+            restart: None,
         };
         let agents = [
             agent("w1:p1", Some(EndTurnKind::Blocked)),

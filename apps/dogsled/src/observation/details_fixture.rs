@@ -58,9 +58,11 @@ impl Fixture {
         files_shell: Option<Arc<dyn crate::shell::Shell>>,
         activity: Option<ActivityFeed>,
     ) -> Self {
+        // As in serve, details and the settings socket share one authority.
+        let settings = crate::observation::settings::Authority::default();
         let mut publisher = Publisher::new().unwrap();
         let mut collector = match activity {
-            Some(feed) => Collector::with_activity(feed).unwrap(),
+            Some(feed) => Collector::with_activity(feed, settings.clone()).unwrap(),
             None => Collector::default(),
         };
         collector.client = Some(socket.clone());
@@ -75,6 +77,7 @@ impl Fixture {
             dirty.clone(),
         );
         server.details(interests.clone());
+        server.settings(settings);
         let client = ipc::Client::at(&ledger.dir);
         server.bind(publisher.subscribe()).unwrap();
         let (ready, started) = mpsc::sync_channel(1);
@@ -169,6 +172,19 @@ impl Fixture {
     pub fn wake(&self) {
         *self.source.lock().unwrap() = input(&self.socket, &self.ledger);
         self.send.send(Event::Observe).unwrap();
+    }
+
+    /// Publish a fresh terminal measurement, which binds a Pi session that publishes settings.
+    pub fn measure_terminals(&self) {
+        let measured = crate::ledger::now_ms();
+        self.source
+            .lock()
+            .unwrap()
+            .sources
+            .local
+            .insert("terminals".into(), measured);
+        self.send.send(Event::Observe).unwrap();
+        self.wait(|frame| frame.sources.local.get("terminals") == Some(&measured));
     }
 
     pub fn rename_agent(&self, name: &str) {

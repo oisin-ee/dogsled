@@ -505,10 +505,13 @@ impl Observation {
             publisher.epoch().into(),
             System::default(),
         )?;
-        let details = crate::observation::details::Collector::with_activity(feed.clone())?;
+        let settings = crate::observation::settings::Authority::default();
+        let details =
+            crate::observation::details::Collector::with_activity(feed.clone(), settings.clone())?;
         let collector = crate::observation::collect::Collector::with_activity(feed.clone());
         server.activity(commands, feed);
         server.details(details.interests.clone());
+        server.settings(settings);
         publisher.details(details.payloads.clone());
         server.bind(publisher.subscribe())?;
         let commits = match wake::Commits::start(node.ledger, dirty.clone()) {
@@ -854,7 +857,7 @@ fn run(
         })
         .ok();
     let leads = LeadWorker::start(node, once, &send);
-    let restarts = restarts::RestartWorker::start(node, policy, once, &send);
+    let restarts = restarts::RestartWorker::start(node, policy, once, &send, dirty.clone());
     let next = Instant::now();
     updates(node, policy, once, requests);
     Service {

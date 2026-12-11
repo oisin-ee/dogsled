@@ -8,8 +8,8 @@ use std::{cell::RefCell, collections::HashSet, rc::Rc};
 use dioxus::prelude::*;
 use dioxus_icons::lucide::{
     BellRing, ChartNoAxesColumnIncreasing, ChevronLeft, ClipboardCheck, ExternalLink, Files,
-    Folder, GitBranch, GitPullRequest, Inbox as InboxIcon, ListTodo, MessageSquare, Plus, Scale,
-    Search, Server, Smartphone, Square, Users, UsersRound, X,
+    Folder, GitBranch, GitPullRequest, Inbox as InboxIcon, ListTodo, MessageSquare, Plus,
+    RotateCcw, Scale, Search, Server, Smartphone, Square, Users, UsersRound, X,
 };
 use dioxus_primitives::scroll_area::ScrollDirection;
 
@@ -689,6 +689,11 @@ fn LeadHeader(host: String, pane: String, aside: Option<AgentKey>, needs_you: bo
                         Square { size: 14, "aria-hidden": "true" }
                         "Interrupt"
                     }
+                    Button { variant: ButtonVariant::Outline, r#type: "button", disabled: !allows(Action::Restart), onclick: move |_| if let Some(g) = generation { crate::thread::action(screen, g, Action::Restart) },
+                        title: "Restart Pi on this session when its turn ends",
+                        RotateCcw { size: 14, "aria-hidden": "true" }
+                        "Restart session"
+                    }
                     Button { variant: ButtonVariant::Outline, r#type: "button", disabled: !allows(Action::Close), onclick: move |_| if let Some(g) = generation { crate::thread::action(screen, g, Action::Close) },
                         X { size: 14, "aria-hidden": "true" }
                         "Close session"
@@ -801,6 +806,7 @@ pub fn LeadView(host: String, pane: String, #[props(default)] tab: LeadTab) -> E
         section { class: "lead-panel", aria_label: "Lead conversation",
             LeadHeader { host, pane, aside, needs_you }
             div { class: "lead-notices",
+                if let Some(notice) = header.as_ref().and_then(|h| h.restart.clone()) { crate::thread::Restarting { notice } }
                 if let Some(error) = header.as_ref().and_then(|h| h.feedback.clone()) { crate::thread::Failure { error } }
             }
             if wide {

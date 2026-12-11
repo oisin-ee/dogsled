@@ -195,6 +195,7 @@ mod tests {
             autonomous: None,
             decisions: None,
             ending: None,
+            restart: None,
         }
     }
 
