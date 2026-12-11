@@ -505,6 +505,13 @@ fn expire_admissions(ledger: &Ledger, now: u64) -> Result<()> {
             let Some(attempt) = crate::admissions::get(ledger, id)? else {
                 return Ok(());
             };
+            // Few admissions are due on a pass, so one that is not due skips both locks.
+            // The locked pass decides again.
+            if completion_from_admission(ledger, id, &attempt)?
+                .is_none_or(|finished| now.saturating_sub(finished) <= jobs::RECORD_KEEP_MS)
+            {
+                return Ok(());
+            }
             let request: Request = serde_json::from_value(attempt.request)?;
             // Same-origin preparation discovery takes this gate before publication.
             let owner = format!(
@@ -1120,10 +1127,21 @@ fn validate_cancellation_admission(request: &Request, admission: Option<&Value>)
     Ok(())
 }
 
+/// Reads and writes only the cancelled ticket: settlement passes project every failed job
+/// ticket, so a whole-queue read per ticket would grow with the square of the queue.
 fn project_cancellation(ledger: &Ledger, saved: &Cancellation) -> Result<()> {
     project_attempt(ledger, saved)?;
-    change_queue(ledger, |_, tickets| {
-        Ok(((), project_ticket(tickets, saved)?))
+    crate::store::write(ledger, |tx| {
+        let mut tickets = Vec::from_iter(crate::tables::ticket(tx, &saved.ticket.id)?);
+        for ticket in &mut tickets {
+            end_expired_wait(ticket);
+        }
+        if project_ticket(&mut tickets, saved)? {
+            for ticket in &tickets {
+                crate::tables::put_ticket(tx, ticket)?;
+            }
+        }
+        Ok(())
     })
 }
 
