@@ -2844,6 +2844,8 @@ const MARK_WITH_SESSION_ON_PANE_SQL: &str = "SELECT 1 FROM host_marks_entries
     INDEXED BY host_marks_identity WHERE owner = ?1 AND pane = ?2 AND session IS NOT NULL LIMIT 1";
 const MARK_BY_ITEM_SQL: &str = "SELECT * FROM host_marks_entries INDEXED BY host_marks_identity
     WHERE owner = ?1 AND ifnull(item,'') = ?2";
+const MARK_NAMES_ITEM_SQL: &str = "SELECT 1 FROM host_marks_entries
+    INDEXED BY host_marks_identity WHERE owner = ?1 AND ifnull(item,'') = ?2 AND item = ?2 LIMIT 1";
 const LEGACY_MARK_ON_PANE_SQL: &str =
     "SELECT * FROM host_marks_entries INDEXED BY host_marks_identity
     WHERE owner = ?1 AND pane = ?2 AND ifnull(item,'') = '' AND item IS NULL";
@@ -2885,6 +2887,13 @@ pub(crate) fn mark_for_item(
     }
     let mut legacy = tx.prepare_cached(LEGACY_MARK_ON_PANE_SQL)?;
     unique_mark(legacy.query(params![MARKS_OWNER, pane])?)
+}
+
+/// Whether a mark of this host names `item`, read through the identity index.
+pub(crate) fn mark_names_item(tx: &Transaction<'_>, item: &str) -> Result<bool> {
+    Ok(tx
+        .prepare_cached(MARK_NAMES_ITEM_SQL)?
+        .exists(rusqlite::params![MARKS_OWNER, item])?)
 }
 
 fn unique_mark(mut rows: rusqlite::Rows<'_>) -> Result<Option<crate::done::Mark>> {
@@ -3284,29 +3293,41 @@ fn load_custodies_entries(
     let mut cursor = statement.query([owner])?;
     let mut values = Vec::new();
     while let Some(row) = cursor.next()? {
-        let id = rows::required(row, "row_key")?;
-        let id = id.as_str();
-        let _ = (tx, id, row);
-        values.push((
-            row.get("position")?,
-            String::new(),
-            crate::custody::Custody {
-                item: rows::required(row, "item")?,
-                host: rows::required(row, "host")?,
-                owner_pane: rows::required(row, "owner_pane")?,
-                owner_session: rows::text(row, "owner_session")?,
-                custodian_pane: rows::required(row, "custodian_pane")?,
-                custodian_session: rows::text(row, "custodian_session")?,
-                revision: number::<u64>(row, "revision")?,
-                claims: load_custodies_entries_claims(tx, id)?
-                    .into_iter()
-                    .map(|(_, _, value)| value)
-                    .collect(),
-            },
-        ));
+        values.push((row.get("position")?, String::new(), custody_entry(tx, row)?));
     }
     Ok(values)
 }
+
+fn custody_entry(tx: &Transaction<'_>, row: &rusqlite::Row<'_>) -> Result<crate::custody::Custody> {
+    let id = rows::required(row, "row_key")?;
+    Ok(crate::custody::Custody {
+        item: rows::required(row, "item")?,
+        host: rows::required(row, "host")?,
+        owner_pane: rows::required(row, "owner_pane")?,
+        owner_session: rows::text(row, "owner_session")?,
+        custodian_pane: rows::required(row, "custodian_pane")?,
+        custodian_session: rows::text(row, "custodian_session")?,
+        revision: number::<u64>(row, "revision")?,
+        claims: load_custodies_entries_claims(tx, &id)?
+            .into_iter()
+            .map(|(_, _, value)| value)
+            .collect(),
+    })
+}
+
+const CUSTODY_OF_ITEM_SQL: &str = "SELECT * FROM host_custodies_entries
+    INDEXED BY host_custody_item WHERE owner = ?1 AND item = ?2 ORDER BY position LIMIT 1";
+
+/// The first custody of `item`, read through the item index.
+pub(crate) fn custody_of(
+    tx: &Transaction<'_>,
+    item: &str,
+) -> Result<Option<crate::custody::Custody>> {
+    let mut statement = tx.prepare_cached(CUSTODY_OF_ITEM_SQL)?;
+    let mut rows = statement.query(rusqlite::params!["local", item])?;
+    rows.next()?.map(|row| custody_entry(tx, row)).transpose()
+}
+
 fn custodies_row(tx: &Transaction<'_>, id: &str) -> Result<Option<Custodies>> {
     let mut statement = tx.prepare_cached("SELECT * FROM host_custodies WHERE row_key=?1")?;
     let mut cursor = statement.query([id])?;

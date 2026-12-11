@@ -299,17 +299,14 @@ pub fn list(ledger: &Ledger) -> Result<Vec<Custody>> {
 
 /// The custody of one item, when this host holds one.
 pub fn get(ledger: &Ledger, item: &str) -> Result<Option<Custody>> {
-    Ok(list(ledger)?
-        .into_iter()
-        .find(|custody| custody.item == item))
+    crate::store::read(ledger, |tx| crate::host_store::custody_of(tx, item))
 }
 
 /// Called under custody after positive owner expiry. History is not a permanent tombstone.
+/// Launch expiry calls this for every launch on each pass, so each check reads one key.
 pub(crate) fn forget_released(ledger: &Ledger, id: &str) -> Result<()> {
-    if crate::items::list(ledger)?.iter().any(|item| item.id == id)
-        || crate::done::list(ledger)?
-            .iter()
-            .any(|mark| mark.item.as_deref() == Some(id))
+    if crate::store::read(ledger, |tx| crate::tables::item(tx, id))?.is_some()
+        || crate::done::names_item(ledger, id)?
         || crate::admissions::exists(ledger, id)?
         || (crate::preparation_store::receipts::get(ledger, id)?.is_some()
             || crate::preparation_store::grants::get(ledger, id)?.is_some()
