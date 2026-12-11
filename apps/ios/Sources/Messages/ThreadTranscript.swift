@@ -19,7 +19,12 @@ struct ThreadTranscript<Status: View, Dock: View>: View {
     @ViewBuilder let status: () -> Status
     @ViewBuilder let dock: () -> Dock
 
-    @State private var position = ScrollPosition(idType: String.self, edge: .bottom)
+    @State private var position = ScrollPosition(idType: String.self)
+    /// The transcript keeps its newest row in view until the reader scrolls away or opens a fold.
+    @State private var following = true
+    @State private var readerScrolling = false
+    /// The offset of the transcript's end. A reference, so a scroll never redraws the view.
+    @State private var end = TranscriptEnd()
     @State private var expandedWork: WorkWindow?
     @State private var pendingWork: WorkRequest?
     @State private var continuation: ContinuationRequest?
@@ -41,17 +46,25 @@ struct ThreadTranscript<Status: View, Dock: View>: View {
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.bottom, for: .alignment)
         .scrollPosition($position)
-        // A lazy stack measures its rows after the first offset, so the content height changes
-        // after the scroll view pins it. Keep the newest row in view while the transcript is pinned.
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, _ in
-            if position.edge == .bottom { position.scrollTo(edge: .bottom) }
+        // While the transcript follows, put its end at the bottom of the room whenever the
+        // content or the room changes: a lazy row measured, a reply, the keyboard, the composer.
+        // The target is an exact offset, so the request ends once it is reached. A bottom edge
+        // request or size-change anchor went past the end on iOS 27 when the keyboard opened:
+        // the transcript showed nothing, and the scroll view kept correcting it until the system
+        // stopped the app.
+        .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { old, new in
+            let target = TranscriptEnd.offset(new)
+            end.offset = target
+            guard following, !readerScrolling, target != TranscriptEnd.offset(old) else { return }
+            position.scrollTo(y: target)
         }
-        .onScrollPhaseChange { _, phase, context in
-            guard phase == .idle, position.isPositionedByUser else { return }
-            let geometry = context.geometry
-            if geometry.visibleRect.maxY >= geometry.contentSize.height - 24 {
-                position.scrollTo(edge: .bottom)
-            }
+        .onScrollPhaseChange { old, phase, context in
+            let moving = phase == .tracking || phase == .interacting || phase == .decelerating
+            if readerScrolling != moving { readerScrolling = moving }
+            // Only the reader's own scroll changes whether the transcript follows.
+            guard phase == .idle, old != .animating else { return }
+            following = TranscriptEnd.reached(context.geometry)
+            if following { position.scrollTo(y: TranscriptEnd.offset(context.geometry)) }
         }
         .onChange(of: history?.generation) { _, _ in clearDetails() }
         .onChange(of: matchingDetail) { _, detail in
@@ -161,14 +174,18 @@ struct ThreadTranscript<Status: View, Dock: View>: View {
         request(intent)
         if let id {
             // The core includes the old boundary in both neighboring windows.
+            following = false
             position.scrollTo(id: id, anchor: .top)
         } else {
-            position.scrollTo(edge: .bottom)
+            following = true
+            position.scrollTo(y: end.offset)
         }
     }
 
     private func pauseFollowing(at id: String) {
-        if position.edge == .bottom { position.scrollTo(id: id, anchor: .top) }
+        guard following else { return }
+        following = false
+        position.scrollTo(id: id, anchor: .top)
     }
 
     private func clearDetails() {
@@ -237,6 +254,22 @@ private struct ReplyVisibility: View {
             .onChange(of: visible && phase == .active) { _, canRead in
                 if canRead { read() }
             }
+    }
+}
+
+/// Where the transcript ends, from the scroll view's newest geometry.
+private final class TranscriptEnd {
+    var offset: CGFloat = 0
+
+    /// The `scrollTo(y:)` offset that puts the end of the content at the bottom of the room.
+    /// The container size already leaves out the insets; a transcript that fits stays at 0.
+    static func offset(_ geometry: ScrollGeometry) -> CGFloat {
+        max(0, geometry.contentSize.height - geometry.containerSize.height)
+    }
+
+    /// Whether the reader is at the end. The visible rect reaches under the composer.
+    static func reached(_ geometry: ScrollGeometry) -> Bool {
+        geometry.visibleRect.maxY - geometry.contentInsets.bottom >= geometry.contentSize.height - 44
     }
 }
 
