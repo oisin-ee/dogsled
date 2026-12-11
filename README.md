@@ -229,6 +229,7 @@ The private `serve` socket needs no token.
 **Pair a phone.** Set `[web] direct_port` to a distinct port, such as 7467. In a private terminal, run `dogsled pair --name phone`.
 The link and QR code contain the phone's credential. Keep both private. Use `dogsled pair --list` to find the device ID and `dogsled pair --revoke ID` to revoke it.
 With `direct_port` set, `dogsled web` listens on the host’s tailnet IPv4 address. A paired device can use the owner API there.
+The development stack also sets `direct_loopback = true`. Then the entrance listens on 127.0.0.1 for an iOS Simulator, which the Android emulator reaches as 10.0.2.2, and `dogsled pair` prints one link for each.
 
 Release archives include `dev.dogsled.web.plist` for the macOS login service.
 It runs `dogsled web`, and launchd starts it again after it exits.

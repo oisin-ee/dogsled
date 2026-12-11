@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::io::Write as _;
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::time::Duration;
 
 use chrono::DateTime;
@@ -25,10 +25,27 @@ pub(crate) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS paired_devices (
     verifier BLOB NOT NULL CHECK (length(verifier) = 32)
 ) STRICT;";
 
-pub(crate) fn direct_origin(shell: &dyn Shell, web: &Web) -> Result<String> {
+/// The Android emulator reaches its host's loopback address as 10.0.2.2.
+const EMULATOR_HOST: Ipv4Addr = Ipv4Addr::new(10, 0, 2, 2);
+
+/// The addresses at which paired apps reach the direct entrance, each with the device that
+/// uses it. The entrance binds the first one; the others reach the same socket.
+pub(crate) fn direct_addresses(
+    shell: &dyn Shell,
+    web: &Web,
+) -> Result<Vec<(&'static str, SocketAddrV4)>> {
     let port = web
         .direct_port
         .ok_or_else(|| Error::Invalid("web.direct_port is unset".into()))?;
+    if web.direct_loopback {
+        return Ok(vec![
+            (
+                "iOS Simulator",
+                SocketAddrV4::new(Ipv4Addr::LOCALHOST, port),
+            ),
+            ("Android emulator", SocketAddrV4::new(EMULATOR_HOST, port)),
+        ]);
+    }
     let args = ["ip".into(), "-4".into()];
     let out = shell
         .run_bounded("tailscale", &args, Duration::from_secs(5))
@@ -40,10 +57,13 @@ pub(crate) fn direct_origin(shell: &dyn Shell, web: &Web) -> Result<String> {
             }
         })?;
     let out = checked("tailscale", &args, out)?;
-    origin_from_output(&out.stdout, port)
+    Ok(vec![(
+        "Phone",
+        SocketAddrV4::new(tailnet_address(&out.stdout)?, port),
+    )])
 }
 
-fn origin_from_output(output: &str, port: u16) -> Result<String> {
+fn tailnet_address(output: &str) -> Result<Ipv4Addr> {
     let first = output.lines().next().unwrap_or_default().trim();
     if first.is_empty() {
         return Err(Error::Invalid("tailscale returned no IPv4 address".into()));
@@ -56,7 +76,7 @@ fn origin_from_output(output: &str, port: u16) -> Result<String> {
             "tailscale address {ip} is outside 100.64.0.0/10"
         )));
     }
-    Ok(format!("http://{ip}:{port}"))
+    Ok(ip)
 }
 
 fn random_hex<const N: usize>() -> Result<String> {
@@ -192,14 +212,20 @@ pub(crate) fn command(
             writeln!(out, "No device has that ID.")?;
         }
     } else {
-        let origin = direct_origin(shell, web)?;
-        let link = format!("{origin}/#pair={}", mint(ledger, name)?);
-        let code = QrCode::new(link.as_bytes())
-            .map_err(|error| Error::Invalid(format!("pairing QR code: {error}")))?;
-        writeln!(out, "{link}")?;
-        for line in code.render::<Dense1x2>().build().lines() {
-            // Black ink on white paper, including the quiet zone on either terminal theme.
-            writeln!(out, "\x1b[30;107m{line}\x1b[0m")?;
+        let addresses = direct_addresses(shell, web)?;
+        let token = mint(ledger, name)?;
+        for (device, address) in &addresses {
+            if addresses.len() > 1 {
+                writeln!(out, "{device}:")?;
+            }
+            let link = format!("http://{address}/#pair={token}");
+            let code = QrCode::new(link.as_bytes())
+                .map_err(|error| Error::Invalid(format!("pairing QR code: {error}")))?;
+            writeln!(out, "{link}")?;
+            for line in code.render::<Dense1x2>().build().lines() {
+                // Black ink on white paper, including the quiet zone on either terminal theme.
+                writeln!(out, "\x1b[30;107m{line}\x1b[0m")?;
+            }
         }
     }
     Ok(())
@@ -236,10 +262,10 @@ mod tests {
     #[test]
     fn origin_requires_a_tailnet_address_on_the_first_line() {
         assert_eq!(
-            origin_from_output("100.127.1.2\n127.0.0.1\n", 17467).unwrap(),
-            "http://100.127.1.2:17467"
+            tailnet_address("100.127.1.2\n127.0.0.1\n").unwrap(),
+            Ipv4Addr::new(100, 127, 1, 2)
         );
-        assert!(origin_from_output("127.0.0.1", 17467).is_err());
-        assert!(origin_from_output("", 17467).is_err());
+        assert!(tailnet_address("127.0.0.1").is_err());
+        assert!(tailnet_address("").is_err());
     }
 }

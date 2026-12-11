@@ -16,7 +16,7 @@ fn state(address: SocketAddrV4) -> AppState {
         guard::Token::new("portal".into()),
         ledger,
     );
-    state.entrance = Entrance::Direct(Arc::new(Direct::new(address)));
+    state.entrance = Entrance::Direct(Arc::new(Direct::new(vec![address])));
     state
 }
 
@@ -100,6 +100,47 @@ async fn guard_requires_one_device_bearer_but_not_for_assets() {
         app.oneshot(write).await.unwrap().status(),
         StatusCode::FORBIDDEN
     );
+}
+
+#[tokio::test]
+async fn the_loopback_entrance_admits_the_simulator_and_the_emulator_hosts_only() {
+    let addresses = ["127.0.0.1:17467", "10.0.2.2:17467"].map(|text| text.parse().unwrap());
+    let mut state = state(addresses[0]);
+    state.entrance = Entrance::Direct(Arc::new(Direct::new(addresses.to_vec())));
+    let token = pairing::mint(&state.web, "emulator").unwrap();
+    let app = router(state);
+    let send = |method: Method, path: &str, host: &str, origin: Option<&str>| {
+        let mut request = request(method, path, &[&token]);
+        let headers = request.headers_mut();
+        headers.insert(header::HOST, host.parse().unwrap());
+        if let Some(origin) = origin {
+            headers.insert(header::ORIGIN, origin.parse().unwrap());
+        }
+        app.clone().oneshot(request)
+    };
+    for (host, status) in [
+        ("127.0.0.1:17467", StatusCode::OK),
+        ("10.0.2.2:17467", StatusCode::OK),
+        ("100.64.0.1:17467", StatusCode::FORBIDDEN),
+    ] {
+        let reply = send(Method::GET, "/api/board", host, None).await.unwrap();
+        assert_eq!(reply.status(), status, "{host}");
+    }
+    let path = "/api/questions/id/reject";
+    let crossed = send(
+        Method::POST,
+        path,
+        "10.0.2.2:17467",
+        Some("http://127.0.0.1:17467"),
+    );
+    assert_eq!(crossed.await.unwrap().status(), StatusCode::FORBIDDEN);
+    let own = send(
+        Method::POST,
+        path,
+        "10.0.2.2:17467",
+        Some("http://10.0.2.2:17467"),
+    );
+    assert_ne!(own.await.unwrap().status(), StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]
@@ -200,7 +241,7 @@ async fn live_authenticates_before_publishing_and_closes_an_idle_revoked_socket(
     let state = state(address);
     let token = pairing::mint(&state.web, "phone").unwrap();
     let id = pairing::verify(&state.web, &token).unwrap().unwrap();
-    let server = tokio::spawn(serve(listener, state.clone(), address, 64));
+    let server = tokio::spawn(serve(listener, state.clone(), vec![address], 64));
     let url = format!("ws://{address}/api/live");
     let (mut socket, _) = connect_async(&url).await.unwrap();
     assert!(

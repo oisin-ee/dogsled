@@ -241,6 +241,11 @@ tasks:
     command: bash scripts/dev-dogsled.sh up ios
     deps: [env, brand:tokens]
     preset: server
+  # Pair an app with the running stack: `moon run dev-pair -- --name simulator`.
+  dev-pair:
+    command: bash scripts/dev-dogsled.sh pair
+    deps: [env]
+    preset: utility
   # The checkout's dogsled binary for the stack's own publication
   # (process-compose.yaml), built after the shell bundle that it embeds.
   dev-dogsled:
