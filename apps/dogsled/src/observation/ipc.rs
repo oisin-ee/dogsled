@@ -206,6 +206,7 @@ pub(crate) struct Server {
         super::live_activity::Commands,
         super::live_activity::ActivityFeed,
     )>,
+    settings: super::settings::Authority,
     dirty: Option<crate::service::wake::Dirty>,
     /// Pi's producer endpoint, answered beside the observation socket.
     producer: Option<PathBuf>,
@@ -236,6 +237,7 @@ impl Server {
             interests: super::peers::Interests::default(),
             details: super::details::Interests::default(),
             activity: None,
+            settings: super::settings::Authority::default(),
             dirty: None,
             producer: None,
             channels: peer_channel::Registry::default(),
@@ -253,6 +255,11 @@ impl Server {
 
     pub fn details(&mut self, interests: super::details::Interests) {
         self.details = interests;
+    }
+
+    /// The Pi settings this socket serves; agent details stamp what they publish.
+    pub fn settings(&mut self, settings: super::settings::Authority) {
+        self.settings = settings;
     }
 
     pub fn activity(
@@ -323,7 +330,7 @@ impl Server {
         let details = self.details.clone();
         let services = Services {
             activity: self.activity.clone(),
-            settings: super::settings::Authority::default(),
+            settings: self.settings.clone(),
             interactive: interactive.clone(),
             channels: self.channels.clone(),
             ledger: Ledger::new(self.state.clone()),

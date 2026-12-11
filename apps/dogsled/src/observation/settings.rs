@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 
 pub(crate) const MAX_BODY: usize = 2 * 1024 * 1024;
 pub(crate) const WAIT: Duration = Duration::from_secs(10);
@@ -162,12 +162,29 @@ struct Entry {
     session: Session,
     publication: Publication,
     requests: Option<mpsc::Sender<Request>>,
+    /// Advances each time this session's settings are published or changed.
+    stamp: u64,
 }
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct State {
     bindings: BTreeMap<String, Session>,
     entries: BTreeMap<String, Entry>,
     pending: BTreeMap<String, Pending>,
+    stamps: u64,
+    /// Ticks whenever a stamp is set or an entry goes, so readers learn of a publication.
+    changed: watch::Sender<u64>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            bindings: BTreeMap::new(),
+            entries: BTreeMap::new(),
+            pending: BTreeMap::new(),
+            stamps: 0,
+            changed: watch::channel(0).0,
+        }
+    }
 }
 
 /// Shared only inside serve's IPC runtime. No web-process settings cache exists.
@@ -293,8 +310,10 @@ impl Authority {
         {
             state.remove(&pane);
         }
+        let stamp = state.stamp();
         if let Some(entry) = state.entries.get_mut(&pane) {
             entry.publication = publication;
+            entry.stamp = stamp;
         } else {
             state.entries.insert(
                 pane,
@@ -302,6 +321,7 @@ impl Authority {
                     session,
                     publication,
                     requests: None,
+                    stamp,
                 },
             );
         }
@@ -392,8 +412,10 @@ impl Authority {
         }
         let outcome = match result.settings {
             Some(settings) => {
+                let stamp = state.stamp();
                 if let Some(entry) = state.entries.get_mut(pane) {
                     entry.publication.settings = settings.clone();
+                    entry.stamp = stamp;
                 }
                 Ok(settings)
             }
@@ -406,6 +428,18 @@ impl Authority {
             let _ = pending.reply.send(outcome);
         }
         Ok(state.entry(pane)?.publication.settings.clone())
+    }
+
+    /// The stamp of the settings that `session` published in `pane`. `None` until it publishes.
+    pub fn stamp(&self, pane: &str, session: &Session) -> Option<u64> {
+        let state = self.state().ok()?;
+        let entry = state.entries.get(pane)?;
+        (entry.session == *session).then_some(entry.stamp)
+    }
+
+    /// Changes whenever a session publishes or changes its settings, or loses them.
+    pub fn changes(&self) -> Option<watch::Receiver<u64>> {
+        Some(self.state().ok()?.changed.subscribe())
     }
 
     pub fn subscribe(
@@ -435,8 +469,20 @@ impl State {
         }
         Ok(())
     }
+    /// The next stamp. Every stamp is new, so a session that publishes again is noticed.
+    fn stamp(&mut self) -> u64 {
+        self.stamps += 1;
+        self.notify();
+        self.stamps
+    }
+    fn notify(&self) {
+        self.changed
+            .send_modify(|tick| *tick = tick.wrapping_add(1));
+    }
     fn remove(&mut self, pane: &str) {
-        self.entries.remove(pane);
+        if self.entries.remove(pane).is_some() {
+            self.notify();
+        }
         let ids: Vec<_> = self
             .pending
             .iter()

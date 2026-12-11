@@ -741,4 +741,8 @@ pub struct AgentEvent {
     pub state: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked: Option<BlockedPrompt>,
+    /// Changes each time this Pi session publishes or changes its settings. Absent until it
+    /// publishes, and from a host that does not stamp them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<u64>,
 }

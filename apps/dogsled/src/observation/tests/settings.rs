@@ -131,6 +131,7 @@ fn settings_observe_skips_publication_reads_until_a_session_publishes() {
                 settings: selection(),
             },
             requests: None,
+            stamp: 1,
         },
     );
     // A missing or stale terminal measurement proves nothing about the session: keep it.

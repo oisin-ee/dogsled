@@ -1247,6 +1247,7 @@ pub(super) fn agent_event(
             |agent| agent.state.clone(),
         )),
         blocked: agent.and_then(|agent| agent.blocked.clone()),
+        settings: publication.detail.settings,
         session: if publication.detail.session.is_some() {
             dogsled_contract::agents::DetailSession::Available(publication.detail.key()?)
         } else {
@@ -3194,6 +3195,7 @@ mod tests {
                 conversation: Content::Pending,
                 screen: Content::Pending,
                 files: FilesState::Pending,
+                settings: None,
             },
         };
         for (conversation, screen, files) in [

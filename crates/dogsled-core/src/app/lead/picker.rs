@@ -142,6 +142,8 @@ struct Trigger {
     selection: u64,
     state: String,
     revision: Option<u64>,
+    /// Pi publishes its settings after it shows in the snapshot, so a read can come first.
+    published: Option<u64>,
 }
 #[derive(Default)]
 pub(super) struct State {
@@ -171,6 +173,7 @@ fn trigger(m: &Model) -> Option<Trigger> {
         selection: m.live.selection.id,
         state,
         revision,
+        published: e.settings,
     })
 }
 pub(super) fn sync(m: &mut Model) -> Cmd {

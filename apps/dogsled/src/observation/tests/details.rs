@@ -257,6 +257,61 @@ fn activity_wakes_only_its_viewed_pane() {
 }
 
 #[test]
+fn a_viewed_pane_learns_when_its_pi_publishes_settings() {
+    use crate::observation::settings::{Command, Publication};
+    let native = Native::new();
+    let activity = crate::observation::live_activity::ActivityPublisher::new("test".into());
+    let fixture = Fixture::with_activity(native.server.client(), activity.sender.subscribe());
+    let mut viewer = fixture.client.detail("w1:p1").unwrap();
+    fixture.wait(available);
+    assert_eq!(viewer.current().publication.detail.settings, None);
+    fixture.measure_terminals();
+    let publish = || {
+        let session_file = native.agent().transcript.unwrap();
+        fixture
+            .client
+            .settings(
+                "w1:p1",
+                Command::Publish(Publication {
+                    evidence: dogsled_contract::agents::ProducerEvidence {
+                        session_file,
+                        session_id: "first".into(),
+                    },
+                    settings: crate::observation::settings::tests::selection(),
+                }),
+            )
+            .unwrap();
+    };
+    // The publication itself wakes the worker. The files tick, every `DETAIL_TICK`, would
+    // also stamp the detail, but only after the owner has waited for it.
+    let stamp = |viewer: &mut ipc::Subscription<super::super::details::DetailFrame>,
+                 after: Option<u64>| {
+        let deadline = Instant::now() + super::super::details::DETAIL_TICK / 2;
+        loop {
+            let settings = viewer.current().publication.detail.settings;
+            if settings.is_some() && settings > after {
+                return settings;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            assert!(
+                !remaining.is_zero(),
+                "the publication did not wake the detail"
+            );
+            viewer.changed(remaining);
+        }
+    };
+    publish();
+    let first = stamp(&mut viewer, None);
+    publish();
+    stamp(&mut viewer, first);
+    assert_eq!(
+        native.reads(),
+        1,
+        "a settings stamp captured the pane again"
+    );
+}
+
+#[test]
 fn interests_scope_ticks_and_viewers_share_one_capture() {
     let native = Native::new();
     let fixture = Fixture::new(native.server.client());
