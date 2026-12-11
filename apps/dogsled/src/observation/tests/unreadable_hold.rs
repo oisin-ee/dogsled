@@ -100,8 +100,10 @@ fn lead_validity_is_owned_by_its_pane_and_publishes_no_gap() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// A host binds request authority with the capacity it grants. A decline binds nothing,
+/// so it publishes no hold that anybody must release later.
 #[test]
-fn placement_ingress_records_owner_even_when_no_capacity_is_granted() {
+fn a_declined_placement_binds_nothing_and_holds_nothing() {
     let root = std::env::temp_dir().join(crate::ledger::new_id());
     let ledger = Ledger::new(root.clone());
     let shell = shell();
@@ -123,32 +125,17 @@ fn placement_ingress_records_owner_even_when_no_capacity_is_granted() {
             .unwrap();
         assert!(!outcome.reserved);
     }
-    let mut changed = replay;
-    changed.envelope.request["owner_host"] = "different-origin".into();
-    assert!(
-        node.reserve_placement(&changed, validity.created_ms)
-            .is_err()
-    );
     assert_eq!(
         crate::job_store::reservations(&ledger).unwrap(),
         [] as [crate::ledger::Reservation; 0]
     );
-    assert_eq!(
-        crate::jobs::request_validity(&ledger, id).unwrap(),
-        Some(validity)
-    );
-    assert_eq!(
-        crate::job_store::owner(&ledger, id).unwrap(),
-        ("w1:p1".into(), "origin".into())
-    );
+    assert_eq!(crate::jobs::request_validity(&ledger, id).unwrap(), None);
+    assert!(crate::job_store::owner(&ledger, id).is_err());
     let mut collector = collect::Collector::with_scripted_shell();
     let captured = collector.collect(&node, validity.created_ms);
     captured.sample.unwrap();
     assert_eq!(captured.input.gaps, []);
-    let hold = &captured.input.local["host"]["holds"][0];
-    assert_eq!(hold["resource"], "job-validity/placement");
-    assert_eq!(hold["owner_pane"], "w1:p1");
-    assert!(!crate::work::settled(&ledger, id, validity.created_ms).unwrap());
+    assert_eq!(captured.input.local["host"]["holds"], serde_json::json!([]));
     std::fs::remove_dir_all(root).unwrap();
 }
 

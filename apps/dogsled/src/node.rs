@@ -524,7 +524,8 @@ impl<'a> Node<'a> {
                 crate::work::launch_test_barrier("PLACEMENT_ENTERED_GATE")?;
                 let request: crate::work::Request =
                     serde_json::from_value(envelope.request.clone())?;
-                crate::jobs::receive_owned_validity(
+                // A declined placement leaves nothing here: the grant binds the request.
+                crate::jobs::check_owned_validity(
                     self.ledger,
                     &request.id,
                     request.validity,
@@ -539,7 +540,9 @@ impl<'a> Node<'a> {
     fn placement_locked(&self, replay: &PlacementReplay, now: u64) -> Result<ReserveOutcome> {
         let envelope = &replay.envelope;
         let request: crate::work::Request = serde_json::from_value(envelope.request.clone())?;
-        crate::work::check_request_validity(self.ledger, &request)?;
+        // The caller matched any saved binding with this request, so the supplied
+        // validity is the saved one when a binding exists.
+        crate::work::check_supplied_validity(self.ledger, &request)?;
         let saved = crate::preparation_store::grants::get(self.ledger, &envelope.reservation)?;
         validate_expected_grant(replay, saved.as_ref())?;
         let raw = crate::job_store::reservations(self.ledger)?;
@@ -598,6 +601,13 @@ impl<'a> Node<'a> {
                 headroom,
                 materialized: false,
             };
+            crate::jobs::receive_owned_validity(
+                self.ledger,
+                &request.id,
+                request.validity,
+                &request.owner,
+                request.owner_host.as_deref(),
+            )?;
             crate::preparation_store::grants::put(self.ledger, &envelope.reservation, &grant)?;
             crate::unit_request::crash_point("placement-grant-intent");
             grant
@@ -648,9 +658,8 @@ impl<'a> Node<'a> {
             crate::jobs::reject_unstarted(self.ledger, id)?;
             // Expired requests neither bind an owner nor take, renew, or confirm capacity.
             crate::jobs::check_validity(self.ledger, job_validity.as_ref())?;
-            // Publish request authority before the hold, for jobs too: a later checkout or
-            // launch for this id matches it, and never sees a hold without authority.
-            crate::jobs::receive_owned_validity(
+            // A declined request leaves nothing here: only a grant binds the request.
+            crate::jobs::check_owned_validity(
                 self.ledger,
                 id,
                 job_validity,
@@ -686,6 +695,15 @@ impl<'a> Node<'a> {
             snapshot.probe.reservations = reservations;
             let headroom = evaluate(&snapshot.probe, &self.thresholds);
             if headroom.eligible {
+                // Publish request authority before the hold, for jobs too: a later checkout
+                // or launch for this id matches it, and never sees a hold without authority.
+                crate::jobs::receive_owned_validity(
+                    self.ledger,
+                    id,
+                    job_validity,
+                    owner,
+                    Some(owner_host),
+                )?;
                 snapshot.probe.reservations.push(Reservation {
                     id: id.into(),
                     created_ms: now,
