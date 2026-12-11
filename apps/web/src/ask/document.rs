@@ -81,7 +81,7 @@ pub(super) fn Document(
     rsx! {
         if let Some(description) = data.description { p { class: "ask-description", "{description}" } }
         for block in data.blocks {
-            if let AskBlock::Prose { start_line, end_line, text } = block {
+            if let AskBlock::Prose { start_line, end_line, text, .. } = block {
                 div { key: "{start_line}", class: "ask-passage",
                     Prose { start_line, text, notes: highlights.clone(), editable, send }
                     for note in data.notes.iter().filter(|note| (start_line..=end_line).contains(&note.start_line)) {

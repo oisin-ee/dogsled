@@ -1,5 +1,6 @@
 import struct App.Record
 import SwiftUI
+import Textual
 
 /// Text as shown to the reader. A continuation adds slices to one message, not new rows.
 struct TranscriptMessage {
@@ -108,10 +109,11 @@ struct TranscriptRecordView: View {
     }
 
     @ViewBuilder private var messageText: some View {
-        let text = TranscriptMarkdown(source: message.text, complete: showRest == nil,
-                                      structured: message.role == "assistant" && message.delivery == nil)
+        // Every record body is Markdown, as in the portal; a cut record shows its first part.
+        let text = MarkdownText(source: message.text).textual.textSelection(.enabled)
         if isOwner {
             text.padding(10).foregroundStyle(Color.brandOnPrimary).tint(Color.brandOnPrimary)
+                .textual.inlineStyle(InlineStyle.default.link(.foregroundColor(Color.brandOnPrimary), .underlineStyle(.single)))
                 .background(Color.brandPrimary, in: .rect(cornerRadius: 14))
                 .accessibilityLabel("\(message.author): \(message.text)")
         } else if message.role == "thinking" {

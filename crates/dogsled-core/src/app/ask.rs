@@ -39,7 +39,9 @@ pub use form::{
 };
 pub use notes::{Change, Diff, Editor, IMAGE_LIMIT, IMAGE_REFUSED, Line, Note, NoteImage, Tab};
 pub(super) use project::view;
-pub use project::{AskAction, AskBlock, AskData, AskDocument, AskOutcome, AskSettled, AskView};
+pub use project::{
+    AskAction, AskBlock, AskData, AskDocument, AskOutcome, AskPassage, AskSettled, AskView,
+};
 pub(super) use reads::sync;
 pub use writes::{AskFailure, AskRefusal, AskSubmission};
 

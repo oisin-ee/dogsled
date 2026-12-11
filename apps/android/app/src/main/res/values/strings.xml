@@ -210,7 +210,7 @@
     <string name="approved">Approved</string>
     <string name="changes_requested">Changes requested</string>
     <string name="waiting_changes">Waiting for changes</string>
-    <string name="add_note">Add note to selection</string>
+    <string name="add_note">Add a passage note</string>
     <string name="select_passage">Hold a passage to add a note.</string>
     <string name="edit_note">Edit note</string>
     <string name="delete_note">Delete note</string>

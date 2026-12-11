@@ -1,7 +1,9 @@
+import struct App.ContentView
 import struct App.FieldView
 import enum App.FieldInput
 import struct App.OptionView
 import SwiftUI
+import Textual
 
 enum QuestionFieldEdit {
     case text(String), choose(String), note(label: String, value: String)
@@ -24,7 +26,7 @@ struct QuestionField<HostImage: View, Answer: View>: View {
             case .minor: Text("Minor").font(.subheadline)
             case .normal: EmptyView()
             }
-            if let content = field.content { Text(verbatim: content.source).textSelection(.enabled) }
+            if let content = field.content { QuestionContent(content: content).textSelection(.enabled).textual.textSelection(.enabled) }
             if field.mediaPlacement == .above, let media = field.media { QuestionMedia(media: media, hostImage: hostImage) }
             input.disabled(!editable)
             answer()
@@ -89,13 +91,26 @@ struct QuestionField<HostImage: View, Answer: View>: View {
             }
             .accessibilityAddTraits(option.selected ? .isSelected : [])
             .listRowBackground(option.selected ? Color.brandPrimarySoft : Color(uiColor: .secondarySystemGroupedBackground))
-            if let content = option.content { Text(verbatim: content.source) }
+            if let content = option.content { QuestionContent(content: content) }
             if let note = option.note {
                 TextField(note.label, text: Binding(get: { note.text }, set: {
                     edit(.note(label: option.label, value: $0))
                 }), axis: .vertical)
                 if note.missing { Label("Answer required", systemImage: "exclamationmark.circle") }
             }
+        }
+    }
+}
+
+/// Content that the agent marks as Markdown renders; other content shows its source.
+private struct QuestionContent: View {
+    let content: ContentView
+
+    var body: some View {
+        if content.markdown {
+            MarkdownText(source: content.source)
+        } else {
+            Text(verbatim: content.source).font(.callout.monospaced())
         }
     }
 }

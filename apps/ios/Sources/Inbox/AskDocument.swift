@@ -1,10 +1,12 @@
+import struct App.AskPassage
 import struct App.FieldView
 import SwiftUI
+import Textual
 
 extension AskPage {
     @ViewBuilder var document: some View {
         ForEach(data.blocks.indices, id: \.self) { index in
-            if case let .prose(start, _, prose) = data.blocks[index] { proseBlock(prose, start: start) }
+            if case let .prose(_, _, _, passages) = data.blocks[index] { proseBlock(passages) }
         }
         if canAnnotate {
             Text("Hold a passage to add a note.").font(.footnote).foregroundStyle(.secondary)
@@ -14,19 +16,19 @@ extension AskPage {
     var questions: some View {
         ForEach(data.blocks.indices, id: \.self) { index in
             switch data.blocks[index] {
-            case let .prose(start, _, prose):
-                if data.path == nil { proseBlock(prose, start: start) }
+            case let .prose(_, _, _, passages):
+                if data.path == nil { proseBlock(passages) }
             case let .question(field, _, images):
                 askQuestion(field, images: images).id(AskScrollTarget.question(field.id))
             }
         }
     }
 
-    private func proseBlock(_ prose: String, start: UInt64) -> some View {
+    private func proseBlock(_ passages: [AskPassage]) -> some View {
         Section {
-            AskProse(source: prose, start: start,
+            AskProse(passages: passages,
                      marks: data.notes.map { $0.startLine...max($0.startLine, $0.endLine) },
-                     annotate: canAnnotate ? { line in send(.beginNote(startLine: line, endLine: line)) } : nil)
+                     annotate: canAnnotate ? { start, end in send(.beginNote(startLine: start, endLine: end)) } : nil)
         }
     }
 
@@ -73,45 +75,29 @@ extension AskPage {
     }
 }
 
-/// The core supplies the source range. Splitting within it keeps button targets on source lines.
+/// The core splits the prose into Markdown passages, so a note keeps its passage's source lines.
 private struct AskProse: View {
-    let source: String
-    let start: UInt64
+    let passages: [AskPassage]
     let marks: [ClosedRange<UInt64>]
-    let annotate: ((UInt32) -> Void)?
+    let annotate: ((UInt32, UInt32) -> Void)?
 
     var body: some View {
-        let lines = source.components(separatedBy: "\n")
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(lines.indices, id: \.self) { index in
-                let line = lines[index]
-                if !line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    let number = start + UInt64(index)
-                    let marked = marks.contains { $0.contains(number) }
-                    if let annotate, let target = UInt32(exactly: number) {
-                        passage(line, marked: marked)
-                            .contentShape(.rect)
-                            .contextMenu { Button("Add a passage note", systemImage: "pencil") { annotate(target) } }
-                            .accessibilityAction(named: Text("Add a passage note")) { annotate(target) }
-                    } else { passage(line, marked: marked).textSelection(.enabled) }
-                }
+            ForEach(passages.indices, id: \.self) { index in
+                let passage = passages[index]
+                let marked = marks.contains { $0.overlaps(passage.startLine...max(passage.startLine, passage.endLine)) }
+                // A passage is text or an annotation target, not a navigation surface.
+                let text = MarkdownText(source: passage.text, links: false)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(marked ? Color.brandWaitingSoft : .clear, in: .rect(cornerRadius: 4))
+                if let annotate, let start = UInt32(exactly: passage.startLine), let end = UInt32(exactly: passage.endLine) {
+                    text
+                        .contentShape(.rect)
+                        .contextMenu { Button("Add a passage note", systemImage: "pencil") { annotate(start, end) } }
+                        .accessibilityAction(named: Text("Add a passage note")) { annotate(start, end) }
+                } else { text.textual.textSelection(.enabled) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func passage(_ source: String, marked: Bool) -> some View {
-        let heading = source.prefix(while: { $0 == "#" }).count
-        let body = source.dropFirst(heading)
-        let isHeading = (1...6).contains(heading) && body.first == " "
-        let text = isHeading ? String(body.dropFirst()) : source
-        var markdown = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(text)
-        // A passage is text or an annotation target, not a navigation surface.
-        for run in Array(markdown.runs) where run.link != nil { markdown[run.range].link = nil }
-        return Text(markdown)
-            .font(isHeading ? .headline : .body)
-            .background(marked ? Color.brandWaitingSoft : .clear, in: .rect(cornerRadius: 4))
-            .accessibilityAddTraits(isHeading ? .isHeader : [])
     }
 }
