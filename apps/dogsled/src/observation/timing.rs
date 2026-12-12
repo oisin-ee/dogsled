@@ -55,6 +55,28 @@ impl Cpu {
     }
 }
 
+/// The global allocator's heap: the bytes the service holds, and the allocator's pages in
+/// physical memory. Memory that the system allocator serves, such as SQLite's, is not counted.
+/// A figure that cannot be read is `None`.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Heap {
+    pub(crate) allocated: Option<usize>,
+    pub(crate) resident: Option<usize>,
+}
+
+impl Heap {
+    pub(crate) fn now() -> Self {
+        // jemalloc refreshes these counters only when its epoch advances.
+        if tikv_jemalloc_ctl::epoch::advance().is_err() {
+            return Self::default();
+        }
+        Self {
+            allocated: tikv_jemalloc_ctl::stats::allocated::read().ok(),
+            resident: tikv_jemalloc_ctl::stats::resident::read().ok(),
+        }
+    }
+}
+
 fn clock(id: ClockId) -> Option<Duration> {
     nix::time::clock_gettime(id).ok().map(Duration::from)
 }
@@ -65,6 +87,10 @@ fn spent(end: Option<Duration>, start: Option<Duration>) -> Option<Duration> {
 
 fn millis(duration: Option<Duration>) -> String {
     duration.map_or_else(|| "-".into(), |duration| duration.as_millis().to_string())
+}
+
+fn mebibytes(bytes: Option<usize>) -> String {
+    bytes.map_or_else(|| "-".into(), |bytes| (bytes >> 20).to_string())
 }
 
 const WINDOW: Duration = Duration::from_secs(60);
@@ -151,12 +177,20 @@ impl PassTimings {
     }
 
     /// `cpu` is sampled on the main service thread, which runs the passes. The first sample
-    /// starts the CPU count, so the first window counts CPU only from its first flush.
-    pub(crate) fn flush(&mut self, now: Instant, cpu: Cpu, mut write: impl FnMut(String)) {
+    /// starts the CPU count, so the first window counts CPU only from its first flush. `heap`
+    /// is read once, when the window ends.
+    pub(crate) fn flush(
+        &mut self,
+        now: Instant,
+        cpu: Cpu,
+        heap: impl FnOnce() -> Heap,
+        mut write: impl FnMut(String),
+    ) {
         let since = *self.cpu.get_or_insert(cpu);
         if now.saturating_duration_since(self.started) < WINDOW {
             return;
         }
+        let heap = heap();
         let mut line = format!("dogsled serve timing: passes={} wakes", self.passes);
         for ((name, _), count) in DOMAINS.iter().zip(self.wakes) {
             let _ = write!(line, " {name}={count}");
@@ -166,6 +200,12 @@ impl PassTimings {
             " cpu process={} main={}",
             millis(spent(cpu.process, since.process)),
             millis(spent(cpu.thread, since.thread)),
+        );
+        let _ = write!(
+            line,
+            " heap allocated={} resident={}",
+            mebibytes(heap.allocated),
+            mebibytes(heap.resident),
         );
         for (name, lane) in &self.lanes {
             let _ = write!(
@@ -209,29 +249,37 @@ mod tests {
         timings.flush(
             start + Duration::from_nanos(59_999_999_999),
             Cpu::default(),
+            Heap::default,
             |line| {
                 lines.push(line);
             },
         );
         assert_eq!(lines.len(), 0);
-        timings.flush(start + WINDOW, Cpu::default(), |line| lines.push(line));
+        timings.flush(start + WINDOW, Cpu::default(), Heap::default, |line| {
+            lines.push(line);
+        });
         assert_eq!(lines.len(), 1);
         assert!(lines[0].contains("passes=1"));
         assert!(lines[0].contains("phase collect=1/12/12"));
-        timings.flush(start + WINDOW, Cpu::default(), |line| lines.push(line));
+        timings.flush(start + WINDOW, Cpu::default(), Heap::default, |line| {
+            lines.push(line);
+        });
         timings.flush(
             start + WINDOW + Duration::from_secs(59),
             Cpu::default(),
+            Heap::default,
             |line| {
                 lines.push(line);
             },
         );
         assert_eq!(lines.len(), 1);
-        timings.flush(start + WINDOW * 2, Cpu::default(), |line| lines.push(line));
+        timings.flush(start + WINDOW * 2, Cpu::default(), Heap::default, |line| {
+            lines.push(line);
+        });
         assert_eq!(lines.len(), 2);
         assert_eq!(
             lines[1],
-            "dogsled serve timing: passes=0 wakes ledger=0 local=0 peers=0 branches=0 details=0 scheduled=0 cpu process=- main=-"
+            "dogsled serve timing: passes=0 wakes ledger=0 local=0 peers=0 branches=0 details=0 scheduled=0 cpu process=- main=- heap allocated=- resident=-"
         );
     }
 
@@ -244,11 +292,13 @@ mod tests {
         }
         timings.phase("publish.replace", Duration::from_millis(3));
         let mut lines = Vec::new();
-        timings.flush(start + WINDOW, Cpu::default(), |line| lines.push(line));
+        timings.flush(start + WINDOW, Cpu::default(), Heap::default, |line| {
+            lines.push(line);
+        });
         assert_eq!(
             lines,
             [
-                "dogsled serve timing: passes=0 wakes ledger=0 local=0 peers=0 branches=0 details=0 scheduled=0 cpu process=- main=- phase collect=3/30/19 phase publish.replace=1/3/3"
+                "dogsled serve timing: passes=0 wakes ledger=0 local=0 peers=0 branches=0 details=0 scheduled=0 cpu process=- main=- heap allocated=- resident=- phase collect=3/30/19 phase publish.replace=1/3/3"
             ]
         );
     }
@@ -263,11 +313,13 @@ mod tests {
         timings.pass(SCHEDULED);
         timings.pass(0);
         let mut lines = Vec::new();
-        timings.flush(start + WINDOW, Cpu::default(), |line| lines.push(line));
+        timings.flush(start + WINDOW, Cpu::default(), Heap::default, |line| {
+            lines.push(line);
+        });
         assert_eq!(
             lines,
             [
-                "dogsled serve timing: passes=5 wakes ledger=2 local=1 peers=1 branches=1 details=1 scheduled=1 cpu process=- main=-"
+                "dogsled serve timing: passes=5 wakes ledger=2 local=1 peers=1 branches=1 details=1 scheduled=1 cpu process=- main=- heap allocated=- resident=-"
             ]
         );
     }
@@ -279,14 +331,27 @@ mod tests {
         timings.pass(u8::MAX);
         timings.phase("activity.views", Duration::from_millis(2));
         let mut lines = Vec::new();
-        timings.flush(start + WINDOW * 10, Cpu::default(), |line| lines.push(line));
-        timings.flush(start + WINDOW * 10, Cpu::default(), |line| lines.push(line));
+        timings.flush(start + WINDOW * 10, Cpu::default(), Heap::default, |line| {
+            lines.push(line);
+        });
+        timings.flush(start + WINDOW * 10, Cpu::default(), Heap::default, |line| {
+            lines.push(line);
+        });
         assert_eq!(
             lines,
             [
-                "dogsled serve timing: passes=1 wakes ledger=1 local=1 peers=1 branches=1 details=1 scheduled=1 cpu process=- main=- phase activity.views=1/2/2"
+                "dogsled serve timing: passes=1 wakes ledger=1 local=1 peers=1 branches=1 details=1 scheduled=1 cpu process=- main=- heap allocated=- resident=- phase activity.views=1/2/2"
             ]
         );
+    }
+
+    #[test]
+    fn heap_reads_the_global_allocator() {
+        let held = std::hint::black_box(vec![1_u8; 64 << 20]);
+        let heap = Heap::now();
+        assert!(heap.allocated.is_some_and(|bytes| bytes >= held.len()));
+        assert!(heap.resident.is_some_and(|bytes| bytes >= held.len()));
+        drop(held);
     }
 
     #[test]
@@ -297,8 +362,14 @@ mod tests {
             process: Some(Duration::from_millis(process)),
             thread: Some(Duration::from_millis(thread)),
         };
+        let heap = |allocated, resident| {
+            move || Heap {
+                allocated: Some(allocated),
+                resident: Some(resident),
+            }
+        };
         let mut lines = Vec::new();
-        timings.flush(start, cpu(1_000, 400), |line| lines.push(line));
+        timings.flush(start, cpu(1_000, 400), heap(1, 2), |line| lines.push(line));
         let cost = |wall, cpu: Option<u64>| Cost {
             wall: Duration::from_millis(wall),
             cpu: cpu.map(Duration::from_millis),
@@ -306,19 +377,31 @@ mod tests {
         timings.lane("children", cost(900, Some(300)));
         timings.lane("children", cost(100, Some(20)));
         timings.lane("inbox", cost(50, None));
-        timings.flush(start + WINDOW, cpu(4_000, 1_400), |line| lines.push(line));
+        timings.flush(
+            start + WINDOW,
+            cpu(4_000, 1_400),
+            heap(412 << 20, (690 << 20) + 1),
+            |line| lines.push(line),
+        );
         timings.lane("inbox", cost(5, Some(1)));
-        timings.flush(start + WINDOW * 2, cpu(4_500, 1_500), |line| {
-            lines.push(line);
-        });
+        timings.flush(
+            start + WINDOW * 2,
+            cpu(4_500, 1_500),
+            Heap::default,
+            |line| {
+                lines.push(line);
+            },
+        );
         let prefix = "dogsled serve timing: passes=0 wakes ledger=0 local=0 peers=0 branches=0 details=0 scheduled=0";
         assert_eq!(
             lines,
             [
                 format!(
-                    "{prefix} cpu process=3000 main=1000 lane children=2/1000/320 lane inbox=1/50/-"
+                    "{prefix} cpu process=3000 main=1000 heap allocated=412 resident=690 lane children=2/1000/320 lane inbox=1/50/-"
                 ),
-                format!("{prefix} cpu process=500 main=100 lane inbox=1/5/1"),
+                format!(
+                    "{prefix} cpu process=500 main=100 heap allocated=- resident=- lane inbox=1/5/1"
+                ),
             ]
         );
     }

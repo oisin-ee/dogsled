@@ -627,15 +627,18 @@ impl Observation {
             ),
         );
         let cpu = crate::observation::timing::Cpu::now();
-        self.exchange.timings.flush(Instant::now(), cpu, |line| {
-            let sockets = self
-                .server
-                .meters()
-                .map(accept::Meter::timing)
-                .collect::<Vec<_>>()
-                .join("; ");
-            eprintln!("{line} sockets: {sockets}");
-        });
+        let heap = crate::observation::timing::Heap::now;
+        self.exchange
+            .timings
+            .flush(Instant::now(), cpu, heap, |line| {
+                let sockets = self
+                    .server
+                    .meters()
+                    .map(accept::Meter::timing)
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                eprintln!("{line} sockets: {sockets}");
+            });
         result
     }
 
