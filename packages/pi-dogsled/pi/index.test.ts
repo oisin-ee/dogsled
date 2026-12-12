@@ -376,6 +376,7 @@ test("registers the dogsled tools, the panel command, and the message renderer",
 		retire_preparation: "deferred",
 		repo_open: "deferred",
 		drop: "deferred",
+		restart: "deferred",
 	});
 	assert.ok(r.tools.has("end_turn"));
 	assert.ok(!String(config["description"]).includes("dogsled done"));
