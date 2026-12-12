@@ -48,7 +48,10 @@ impl Ops {
             return;
         }
         let close = if open == b'{' { b'}' } else { b']' };
-        let mut op = format!("{{\"{name}\":{{\"at\":{},\"{field}\":", Value::from(at)).into_bytes();
+        let head = format!("{{\"{name}\":{{\"at\":{},\"{field}\":", Value::from(at));
+        // A member keeps its operations while its value is unchanged, so each holds only its bytes.
+        let mut op = Vec::with_capacity(head.len() + body.len() + 4);
+        op.extend_from_slice(head.as_bytes());
         op.push(open);
         op.append(body);
         op.push(close);
@@ -151,8 +154,11 @@ impl Ops {
 /// One member of a reply, serialized once and shared by every reply that selects it.
 #[derive(Debug)]
 pub(crate) struct Member {
-    /// `"key":value`, for a reply of one frame.
-    plain: Vec<u8>,
+    /// The length of `"key":value`.
+    size: usize,
+    /// `"key":value`, for a reply of one frame. A member as large as a frame never joins
+    /// one, so it keeps only its operations.
+    plain: Option<Vec<u8>>,
     /// Operations that place the member under `at`, for a reply of several frames.
     ops: Vec<Vec<u8>>,
 }
@@ -169,7 +175,8 @@ impl Member {
         };
         ops.members(at, std::iter::once((&key.to_owned(), value)))?;
         Ok(Self {
-            plain,
+            size: plain.len(),
+            plain: (plain.len() < limit).then_some(plain),
             ops: ops.done,
         })
     }
@@ -235,42 +242,10 @@ pub(crate) fn reply(
     groups: &[(&str, Vec<&Member>)],
     limit: usize,
 ) -> Result<Vec<Vec<u8>>> {
-    let join = |frame: &mut Vec<u8>, members: &[&Member]| {
-        for (index, member) in members.iter().enumerate() {
-            if index > 0 {
-                frame.push(b',');
-            }
-            frame.extend_from_slice(&member.plain);
-        }
-    };
-    let size: usize = groups
-        .iter()
-        .map(|(name, members)| {
-            name.len()
-                + 6
-                + members
-                    .iter()
-                    .map(|member| member.plain.len() + 1)
-                    .sum::<usize>()
-        })
-        .sum();
-    let mut head = format!("{{{scalars}").into_bytes();
-    if head.len() + size + 2 <= limit {
-        for (name, members) in groups {
-            if name.is_empty() {
-                if !members.is_empty() {
-                    head.push(b',');
-                    join(&mut head, members);
-                }
-            } else {
-                head.extend_from_slice(format!(",{}:{{", Value::from(*name)).as_bytes());
-                join(&mut head, members);
-                head.push(b'}');
-            }
-        }
-        head.push(b'}');
-        return Ok(vec![line(head, limit)?]);
+    if let Some(whole) = whole(scalars, groups, limit) {
+        return Ok(vec![line(whole, limit)?]);
     }
+    let mut head = format!("{{{scalars}").into_bytes();
     for (name, _) in groups.iter().filter(|(name, _)| !name.is_empty()) {
         head.extend_from_slice(format!(",{}:{{}}", Value::from(*name)).as_bytes());
     }
@@ -278,6 +253,43 @@ pub(crate) fn reply(
         .iter()
         .flat_map(|(_, members)| members.iter().flat_map(|member| member.ops.iter()));
     pack(head, ops, limit)
+}
+
+/// The reply as one plain line, when it fits in one frame.
+fn whole(scalars: &str, groups: &[(&str, Vec<&Member>)], limit: usize) -> Option<Vec<u8>> {
+    let join = |frame: &mut Vec<u8>, members: &[&Member]| {
+        for (index, member) in members.iter().enumerate() {
+            if index > 0 {
+                frame.push(b',');
+            }
+            frame.extend_from_slice(member.plain.as_deref()?);
+        }
+        Some(())
+    };
+    let size: usize = groups
+        .iter()
+        .map(|(name, members)| {
+            name.len() + 6 + members.iter().map(|member| member.size + 1).sum::<usize>()
+        })
+        .sum();
+    let mut head = format!("{{{scalars}").into_bytes();
+    if head.len() + size + 2 > limit {
+        return None;
+    }
+    for (name, members) in groups {
+        if name.is_empty() {
+            if !members.is_empty() {
+                head.push(b',');
+                join(&mut head, members)?;
+            }
+        } else {
+            head.extend_from_slice(format!(",{}:{{", Value::from(*name)).as_bytes());
+            join(&mut head, members)?;
+            head.push(b'}');
+        }
+    }
+    head.push(b'}');
+    Some(head)
 }
 
 /// The frames of one JSON object that has no members serialized in advance.
@@ -497,6 +509,16 @@ mod tests {
             serde_json::from_slice::<Value>(&lines[0]).unwrap(),
             expected(all)
         );
+    }
+
+    #[test]
+    fn a_member_holds_one_copy_of_its_bytes() {
+        let value = large();
+        let size = serde_json::to_vec(&value).unwrap().len();
+        let member = Member::new("/views", "large", &value, LIMIT).unwrap();
+        let held = member.plain.as_ref().map_or(0, Vec::capacity)
+            + member.ops.iter().map(Vec::capacity).sum::<usize>();
+        assert!(held < size * 5 / 4, "{held} bytes held for {size}");
     }
 
     #[test]
