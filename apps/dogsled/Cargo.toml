@@ -49,6 +49,9 @@ toml = "1.1.6"
 toml_edit = "0.25.18"
 todo-core = { workspace = true, features = ["schema"] }
 axoupdater = { version = "0.10.3", default-features = false, features = ["github_releases", "blocking"] }
+tikv-jemallocator = "0.8.0"
+# `stats` makes jemalloc keep the counters that the serve timing line reports.
+tikv-jemalloc-ctl = { version = "0.8.0", features = ["stats"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 sysinfo = { version = "=0.40.1", default-features = false, features = ["system"] }

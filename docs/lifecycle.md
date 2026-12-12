@@ -648,6 +648,10 @@ Each minute, `dogsled serve` logs one `dogsled serve timing:` line.
 The line counts observation passes and the wake domains that started them.
 `cpu process=` is the CPU time in milliseconds of every service thread, including threads that ended.
 `cpu main=` is the CPU time of the main service thread, which runs the observation passes.
+`heap allocated=` is the memory in MiB that the service holds through its allocator, jemalloc, when the window ends.
+`heap resident=` is the memory in MiB of jemalloc's pages in physical memory at the same time.
+Neither figure counts memory from the system allocator, which SQLite uses.
+A `-` means that jemalloc could not report the figure.
 Each `lane <name>=count/wall/cpu` entry counts the lane passes that finished in the window, with their wall and CPU time in milliseconds.
 A `-` means that a CPU clock could not be read.
 Its CPU time counts only the lane's own thread, not the threads or processes that the lane starts.

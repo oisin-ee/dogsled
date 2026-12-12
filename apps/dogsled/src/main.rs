@@ -103,6 +103,12 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 use std::process::ExitCode;
 
+/// jemalloc returns freed pages to the system after a delay. The system allocator on Linux
+/// (glibc) gives each new thread its own arena and frees an arena only from its top, so the
+/// short-lived lane threads of `dogsled serve` kept their peak memory resident.
+#[global_allocator]
+static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let json = cli.json || matches!(cli.command, Command::Unit(_));
