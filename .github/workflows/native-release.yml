@@ -62,6 +62,10 @@ jobs:
         uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
         with:
           auto-install: true
+          # moon setup installs moon's own proto before any task runs. moon does not make a
+          # system task wait for that install, so a proto shim in the task can find the
+          # unpacked proto before it is executable and fail with "Permission denied".
+          auto-setup: true
           cache: false
       - &install
         name: Install dependencies
