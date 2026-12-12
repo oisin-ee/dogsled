@@ -46,6 +46,10 @@ jobs:
       - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
         with:
           auto-install: true
+          # moon setup installs moon's own proto before any task runs. moon does not make a
+          # system task wait for that install, so a proto shim in the task can find the
+          # unpacked proto before it is executable and fail with "Permission denied".
+          auto-setup: true
       - uses: Swatinem/rust-cache@v2
       - name: Format
         run: moon run dogsled:fmt-check todo-core:fmt todo-wasm:fmt prewalk-core:fmt prewalk-wasm:fmt
@@ -104,6 +108,7 @@ jobs:
       - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
         with:
           auto-install: true
+          auto-setup: true
       - uses: Swatinem/rust-cache@v2
       # The shell bundle lives in target/, so it lands after the cache restore.
       - name: Download shell bundle
@@ -140,6 +145,7 @@ jobs:
       - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
         with:
           auto-install: true
+          auto-setup: true
       - id: store
         run: echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -199,6 +205,7 @@ jobs:
       - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
         with:
           auto-install: true
+          auto-setup: true
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       # The runner image sets ANDROID_NDK_HOME to its default NDK, not the
