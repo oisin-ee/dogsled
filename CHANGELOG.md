@@ -2,6 +2,28 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.0](https://github.com/oisin-ee/dogsled/compare/v0.56.1...v0.57.0) (2026-12-12)
+
+
+### Features
+
+* **portal:** restart a Pi session from its header ([#812](https://github.com/oisin-ee/dogsled/issues/812)) ([7598f4d](https://github.com/oisin-ee/dogsled/commit/7598f4d46f6672b02f028b131d909bcec55e524f))
+* **restart:** restart a Pi session in its own pane ([#811](https://github.com/oisin-ee/dogsled/issues/811)) ([e7e7feb](https://github.com/oisin-ee/dogsled/commit/e7e7feb7fb48d6432cf293c7948ced255781b48c))
+
+
+### Bug Fixes
+
+* **ios:** keep the lead chat on screen when the keyboard opens ([#810](https://github.com/oisin-ee/dogsled/issues/810)) ([0bb17ee](https://github.com/oisin-ee/dogsled/commit/0bb17ee8864e0a2742c7615d6e6667a54e5befee))
+* **ios:** match the approved answer page and composer ([#808](https://github.com/oisin-ee/dogsled/issues/808)) ([6f5757c](https://github.com/oisin-ee/dogsled/commit/6f5757cfd4de3c390a8e2863c33cf4b0cb931883))
+* **ipc:** keep a reply that arrives before a socket option on macOS ([#815](https://github.com/oisin-ee/dogsled/issues/815)) ([db4acc2](https://github.com/oisin-ee/dogsled/commit/db4acc293eaad55f005e8618bf6405b250dec6ec))
+* **native:** render Markdown in the iOS and Android apps ([#809](https://github.com/oisin-ee/dogsled/issues/809)) ([eb4d440](https://github.com/oisin-ee/dogsled/commit/eb4d44076c8536279783fb664edb6f12007b5f88))
+* **web:** show every lead action in the desktop header ([#806](https://github.com/oisin-ee/dogsled/issues/806)) ([9e668f5](https://github.com/oisin-ee/dogsled/commit/9e668f593be9f9617143928c30d563105ae7518c))
+
+
+### Performance Improvements
+
+* **serve:** allocate with jemalloc and log its heap each minute ([#813](https://github.com/oisin-ee/dogsled/issues/813)) ([79ecd39](https://github.com/oisin-ee/dogsled/commit/79ecd39ea969cac7cc286611d3667703a8d75df7))
+
 ## [0.56.1](https://github.com/oisin-ee/dogsled/compare/v0.56.0...v0.56.1) (2026-12-11)
 
 
