@@ -1428,8 +1428,14 @@ impl Client {
     }
 
     fn send(&self, request: &Request) -> Result<UnixStream> {
+        self.send_with(request, Some(TIMEOUT))
+    }
+
+    /// Darwin refuses socket options once the peer has shut down (EINVAL), so every option is
+    /// set before the request: a reply that has already arrived is never lost to one.
+    fn send_with(&self, request: &Request, read: Option<Duration>) -> Result<UnixStream> {
         let mut socket = self.connect()?;
-        socket.set_read_timeout(Some(TIMEOUT))?;
+        socket.set_read_timeout(read)?;
         socket.set_write_timeout(Some(TIMEOUT))?;
         serde_json::to_writer(&mut socket, request)?;
         socket.write_all(b"\n")?;
@@ -1444,8 +1450,8 @@ impl Client {
                 pane: pane.into(),
                 operation,
             },
+            Some(peer_channel::READ_TIMEOUT + TIMEOUT),
         )?;
-        socket.set_read_timeout(Some(peer_channel::READ_TIMEOUT + TIMEOUT))?;
         read_paged(&mut BufReader::new(socket))
     }
 
@@ -1486,8 +1492,8 @@ impl Client {
                 pane: pane.into(),
                 stream,
             },
+            None,
         )?;
-        socket.set_read_timeout(None)?;
         Ok(PeerFollow {
             reader: BufReader::new(socket),
         })
@@ -1498,20 +1504,24 @@ impl Client {
         host: &str,
         operation: Operation,
         routed: peer_channel::Route,
+        read: Option<Duration>,
     ) -> Result<UnixStream> {
-        self.send(&Request {
-            version: VERSION,
-            operation,
-            peer: None,
-            host: Some(host.into()),
-            pane: None,
-            activity: None,
-            settings: None,
-            interactive: None,
-            routed: Some(routed),
-            history: None,
-            select: None,
-        })
+        self.send_with(
+            &Request {
+                version: VERSION,
+                operation,
+                peer: None,
+                host: Some(host.into()),
+                pane: None,
+                activity: None,
+                settings: None,
+                interactive: None,
+                routed: Some(routed),
+                history: None,
+                select: None,
+            },
+            read,
+        )
     }
 
     pub(super) fn follow_socket(
@@ -1628,9 +1638,15 @@ impl Client {
             }
             let result: std::result::Result<(), super::settings::Failure> =
                 serde_json::from_slice(&bytes)?;
-            reader
+            // Darwin refuses socket options once the peer has shut down (EINVAL); such a peer
+            // sends nothing more, so the reader drains what it already sent and sees EOF.
+            if let Err(error) = reader
                 .get_ref()
-                .set_read_timeout(Some(Duration::from_millis(100)))?;
+                .set_read_timeout(Some(Duration::from_millis(100)))
+                && error.kind() != std::io::ErrorKind::InvalidInput
+            {
+                return Err(error.into());
+            }
             Ok(result.map(|()| SettingsSubscription {
                 reader,
                 bytes: Vec::new(),
