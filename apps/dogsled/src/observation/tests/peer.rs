@@ -1817,6 +1817,43 @@ fn history_peer_reads_the_recording_host_without_changing_publication() {
 }
 
 #[test]
+fn a_failed_channel_keeps_its_ssh_category() {
+    use super::super::peer_channel::{Session, Start};
+
+    let fixture = Fixture::new();
+    let mut refused = std::process::Command::new("sh");
+    refused.args([
+        "-c",
+        "echo 'ssh: connect to host netcup-dev port 22: Connection refused' >&2; exit 255",
+    ]);
+    let Err(error) = Session::start(&fixture.host, refused) else {
+        panic!("a refused connection opened a channel");
+    };
+    assert_eq!(
+        crate::hosts::Failure::of(&error),
+        crate::hosts::Failure::ConnectionRefused
+    );
+
+    let mut dropped = std::process::Command::new("sh");
+    dropped.args([
+        "-c",
+        r#"
+        printf '%s\n' '{"version":1,"capabilities":["export"]}'
+        echo 'Timeout, server not responding.' >&2
+        exit 255
+    "#,
+    ]);
+    let Start::Ready(mut session) = Session::start(&fixture.host, dropped).unwrap() else {
+        panic!("the peer must offer a channel");
+    };
+    wait_for(|| session.is_closed().then_some(()));
+    assert_eq!(
+        crate::hosts::Failure::of(&session.ended()),
+        crate::hosts::Failure::Timeout
+    );
+}
+
+#[test]
 fn history_peer_refuses_older_channels_before_sending_a_read() {
     use super::super::history::{Failure, Kind, Query, Scope};
     use super::super::peer_channel::{Connection, Registry, Session, Start};

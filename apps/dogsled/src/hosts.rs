@@ -220,6 +220,17 @@ fn unsupported_refusal(
     .then_some(refusal)
 }
 
+/// The error for an ssh command that exited with `status`. It holds only the safe category;
+/// the raw stderr goes to the debug file.
+pub(crate) fn ssh_ended(label: &str, status: i32, stderr: &str) -> Error {
+    record_ssh_detail(label, &format!("exit {status}: {}", stderr.trim()));
+    Error::Ssh {
+        target: label.to_owned(),
+        failure: Failure::of_ssh(status, stderr),
+        refusal: None,
+    }
+}
+
 fn record_ssh_detail(target: &str, detail: &str) {
     let Some(path) = std::env::var_os(SSH_DEBUG_FILE) else {
         return;
