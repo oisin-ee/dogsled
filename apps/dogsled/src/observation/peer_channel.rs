@@ -1064,20 +1064,16 @@ impl Session {
             Ok(Ok(hello)) => hello,
             Ok(Err(_)) => {
                 drop(link_tx);
-                let older = process.older();
+                let started = process.without_hello(&host.label);
                 process.stop();
                 let _ = reader.join();
-                return if older {
-                    Ok(Start::Older)
-                } else {
-                    Err(invalid("peer channel handshake failed"))
-                };
+                return started;
             }
             Err(_) => {
                 drop(link_tx);
                 process.stop();
                 let _ = reader.join();
-                return Err(invalid("peer channel handshake timed out"));
+                return Err(Error::Deadline("peer channel handshake timed out".into()));
             }
         };
         if hello.version != VERSION || !hello.capabilities.iter().any(|name| name == "export") {
@@ -1149,6 +1145,14 @@ impl Session {
     pub fn is_closed(&self) -> bool {
         self.link.stop.is_cancelled()
     }
+
+    /// Why this closed session ended, from how its process exited.
+    pub fn ended(&mut self) -> Error {
+        match self.process.exit() {
+            Some((status, stderr)) => crate::hosts::ssh_ended(&self.link.label, status, &stderr),
+            None => invalid("peer channel closed"),
+        }
+    }
 }
 
 impl Drop for Session {
@@ -1209,35 +1213,40 @@ impl Process {
         }
     }
 
-    fn older(&mut self) -> bool {
+    /// What a child that sent no hello is: an older peer, or a start that failed.
+    fn without_hello(&mut self, label: &str) -> Result<Start> {
+        match self.exit() {
+            Some((2, stderr))
+                if stderr
+                    .lines()
+                    .any(|line| line == "error: unrecognized subcommand 'channel'") =>
+            {
+                Ok(Start::Older)
+            }
+            Some((status, stderr)) => Err(crate::hosts::ssh_ended(label, status, &stderr)),
+            None => Err(invalid("peer channel handshake failed")),
+        }
+    }
+
+    /// The exit code and first stderr lines of a child that has exited. A child that only
+    /// closed its stdout, or that a signal ended, gives `None`.
+    fn exit(&mut self) -> Option<(i32, String)> {
         // EOF can arrive just before waitpid sees exit; wait briefly, never wait
         // indefinitely for a process that only closed its stdout.
         let deadline = Instant::now() + Duration::from_millis(250);
-        let Ok(mut exit) = crate::shell::Exit::watch(self.child.id()) else {
-            return false;
-        };
+        let mut exit = crate::shell::Exit::watch(self.child.id()).ok()?;
         loop {
             match exit.exited() {
                 Ok(true) => break,
                 Ok(false) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
-                _ => return false,
+                _ => return None,
             }
         }
         // The exited child is not reaped yet, so its group ID still names its own group.
         self.reap();
-        let Some(status) = self.status else {
-            return false;
-        };
-        status.code() == Some(2)
-            && self
-                .stderr
-                .take()
-                .and_then(|thread| thread.join().ok())
-                .is_some_and(|bytes| {
-                    String::from_utf8_lossy(&bytes)
-                        .lines()
-                        .any(|line| line == "error: unrecognized subcommand 'channel'")
-                })
+        let status = self.status?.code()?;
+        let stderr = self.stderr.take()?.join().ok()?;
+        Some((status, String::from_utf8_lossy(&stderr).into_owned()))
     }
 
     /// Kill the child's group while the unreaped child reserves its ID, then reap it.

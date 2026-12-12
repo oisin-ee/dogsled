@@ -520,7 +520,7 @@ impl Driver<'_> {
                 continue;
             }
             self.channels.set(self.host, Connection::Unavailable);
-            let failed = match start() {
+            let failure = match start() {
                 Ok(Start::Ready(mut session)) => {
                     self.channels
                         .set(self.host, Connection::Ready(session.link.clone()));
@@ -529,16 +529,19 @@ impl Driver<'_> {
                 Ok(Start::Older) => {
                     self.compatibility(&mut ingestion, &mut retry);
                     backoff.reset();
-                    false
+                    None
                 }
-                Err(_) => true,
+                Err(error) => Some(error),
             };
-            if failed && !self.stopped() {
+            if let Some(error) = failure
+                && !self.stopped()
+            {
                 self.channels.set(self.host, Connection::Unavailable);
                 let now = now_ms();
                 backoff.fail(now, &self.host.id);
-                let result =
-                    crate::store::observing(|| ingestion.disconnected(self.fleet, self.host, now));
+                let result = crate::store::observing(|| {
+                    ingestion.disconnected(self.fleet, self.host, now, error)
+                });
                 self.publish(&mut ingestion, result, retry.take());
             }
         }
@@ -554,7 +557,7 @@ impl Driver<'_> {
         ingestion: &mut Ingestion,
         retry: &mut Option<String>,
         backoff: &mut crate::backoff::Backoff,
-    ) -> bool {
+    ) -> Option<Error> {
         use std::time::Instant;
         let mut due = Instant::now();
         let mut received = Instant::now();
@@ -573,7 +576,7 @@ impl Driver<'_> {
                 });
                 if result.is_err() {
                     self.publish(ingestion, result, None);
-                    return true;
+                    return Some(Error::Invalid("peer channel unavailable".into()));
                 }
                 backoff.reset();
                 self.publish(
@@ -589,7 +592,7 @@ impl Driver<'_> {
             }
             if Instant::now() >= due || (retry.is_some() && !requested) {
                 if (awaiting_reply || retry.is_some()) && requested {
-                    return true;
+                    return Some(Error::Deadline("peer channel reply timed out".into()));
                 }
                 let now = now_ms();
                 let interests = if ingestion.may_request_interests(now) {
@@ -599,7 +602,7 @@ impl Driver<'_> {
                         Ok(interests) => interests,
                         Err(error) => {
                             self.publish(ingestion, Err(error), None);
-                            return true;
+                            return Some(Error::Invalid("peer channel unavailable".into()));
                         }
                     }
                 } else {
@@ -615,7 +618,7 @@ impl Driver<'_> {
                     ingestion.cursor()
                 };
                 if !session.export(interests, cursor, !requested || silent) {
-                    return true;
+                    return Some(session.ended());
                 }
                 awaiting_reply |= silent;
                 requested = true;
@@ -623,7 +626,7 @@ impl Driver<'_> {
             }
             thread::park_timeout(due.saturating_duration_since(Instant::now()));
         }
-        !self.stopped()
+        (!self.stopped()).then(|| session.ended())
     }
 
     fn compatibility(&self, ingestion: &mut Ingestion, retry: &mut Option<String>) {

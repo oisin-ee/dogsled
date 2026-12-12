@@ -909,16 +909,17 @@ impl Ingestion {
         self.record(fleet.ledger, host, now, previous, received)
     }
 
-    pub fn disconnected(&mut self, fleet: &Fleet<'_>, host: &Host, now: u64) -> Result<bool> {
+    /// Record a channel that failed with `error`, whose category the host then shows.
+    pub fn disconnected(
+        &mut self,
+        fleet: &Fleet<'_>,
+        host: &Host,
+        now: u64,
+        error: Error,
+    ) -> Result<bool> {
         let previous = self.previous(fleet, host)?;
         self.failure(Availability::Unavailable, now);
-        self.record(
-            fleet.ledger,
-            host,
-            now,
-            previous,
-            Err(Error::Invalid("peer channel unavailable".into())),
-        )
+        self.record(fleet.ledger, host, now, previous, Err(error))
     }
 
     fn record(
