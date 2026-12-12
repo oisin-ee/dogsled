@@ -297,6 +297,7 @@ fn a_peer_launch_is_not_refused_for_a_long_caller_path() {
                     host["id"] == "8103"
                         && host["target"] == "netcup-dev"
                         && host["sampled_ms"] == rig.read("remote.json")["sampled_ms"]
+                        && host["reachable"] == true
                 })
             })
     });

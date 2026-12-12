@@ -2456,6 +2456,7 @@ fn settled_remote_job_releases_holds_on_both_hosts() {
                 hosts.iter().any(|host| {
                     host["id"] == "8103"
                         && host["sampled_ms"] == rig.host_at("peer-state")["sampled_ms"]
+                        && host["reachable"] == true
                 })
             })
     });

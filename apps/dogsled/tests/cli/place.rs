@@ -1728,10 +1728,31 @@ pub(super) fn peer_observer(rig: &Rig) -> super::observation::Supplied {
                     host["id"] == "8103"
                         && host["target"] == "netcup-dev"
                         && host["sampled_ms"] == sampled
+                        // A failed refresh keeps the cached sample but is unreachable.
+                        && host["reachable"] == true
                 })
             })
     };
-    wait_publication(rig, peer_published);
+    // An unread peer has received nothing; a failed read records when it failed.
+    let peer_failed = |frame: &Value| {
+        let source = &frame["sources"]["peers"]["8103"];
+        source["availability"] == "unavailable" && source["received_ms"].as_u64() > Some(0)
+    };
+    // Under load the first read can fail, and the fixed clock never ends its backoff.
+    // Read the peer again the way an operator does, without waiting out the backoff.
+    let deadline = Instant::now() + PROCESS_DEADLINE;
+    loop {
+        let frame = wait_publication(rig, |frame| peer_published(frame) || peer_failed(frame));
+        if peer_published(&frame) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "peer stayed unreachable: {frame}"
+        );
+        let (code, report) = rig.json(&["retry", "netcup"]);
+        assert_eq!(code, 0, "{report}");
+    }
     drop(observer);
     // The observer is reaped before projection; this publisher has no collection or lanes.
     let publisher = super::observation::seeded(rig);
