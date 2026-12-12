@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.1](https://github.com/oisin-ee/dogsled/compare/v0.57.0...v0.57.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **peers:** keep the real cause when a peer channel fails ([#819](https://github.com/oisin-ee/dogsled/issues/819)) ([3c4a4ca](https://github.com/oisin-ee/dogsled/commit/3c4a4cae5cd4e6e71ddcbc47190cc87074dfb1f8))
+
 ## [0.57.0](https://github.com/oisin-ee/dogsled/compare/v0.56.1...v0.57.0) (2026-12-12)
 
 
