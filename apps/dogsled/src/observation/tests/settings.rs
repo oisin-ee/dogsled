@@ -189,6 +189,13 @@ fn settings_ipc_publish_current_apply_and_refuse() {
         fixture.client.settings("w1:p1", Command::Current).unwrap(),
         selection()
     );
+    // serve closes a refused subscription at once; the refusal still reaches the client.
+    let mut stale = fixture.publication.evidence.clone();
+    stale.session_id.push_str("-old");
+    let Err(refused) = fixture.client.settings_subscribe("w1:p1", stale) else {
+        panic!("a subscription with stale evidence was accepted");
+    };
+    assert_eq!(refused.code, "session_changed");
     let mut subscription = fixture
         .client
         .settings_subscribe("w1:p1", fixture.publication.evidence.clone())
