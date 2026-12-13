@@ -36,10 +36,10 @@ fn finite(value: f64) -> Result<f64> {
         Err(invalid("stored number is not finite"))
     }
 }
-fn number<T: TryFrom<i64>>(row: &Row<'_>, column: &str) -> Result<T> {
+fn number<T: TryFrom<i64>>(row: &impl rows::NamedRow, column: &str) -> Result<T> {
     T::try_from(row.get::<_, i64>(column)?).map_err(|_| invalid("stored integer out of range"))
 }
-fn optional_number<T: TryFrom<i64>>(row: &Row<'_>, column: &str) -> Result<Option<T>> {
+fn optional_number<T: TryFrom<i64>>(row: &impl rows::NamedRow, column: &str) -> Result<Option<T>> {
     rows::optional(row.get::<_, Option<i64>>(column)?, |value| {
         T::try_from(value).map_err(|_| invalid("stored integer out of range"))
     })
@@ -2775,9 +2775,15 @@ fn load_marks_entries(
         tx.prepare_cached("SELECT * FROM host_marks_entries WHERE owner=?1 ORDER BY position")?;
     let mut cursor = statement.query([owner])?;
     let mut values = Vec::new();
+    let mut positions = rows::Positions::default();
     while let Some(row) = cursor.next()? {
-        let mark = mark_row(row)?;
-        values.push((row.get("position")?, crate::done::key(&mark), mark));
+        let row = positions.row(row);
+        let mark = mark_row(&row)?;
+        values.push((
+            rows::NamedRow::get(&row, "position")?,
+            crate::done::key(&mark),
+            mark,
+        ));
     }
     Ok(values)
 }
@@ -2824,7 +2830,7 @@ pub(crate) fn history_marks(
             limit
         ])?,
     };
-    crate::store::history_rows(rows, mark_row, visit)
+    crate::store::history_rows(rows, |row| mark_row(row), visit)
 }
 
 pub(crate) fn history_mark(
@@ -2837,7 +2843,9 @@ pub(crate) fn history_mark(
          AND item IS ?3 AND session IS ?4",
     )?;
     let mut rows = statement.query(rusqlite::params![MARKS_OWNER, pane, item, session])?;
-    rows.next()?.map(mark_row).transpose()
+    rows.next()?
+        .map(|row| mark_row(&rows::Positions::default().row(row)))
+        .transpose()
 }
 
 const MARK_WITH_SESSION_ON_PANE_SQL: &str = "SELECT 1 FROM host_marks_entries
@@ -2900,7 +2908,7 @@ fn unique_mark(mut rows: rusqlite::Rows<'_>) -> Result<Option<crate::done::Mark>
     let Some(row) = rows.next()? else {
         return Ok(None);
     };
-    let mark = mark_row(row);
+    let mark = mark_row(&rows::Positions::default().row(row));
     let mut count = 1;
     while rows.next()?.is_some() {
         count += 1;
@@ -2924,7 +2932,9 @@ pub(crate) fn native_done_mark(
 ) -> Result<Option<crate::done::Mark>> {
     let mut statement = tx.prepare_cached(NATIVE_DONE_MARK_SQL)?;
     let mut rows = statement.query(params![MARKS_OWNER, pane, item_id])?;
-    rows.next()?.map(mark_row).transpose()
+    rows.next()?
+        .map(|row| mark_row(&rows::Positions::default().row(row)))
+        .transpose()
 }
 
 #[cfg_attr(
@@ -2954,7 +2964,7 @@ pub(crate) fn pending_owner_close(
     Ok(id)
 }
 
-fn mark_row(row: &Row<'_>) -> Result<crate::done::Mark> {
+fn mark_row(row: &impl rows::NamedRow) -> Result<crate::done::Mark> {
     Ok(crate::done::Mark {
         pane: rows::required(row, "pane")?,
         item: rows::text(row, "item")?,

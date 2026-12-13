@@ -2,7 +2,7 @@
 //! lists. Peer protocol messages are kept as the exact bytes exchanged.
 
 use rusqlite::types::Value as Sql;
-use rusqlite::{OptionalExtension, Row, Transaction, params};
+use rusqlite::{OptionalExtension, Transaction, params};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -228,9 +228,11 @@ pub(crate) fn settlement_rows(tx: &Transaction<'_>) -> Result<BTreeMap<String, R
     let mut statement = tx.prepare_cached("SELECT * FROM admissions")?;
     let mut rows = statement.query([])?;
     let mut result = BTreeMap::new();
+    let mut positions = rows::Positions::default();
     while let Some(row) = rows.next()? {
-        let id: String = row.get("id")?;
-        let decoded = attempt(tx, &id, row);
+        let row = positions.row(row);
+        let id: String = rows::NamedRow::get(&row, "id")?;
+        let decoded = attempt(tx, &id, &row);
         result.insert(id, decoded);
     }
     Ok(result)
@@ -252,9 +254,11 @@ fn select(
     let mut statement = tx.prepare(&format!("SELECT * FROM admissions WHERE {filter}"))?;
     let mut rows = statement.query(rusqlite::params_from_iter(value))?;
     let mut attempts = Vec::new();
+    let mut positions = rows::Positions::default();
     while let Some(row) = rows.next()? {
-        let id: String = row.get("id")?;
-        let attempt = attempt(tx, &id, row)?;
+        let row = positions.row(row);
+        let id: String = rows::NamedRow::get(&row, "id")?;
+        let attempt = attempt(tx, &id, &row)?;
         attempts.push((id, attempt));
     }
     Ok(attempts)
@@ -264,7 +268,7 @@ fn load(tx: &Transaction<'_>, id: &str) -> Result<Option<Attempt>> {
     let mut statement = tx.prepare_cached("SELECT * FROM admissions WHERE id = ?1")?;
     let mut rows = statement.query([id])?;
     match rows.next()? {
-        Some(row) => Ok(Some(attempt(tx, id, row)?)),
+        Some(row) => Ok(Some(attempt(tx, id, &rows::Positions::default().row(row))?)),
         None => Ok(None),
     }
 }
@@ -415,7 +419,7 @@ fn save_reviews(tx: &Transaction<'_>, id: &str, reviews: &[Review]) -> Result<()
     Ok(())
 }
 
-fn attempt(tx: &Transaction<'_>, id: &str, row: &Row<'_>) -> Result<Attempt> {
+fn attempt(tx: &Transaction<'_>, id: &str, row: &impl rows::NamedRow) -> Result<Attempt> {
     let request = rows::load_request(row, || {
         list(
             tx,
@@ -457,7 +461,7 @@ fn attempt(tx: &Transaction<'_>, id: &str, row: &Row<'_>) -> Result<Attempt> {
 fn load_placement(
     tx: &Transaction<'_>,
     id: &str,
-    row: &Row<'_>,
+    row: &impl rows::NamedRow,
 ) -> Result<Option<crate::work::PlacementProgress>> {
     let Some(version) = number(row, "placement_version")? else {
         return Ok(None);
@@ -485,7 +489,11 @@ fn load_placement(
     }))
 }
 
-fn load_unit(tx: &Transaction<'_>, id: &str, row: &Row<'_>) -> Result<Option<Prepared>> {
+fn load_unit(
+    tx: &Transaction<'_>,
+    id: &str,
+    row: &impl rows::NamedRow,
+) -> Result<Option<Prepared>> {
     let Some(tool_call_id) = text(row, "unit_tool_call_id")? else {
         return Ok(None);
     };

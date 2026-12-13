@@ -1,7 +1,7 @@
 //! Typed host-owned jobs, request authority, and capacity reservations.
 
 use rusqlite::types::Value as Sql;
-use rusqlite::{OptionalExtension, Row, Transaction};
+use rusqlite::{OptionalExtension, Transaction};
 use std::collections::BTreeMap;
 
 use crate::error::{Error, Result};
@@ -167,8 +167,9 @@ pub(crate) fn all(ledger: &Ledger) -> Result<Vec<Job>> {
         let mut statement = tx.prepare_cached("SELECT * FROM jobs ORDER BY id")?;
         let mut rows = statement.query([])?;
         let mut jobs = Vec::new();
+        let mut positions = rows::Positions::default();
         while let Some(row) = rows.next()? {
-            jobs.push(job_row(tx, row)?);
+            jobs.push(job_row(tx, &positions.row(row))?);
         }
         Ok(jobs)
     })
@@ -178,8 +179,10 @@ pub(crate) fn settlement_jobs(tx: &Transaction<'_>) -> Result<BTreeMap<String, R
     let mut statement = tx.prepare_cached("SELECT * FROM jobs")?;
     let mut rows = statement.query([])?;
     let mut records = BTreeMap::new();
+    let mut positions = rows::Positions::default();
     while let Some(row) = rows.next()? {
-        records.insert(required(row, "id")?, job_row(tx, row));
+        let row = positions.row(row);
+        records.insert(required(&row, "id")?, job_row(tx, &row));
     }
     Ok(records)
 }
@@ -205,7 +208,9 @@ pub(crate) fn history_jobs(
 pub(crate) fn load(tx: &Transaction<'_>, id: &str) -> Result<Option<Job>> {
     let mut statement = tx.prepare_cached("SELECT * FROM jobs WHERE id = ?1")?;
     let mut rows = statement.query([id])?;
-    rows.next()?.map(|row| job_row(tx, row)).transpose()
+    rows.next()?
+        .map(|row| job_row(tx, &rows::Positions::default().row(row)))
+        .transpose()
 }
 
 pub(crate) fn save(tx: &Transaction<'_>, job: &Job) -> Result<()> {
@@ -276,7 +281,7 @@ fn path(path: &std::path::Path) -> Result<&str> {
         .ok_or_else(|| Error::Invalid("state path is not UTF-8".into()))
 }
 
-fn job_row(tx: &Transaction<'_>, row: &Row<'_>) -> Result<Job> {
+fn job_row(tx: &Transaction<'_>, row: &impl rows::NamedRow) -> Result<Job> {
     let id = required(row, "id")?;
     let startup = match number(row, "startup_version")? {
         Some(version) => Some(Startup {
@@ -718,7 +723,7 @@ pub(crate) fn cancellation(ledger: &Ledger, id: &str) -> Result<Option<crate::wo
         let mut statement = tx.prepare_cached("SELECT * FROM cancellations WHERE id = ?1")?;
         let mut rows = statement.query([id])?;
         rows.next()?
-            .map(|row| cancellation_row(tx, row))
+            .map(|row| cancellation_row(tx, &rows::Positions::default().row(row)))
             .transpose()
     })
 }
@@ -729,8 +734,10 @@ pub(crate) fn settlement_cancellations(
     let mut statement = tx.prepare_cached("SELECT * FROM cancellations")?;
     let mut rows = statement.query([])?;
     let mut records = BTreeMap::new();
+    let mut positions = rows::Positions::default();
     while let Some(row) = rows.next()? {
-        records.insert(required(row, "id")?, cancellation_row(tx, row));
+        let row = positions.row(row);
+        records.insert(required(&row, "id")?, cancellation_row(tx, &row));
     }
     Ok(records)
 }
@@ -741,8 +748,9 @@ pub(crate) fn cancellations(ledger: &Ledger) -> Result<Vec<crate::work::Cancella
             tx.prepare_cached("SELECT * FROM cancellations ORDER BY updated_seq, id")?;
         let mut rows = statement.query([])?;
         let mut records = Vec::new();
+        let mut positions = rows::Positions::default();
         while let Some(row) = rows.next()? {
-            records.push(cancellation_row(tx, row)?);
+            records.push(cancellation_row(tx, &positions.row(row))?);
         }
         Ok(records)
     })
@@ -819,7 +827,10 @@ pub(crate) fn put_cancellation(ledger: &Ledger, saved: &crate::work::Cancellatio
     })
 }
 
-fn cancellation_row(tx: &Transaction<'_>, row: &Row<'_>) -> Result<crate::work::Cancellation> {
+fn cancellation_row(
+    tx: &Transaction<'_>,
+    row: &impl rows::NamedRow,
+) -> Result<crate::work::Cancellation> {
     let id = required(row, "id")?;
     let request = rows::load_request(row, || {
         list(
