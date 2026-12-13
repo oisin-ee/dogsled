@@ -973,7 +973,7 @@ fn repository_lifecycle_lock(repo: &Path) -> fs::File {
 /// A contender must reach its repository lock wait before this budget ends. Process start and
 /// the git calls before that wait share the budget, so it allows for a loaded machine. The
 /// contender still gives up on the held lock and reports it.
-const CONTENDER_BUDGET_MS: &str = "8000";
+pub(crate) const CONTENDER_BUDGET_MS: &str = "8000";
 
 fn lifecycle_git_barrier(rig: &Rig) -> Fifo {
     let script = fs::read_to_string(rig.dir.join("bin/herdr")).unwrap();
