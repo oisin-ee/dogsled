@@ -723,19 +723,12 @@ impl ReleaseRetries {
             .into_iter()
             .map(|item| (item.id.clone(), item))
             .collect();
-        let attempts = crate::admissions::all(fleet.ledger)?;
+        let attempts = crate::admissions::releasable(fleet.ledger)?;
         let mut candidates: std::collections::BTreeMap<_, _> = attempts
             .iter()
             .filter_map(|attempt| {
                 let launch = attempt.launch.as_ref()?;
-                if attempt.unit.is_some()
-                    || attempt.placement.is_some()
-                    || (attempt.finished_ms.is_some()
-                        && attempt
-                            .ordinary_release
-                            .as_ref()
-                            .is_some_and(|intent| intent.acknowledgement.is_some()))
-                {
+                if attempt.unit.is_some() {
                     return None;
                 }
                 let id = launch.id.clone();
