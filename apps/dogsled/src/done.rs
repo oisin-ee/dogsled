@@ -1248,6 +1248,22 @@ pub(crate) fn observed_branch(
     })
 }
 
+/// Record the refreshed branch of `mark`. Every other field keeps its stored value, because
+/// inbox input, signals and seals can change while the refresh runs Git.
+fn save_branch(ledger: &Ledger, mark: &Mark) -> Result<()> {
+    marks_transaction(ledger, |tx| {
+        let mut marks: Marks = crate::host_store::marks_rows(tx)?;
+        if let Some(stored) = marks.get_mut(&key(mark))
+            && stored.dropped_ms.is_none()
+            && stored.branch != mark.branch
+        {
+            stored.branch.clone_from(&mark.branch);
+            crate::host_store::replace_marks(tx, &marks)?;
+        }
+        Ok(())
+    })
+}
+
 fn save(ledger: &Ledger, mark: &Mark) -> Result<()> {
     marks_transaction(ledger, |tx| {
         let mut marks: Marks = crate::host_store::marks_rows(tx)?;
@@ -1631,6 +1647,7 @@ fn handoff_locked(
         if let Some(branch) = &mut mark.branch
             && mark.closed_ms.is_none()
         {
+            let observed = branch.clone();
             if let Err(error) = refresh_branch(shell, branch) {
                 warnings.add(
                     &mark.pane,
@@ -1638,7 +1655,9 @@ fn handoff_locked(
                     format!("dogsled handoff: branch {}: {error}", branch.name),
                 );
             }
-            save(ledger, &mark)?;
+            if *branch != observed {
+                save_branch(ledger, &mark)?;
+            }
         }
         if mark.closed_ms.is_some() {
             continue;

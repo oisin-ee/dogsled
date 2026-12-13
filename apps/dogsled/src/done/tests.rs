@@ -1117,6 +1117,8 @@ fn put(ledger: &Ledger, mark: Mark) {
 struct BranchRepo {
     path: std::path::PathBuf,
     calls: std::sync::Mutex<Vec<String>>,
+    /// A mark another writer stores while a handoff pass runs its first `show-ref`.
+    during_refresh: std::sync::Mutex<Option<(std::path::PathBuf, Mark)>>,
 }
 
 impl crate::shell::Shell for BranchRepo {
@@ -1125,6 +1127,11 @@ impl crate::shell::Shell for BranchRepo {
             .lock()
             .unwrap()
             .push(format!("{program} {}", args.join(" ")));
+        if args.iter().any(|arg| arg == "show-ref")
+            && let Some((dir, mark)) = self.during_refresh.lock().unwrap().take()
+        {
+            put(&Ledger::new(dir), mark);
+        }
         if program == "herdr" {
             assert_eq!(args, ["agent", "list"]);
             return Ok(crate::shell::Output {
@@ -1154,6 +1161,7 @@ impl BranchRepo {
         let repo = Self {
             path: std::env::temp_dir().join(crate::ledger::new_id()),
             calls: std::sync::Mutex::new(Vec::new()),
+            during_refresh: std::sync::Mutex::new(None),
         };
         std::fs::create_dir(&repo.path).unwrap();
         repo.git(&["init", "--quiet", "-b", "main"]);
@@ -1579,6 +1587,40 @@ fn handoff_local_ref_takes_precedence_over_a_landed_origin_ref() {
     let branch = list(&ledger).unwrap().remove(0).branch.unwrap();
     assert!(!branch.landed);
     assert_eq!(branch.ahead, 1);
+}
+
+#[test]
+fn a_branch_refresh_keeps_what_another_writer_saved_meanwhile() {
+    let ledger = ledger();
+    let repo = BranchRepo::new();
+    repo.git(&["checkout", "-q", "-b", "feature"]);
+    std::fs::write(repo.path.join("feature.txt"), "work\n").unwrap();
+    repo.git(&["add", "feature.txt"]);
+    repo.git(&[
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.test",
+        "commit",
+        "--quiet",
+        "-m",
+        "feature",
+    ]);
+    repo.git(&["checkout", "-q", "main"]);
+    repo.mark(&ledger);
+    let mut mark = list(&ledger).unwrap().remove(0);
+    mark.closed_ms = None;
+    put(&ledger, mark.clone());
+    mark.signal_delivered = true;
+    *repo.during_refresh.lock().unwrap() = Some((ledger.dir.clone(), mark));
+
+    handoff(&ledger, &repo, 3).unwrap();
+    let mark = list(&ledger).unwrap().remove(0);
+    assert!(
+        mark.signal_delivered,
+        "the refresh erased a concurrent change"
+    );
+    assert_eq!(mark.branch.unwrap().ahead, 1);
 }
 
 #[test]
