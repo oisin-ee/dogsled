@@ -257,11 +257,14 @@ pub fn pending_for(
 ) -> crate::error::Result<Vec<Operation>> {
     Ok(operations(ledger)?
         .into_iter()
-        .filter(|operation| {
-            !matches!(operation.stage, Stage::Removed | Stage::Finished)
-                && crate::worktree::same(&operation.expectation.tree.path, &tree.path)
-        })
+        .filter(|operation| pending_at(operation, tree))
         .collect())
+}
+
+/// Whether `operation` is unfinished for the checkout at `tree`.
+pub fn pending_at(operation: &Operation, tree: &crate::cleanup::Tree) -> bool {
+    !matches!(operation.stage, Stage::Removed | Stage::Finished)
+        && crate::worktree::same(&operation.expectation.tree.path, &tree.path)
 }
 
 pub fn hold(

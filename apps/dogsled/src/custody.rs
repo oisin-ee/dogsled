@@ -912,7 +912,7 @@ mod tests {
         ensure(&ledger, &item).unwrap();
         // The unit result evidence the owner recorded for the child.
         let unit = crate::work::Attempt {
-            unit: Some(fixtures::unit("child", "o-1")),
+            unit: Some(Box::new(fixtures::unit("child", "o-1"))),
             ..fixtures::attempt(&fixtures::request("child", "o-1", None))
         };
         crate::admissions::put(&ledger, "child", &unit).unwrap();

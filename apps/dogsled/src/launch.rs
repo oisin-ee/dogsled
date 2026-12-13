@@ -8,6 +8,7 @@ use crate::shell::Shell;
 use crate::work::{self, Action, Launch};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::borrow::Cow;
 
 mod recovery;
 pub use recovery::{
@@ -542,7 +543,8 @@ fn ordinary_progress_with_closure(
 }
 
 fn ordinary_evidence_from(evidence: RetentionEvidence<'_>, id: &str) -> Result<OrdinaryEvidence> {
-    if let Some(mut progress) = evidence.progress(id)? {
+    if let Some(progress) = evidence.progress(id)? {
+        let mut progress = progress.into_owned();
         if matches!(
             progress.preflight_refusal,
             Some(PreflightRefusal::Job { .. })
@@ -597,10 +599,10 @@ fn ordinary_evidence_from(evidence: RetentionEvidence<'_>, id: &str) -> Result<O
     let receipt = evidence
         .receipt(id)?
         .ok_or_else(|| crate::unit_transport::conflict("ordinary launch receipt missing"))?;
-    let launch: Launch = serde_json::from_value(receipt["launch"].clone())?;
+    let launch = Launch::deserialize(&receipt["launch"])?;
     let mut job = match evidence.job(id)? {
-        Some(job) => job,
-        None => serde_json::from_value(receipt["terminal_job"].clone())?,
+        Some(job) => job.into_owned(),
+        None => crate::jobs::Job::deserialize(&receipt["terminal_job"])?,
     };
     if !crate::jobs::terminal(&job) || job.id != id || receipt["pane"] != job.pane {
         return Err(crate::unit_transport::conflict(
@@ -879,7 +881,7 @@ fn release_owned_item(
             return Err(crate::unit_transport::conflict("origin launch changed"));
         }
         verify_terminal(&intent.certificate.terminal_evidence)?;
-        intent.clone()
+        (**intent).clone()
     } else {
         let host = crate::hosts::command_host(fleet, &item.host)?;
         let evidence = fleet.ordinary_evidence(&host, &item.id)?;
@@ -915,7 +917,7 @@ fn save_ordinary_intent(
                 return Err(crate::unit_transport::conflict("origin launch changed"));
             }
             if let Some(saved) = attempt.ordinary_release {
-                return Ok(saved);
+                return Ok(*saved);
             }
             let certificate = ordinary_certificate(
                 launch,
@@ -927,7 +929,7 @@ fn save_ordinary_intent(
                 acknowledgement: None,
                 result,
             };
-            attempt.ordinary_release = Some(intent.clone());
+            attempt.ordinary_release = Some(Box::new(intent.clone()));
             crate::admissions::put(ledger, &launch.id, &attempt)?;
             Ok(intent)
         })
@@ -938,7 +940,7 @@ fn release_refused_job(fleet: &crate::hosts::Fleet, launch: &Launch) -> Result<(
     let attempt = crate::admissions::get(fleet.ledger, &launch.id)?
         .ok_or_else(|| crate::unit_transport::conflict("origin admission disappeared"))?;
     let intent = if let Some(intent) = attempt.ordinary_release {
-        intent
+        *intent
     } else {
         let evidence = fleet.ordinary_evidence(
             &crate::hosts::command_host(fleet, &launch.host)?,
@@ -1042,40 +1044,41 @@ impl<'a> RetentionEvidence<'a> {
         }
     }
 
-    fn progress(self, id: &str) -> Result<Option<Progress>> {
+    // A captured row is lent from the snapshot; a live read is owned.
+    fn progress(self, id: &str) -> Result<Option<Cow<'a, Progress>>> {
         self.snapshot.map_or_else(
-            || crate::launch_store::progress(self.ledger, id),
-            |rows| Ok(work::retained_row(&rows.launch.progress, id)?.cloned()),
+            || Ok(crate::launch_store::progress(self.ledger, id)?.map(Cow::Owned)),
+            |rows| Ok(work::retained_row(&rows.launch.progress, id)?.map(Cow::Borrowed)),
         )
     }
 
-    fn receipt(self, id: &str) -> Result<Option<Value>> {
+    fn receipt(self, id: &str) -> Result<Option<Cow<'a, Value>>> {
         self.snapshot.map_or_else(
-            || crate::launch_store::receipt(self.ledger, id),
-            |rows| Ok(work::retained_row(&rows.launch.receipts, id)?.cloned()),
+            || Ok(crate::launch_store::receipt(self.ledger, id)?.map(Cow::Owned)),
+            |rows| Ok(work::retained_row(&rows.launch.receipts, id)?.map(Cow::Borrowed)),
         )
     }
 
-    pub(crate) fn ordinary(self, id: &str) -> Result<Option<OrdinaryReleaseAck>> {
+    pub(crate) fn ordinary(self, id: &str) -> Result<Option<Cow<'a, OrdinaryReleaseAck>>> {
         self.snapshot.map_or_else(
-            || crate::launch_store::release(self.ledger, id),
-            |rows| Ok(work::retained_row(&rows.launch.ordinary, id)?.cloned()),
+            || Ok(crate::launch_store::release(self.ledger, id)?.map(Cow::Owned)),
+            |rows| Ok(work::retained_row(&rows.launch.ordinary, id)?.map(Cow::Borrowed)),
         )
     }
 
-    pub(crate) fn seeded(self, id: &str) -> Result<Option<ReferenceReleaseAck>> {
+    pub(crate) fn seeded(self, id: &str) -> Result<Option<Cow<'a, ReferenceReleaseAck>>> {
         self.snapshot.map_or_else(
-            || crate::launch_store::reference_release(self.ledger, id),
-            |rows| Ok(work::retained_row(&rows.launch.seeded, id)?.cloned()),
+            || Ok(crate::launch_store::reference_release(self.ledger, id)?.map(Cow::Owned)),
+            |rows| Ok(work::retained_row(&rows.launch.seeded, id)?.map(Cow::Borrowed)),
         )
     }
 
-    fn job(self, id: &str) -> Result<Option<crate::jobs::Job>> {
+    fn job(self, id: &str) -> Result<Option<Cow<'a, crate::jobs::Job>>> {
         self.snapshot.map_or_else(
-            || crate::jobs::record(self.ledger, id),
+            || Ok(crate::jobs::record(self.ledger, id)?.map(Cow::Owned)),
             |rows| {
                 crate::jobs::validate_id(id)?;
-                Ok(work::retained_row(&rows.jobs, id)?.cloned())
+                Ok(work::retained_row(&rows.jobs, id)?.map(Cow::Borrowed))
             },
         )
     }
@@ -1093,10 +1096,10 @@ impl<'a> RetentionEvidence<'a> {
         if self.snapshot.is_some() {
             let receipt = self
                 .receipt(&request.id)?
-                .map(serde_json::from_value)
+                .map(|receipt| Receipt::deserialize(&*receipt))
                 .transpose()?;
             let progress = self.progress(&request.id)?;
-            refused_with(request, receipt.as_ref(), progress.as_ref())
+            refused_with(request, receipt.as_ref(), progress.as_deref())
         } else {
             refused_before_start(self.ledger, request)
         }
@@ -1120,7 +1123,7 @@ pub(crate) fn ordinary_released(source: RetentionEvidence<'_>, id: &str, now: u6
     let Some(release) = source.ordinary(id)? else {
         // A sealed native close can prove completion even while references remain held.
         if let Some(progress) = source.progress(id)? {
-            ordinary_progress_with_closure(source, id, progress)?;
+            ordinary_progress_with_closure(source, id, progress.into_owned())?;
         }
         return Ok(false);
     };
@@ -1186,7 +1189,7 @@ pub(crate) fn seeded_release_completion(
         return Ok(release.map(|_| work::Settlement::Pending("missing seeded launch progress")));
     };
     if let Some(release) = release
-        && progress.origin_release.as_ref() != Some(&release)
+        && progress.origin_release.as_ref() != Some(&*release)
     {
         return Err(crate::unit_transport::conflict(
             "seeded release acknowledgement contradicts launch progress",

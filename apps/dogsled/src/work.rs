@@ -365,11 +365,7 @@ fn owner_reference_hold_from(
         let Some(grant) = placement.terminal_grant() else {
             return Ok(Some("missing terminal placement grant"));
         };
-        validate_placement_completion(&crate::node::GrantCompletion {
-            version: 1,
-            grant: grant.clone(),
-            admission: serde_json::to_value(attempt)?,
-        })?;
+        placement::validate_attempt_completion(grant, attempt)?;
         return Ok(None);
     }
     if let Some(intent) = &attempt.ordinary_release {
@@ -450,7 +446,7 @@ fn host_references_released(
     let source = snapshot
         .map(|snapshot| crate::launch::RetentionEvidence::captured(ledger, &snapshot.launch));
     if let Some(release) = source.map_or_else(
-        || crate::launch_store::release(ledger, id),
+        || Ok(crate::launch_store::release(ledger, id)?.map(std::borrow::Cow::Owned)),
         |source| source.ordinary(id),
     )? {
         release.certificate.validate()?;
@@ -459,7 +455,7 @@ fn host_references_released(
         );
     }
     if let Some(release) = source.map_or_else(
-        || crate::launch_store::reference_release(ledger, id),
+        || Ok(crate::launch_store::reference_release(ledger, id)?.map(std::borrow::Cow::Owned)),
         |source| source.seeded(id),
     )? {
         release.certificate.validate()?;
@@ -2686,8 +2682,9 @@ pub(crate) struct Attempt {
     pub request: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_ms: Option<u64>,
+    /// Boxed with `unit`: few admissions carry either, and settlement holds every admission.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ordinary_release: Option<crate::launch::OrdinaryReleaseIntent>,
+    pub ordinary_release: Option<Box<crate::launch::OrdinaryReleaseIntent>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placement: Option<PlacementProgress>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2697,7 +2694,7 @@ pub(crate) struct Attempt {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diagnostic: Option<crate::diagnostic::Diagnostic>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unit: Option<crate::unit_request::Prepared>,
+    pub unit: Option<Box<crate::unit_request::Prepared>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result: Option<Value>,
 }
@@ -3936,13 +3933,27 @@ impl SettlementSnapshot {
 
     /// Every admission of the snapshot, or the first error that kept one unread.
     pub(crate) fn admissions(&self) -> Result<Vec<(&str, &Attempt)>> {
-        self.admissions
-            .as_ref()
-            .map_err(retained_error)?
-            .iter()
-            .map(|(id, attempt)| Ok((id.as_str(), attempt.as_ref().map_err(retained_error)?)))
-            .collect()
+        retained_rows(&self.admissions)
     }
+
+    /// Every launch progress record of the snapshot, or the first error that kept one unread.
+    pub(crate) fn launch_progress(&self) -> Result<Vec<(&str, &crate::launch::Progress)>> {
+        retained_rows(&self.launch.launch.progress)
+    }
+
+    /// The launch whose owner each ordinary release or launch receipt of the snapshot names.
+    pub(crate) fn owner_launches(&self) -> Result<Vec<(&str, std::borrow::Cow<'_, Launch>)>> {
+        self.launch.launch.owner_launches()
+    }
+}
+
+/// Every row of a snapshot table in id order, or the first error that kept one unread.
+pub(crate) fn retained_rows<T>(rows: &SettlementRows<T>) -> Result<Vec<(&str, &T)>> {
+    rows.as_ref()
+        .map_err(retained_error)?
+        .iter()
+        .map(|(id, row)| Ok((id.as_str(), row.as_ref().map_err(retained_error)?)))
+        .collect()
 }
 
 #[cfg(test)]

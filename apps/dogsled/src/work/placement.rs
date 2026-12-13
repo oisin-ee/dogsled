@@ -712,26 +712,35 @@ fn observe(
 /// R1 can use this predicate with release and outstanding-reference predicates separately.
 pub(crate) fn validate_completion(proof: &crate::node::GrantCompletion) -> Result<()> {
     let attempt: Attempt = serde_json::from_value(proof.admission.clone())?;
+    validate_attempt_completion(&proof.grant, &attempt)
+}
+
+/// The completion check on an admission the origin already holds decoded.
+pub(crate) fn validate_attempt_completion(
+    grant: &crate::node::PlacementGrant,
+    attempt: &Attempt,
+) -> Result<()> {
     let request: Request = serde_json::from_value(attempt.request.clone())?;
-    if attempt.request != proof.grant.envelope.request || attempt.finished_ms.is_none() {
+    if attempt.request != grant.envelope.request || attempt.finished_ms.is_none() {
         return Err(conflict("grant completion has no origin terminal proof"));
     }
     let progress = attempt
         .placement
+        .as_ref()
         .ok_or_else(|| conflict("grant completion has no placement"))?;
-    match progress.phase {
+    match &progress.phase {
         PlacementPhase::Completed {
             saved,
             acknowledgement,
         } => {
-            validate_saved(&request, &saved)?;
-            validate_ack(&saved, acknowledgement.as_ref())?;
-            if saved.prepared.grant != proof.grant {
+            validate_saved(&request, saved)?;
+            validate_ack(saved, acknowledgement.as_ref())?;
+            if saved.prepared.grant != *grant {
                 return Err(conflict("grant completion identity changed"));
             }
         }
         PlacementPhase::PreparationFailed { failed } => {
-            if failed.grant != proof.grant
+            if failed.grant != *grant
                 || failed.preparation.version != prepare::ENVELOPE_VERSION
                 || failed.preparation.request_id != request.id
                 || request.branch.as_ref() != Some(&failed.preparation.branch)

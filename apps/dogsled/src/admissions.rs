@@ -443,13 +443,13 @@ fn attempt(tx: &Transaction<'_>, id: &str, row: &Row<'_>) -> Result<Attempt> {
     Ok(Attempt {
         request: serde_json::to_value(request)?,
         finished_ms: number(row, "finished_ms")?,
-        ordinary_release,
+        ordinary_release: ordinary_release.map(Box::new),
         placement: load_placement(tx, id, row)?,
         host,
         launch: decoded(row, "launch_message")?,
         error: text(row, "error")?,
         diagnostic: rows::load_diagnostic(row)?,
-        unit: load_unit(tx, id, row)?,
+        unit: load_unit(tx, id, row)?.map(Box::new),
         result: decoded(row, "result_message")?,
     })
 }
@@ -679,7 +679,7 @@ pub(crate) mod fixtures {
             reason: None,
         });
         Attempt {
-            unit: Some(unit),
+            unit: Some(Box::new(unit)),
             result: Some(serde_json::json!({})),
             ..attempt(&request)
         }
@@ -760,7 +760,7 @@ mod tests {
         };
         put(&ledger, "open", &launched("open")).unwrap();
         let mut unit = launched("unit");
-        unit.unit = Some(fixtures::unit("unit", "w1:p1"));
+        unit.unit = Some(Box::new(fixtures::unit("unit", "w1:p1")));
         put(&ledger, "unit", &unit).unwrap();
         put(
             &ledger,
