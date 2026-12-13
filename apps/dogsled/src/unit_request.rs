@@ -491,7 +491,7 @@ pub fn abandon(ledger: &Ledger, execution: &ExecutionRef) -> Result<NotStarted> 
 /// elapsed time, and never allocates another request or another ticket for a committed ID.
 /// One record's failure holds that request alone: the admission lane continues.
 pub fn recover(ledger: &Ledger, now: u64) -> Result<()> {
-    for stored in admissions::all(ledger)? {
+    for stored in admissions::units(ledger)? {
         let Some(unit) = stored.unit.as_ref() else {
             continue;
         };
@@ -707,7 +707,7 @@ pub fn settle_unlaunched(ledger: &Ledger) -> Result<()> {
     }
     // Most failed or cancelled tickets were settled long ago. Only attempts that can still
     // get a not-started event reach the lock; the locked path rereads both records.
-    let open: std::collections::BTreeSet<String> = admissions::all(ledger)?
+    let open: std::collections::BTreeSet<String> = admissions::units(ledger)?
         .into_iter()
         .filter(unsettled)
         .filter_map(|attempt| attempt.unit.map(|unit| unit.execution.request_id))
@@ -765,7 +765,7 @@ impl Scope<'_> {
     /// The stored attempts this scope can include, read with one indexed query.
     fn attempts(self, ledger: &Ledger) -> Result<Vec<Attempt>> {
         match self {
-            Self::All => admissions::all(ledger),
+            Self::All => admissions::units(ledger),
             Self::Owner(owner) => admissions::owned(ledger, owner),
             Self::Execution(execution) => Ok(admissions::get(ledger, &execution.request_id)?
                 .into_iter()

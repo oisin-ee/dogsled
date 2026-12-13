@@ -164,6 +164,35 @@ pub(crate) fn all(ledger: &Ledger) -> Result<Vec<Attempt>> {
     })
 }
 
+/// Every unit attempt, settled or not. Ordinary admissions are not read.
+pub(crate) fn units(ledger: &Ledger) -> Result<Vec<Attempt>> {
+    store::read(ledger, |tx| {
+        Ok(
+            select(tx, "unit_owner_id IS NOT NULL ORDER BY rowid", None)?
+                .into_iter()
+                .map(|(_, attempt)| attempt)
+                .collect(),
+        )
+    })
+}
+
+/// The attempts a release pass can act on. Each has a launch. An ordinary one has no
+/// placement, and has not both finished and had its reference release acknowledged.
+pub(crate) fn releasable(ledger: &Ledger) -> Result<Vec<Attempt>> {
+    store::read(ledger, |tx| {
+        Ok(select(
+            tx,
+            "launch_message IS NOT NULL AND (unit_owner_id IS NOT NULL OR (placement_version IS NULL
+                 AND (finished_ms IS NULL OR ordinary_release_acknowledgement IS NULL)))
+             ORDER BY rowid",
+            None,
+        )?
+        .into_iter()
+        .map(|(_, attempt)| attempt)
+        .collect())
+    })
+}
+
 /// Unit attempts committed by `owner` whose settlement it has not acknowledged.
 pub(crate) fn unsettled(ledger: &Ledger, owner: &str) -> Result<Vec<Attempt>> {
     store::read(ledger, |tx| {
@@ -703,6 +732,71 @@ mod tests {
         remove(&ledger, "r-1").unwrap();
         assert!(!exists(&ledger, "r-1").unwrap());
         std::fs::remove_dir_all(ledger.dir).unwrap();
+    }
+
+    #[test]
+    fn unit_and_release_passes_read_only_the_rows_they_act_on() {
+        let ledger = ledger();
+        let launched = |id: &str| {
+            let request = fixtures::request(id, "w1:p1", None);
+            let mut attempt = fixtures::attempt(&request);
+            attempt.launch = Some(crate::work::Launch {
+                validity: None,
+                preparation_protocol: None,
+                preparation: None,
+                id: id.into(),
+                unit: None,
+                action: Action::Place,
+                host: "local".into(),
+                cwd: "/".into(),
+                pane: None,
+                terminal: None,
+                workspace: None,
+                workspace_name: None,
+                owner: "w1:p1".into(),
+                owner_host: None,
+            });
+            attempt
+        };
+        put(&ledger, "open", &launched("open")).unwrap();
+        let mut unit = launched("unit");
+        unit.unit = Some(fixtures::unit("unit", "w1:p1"));
+        put(&ledger, "unit", &unit).unwrap();
+        put(
+            &ledger,
+            "unlaunched",
+            &fixtures::attempt(&fixtures::request("unlaunched", "w1:p1", None)),
+        )
+        .unwrap();
+        put(&ledger, "settled", &launched("settled")).unwrap();
+        put(&ledger, "placed", &launched("placed")).unwrap();
+        // A finished ordinary admission whose acknowledged release no longer decodes, and a
+        // placement whose phase no longer decodes.
+        store::write(&ledger, |tx| {
+            tx.execute(
+                "UPDATE admissions SET finished_ms = 1, ordinary_release_certificate = x'00',
+                     ordinary_release_acknowledgement = x'00', ordinary_release_result = 'done'
+                 WHERE id = 'settled'",
+                [],
+            )?;
+            tx.execute(
+                "UPDATE admissions SET placement_version = 1, placement_phase = 'corrupt'
+                 WHERE id = 'placed'",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        assert!(all(&ledger).is_err());
+        let ids = |attempts: Vec<Attempt>| {
+            attempts
+                .iter()
+                .map(|attempt| attempt.request["id"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(units(&ledger).unwrap()), ["unit"]);
+        assert_eq!(ids(releasable(&ledger).unwrap()), ["open", "unit"]);
+        std::fs::remove_dir_all(ledger.dir).ok();
     }
 
     #[test]
