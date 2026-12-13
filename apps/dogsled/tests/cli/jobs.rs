@@ -444,7 +444,7 @@ fn exec_waits_for_repository_gate_before_starting() {
     let lock = job_repository_lock(&rig.dir.join("home/repo"));
     let mut wrapper = rig.start(&[
         "--budget-ms",
-        "1000",
+        crate::launch_retry::CONTENDER_BUDGET_MS,
         "exec",
         "startup",
         "--",
