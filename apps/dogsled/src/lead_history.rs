@@ -1,6 +1,6 @@
 //! Durable owner-side evidence for a lead's team, independent of live items.
 
-use rusqlite::{OptionalExtension, Row, Transaction, params};
+use rusqlite::{OptionalExtension, Transaction, params};
 use serde::Serialize;
 
 use crate::error::Result;
@@ -72,13 +72,14 @@ fn members(tx: &Transaction<'_>, lead_id: Option<&str>) -> Result<Vec<Member>> {
     )?;
     let mut rows = query.query([lead_id])?;
     let mut result = Vec::new();
+    let mut positions = crate::rows::Positions::default();
     while let Some(row) = rows.next()? {
-        result.push(load(row)?);
+        result.push(load(&positions.row(row))?);
     }
     Ok(result)
 }
 
-fn load(row: &Row<'_>) -> Result<Member> {
+fn load(row: &impl crate::rows::NamedRow) -> Result<Member> {
     Ok(Member {
         item_id: row.get("item_id")?,
         kind: row.get("kind")?,
@@ -139,13 +140,15 @@ pub(crate) fn history_members(
             statement.query(params![lead, integer(created)?, id, kind, limit])?
         }
     };
-    store::history_rows(rows, load, visit)
+    store::history_rows(rows, |row| load(row), visit)
 }
 
 pub(crate) fn member(tx: &Transaction<'_>, id: &str, kind: &str) -> Result<Option<Member>> {
     let mut query = tx.prepare_cached("SELECT * FROM lead_members WHERE item_id=?1 AND kind=?2")?;
     let mut rows = query.query(params![id, kind])?;
-    rows.next()?.map(load).transpose()
+    rows.next()?
+        .map(|row| load(&crate::rows::Positions::default().row(row)))
+        .transpose()
 }
 
 fn by_item(tx: &Transaction<'_>, item: &Item) -> Result<Option<Member>> {

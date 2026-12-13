@@ -1,10 +1,11 @@
 //! Typed row helpers shared by the `state.db` tables: column values, the request and
 //! diagnostic column groups, and exact protocol message bytes.
 
-use rusqlite::types::Value as Sql;
+use rusqlite::types::{FromSql, Value as Sql};
 use rusqlite::{Row, Transaction};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use std::collections::HashMap;
 
 use crate::error::{Error, Result};
 use crate::work::{Action, Request};
@@ -163,7 +164,7 @@ pub(crate) fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
 }
 
 /// A protocol message column, decoded from its exact bytes.
-pub(crate) fn decoded<T: DeserializeOwned>(row: &Row<'_>, column: &str) -> Result<Option<T>> {
+pub(crate) fn decoded<T: DeserializeOwned>(row: &impl NamedRow, column: &str) -> Result<Option<T>> {
     optional(bytes(row, column)?, |message| decode(&message))
 }
 
@@ -330,25 +331,76 @@ pub(crate) fn diagnostic_columns(
     Ok(())
 }
 
-pub(crate) fn text(row: &Row<'_>, column: &str) -> Result<Option<String>> {
+/// A row whose columns are read by name.
+pub(crate) trait NamedRow {
+    fn get<N: AsRef<str>, T: FromSql>(&self, column: N) -> rusqlite::Result<T>;
+}
+
+impl NamedRow for Row<'_> {
+    fn get<N: AsRef<str>, T: FromSql>(&self, column: N) -> rusqlite::Result<T> {
+        Row::get(self, column.as_ref())
+    }
+}
+
+/// The column positions of one query's rows, found from the first row.
+/// `Row::get` by name compares the name with each column name of the statement in turn,
+/// so a reader of many rows, or of many columns, finds each position once here.
+#[derive(Default)]
+pub(crate) struct Positions(Option<HashMap<String, usize>>);
+
+impl Positions {
+    pub(crate) fn row<'a, 'stmt>(&'a mut self, row: &'a Row<'stmt>) -> Indexed<'a, 'stmt> {
+        let positions = self.0.get_or_insert_with(|| {
+            let mut positions = HashMap::new();
+            // The first column whose name matches without regard to ASCII case wins,
+            // as in `Statement::column_index`.
+            for (position, name) in row.as_ref().column_names().enumerate() {
+                positions
+                    .entry(name.to_ascii_lowercase())
+                    .or_insert(position);
+            }
+            positions
+        });
+        Indexed { row, positions }
+    }
+}
+
+/// A row read through the [`Positions`] of its query.
+pub(crate) struct Indexed<'a, 'stmt> {
+    row: &'a Row<'stmt>,
+    positions: &'a HashMap<String, usize>,
+}
+
+impl NamedRow for Indexed<'_, '_> {
+    fn get<N: AsRef<str>, T: FromSql>(&self, column: N) -> rusqlite::Result<T> {
+        let column = column.as_ref();
+        match self.positions.get(column) {
+            Some(&position) => self.row.get(position),
+            // A name with upper case, or no such column, takes rusqlite's own lookup and error.
+            None => self.row.get(column),
+        }
+    }
+}
+
+pub(crate) fn text(row: &impl NamedRow, column: &str) -> Result<Option<String>> {
     Ok(row.get(column)?)
 }
 
-pub(crate) fn required(row: &Row<'_>, column: &str) -> Result<String> {
+pub(crate) fn required(row: &impl NamedRow, column: &str) -> Result<String> {
     Ok(row.get(column)?)
 }
 
-pub(crate) fn number(row: &Row<'_>, column: &str) -> Result<Option<u64>> {
+pub(crate) fn number(row: &impl NamedRow, column: &str) -> Result<Option<u64>> {
     row.get::<_, Option<i64>>(column)?.map(unsigned).transpose()
 }
 
-pub(crate) fn bytes(row: &Row<'_>, column: &str) -> Result<Option<Vec<u8>>> {
+pub(crate) fn bytes(row: &impl NamedRow, column: &str) -> Result<Option<Vec<u8>>> {
     Ok(row.get(column)?)
 }
 
 /// The request stored in `row`, with `args` read from the owner's job-argument table.
 pub(crate) fn load_request(
-    row: &Row<'_>,
+    row: &impl NamedRow,
     args: impl FnOnce() -> Result<Vec<String>>,
 ) -> Result<Request> {
     let validity_of = |version: &str, created: &str| validity(row.get(version)?, row.get(created)?);
@@ -392,7 +444,9 @@ pub(crate) fn load_request(
     })
 }
 
-pub(crate) fn load_diagnostic(row: &Row<'_>) -> Result<Option<crate::diagnostic::Diagnostic>> {
+pub(crate) fn load_diagnostic(
+    row: &impl NamedRow,
+) -> Result<Option<crate::diagnostic::Diagnostic>> {
     let Some(version) = row.get::<_, Option<i64>>("diagnostic_version")? else {
         return Ok(None);
     };
@@ -418,4 +472,34 @@ pub(crate) fn load_diagnostic(row: &Row<'_>) -> Result<Option<crate::diagnostic:
         request_id: text(row, "diagnostic_request_id")?,
         omission: variant(required(row, "diagnostic_omission")?)?,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NamedRow, Positions};
+
+    #[test]
+    fn positions_read_the_column_rusqlite_reads_by_name() {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        let mut statement = connection
+            .prepare("SELECT 1 AS Id, 2 AS id, 3 AS name UNION ALL SELECT 4, 5, 6")
+            .unwrap();
+        let mut rows = statement.query([]).unwrap();
+        let mut positions = Positions::default();
+        let mut read = Vec::new();
+        while let Some(row) = rows.next().unwrap() {
+            let indexed = positions.row(row);
+            for column in ["id", "ID", "name", "NAME"] {
+                let by_name: i64 = row.get(column).unwrap();
+                let by_position: i64 = indexed.get(column).unwrap();
+                assert_eq!(by_position, by_name, "{column}");
+                read.push(by_position);
+            }
+            assert_eq!(
+                indexed.get::<_, i64>("missing").unwrap_err().to_string(),
+                row.get::<_, i64>("missing").unwrap_err().to_string()
+            );
+        }
+        assert_eq!(read, [1, 1, 3, 3, 4, 4, 6, 6]);
+    }
 }

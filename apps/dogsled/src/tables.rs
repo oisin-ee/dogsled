@@ -10,7 +10,7 @@ use serde::Serialize;
 use crate::error::Result;
 use crate::items::{Item, ItemSignal, Reply};
 use crate::rows::{
-    self, Columns, diagnostic_sql, list, number, request_sql, required, text, unsigned,
+    self, Columns, NamedRow, diagnostic_sql, list, number, request_sql, required, text, unsigned,
 };
 use crate::work::Ticket;
 
@@ -260,8 +260,9 @@ fn select_tickets(
     let mut statement = tx.prepare_cached(sql)?;
     let mut rows = statement.query(parameters)?;
     let mut tickets = Vec::new();
+    let mut positions = rows::Positions::default();
     while let Some(row) = rows.next()? {
-        tickets.push(ticket_row(tx, row)?);
+        tickets.push(ticket_row(tx, &positions.row(row))?);
     }
     Ok(tickets)
 }
@@ -271,7 +272,7 @@ pub(crate) fn ticket(tx: &Transaction<'_>, id: &str) -> Result<Option<Ticket>> {
     let mut statement = tx.prepare_cached("SELECT * FROM tickets WHERE id = ?1")?;
     let mut rows = statement.query([id])?;
     match rows.next()? {
-        Some(row) => Ok(Some(ticket_row(tx, row)?)),
+        Some(row) => Ok(Some(ticket_row(tx, &rows::Positions::default().row(row))?)),
         None => Ok(None),
     }
 }
@@ -281,7 +282,7 @@ pub(crate) fn ticket_by_request(tx: &Transaction<'_>, id: &str) -> Result<Option
     let mut statement = tx.prepare_cached("SELECT * FROM tickets WHERE request_id = ?1")?;
     let mut rows = statement.query([id])?;
     match rows.next()? {
-        Some(row) => Ok(Some(ticket_row(tx, row)?)),
+        Some(row) => Ok(Some(ticket_row(tx, &rows::Positions::default().row(row))?)),
         None => Ok(None),
     }
 }
@@ -310,8 +311,9 @@ pub(crate) fn items(tx: &Transaction<'_>) -> Result<Vec<Item>> {
     let mut statement = tx.prepare_cached("SELECT * FROM items ORDER BY seq")?;
     let mut rows = statement.query([])?;
     let mut items = Vec::new();
+    let mut positions = rows::Positions::default();
     while let Some(row) = rows.next()? {
-        items.push(item_row(tx, row)?);
+        items.push(item_row(tx, &positions.row(row))?);
     }
     Ok(items)
 }
@@ -333,8 +335,9 @@ pub(crate) fn finished_item_candidates(tx: &Transaction<'_>) -> Result<Vec<Item>
     )?;
     let mut rows = statement.query([])?;
     let mut items = Vec::new();
+    let mut positions = rows::Positions::default();
     while let Some(row) = rows.next()? {
-        items.push(item_row(tx, row)?);
+        items.push(item_row(tx, &positions.row(row))?);
     }
     Ok(items)
 }
@@ -362,7 +365,7 @@ pub(crate) fn item(tx: &Transaction<'_>, id: &str) -> Result<Option<Item>> {
     let mut statement = tx.prepare_cached("SELECT * FROM items WHERE id = ?1")?;
     let mut rows = statement.query([id])?;
     match rows.next()? {
-        Some(row) => Ok(Some(item_row(tx, row)?)),
+        Some(row) => Ok(Some(item_row(tx, &rows::Positions::default().row(row))?)),
         None => Ok(None),
     }
 }
@@ -426,7 +429,7 @@ pub(crate) fn put_ticket(tx: &Transaction<'_>, ticket: &Ticket) -> Result<()> {
     )
 }
 
-fn ticket_row(tx: &Transaction<'_>, row: &Row<'_>) -> Result<Ticket> {
+fn ticket_row(tx: &Transaction<'_>, row: &impl NamedRow) -> Result<Ticket> {
     let id = required(row, "id")?;
     let request = rows::load_request(row, || {
         list(
@@ -492,7 +495,7 @@ const ORPHAN_REPLY: [&str; 6] = [
     "orphan_reply_done",
 ];
 
-fn reply_row(row: &Row<'_>, prefix: [&str; 6]) -> Result<Option<Reply>> {
+fn reply_row(row: &impl NamedRow, prefix: [&str; 6]) -> Result<Option<Reply>> {
     let [seq, result_id, text_column, captured_ms, reported_ms, done] = prefix;
     let Some(seq) = number(row, seq)? else {
         return Ok(None);
@@ -571,7 +574,7 @@ fn save_item(tx: &Transaction<'_>, item: &Item) -> Result<()> {
     )
 }
 
-fn item_row(tx: &Transaction<'_>, row: &Row<'_>) -> Result<Item> {
+fn item_row(tx: &Transaction<'_>, row: &impl NamedRow) -> Result<Item> {
     let id = required(row, "id")?;
     let signal = match text(row, "signal_event_id")? {
         Some(event_id) => Some(ItemSignal {
