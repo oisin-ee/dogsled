@@ -8,8 +8,9 @@ use crate::rows::{self, Columns};
 use crate::rows::{decoded, number, required, text};
 use crate::{store, work};
 use rusqlite::{Row, Transaction};
-use serde::{Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
+use std::borrow::Cow;
 
 pub(crate) fn progress(ledger: &Ledger, id: &str) -> Result<Option<Progress>> {
     store::read(ledger, |tx| load_progress(tx, id))
@@ -308,6 +309,25 @@ pub(crate) struct SettlementRows {
 }
 
 impl SettlementRows {
+    /// The launch each ordinary release certificate names, else the launch its receipt
+    /// names. A receipt is read only for a launch without a release certificate.
+    pub(crate) fn owner_launches(&self) -> Result<Vec<(&str, Cow<'_, work::Launch>)>> {
+        let mut launches = std::collections::BTreeMap::new();
+        for (id, release) in work::retained_rows(&self.ordinary)? {
+            launches.insert(id, Cow::Borrowed(&release.certificate.launch));
+        }
+        for (id, receipt) in self.receipts.as_ref().map_err(work::retained_error)? {
+            if launches.contains_key(id.as_str()) {
+                continue;
+            }
+            let receipt = receipt.as_ref().map_err(work::retained_error)?;
+            if let Some(launch) = receipt.get("launch") {
+                launches.insert(id, Cow::Owned(work::Launch::deserialize(launch)?));
+            }
+        }
+        Ok(launches.into_iter().collect())
+    }
+
     pub(crate) fn read(tx: &Transaction<'_>) -> Self {
         use work::settlement_rows as read;
         Self {
@@ -408,32 +428,6 @@ pub(crate) fn exists(ledger: &Ledger, id: &str) -> Result<bool> {
     })
 }
 
-pub(crate) fn owner_launches(ledger: &Ledger) -> Result<Vec<(String, work::Launch)>> {
-    store::read(ledger, |tx| {
-        let mut releases = tx.prepare_cached("SELECT * FROM launch_releases ORDER BY id")?;
-        let mut rows = releases.query([])?;
-        let mut launches = std::collections::BTreeMap::new();
-        while let Some(row) = rows.next()? {
-            let id = required(row, "id")?;
-            let certificate: crate::launch::OrdinaryRelease = message(row, "release_certificate")?;
-            rows::unsigned(row.get("accepted_ms")?)?;
-            launches.insert(id, certificate.launch);
-        }
-        let mut receipts = tx.prepare_cached("SELECT * FROM launch_receipts ORDER BY id")?;
-        let mut rows = receipts.query([])?;
-        while let Some(row) = rows.next()? {
-            let id = required(row, "id")?;
-            if let std::collections::btree_map::Entry::Vacant(entry) = launches.entry(id) {
-                let receipt: Value = message(row, "result_message")?;
-                if let Some(launch) = receipt.get("launch") {
-                    entry.insert(serde_json::from_value(launch.clone())?);
-                }
-            }
-        }
-        Ok(launches.into_iter().collect())
-    })
-}
-
 pub(crate) fn release_ids(ledger: &Ledger) -> Result<Vec<String>> {
     store::read(ledger, |tx| {
         let mut statement = tx.prepare_cached("SELECT id FROM launch_releases ORDER BY id")?;
@@ -441,13 +435,6 @@ pub(crate) fn release_ids(ledger: &Ledger) -> Result<Vec<String>> {
             .query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?)
     })
-}
-
-pub(crate) fn progress_entries(ledger: &Ledger) -> Result<Vec<(String, Option<Value>)>> {
-    candidates(ledger, None)?
-        .into_iter()
-        .map(|(id, progress)| Ok((id, Some(serde_json::to_value(progress)?))))
-        .collect()
 }
 
 pub(crate) fn ids(ledger: &Ledger) -> Result<Vec<String>> {

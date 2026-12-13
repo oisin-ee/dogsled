@@ -119,7 +119,7 @@ pub fn prepare(fleet: &Fleet, input: PrepareInput, tool_call_id: String) -> Resu
             error: None,
             diagnostic: None,
             result: None,
-            unit: Some(Prepared {
+            unit: Some(Box::new(Prepared {
                 origin: input.origin,
                 execution: execution.clone(),
                 placement: input.placement,
@@ -133,7 +133,7 @@ pub fn prepare(fleet: &Fleet, input: PrepareInput, tool_call_id: String) -> Resu
                 reviews: Vec::new(),
                 stopped: None,
                 reference_release: None,
-            }),
+            })),
         };
         admissions::put(fleet.ledger, &execution.request_id, &attempt)?;
         Ok(execution)

@@ -544,6 +544,7 @@ fn owner_panes<'a>(
     ledger: &Ledger,
     host: &str,
     validities: &[crate::job_store::OwnedValidity],
+    launches: Vec<(&str, std::borrow::Cow<'_, crate::work::Launch>)>,
     requests: impl Iterator<Item = (&'a str, &'a Value)>,
     tickets: &[crate::work::Ticket],
     jobs: &[crate::jobs::Job],
@@ -560,12 +561,12 @@ fn owner_panes<'a>(
             );
         }
     }
-    for (id, launch) in crate::launch_store::owner_launches(ledger)? {
+    for (id, launch) in launches {
         owners.insert(
-            id,
+            id.to_owned(),
             (
-                launch.owner,
-                launch.owner_host.unwrap_or_else(|| host.into()),
+                launch.owner.clone(),
+                launch.owner_host.clone().unwrap_or_else(|| host.into()),
             ),
         );
     }
@@ -867,6 +868,32 @@ macro_rules! phase {
 }
 
 /// The host reports existing claims; it never decides whether to release them.
+/// The snapshot's launch progress records in the serialized form the holds read.
+fn launch_records(
+    snapshot: &crate::work::SettlementSnapshot,
+) -> Result<Vec<(String, Option<Value>)>> {
+    snapshot
+        .launch_progress()?
+        .into_iter()
+        .map(|(id, progress)| Ok((id.to_owned(), Some(serde_json::to_value(progress)?))))
+        .collect()
+}
+
+/// Apply the completion times settlement backfilled to the launch records the holds read.
+fn backfill(
+    launches: &mut [(String, Option<Value>)],
+    backfilled: &BTreeMap<String, Option<u64>>,
+) -> Result<()> {
+    for (id, progress) in launches {
+        if let Some(finished) = backfilled.get(id)
+            && let Some(progress) = progress
+        {
+            progress["finished_ms"] = serde_json::to_value(finished)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<Hold>> {
     let mut holds = Vec::new();
     // Validity holds and their owners come from this one read.
@@ -874,7 +901,7 @@ pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<H
     // The admissions come from the settlement snapshot, so they are decoded only once.
     let snapshot = crate::work::SettlementSnapshot::capture(ledger)?;
     let attempts = snapshot.admissions()?;
-    let mut launches = crate::launch_store::progress_entries(ledger)?;
+    let mut launches = launch_records(&snapshot)?;
     let grants = records(ledger, "placement-grants")?;
     let tickets = crate::work::queue(ledger)?;
     let jobs = crate::jobs::list(ledger)?;
@@ -882,6 +909,7 @@ pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<H
         ledger,
         host,
         &validities,
+        snapshot.owner_launches()?,
         attempts
             .iter()
             .map(|&(id, attempt)| (id, &attempt.request))
@@ -898,15 +926,7 @@ pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<H
         .filter(|(id, _)| !decisions.settled.contains(*id))
         .map(|&(id, attempt)| Ok((id.to_owned(), Some(serde_json::to_value(attempt)?))))
         .collect::<Result<Vec<_>>>()?;
-    if !decisions.backfilled.is_empty() {
-        for (id, progress) in &mut launches {
-            if let Some(finished) = decisions.backfilled.get(id)
-                && let Some(progress) = progress
-            {
-                progress["finished_ms"] = serde_json::to_value(finished)?;
-            }
-        }
-    }
+    backfill(&mut launches, &decisions.backfilled)?;
     let settled = &decisions.settled;
     let leads = lead_validity_owners(ledger, &validities)?;
     let owned = |code: &str, resource: String, id: &str| {
@@ -949,10 +969,11 @@ pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<H
             [&admissions, &launches, &grants]
         )
     )?);
+    let operations = crate::preservation::operations(ledger)?;
     holds.extend(phase!(
         "preservation_holds",
-        preservation_holds(ledger, host)
-    )?);
+        preservation_holds(&operations, host)
+    ));
     holds.extend(notification_holds(ledger, &owned)?);
     holds.extend(self::admissions(admissions, &tickets, settled, &owned)?);
     holds.extend(phase!(
@@ -961,7 +982,7 @@ pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<H
     )?);
     holds.extend(phase!(
         "checkouts",
-        checkouts(ledger, host, &launches, settled)
+        checkouts(ledger, host, &launches, settled, &operations)
     )?);
     holds.extend(branches(ledger, host, &owned)?);
     holds.extend(phase!(
@@ -1095,11 +1116,11 @@ fn completion_holds(
     Ok(holds)
 }
 
-fn preservation_holds(ledger: &Ledger, host: &str) -> Result<Vec<Hold>> {
+fn preservation_holds(operations: &[crate::preservation::Operation], host: &str) -> Vec<Hold> {
     use crate::preservation::{CloseMode, Stage};
     use std::fmt::Write as _;
     let mut holds = Vec::new();
-    for op in crate::preservation::operations(ledger)? {
+    for op in operations {
         if op.stage == Stage::Finished {
             continue;
         }
@@ -1149,7 +1170,7 @@ fn preservation_holds(ledger: &Ledger, host: &str) -> Result<Vec<Hold>> {
         }
         holds.push(hold);
     }
-    Ok(holds)
+    holds
 }
 
 fn preparations(
@@ -1400,11 +1421,13 @@ fn releases(
     Ok(holds)
 }
 
+/// `operations` is the one read the preservation holds use too.
 fn checkouts(
     ledger: &Ledger,
     host: &str,
     launches: &[(String, Option<Value>)],
     settled: &BTreeSet<String>,
+    operations: &[crate::preservation::Operation],
 ) -> Result<Vec<Hold>> {
     let mut holds = Vec::new();
     let trees = crate::host_store::trees(ledger)?;
@@ -1437,7 +1460,9 @@ fn checkouts(
         );
         hold.owner_pane = Some(request.owner.clone());
         if let Some(pane) = request.pane.as_deref()
-            && crate::preservation::pending_for(ledger, &tree)?.is_empty()
+            && !operations
+                .iter()
+                .any(|operation| crate::preservation::pending_at(operation, &tree))
         {
             hold.command_argv = vec![
                 "dogsled".into(),
