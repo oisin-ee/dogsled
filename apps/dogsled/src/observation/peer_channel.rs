@@ -11,10 +11,12 @@ use crate::hosts::Host;
 use crate::ledger::Ledger;
 use crate::web::agents::{PeerOperation, PeerReply};
 use crate::web::producer::Interactive;
+use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read as _, Write};
 use std::net::Shutdown;
+use std::os::fd::{AsFd as _, OwnedFd};
 use std::os::unix::{net::UnixStream, process::CommandExt as _};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -32,6 +34,8 @@ pub(super) const READ_TIMEOUT: Duration = Duration::from_secs(10);
 // Paging adds structural operations to the largest allowed detail or host export.
 pub(super) const MESSAGE_LIMIT: usize = 2 * crate::shell::OUTPUT_LIMIT;
 const OVERFLOW: &str = "peer follow queue is full";
+/// How much of the child's stderr is kept to explain its exit.
+const STDERR_PREFIX: usize = 8192;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
@@ -1016,31 +1020,29 @@ pub(super) struct Session {
 
 impl Session {
     pub fn start(host: &Host, mut command: Command) -> Result<Start> {
-        let child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0)
-            .spawn()?;
         let ssh = (command.get_program() == "ssh").then(|| {
             command
                 .get_args()
                 .map(|s| s.to_string_lossy().into_owned())
                 .collect()
         });
-        let mut process = Process::new(child, ssh);
-        let mut output = BufReader::new(
-            process
-                .child
-                .stdout
-                .take()
-                .ok_or_else(|| invalid("missing peer stdout"))?,
-        );
-        let mut input = process
-            .child
-            .stdin
-            .take()
-            .ok_or_else(|| invalid("missing peer stdin"))?;
+        let (stop, stopped) = UnixStream::pair()?;
+        let stopped = Arc::new(stopped);
+        let (input, child_input) = UnixStream::pair()?;
+        let (output, child_output) = UnixStream::pair()?;
+        let (errors, child_errors) = UnixStream::pair()?;
+        let mut input = Held::new(input, &stopped, 0)?;
+        let mut output = BufReader::new(Held::new(output, &stopped, 0)?);
+        let errors = Held::new(errors, &stopped, STDERR_PREFIX)?;
+        let child = command
+            .stdin(Stdio::from(OwnedFd::from(child_input)))
+            .stdout(Stdio::from(OwnedFd::from(child_output)))
+            .stderr(Stdio::from(OwnedFd::from(child_errors)))
+            .process_group(0)
+            .spawn();
+        // The command owns the child's ends; only the child may keep them open.
+        drop(command);
+        let mut process = Process::new(child?, errors, stop, ssh);
         let (hello_tx, hello_rx) = std::sync::mpsc::sync_channel(1);
         let (link_tx, link_rx) = std::sync::mpsc::sync_channel::<Arc<Link>>(1);
         let reader = thread::spawn(move || {
@@ -1170,46 +1172,142 @@ impl Drop for Session {
     }
 }
 
+/// The parent's end of one of the child's stdio streams. SSH multiplexing hands the
+/// client's descriptors to the shared master, which keeps them until the remote side
+/// closes the session, so a stream can stay open long after its child is gone. Every
+/// wait on it therefore also ends when the process is stopped.
+struct Held {
+    stream: UnixStream,
+    stopped: Arc<UnixStream>,
+    /// How many more bytes a read may return once the process is stopped. Only data that
+    /// is already buffered is read then.
+    residue: usize,
+    stopping: bool,
+}
+
+impl Held {
+    fn new(stream: UnixStream, stopped: &Arc<UnixStream>, residue: usize) -> Result<Self> {
+        stream.set_nonblocking(true)?;
+        Ok(Self {
+            stream,
+            stopped: Arc::clone(stopped),
+            residue,
+            stopping: false,
+        })
+    }
+
+    /// Wait until the stream is ready for `flags` or the process is stopped.
+    fn wait(&mut self, flags: PollFlags) -> std::io::Result<()> {
+        let mut fds = [
+            PollFd::new(self.stream.as_fd(), flags),
+            PollFd::new(self.stopped.as_fd(), PollFlags::POLLIN),
+        ];
+        match poll(&mut fds, PollTimeout::NONE) {
+            Ok(_) | Err(nix::errno::Errno::EINTR) => {}
+            Err(error) => return Err(error.into()),
+        }
+        self.stopping |= fds[1].any().unwrap_or(true);
+        Ok(())
+    }
+}
+
+impl std::io::Read for Held {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            self.wait(PollFlags::POLLIN)?;
+            let length = if self.stopping {
+                buffer.len().min(self.residue)
+            } else {
+                buffer.len()
+            };
+            if length == 0 {
+                return Ok(0);
+            }
+            match (&self.stream).read(&mut buffer[..length]) {
+                Ok(count) => {
+                    if self.stopping {
+                        self.residue -= count;
+                    }
+                    return Ok(count);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock && self.stopping => {
+                    return Ok(0);
+                }
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                    ) => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
+}
+
+impl Write for Held {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        loop {
+            self.wait(PollFlags::POLLOUT)?;
+            if self.stopping {
+                return Err(std::io::ErrorKind::BrokenPipe.into());
+            }
+            match (&self.stream).write(bytes) {
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                    ) => {}
+                result => return result,
+            }
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 struct Process {
     child: Child,
     /// The child's status once it is reaped. Its group ID is then free for reuse, so the
     /// group is never signalled again.
     status: Option<std::process::ExitStatus>,
     stderr: Option<JoinHandle<Vec<u8>>>,
+    /// Closing it ends every wait on the child's streams.
+    stop: Option<UnixStream>,
 }
 
 impl Process {
-    fn new(mut child: Child, mut ssh: Option<Vec<String>>) -> Self {
-        let stderr = child.stderr.take().map(|mut pipe| {
-            thread::spawn(move || {
-                let mut first = Vec::new();
-                // The held command can outlive its master. Act on the refusal when
-                // SSH emits it, not when the command eventually closes stderr.
-                let mut prefix = BufReader::new((&mut pipe).take(8192));
-                loop {
-                    let start = first.len();
-                    match prefix.read_until(b'\n', &mut first) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => (),
-                    }
-                    if crate::hosts::ssh::refused(&String::from_utf8_lossy(&first[start..]))
-                        && let Some(argv) = ssh.take()
-                    {
-                        crate::hosts::ssh::retire_if_refusing(
-                            &crate::shell::System::default(),
-                            &argv,
-                            crate::budget::Budget::until(Instant::now() + START_TIMEOUT),
-                        );
-                    }
+    fn new(child: Child, mut pipe: Held, stop: UnixStream, mut ssh: Option<Vec<String>>) -> Self {
+        let stderr = Some(thread::spawn(move || {
+            let mut first = Vec::new();
+            // The held command can outlive its master. Act on the refusal when
+            // SSH emits it, not when the command eventually closes stderr.
+            let mut prefix = BufReader::new((&mut pipe).take(STDERR_PREFIX as u64));
+            loop {
+                let start = first.len();
+                match prefix.read_until(b'\n', &mut first) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => (),
                 }
-                let _ = std::io::copy(&mut pipe, &mut std::io::sink());
-                first
-            })
-        });
+                if crate::hosts::ssh::refused(&String::from_utf8_lossy(&first[start..]))
+                    && let Some(argv) = ssh.take()
+                {
+                    crate::hosts::ssh::retire_if_refusing(
+                        &crate::shell::System::default(),
+                        &argv,
+                        crate::budget::Budget::until(Instant::now() + START_TIMEOUT),
+                    );
+                }
+            }
+            let _ = std::io::copy(&mut pipe, &mut std::io::sink());
+            first
+        }));
         Self {
             child,
             status: None,
             stderr,
+            stop: Some(stop),
         }
     }
 
@@ -1245,6 +1343,8 @@ impl Process {
         // The exited child is not reaped yet, so its group ID still names its own group.
         self.reap();
         let status = self.status?.code()?;
+        // Its own stderr is buffered by now. Whatever still holds the stream is not the child.
+        self.stop.take();
         let stderr = self.stderr.take()?.join().ok()?;
         Some((status, String::from_utf8_lossy(&stderr).into_owned()))
     }
@@ -1259,6 +1359,7 @@ impl Process {
 
     fn stop(&mut self) {
         self.reap();
+        self.stop.take();
         if let Some(thread) = self.stderr.take() {
             let _ = thread.join();
         }
