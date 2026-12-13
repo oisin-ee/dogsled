@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.1](https://github.com/oisin-ee/dogsled/compare/v0.57.0...v0.57.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **peers:** keep the real cause when a peer channel fails ([#819](https://github.com/oisin-ee/dogsled/issues/819)) ([3c4a4ca](https://github.com/oisin-ee/dogsled/commit/3c4a4cae5cd4e6e71ddcbc47190cc87074dfb1f8))
+
+
+### Performance Improvements
+
+* **admissions:** read only the admissions a unit or release pass acts on ([#822](https://github.com/oisin-ee/dogsled/issues/822)) ([84974ca](https://github.com/oisin-ee/dogsled/commit/84974ca3f8636de1394827f417ff131af7c5054e))
+* **holds:** decode each settlement record once per holds pass ([#824](https://github.com/oisin-ee/dogsled/issues/824)) ([da06e7f](https://github.com/oisin-ee/dogsled/commit/da06e7f45d48ec3a89432e562e4a076623eda04f))
+* **observation:** hold one serialized copy of each published member ([#821](https://github.com/oisin-ee/dogsled/issues/821)) ([51b6562](https://github.com/oisin-ee/dogsled/commit/51b6562172641fb8a2f4b995e2fc72066176f3fd))
+
 ## [0.57.0](https://github.com/oisin-ee/dogsled/compare/v0.56.1...v0.57.0) (2026-12-12)
 
 
