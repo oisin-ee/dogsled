@@ -1853,6 +1853,59 @@ fn a_failed_channel_keeps_its_ssh_category() {
     );
 }
 
+/// Names the directory of a process that holds a channel's stdio in a session of its own,
+/// as an SSH `ControlMaster` holds a multiplexed client's descriptors.
+const STDIO_HOLDER: &str = "DOGSLED_CHANNEL_STDIO_HOLDER";
+
+#[test]
+fn a_stopped_channel_does_not_wait_for_another_holder_of_its_stdio() {
+    use super::super::peer_channel::{Session, Start};
+    if let Some(root) = std::env::var_os(STDIO_HOLDER) {
+        let root = std::path::PathBuf::from(root);
+        nix::unistd::setsid().unwrap();
+        std::fs::write(root.join("ready"), "").unwrap();
+        // Outlive the test's own deadline, so only the release ends this holder.
+        let end = std::time::Instant::now() + 2 * crate::test_support::WAIT_DEADLINE;
+        while !root.join("release").exists() && std::time::Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        return;
+    }
+    let fixture = Fixture::new();
+    let root = fixture.ledger.dir.clone();
+    std::fs::create_dir_all(&root).unwrap();
+    let mut command = std::process::Command::new("sh");
+    command
+        .args([
+            "-c",
+            r#"
+        printf '%s\n' '{"version":1,"capabilities":["export"]}'
+        exec 4<&0
+        "$1" --exact "$2" --nocapture 0<&4 3>&1 1>&2 &
+        exec cat >/dev/null
+    "#,
+            "stdio-holder",
+        ])
+        .arg(std::env::current_exe().unwrap())
+        .arg("observation::tests::peer::a_stopped_channel_does_not_wait_for_another_holder_of_its_stdio")
+        .env(STDIO_HOLDER, &root);
+    let Start::Ready(session) = Session::start(&fixture.host, command).unwrap() else {
+        panic!("the peer must offer a channel");
+    };
+    wait_for(|| root.join("ready").exists().then_some(()));
+    let (dropped, done) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        drop(session);
+        let _ = dropped.send(());
+    });
+    let stopped = done.recv_timeout(crate::test_support::WAIT_DEADLINE);
+    std::fs::write(root.join("release"), "").unwrap();
+    assert!(
+        stopped.is_ok(),
+        "stopping the channel waited for another holder of its stdio"
+    );
+}
+
 #[test]
 fn history_peer_refuses_older_channels_before_sending_a_read() {
     use super::super::history::{Failure, Kind, Query, Scope};
