@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.3](https://github.com/oisin-ee/dogsled/compare/v0.57.2...v0.57.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* **observation:** say why a peer source is not available, on the reader's clock ([#834](https://github.com/oisin-ee/dogsled/issues/834)) ([993ee8e](https://github.com/oisin-ee/dogsled/commit/993ee8ef93cef3a3173378d03dd4ae2b6c2b4731))
+
+
+### Performance Improvements
+
+* **launch:** skip custody release checks for launches without a custody ([#833](https://github.com/oisin-ee/dogsled/issues/833)) ([9d8dc10](https://github.com/oisin-ee/dogsled/commit/9d8dc1010ad8ab7ce79b487a082f8744489571ce))
+* **work:** read only admissions old enough to expire ([#831](https://github.com/oisin-ee/dogsled/issues/831)) ([a6d0487](https://github.com/oisin-ee/dogsled/commit/a6d04874c41b908300c2d5c9a96022f75d93d699))
+
 ## [0.57.2](https://github.com/oisin-ee/dogsled/compare/v0.57.1...v0.57.2) (2026-12-14)
 
 
