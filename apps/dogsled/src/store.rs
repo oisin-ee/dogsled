@@ -448,19 +448,29 @@ fn identity(path: &std::path::Path) -> Result<Option<Identity>> {
     }
 }
 
-/// A connection to this ledger's store: the cached one when it still opens the same file
-/// at the supported version, otherwise a new one.
+/// A connection to this ledger's store: the cached one when it still opens the same file,
+/// otherwise a new one. [`transact`] checks the schema version inside its transaction.
 fn connection(ledger: &Ledger, path: &std::path::Path) -> Result<(Identity, Connection)> {
     if let Some((cached, connection)) = CONNECTIONS.with_borrow_mut(|open| open.remove(path))
         && identity(path)? == Some(cached)
-        && version(&connection)? == VERSION
     {
         return Ok((cached, connection));
     }
+    opened(ledger, path)
+}
+
+fn opened(ledger: &Ledger, path: &std::path::Path) -> Result<(Identity, Connection)> {
     let connection = open(ledger)?;
     let opened =
         identity(path)?.ok_or_else(|| Error::Invalid(format!("{} disappeared", path.display())))?;
     Ok((opened, connection))
+}
+
+/// The schema version, read in the caller's transaction so that it takes no lock of its own.
+fn schema_version(tx: &Transaction<'_>) -> Result<i64> {
+    Ok(tx
+        .prepare_cached("PRAGMA user_version")?
+        .query_row([], |row| row.get(0))?)
 }
 
 #[cfg(test)]
@@ -518,9 +528,15 @@ fn transact<T>(
             TransactionBehavior::Deferred => None,
             _ => Some(Writing::enter(&path)?),
         };
-        let (opened, mut connection) = connection(ledger, &path)?;
+        let (mut opened, mut connection) = connection(ledger, &path)?;
         connection.busy_timeout(ledger.budget.remaining("state.db")?)?;
-        let tx = connection.transaction_with_behavior(behavior)?;
+        let mut tx = connection.transaction_with_behavior(behavior)?;
+        if schema_version(&tx)? != VERSION {
+            // Another release changed the schema. Opening the store again upgrades or refuses it.
+            tx.rollback()?;
+            (opened, connection) = self::opened(ledger, &path)?;
+            tx = connection.transaction_with_behavior(behavior)?;
+        }
         let result = f(&tx)?;
         tx.commit()?;
         CONNECTIONS.with_borrow_mut(|open| open.insert(path, (opened, connection)));
@@ -818,11 +834,15 @@ mod tests {
     #[test]
     fn newer_version_refuses_reads_and_writes_without_changing_database() {
         let ledger = ledger();
-        std::fs::create_dir_all(&ledger.dir).unwrap();
+        // This thread's cached connection must notice the newer schema too.
+        write(&ledger, |_| Ok(())).unwrap();
         let path = ledger.dir.join("state.db");
         let connection = Connection::open(&path).unwrap();
         connection
             .execute_batch(&format!("PRAGMA user_version={};", VERSION + 1))
+            .unwrap();
+        connection
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
             .unwrap();
         drop(connection);
         let before = std::fs::read(&path).unwrap();
