@@ -1427,7 +1427,11 @@ pub(crate) fn expire(ledger: &Ledger, now: u64) -> Result<()> {
                         }
                     }
                 }
-                crate::custody::locked(ledger, &id, |_| {
+                crate::custody::locked(ledger, &id, |custody| {
+                    // Most launches never had a custody, so there is nothing to forget.
+                    if custody.is_none() {
+                        return Ok(());
+                    }
                     crate::custody::forget_released(ledger, &id)
                 })
             })

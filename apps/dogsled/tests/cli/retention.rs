@@ -299,9 +299,19 @@ fn r1c_released_seeded_family_expires_but_live_or_symlinked_evidence_stays() {
         if held == "symlink" {
             std::os::unix::fs::symlink(&unrelated, sessions.join("linked.jsonl")).unwrap();
         }
+        let custody = |rig: &Rig| {
+            rig.state(&["custody"])
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|custody| custody["item"] == id)
+        };
+        assert!(custody(&rig), "{held}: {}", rig.state(&["custody"]));
         clock(&rig, ended + WINDOW + 1);
         serve(&rig);
         let retained = held != "none";
+        // Launch expiry forgets the custody of the family it removed, and only that one.
+        assert_eq!(custody(&rig), retained, "{held}");
         assert_eq!(
             sessions.exists(),
             retained,
