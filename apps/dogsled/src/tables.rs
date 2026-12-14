@@ -231,6 +231,21 @@ pub(crate) fn history_tickets(
 }
 
 /// Only tickets in these states, in insertion order.
+/// The tickets that finished before `cutoff`, in insertion order.
+pub(crate) fn tickets_finished_before(tx: &Transaction<'_>, cutoff: u64) -> Result<Vec<Ticket>> {
+    select_tickets(
+        tx,
+        "SELECT * FROM tickets WHERE finished_ms < ?1 ORDER BY seq",
+        [rows::integer(cutoff)?],
+    )
+}
+
+/// Remove one ticket without reading or rewriting other tickets.
+pub(crate) fn remove_ticket(tx: &Transaction<'_>, id: &str) -> Result<()> {
+    tx.execute("DELETE FROM tickets WHERE id = ?1", [id])?;
+    Ok(())
+}
+
 pub(crate) fn tickets_in_states(tx: &Transaction<'_>, states: &[&str]) -> Result<Vec<Ticket>> {
     if states.is_empty() {
         return Ok(Vec::new());
