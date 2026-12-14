@@ -431,7 +431,7 @@ pub(super) fn peer_gaps(
     host: &Host,
     report: &HostReport,
     mut source: PeerSource,
-    branches: &[Gap],
+    exported: &[Gap],
     input: &mut Publication,
     now: u64,
 ) {
@@ -445,27 +445,40 @@ pub(super) fn peer_gaps(
             detail: "branch observation requires fresh execution-host facts".into(),
         });
     }
+    // The peer's own host gap is why its source failed; the peer gap carries it.
+    let host_gap = exported.iter().find(|gap| gap.domain == "host");
     if source.availability != Availability::Available {
+        let detail = match (&source.availability, host_gap) {
+            (Availability::Failed, Some(gap)) => format!("host observation failed: {}", gap.detail),
+            _ => report.not_current_at(now),
+        };
         input.gaps.push(Gap {
             domain: format!("peer:{}", host.id),
             availability: source.availability.clone(),
-            detail: report.condition_at(now),
+            detail,
         });
     }
     input.gaps.extend(
-        branches
+        exported
             .iter()
             .filter(|gap| {
-                gap.availability != Availability::Stale
-                    || source.availability != Availability::Stale
+                gap.domain != "host"
+                    && (gap.availability != Availability::Stale
+                        || source.availability != Availability::Stale)
             })
-            .map(|gap| Gap {
-                domain: format!("peer:{}:branches", host.id),
-                availability: gap.availability.clone(),
-                detail: if gap.availability == Availability::Stale {
-                    "branch observation requires fresh execution-host facts".into()
-                } else {
-                    format!("peer branch observation failed: {}", gap.detail)
+            .map(|gap| match gap.domain.as_str() {
+                "branches" => Gap {
+                    domain: format!("peer:{}:branches", host.id),
+                    availability: gap.availability.clone(),
+                    detail: if gap.availability == Availability::Stale {
+                        "branch observation requires fresh execution-host facts".into()
+                    } else {
+                        format!("peer branch observation failed: {}", gap.detail)
+                    },
+                },
+                domain => Gap {
+                    domain: format!("peer:{}:{domain}", host.id),
+                    ..gap.clone()
                 },
             }),
     );

@@ -2257,6 +2257,77 @@ fn assert_wire_reused(
     first
 }
 
+/// A peer observer can judge a snapshot stale on a later clock than the composition
+/// that reports it, and a peer can fail to observe itself. Either way the peer gap says
+/// why, never only that the service is up.
+#[test]
+fn a_peer_gap_names_why_its_source_is_not_available() {
+    use super::super::{Gap, peers_runtime};
+    use crate::node::STALE_MS;
+    let fixture = Fixture::new();
+    let fleet = fixture.fleet();
+    let mut publisher = Publisher::new().unwrap();
+    let mut compose = |exported: Publication, received: u64, composed: u64| {
+        let export = peers::Export::of(&publisher.replace(exported).unwrap());
+        let mut ingestion = peers::Ingestion::default();
+        ingestion
+            .pushed(&fleet, &fixture.host, received, export)
+            .unwrap();
+        let report =
+            fleet.cached_report(&fixture.host, ingestion.cached.clone().unwrap(), composed);
+        let mut frame = input(composed);
+        peers_runtime::peer_gaps(
+            &fixture.host,
+            &report,
+            ingestion.source.clone().unwrap(),
+            &ingestion.gaps(),
+            &mut frame,
+            composed,
+        );
+        frame.gaps
+    };
+    let peer = format!("peer:{}", fixture.host.id);
+    let detail = |gaps: &[Gap], domain: &str| {
+        gaps.iter()
+            .find(|gap| gap.domain == domain)
+            .map(|gap| (gap.availability.clone(), gap.detail.clone()))
+    };
+
+    // Received just after the snapshot aged out; composed with a clock from just before.
+    let gaps = compose(input(100), 100 + STALE_MS + 1, 100 + STALE_MS);
+    assert_eq!(
+        detail(&gaps, &peer),
+        Some((
+            Availability::Stale,
+            "snapshot: stale (last snapshot 30s ago)".into()
+        ))
+    );
+
+    let mut failed = input(200);
+    failed.gaps.push(Gap {
+        domain: "host".into(),
+        availability: Availability::Failed,
+        detail: "deadline reached: lock".into(),
+    });
+    let gaps = compose(failed, 200, 200);
+    assert_eq!(
+        detail(&gaps, &peer),
+        Some((
+            Availability::Failed,
+            "host observation failed: deadline reached: lock".into()
+        ))
+    );
+    // The host gap is the peer gap's detail: no other gap repeats it, as a branch
+    // observation failure or otherwise.
+    assert_eq!(
+        gaps.iter()
+            .filter(|gap| gap.domain.starts_with(&peer))
+            .count(),
+        1,
+        "{gaps:?}"
+    );
+}
+
 fn receive_inbox(
     fixture: &Fixture,
     ingestion: &mut peers::Ingestion,
