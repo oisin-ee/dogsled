@@ -1545,8 +1545,9 @@ pub fn release_references(
             };
         }
         let file = certificate.execution.request_id.clone();
-        let mut progress = crate::launch_store::progress(ledger, &file)?
-            .ok_or_else(|| crate::unit_transport::conflict("unknown host launch"))?;
+        let Some(mut progress) = crate::launch_store::progress(ledger, &file)? else {
+            return release_unstarted(ledger, certificate);
+        };
         if progress.request != certificate.launch {
             return Err(crate::unit_transport::conflict(
                 "release does not match retained launch",
@@ -1608,6 +1609,40 @@ pub fn release_references(
         crate::launch_store::put_reference_release(ledger, &release_file, &acknowledgement)?;
         Ok(acknowledgement)
     })
+}
+
+/// A launch this host confirmed never started left no launch record to release. Its
+/// unstarted fence prohibits every later dispatch of the request, so the origin's refusal
+/// is the whole terminal evidence here. The fence must belong to the certified launch.
+fn release_unstarted(
+    ledger: &Ledger,
+    certificate: &ReferenceRelease,
+) -> Result<ReferenceReleaseAck> {
+    let id = &certificate.execution.request_id;
+    let refused = matches!(
+        &certificate.terminal_evidence,
+        crate::unit_reply::HostEvidence::Refused(refusal) if refusal.launch == certificate.launch
+    );
+    if !refused || crate::job_store::unstarted_finished(ledger, id)?.is_none() {
+        return Err(crate::unit_transport::conflict("unknown host launch"));
+    }
+    let validity = crate::store::read(ledger, |tx| crate::job_store::validity(tx, id))?;
+    let (owner, owner_host) = crate::job_store::owner(ledger, id)?;
+    if validity.is_none()
+        || validity != certificate.launch.validity
+        || owner != certificate.launch.owner
+        || owner_host != certificate.origin_host
+    {
+        return Err(crate::unit_transport::conflict(
+            "release does not match the unstarted request",
+        ));
+    }
+    let acknowledgement = ReferenceReleaseAck {
+        certificate: certificate.clone(),
+        accepted_ms: crate::jobs::advance_clock(ledger, crate::ledger::now_ms())?,
+    };
+    crate::launch_store::put_reference_release(ledger, id, &acknowledgement)?;
+    Ok(acknowledgement)
 }
 
 /// A read-only synchronization status. Absence is never treated as origin release.

@@ -92,6 +92,8 @@ The origin then checks the admission and ticket again under the admission lock a
 The reason names the host and the ticket.
 A refusal, an unreachable host, or an older peer without the command settles nothing; the service tries again with backoff and logs each new error once.
 Refresh no longer asks the host about a unit that has a `not_started` event, because that event is final.
+Such a host holds no launch record, so it compares the origin's reference release with its fence instead.
+It acknowledges the release only when the fence exists and matches the certified launch's validity, owner, and origin host.
 
 ## Origin reference release
 
