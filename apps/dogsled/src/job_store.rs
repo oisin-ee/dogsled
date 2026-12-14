@@ -612,6 +612,16 @@ pub(crate) fn validities(ledger: &Ledger) -> Result<Vec<(String, Validity)>> {
     })
 }
 
+/// The validities whose record window starts before `cutoff`: only these can expire.
+pub(crate) fn validities_before(tx: &Transaction<'_>, cutoff: u64) -> Result<Vec<String>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT id FROM job_validity WHERE coalesce(unstarted_finished_ms, created_ms) < ?1
+         ORDER BY created_ms, id",
+    )?;
+    let ids = statement.query_map([rows::integer(cutoff)?], |row| row.get(0))?;
+    Ok(ids.collect::<rusqlite::Result<_>>()?)
+}
+
 /// The caller has excluded admissions, preparations, tickets, and launch owners.
 pub(crate) fn expire_validity_in(tx: &rusqlite::Transaction<'_>, id: &str, now: u64) -> Result<()> {
     let finished: Option<i64> = tx

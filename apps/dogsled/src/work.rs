@@ -186,9 +186,10 @@ fn change_queue<T>(
 /// without a ticket, job record, or launch receipt.
 pub(crate) fn expire_requests(ledger: &Ledger, now: u64) -> Result<()> {
     expire_admissions(ledger, now)?;
-    change_queue(ledger, |tx, tickets| {
-        let mut expired = Vec::new();
-        for ticket in tickets.iter() {
+    // Only a ticket or a sidecar older than the record window can be due.
+    let cutoff = now.saturating_sub(jobs::RECORD_KEEP_MS);
+    crate::store::write(ledger, |tx| {
+        for ticket in &crate::tables::tickets_finished_before(tx, cutoff)? {
             let cancelled_without_admission =
                 cancellation(ledger, &ticket.request)?.is_some_and(|saved| {
                     saved.completion_version == Some(1)
@@ -211,14 +212,11 @@ pub(crate) fn expire_requests(ledger: &Ledger, now: u64) -> Result<()> {
                 {
                     continue;
                 }
-                expired.push(ticket.id.clone());
+                crate::tables::remove_ticket(tx, &ticket.id)?;
                 crate::job_store::remove_cancellation_in(tx, &ticket.request.id)?;
             }
         }
-        let changed = !expired.is_empty();
-        tickets.retain(|t| !expired.contains(&t.id));
-        expire_request_sidecars(ledger, tx, now, tickets)?;
-        Ok(((), changed))
+        expire_request_sidecars(ledger, tx, now, cutoff)
     })
 }
 
@@ -226,16 +224,16 @@ fn expire_request_sidecars(
     ledger: &Ledger,
     tx: &rusqlite::Transaction<'_>,
     now: u64,
-    tickets: &[Ticket],
+    cutoff: u64,
 ) -> Result<()> {
-    for (id, _) in crate::job_store::validities(ledger)? {
+    for id in crate::job_store::validities_before(tx, cutoff)? {
         let id = id.as_str();
         let admission_owner = crate::admissions::exists(ledger, id)?;
         if admission_owner
             || crate::lead_store::exists_in(tx, id)?
             || crate::preparation_store::exists(ledger, id)?
             || crate::launch_store::exists(ledger, id)?
-            || tickets.iter().any(|t| t.request.id == id)
+            || crate::tables::queued_request(tx, id)?
             || crate::launch_store::receipt(ledger, id)?.is_some()
         {
             continue;

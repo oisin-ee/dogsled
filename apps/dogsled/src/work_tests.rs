@@ -928,6 +928,15 @@ fn orphan_request_sidecars_expire_only_without_launch_receipts() {
         .unwrap();
     }
     crate::launch_store::put_receipt(&ledger, "receipt", &json!({"id":"receipt"})).unwrap();
+    // Nothing is due yet: the pass reads no record, only the due admissions.
+    let (reads, writes) = crate::store::transaction_counts();
+    work::expire_requests(&ledger, created + crate::jobs::RECORD_KEEP_MS).unwrap();
+    assert_eq!(crate::store::transaction_counts(), (reads + 1, writes + 1));
+    assert!(
+        crate::jobs::request_validity(&ledger, "orphan")
+            .unwrap()
+            .is_some()
+    );
     work::expire_requests(&ledger, created + crate::jobs::RECORD_KEEP_MS + 1).unwrap();
     assert!(
         crate::jobs::request_validity(&ledger, "orphan")
