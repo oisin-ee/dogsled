@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.4](https://github.com/oisin-ee/dogsled/compare/v0.57.3...v0.57.4) (2026-12-14)
+
+
+### Bug Fixes
+
+* **units:** acknowledge the reference release of a launch the host confirmed never started ([#835](https://github.com/oisin-ee/dogsled/issues/835)) ([af75d93](https://github.com/oisin-ee/dogsled/commit/af75d93accb1d0623b29ea8012ba22f0c7c5ff8f))
+
+
+### Performance Improvements
+
+* **store:** upgrade rusqlite to 0.44 so cached statements are not compiled again ([#838](https://github.com/oisin-ee/dogsled/issues/838)) ([a18ae3b](https://github.com/oisin-ee/dogsled/commit/a18ae3bfabbfe5d29f5d15d17d837d3a106d56a5))
+* **units:** commit a reference release retry only when it changed ([#837](https://github.com/oisin-ee/dogsled/issues/837)) ([c58dc1f](https://github.com/oisin-ee/dogsled/commit/c58dc1f7e98e66cb346262243ffcd36568e0014a))
+
 ## [0.57.3](https://github.com/oisin-ee/dogsled/compare/v0.57.2...v0.57.3) (2026-12-14)
 
 
