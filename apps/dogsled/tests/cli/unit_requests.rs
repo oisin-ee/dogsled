@@ -1012,7 +1012,9 @@ fn a_host_that_confirms_no_start_settles_a_possibly_launched_unit() {
     let mut attempt = rig.admission(&id);
     let request = attempt["request"].clone();
     attempt["host"] = json!({"id":"local","label":"local"});
-    attempt["launch"] = json!({"id":id,"validity":request["validity"],"action":{"type":"agent","kind":"pi","name":"n","message":"m"},"host":"local","cwd":"/tmp","pane":null,"workspace":null,"workspace_name":null,"owner":request["owner"],"owner_host":request["owner_host"]});
+    let committed = &attempt["unit"]["committed"];
+    let seed = json!({"version":1,"execution":committed["execution"],"binding":committed["binding"],"exported":committed["exported"]});
+    attempt["launch"] = json!({"id":id,"validity":request["validity"],"unit":seed,"action":{"type":"agent","kind":"pi","name":"n","message":"m"},"host":"local","cwd":"/tmp","pane":null,"workspace":null,"workspace_name":null,"owner":request["owner"],"owner_host":request["owner_host"]});
     rig.put_admission(&id, &attempt);
     rig.put_request_owner(
         &id,
@@ -1048,6 +1050,79 @@ fn a_host_that_confirms_no_start_settles_a_possibly_launched_unit() {
         .unwrap();
     assert!(fenced.is_some());
     assert!(!rig.log("herdr.log").contains("agent start"));
+
+    release_without_launch_record(&rig, &execution, &seed, fenced.unwrap());
+}
+
+/// The host holds no launch record to release. Only its own fence for this launch answers
+/// the release: without it, or for another owner, origin host or validity, it stays pending.
+fn release_without_launch_record(rig: &Rig, execution: &Value, seed: &Value, fenced: i64) {
+    let id = execution["requestId"].as_str().unwrap();
+    let request = rig.admission(id)["request"].clone();
+    let marker = json!({"version":1,"execution":execution,"binding":seed["binding"],"disposition":"dropped"});
+    let pending = (
+        0,
+        json!({"state":"pending","reason":"awaiting host release acknowledgement"}),
+    );
+    let set = |column: &str, value: &rusqlite::types::Value| {
+        rig.database()
+            .execute(
+                &format!("UPDATE job_validity SET {column} = ?2 WHERE id = ?1"),
+                rusqlite::params![id, value],
+            )
+            .unwrap();
+    };
+    let text = |value: &Value| rusqlite::types::Value::Text(value.as_str().unwrap().into());
+    let created = request["validity"]["created_ms"].as_i64().unwrap();
+    for (column, changed, restored) in [
+        (
+            "unstarted_finished_ms",
+            rusqlite::types::Value::Null,
+            rusqlite::types::Value::Integer(fenced),
+        ),
+        (
+            "owner",
+            text(&json!("another-owner")),
+            text(&request["owner"]),
+        ),
+        (
+            "owner_host",
+            text(&json!("another-host")),
+            text(&request["owner_host"]),
+        ),
+        (
+            "created_ms",
+            rusqlite::types::Value::Integer(created + 1),
+            rusqlite::types::Value::Integer(created),
+        ),
+    ] {
+        set(column, &changed);
+        assert_eq!(operation(rig, "release", &marker), pending, "{column}");
+        set(column, &restored);
+    }
+    // A fenced launch never started, so it cannot have stopped either.
+    let mut stopped = rig.admission(id)["unit"]["reference_release"]["certificate"].clone();
+    stopped["terminal_evidence"] = json!({"kind":"stopped","launch":stopped["launch"],"reason":"worker pane closed without a final reply"});
+    let (code, refused) = rig.json(&[
+        "host",
+        "release-references",
+        "--input",
+        &stopped.to_string(),
+    ]);
+    assert_ne!(code, 0, "{refused}");
+    assert_eq!(
+        operation(rig, "release", &marker),
+        (0, json!({"state":"acknowledged"}))
+    );
+    let release = &rig.admission(id)["unit"]["reference_release"];
+    assert_eq!(
+        release["acknowledgement"]["certificate"]["terminal_evidence"]["kind"], "refused",
+        "{release}"
+    );
+    assert_eq!(
+        rig.launch_record(id, "reference-release"),
+        release["acknowledgement"]
+    );
 }
 
 #[test]
