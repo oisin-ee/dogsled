@@ -449,7 +449,7 @@ pub(super) fn peer_gaps(
         input.gaps.push(Gap {
             domain: format!("peer:{}", host.id),
             availability: source.availability.clone(),
-            detail: report.condition(),
+            detail: report.condition_at(now),
         });
     }
     input.gaps.extend(
