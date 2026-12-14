@@ -318,7 +318,8 @@ pub fn get(ledger: &Ledger, item: &str) -> Result<Option<Custody>> {
 }
 
 /// Called under custody after positive owner expiry. History is not a permanent tombstone.
-/// Launch expiry calls this for every launch on each pass, so each check reads one key.
+/// Launch expiry calls this on each pass for every launch that has a custody, so each
+/// check reads one key.
 pub(crate) fn forget_released(ledger: &Ledger, id: &str) -> Result<()> {
     if crate::store::read(ledger, |tx| crate::tables::item(tx, id))?.is_some()
         || crate::done::names_item(ledger, id)?
