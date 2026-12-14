@@ -492,7 +492,9 @@ pub(crate) fn job_finished(ledger: &Ledger, job: &Job) -> Result<()> {
 }
 
 fn expire_admissions(ledger: &Ledger, now: u64) -> Result<()> {
-    for id in crate::admissions::ids(ledger)? {
+    // Only an admission that finished more than the record window ago can be due.
+    let cutoff = now.saturating_sub(jobs::RECORD_KEEP_MS);
+    for id in crate::admissions::finished_before(ledger, cutoff)? {
         let id = id.as_str();
         if jobs::validate_id(id).is_err() {
             continue;
