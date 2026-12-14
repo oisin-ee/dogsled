@@ -1100,6 +1100,28 @@ fn release_without_launch_record(rig: &Rig, execution: &Value, seed: &Value, fen
         assert_eq!(operation(rig, "release", &marker), pending, "{column}");
         set(column, &restored);
     }
+    // The intent already says why it waits. A retry that fails the same way commits nothing.
+    rig.database()
+        .execute(
+            "UPDATE job_validity SET unstarted_finished_ms = NULL WHERE id = ?1",
+            [id],
+        )
+        .unwrap();
+    let database = rig.database();
+    let version = || -> i64 {
+        database
+            .query_row("PRAGMA data_version", [], |row| row.get(0))
+            .unwrap()
+    };
+    let unchanged = version();
+    let (code, retried) = rig.json(&["unit", "retry-reference-releases"]);
+    assert_eq!(code, 0, "{retried}");
+    assert_eq!(retried[0]["reason"], "awaiting origin reference release");
+    assert_eq!(version(), unchanged);
+    set(
+        "unstarted_finished_ms",
+        &rusqlite::types::Value::Integer(fenced),
+    );
     // A fenced launch never started, so it cannot have stopped either.
     let mut stopped = rig.admission(id)["unit"]["reference_release"]["certificate"].clone();
     stopped["terminal_evidence"] = json!({"kind":"stopped","launch":stopped["launch"],"reason":"worker pane closed without a final reply"});

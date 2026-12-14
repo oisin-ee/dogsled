@@ -1526,6 +1526,7 @@ fn synchronize_release(fleet: &Fleet, execution: &ExecutionRef) -> Result<Refere
         if saved.certificate != intent.certificate {
             return Err(conflict("origin reference release intent changed"));
         }
+        let before = saved.clone();
         match response {
             Ok(acknowledgement) => {
                 if acknowledgement.certificate != saved.certificate {
@@ -1549,7 +1550,10 @@ fn synchronize_release(fleet: &Fleet, execution: &ExecutionRef) -> Result<Refere
             Err(_) => (),
         }
         let result = saved.clone();
-        admissions::put(fleet.ledger, &execution.request_id, &attempt)?;
+        // A retry that changed nothing must not commit: every commit wakes observation.
+        if result != before {
+            admissions::put(fleet.ledger, &execution.request_id, &attempt)?;
+        }
         Ok(result)
     })
 }
