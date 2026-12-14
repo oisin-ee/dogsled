@@ -1822,7 +1822,7 @@ dependencies = [
 
 [[package]]
 name = "dogsled"
-version = "0.57.1"
+version = "0.57.2"
 dependencies = [
  "axoupdater",
  "axum",
