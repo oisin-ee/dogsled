@@ -272,6 +272,31 @@ pub fn unreachable(failure: Failure) -> String {
     format!("unreachable: {failure}")
 }
 
+/// Why a host's facts cannot be used now, with the age of its last snapshot.
+fn not_current(
+    failure: Option<Failure>,
+    running: bool,
+    sampled_ms: Option<u64>,
+    now: u64,
+) -> String {
+    let reason = if let Some(failure) = failure {
+        unreachable(failure)
+    } else if running {
+        "snapshot: stale".into()
+    } else {
+        "service: down".into()
+    };
+    sampled_ms.map_or_else(
+        || reason.clone(),
+        |sampled| {
+            format!(
+                "{reason} (last snapshot {} ago)",
+                crate::watchdog::age(now.saturating_sub(sampled))
+            )
+        },
+    )
+}
+
 impl HostReport {
     /// The observed agent in `pane`, when this host's snapshot holds one. The lifecycle
     /// owner reads the agent through here, so every consumer sees the same observation.
@@ -291,6 +316,22 @@ impl HostReport {
             format!("service: {}", self.service)
         } else {
             unreachable(self.failure.unwrap_or(Failure::Other))
+        }
+    }
+
+    /// Why the host is in this state at `now`: its condition while its facts are current,
+    /// and otherwise why they are not, with the age of its last snapshot.
+    #[must_use]
+    pub fn condition_at(&self, now: u64) -> String {
+        if self.fresh(now) {
+            self.condition()
+        } else {
+            not_current(
+                (!self.reachable).then(|| self.failure.unwrap_or(Failure::Other)),
+                self.reachable && self.service == "up",
+                self.sampled_ms,
+                now,
+            )
         }
     }
 
@@ -1049,22 +1090,7 @@ pub(crate) fn cached_report(
         let mut headroom = evaluate(probe, limits);
         if !running || !fresh {
             headroom.eligible = false;
-            let reason = if let Some(failure) = failure {
-                unreachable(failure)
-            } else if running {
-                "snapshot: stale".into()
-            } else {
-                "service: down".into()
-            };
-            headroom.reason = Some(sampled_ms.map_or_else(
-                || reason.clone(),
-                |sampled| {
-                    format!(
-                        "{reason} (last snapshot {} ago)",
-                        crate::watchdog::age(now.saturating_sub(sampled))
-                    )
-                },
-            ));
+            headroom.reason = Some(not_current(failure, running, sampled_ms, now));
         }
         headroom
     });

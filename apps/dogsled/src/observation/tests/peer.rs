@@ -2180,6 +2180,10 @@ fn unchanged_composition_reuses_views_and_invalidates_on_input_changes() {
         stale.sources.peers[&fixture.host.id].availability,
         Availability::Stale
     );
+    // The service is up, so the gap says why its facts are not current.
+    let domain = format!("peer:{}", fixture.host.id);
+    let gap = stale.gaps.iter().find(|gap| gap.domain == domain).unwrap();
+    assert_eq!(gap.detail, "snapshot: stale (last snapshot 30s ago)");
     run(&base, sampled + STALE_MS + 2, &source, inbox.clone(), 0);
     let later_stale = run(&base, sampled + STALE_MS + 1_001, &source, inbox, 1);
     assert_ne!(
