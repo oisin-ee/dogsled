@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.2](https://github.com/oisin-ee/dogsled/compare/v0.57.1...v0.57.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **peer:** give the channel child pipes, not sockets, for its stdio ([#830](https://github.com/oisin-ee/dogsled/issues/830)) ([5132a91](https://github.com/oisin-ee/dogsled/commit/5132a9132bdc839226b92fc8dcb4697724e7a01d))
+* **peer:** say why a stale peer's facts are not current instead of 'service: up' ([#829](https://github.com/oisin-ee/dogsled/issues/829)) ([6785478](https://github.com/oisin-ee/dogsled/commit/67854784e69272610d519e355d5e17810c5ad0f3))
+* **peer:** stop a channel's stdio waits when its process stops ([#827](https://github.com/oisin-ee/dogsled/issues/827)) ([7c28e6c](https://github.com/oisin-ee/dogsled/commit/7c28e6c8e11b6b4a7e817f33c2ee82b17758b0c7))
+
+
+### Performance Improvements
+
+* **done:** save a handoff mark only when its branch changed ([#828](https://github.com/oisin-ee/dogsled/issues/828)) ([797937a](https://github.com/oisin-ee/dogsled/commit/797937ac96c90dc5224699fd10934e3bf3af6d4a))
+* **store:** find a query's columns once instead of scanning names per field ([#825](https://github.com/oisin-ee/dogsled/issues/825)) ([8f67ad6](https://github.com/oisin-ee/dogsled/commit/8f67ad66b7de43034621af779baef080b80f0d16))
+
 ## [0.57.1](https://github.com/oisin-ee/dogsled/compare/v0.57.0...v0.57.1) (2026-12-13)
 
 
