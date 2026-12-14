@@ -18,7 +18,7 @@ use std::io::{BufRead, BufReader, Read as _, Write};
 use std::net::Shutdown;
 use std::os::fd::{AsFd as _, OwnedFd};
 use std::os::unix::{net::UnixStream, process::CommandExt as _};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle, Thread};
 use std::time::{Duration, Instant};
@@ -1028,16 +1028,18 @@ impl Session {
         });
         let (stop, stopped) = UnixStream::pair()?;
         let stopped = Arc::new(stopped);
-        let (input, child_input) = UnixStream::pair()?;
-        let (output, child_output) = UnixStream::pair()?;
-        let (errors, child_errors) = UnixStream::pair()?;
+        // Pipes, like any other child's stdio: Linux cannot reopen a socket by path, so a
+        // child that writes to `/dev/stderr` would fail.
+        let (child_input, input) = std::io::pipe()?;
+        let (output, child_output) = std::io::pipe()?;
+        let (errors, child_errors) = std::io::pipe()?;
         let mut input = Held::new(input, &stopped, 0)?;
         let mut output = BufReader::new(Held::new(output, &stopped, 0)?);
         let errors = Held::new(errors, &stopped, STDERR_PREFIX)?;
         let child = command
-            .stdin(Stdio::from(OwnedFd::from(child_input)))
-            .stdout(Stdio::from(OwnedFd::from(child_output)))
-            .stderr(Stdio::from(OwnedFd::from(child_errors)))
+            .stdin(child_input)
+            .stdout(child_output)
+            .stderr(child_errors)
             .process_group(0)
             .spawn();
         // The command owns the child's ends; only the child may keep them open.
@@ -1177,7 +1179,7 @@ impl Drop for Session {
 /// closes the session, so a stream can stay open long after its child is gone. Every
 /// wait on it therefore also ends when the process is stopped.
 struct Held {
-    stream: UnixStream,
+    stream: std::fs::File,
     stopped: Arc<UnixStream>,
     /// How many more bytes a read may return once the process is stopped. Only data that
     /// is already buffered is read then.
@@ -1186,10 +1188,16 @@ struct Held {
 }
 
 impl Held {
-    fn new(stream: UnixStream, stopped: &Arc<UnixStream>, residue: usize) -> Result<Self> {
-        stream.set_nonblocking(true)?;
+    fn new(stream: impl Into<OwnedFd>, stopped: &Arc<UnixStream>, residue: usize) -> Result<Self> {
+        use nix::fcntl::{FcntlArg, OFlag, fcntl};
+        let stream = stream.into();
+        let flags = OFlag::from_bits_retain(
+            fcntl(&stream, FcntlArg::F_GETFL).map_err(std::io::Error::from)?,
+        );
+        fcntl(&stream, FcntlArg::F_SETFL(flags | OFlag::O_NONBLOCK))
+            .map_err(std::io::Error::from)?;
         Ok(Self {
-            stream,
+            stream: stream.into(),
             stopped: Arc::clone(stopped),
             residue,
             stopping: false,
