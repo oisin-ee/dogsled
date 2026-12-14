@@ -147,10 +147,14 @@ pub(crate) fn remove_in(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<()> 
     Ok(())
 }
 
-pub(crate) fn ids(ledger: &Ledger) -> Result<Vec<String>> {
+/// The admissions that finished before `cutoff`. An admission that has not finished, or
+/// finished since, is not read.
+pub(crate) fn finished_before(ledger: &Ledger, cutoff: u64) -> Result<Vec<String>> {
+    let cutoff = integer(cutoff)?;
     store::read(ledger, |tx| {
-        let mut statement = tx.prepare("SELECT id FROM admissions ORDER BY rowid")?;
-        let ids = statement.query_map([], |row| row.get(0))?;
+        let mut statement =
+            tx.prepare("SELECT id FROM admissions WHERE finished_ms < ?1 ORDER BY rowid")?;
+        let ids = statement.query_map([cutoff], |row| row.get(0))?;
         Ok(ids.collect::<rusqlite::Result<_>>()?)
     })
 }
@@ -804,6 +808,18 @@ mod tests {
         };
         assert_eq!(ids(units(&ledger).unwrap()), ["unit"]);
         assert_eq!(ids(releasable(&ledger).unwrap()), ["open", "unit"]);
+        std::fs::remove_dir_all(ledger.dir).ok();
+    }
+
+    #[test]
+    fn expiry_reads_only_admissions_that_finished_before_the_cutoff() {
+        let ledger = ledger();
+        for (id, finished) in [("open", None), ("old", Some(9)), ("recent", Some(10))] {
+            let mut attempt = fixtures::attempt(&fixtures::request(id, "w1:p1", None));
+            attempt.finished_ms = finished;
+            put(&ledger, id, &attempt).unwrap();
+        }
+        assert_eq!(finished_before(&ledger, 10).unwrap(), ["old"]);
         std::fs::remove_dir_all(ledger.dir).ok();
     }
 
