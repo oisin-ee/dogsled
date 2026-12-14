@@ -637,6 +637,26 @@ mod tests {
     }
 
     #[test]
+    fn a_cached_statement_is_not_compiled_again_for_new_bindings() {
+        let ledger = ledger();
+        write(&ledger, |tx| sync_items(tx, &[item("a")])).unwrap();
+        for id in ["a", "b", "c"] {
+            let recompiled = read(&ledger, |tx| {
+                let mut statement = tx.prepare_cached(
+                    "SELECT oid FROM item_recovery_predecessors WHERE item = ?1 ORDER BY position",
+                )?;
+                statement
+                    .query_map([id], |row| row.get::<_, String>(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                Ok(statement.get_status(rusqlite::StatementStatus::RePrepare))
+            })
+            .unwrap();
+            assert_eq!(recompiled, 0, "{id}");
+        }
+        std::fs::remove_dir_all(ledger.dir).unwrap();
+    }
+
+    #[test]
     fn commit_wake_is_after_commit_and_ignores_rollback_noop_and_producer_writes() {
         use std::os::unix::net::UnixDatagram;
         let ledger = ledger();
