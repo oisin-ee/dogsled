@@ -319,20 +319,18 @@ impl HostReport {
         }
     }
 
-    /// Why the host is in this state at `now`: its condition while its facts are current,
-    /// and otherwise why they are not, with the age of its last snapshot.
+    /// Why the host's facts are not current, with the age of its last snapshot at `now`.
+    /// A reader that already found them not current asks this, even when the snapshot is
+    /// still within the window at `now`: a peer observer judges freshness on its own clock,
+    /// which can be later than the reader's.
     #[must_use]
-    pub fn condition_at(&self, now: u64) -> String {
-        if self.fresh(now) {
-            self.condition()
-        } else {
-            not_current(
-                (!self.reachable).then(|| self.failure.unwrap_or(Failure::Other)),
-                self.reachable && self.service == "up",
-                self.sampled_ms,
-                now,
-            )
-        }
+    pub fn not_current_at(&self, now: u64) -> String {
+        not_current(
+            (!self.reachable).then(|| self.failure.unwrap_or(Failure::Other)),
+            self.reachable && self.service == "up",
+            self.sampled_ms,
+            now,
+        )
     }
 
     /// Readers that need current measurements must not substitute service liveness for age.
