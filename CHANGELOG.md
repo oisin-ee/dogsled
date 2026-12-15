@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.8](https://github.com/oisin-ee/dogsled/compare/v0.57.7...v0.57.8) (2026-12-15)
+
+
+### Bug Fixes
+
+* **launch:** settle a lost agent launch from its host's terminal record ([#875](https://github.com/oisin-ee/dogsled/issues/875)) ([f43b5c1](https://github.com/oisin-ee/dogsled/commit/f43b5c14c2b7660615d624cebd2d8d24065a5887))
+* **lead-prune:** release a closed lead's ended units as their provider ([#877](https://github.com/oisin-ee/dogsled/issues/877)) ([0c87120](https://github.com/oisin-ee/dogsled/commit/0c87120b0c3c2c6b2e1f011ccedc216bf21b6540))
+
 ## [0.57.7](https://github.com/oisin-ee/dogsled/compare/v0.57.6...v0.57.7) (2026-12-15)
 
 
