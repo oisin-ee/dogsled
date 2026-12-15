@@ -1162,7 +1162,7 @@ fn serve_closes_an_orphan_only_when_done_and_clean_keeping_local_commits() {
 }
 
 /// A stopped child with session/turn evidence recorded by the stopped watchdog episode.
-fn stopped_orphan(rig: &Rig, tree: &Path) {
+pub(super) fn stopped_orphan(rig: &Rig, tree: &Path) {
     orphan(rig, "i1", "w9:p1", "local");
     child(rig, "idle", tree);
     let transcript = rig.dir.join("stopped.jsonl");

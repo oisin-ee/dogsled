@@ -719,6 +719,45 @@ fn p3_an_owner_close_whose_pane_is_gone_is_withdrawn_under_the_loss_rule() {
     }
 }
 
+/// A stopped-orphan close whose pane is gone can never resume either, even after its checkout
+/// moved to another branch. The owner close withdraws it under the loss rule.
+#[test]
+fn p3_a_stopped_orphan_close_whose_pane_is_gone_is_withdrawn_after_a_branch_switch() {
+    let (rig, tree) = super::close::close_rig("p3-stopped-gone");
+    let repo = rig.dir.join("home/repo");
+    super::sweep::stopped_orphan(&rig, &tree);
+    let episode = rig.state(&["watchdog"])["stopped"]["i1"].to_string();
+    // The sweep's close carries the orphan item's request.
+    let request = json!({"item":"i1","created_ms":1,"owner_pane":"w9:p1",
+        "owner_session":null,"host":"local"})
+    .to_string();
+    let args = [
+        "host",
+        "close",
+        "w2:p1",
+        "--stopped-orphan",
+        &episode,
+        "--preservation-request",
+        &request,
+        "--json",
+    ];
+    pause_close(&rig, "CAPTURED", &args).interrupt();
+    let operation = operations(&rig).remove(0);
+    assert_eq!(operation["expectation"]["mode"]["kind"], "stopped_orphan");
+    let initial = operation["initial_id"].as_str().unwrap().to_owned();
+    super::close::git(&tree, &["switch", "-q", "-c", "feat/next"]);
+    fs::write(tree.join("next"), b"next\n").unwrap();
+    super::close::git(&tree, &["add", "next"]);
+    super::close::git(&tree, &["commit", "-qm", "next"]);
+    super::close::git(&repo, &["merge", "--ff-only", "feat/next"]);
+    remove_child_pane(&rig);
+    let (code, closed) = rig.json(&["close", "w2:p1"]);
+    assert_eq!(code, 0, "{closed}");
+    assert!(!tree.exists());
+    assert_eq!(operations(&rig), Vec::<Value>::new());
+    assert_eq!(recovery_ref(&rig, &initial), operation["initial"]["commit"]);
+}
+
 #[test]
 fn p3_requestless_close_adopts_only_its_matching_launch_request() {
     for phase in [
