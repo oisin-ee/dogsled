@@ -802,10 +802,18 @@ impl<'a> SettlementReports<'a> {
         ledger: &Ledger,
         snapshot: &crate::work::SettlementSnapshot,
         owners: &'a Owners,
+        validities: &'a [crate::job_store::OwnedValidity],
         now: u64,
     ) -> Self {
         let mut reports = Self::default();
-        let decisions = snapshot.decide(ledger, owners.keys().map(String::as_str), now);
+        // A validity without an owner has no owner pane, but a finished unstarted release
+        // still settles it.
+        let released = validities
+            .iter()
+            .filter(|saved| saved.owner.is_none() && saved.unstarted_finished.is_some())
+            .map(|saved| saved.id.as_str());
+        let ids = owners.keys().map(String::as_str).chain(released);
+        let decisions = snapshot.decide(ledger, ids, now);
         reports.backfilled = decisions.backfilled;
         for (id, decision) in decisions.decisions {
             match decision {
@@ -919,7 +927,7 @@ pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<H
         &jobs,
     )?;
     let job_requests = job_requests(&jobs, &tickets, &attempts, &launches);
-    let decisions = SettlementReports::read(ledger, &snapshot, &owners, now);
+    let decisions = SettlementReports::read(ledger, &snapshot, &owners, &validities, now);
     // Only an unsettled admission can be held; serialize just those.
     let admissions = attempts
         .iter()

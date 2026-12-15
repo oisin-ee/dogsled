@@ -539,6 +539,18 @@ pub(crate) fn finish_unstarted(ledger: &Ledger, id: &str, finished: u64) -> Resu
     })
 }
 
+/// Only a validity saved without its owner. An owned validity settles by its owner's release.
+pub(crate) fn finish_ownerless_unstarted(ledger: &Ledger, id: &str, finished: u64) -> Result<()> {
+    store::write(ledger, |tx| {
+        tx.execute(
+            "UPDATE job_validity SET unstarted_finished_ms = COALESCE(unstarted_finished_ms, ?2)
+             WHERE id = ?1 AND owner IS NULL",
+            rusqlite::params![id, rows::integer(finished)?],
+        )?;
+        Ok(())
+    })
+}
+
 pub(crate) fn validity(tx: &Transaction<'_>, id: &str) -> Result<Option<Validity>> {
     let mut statement =
         tx.prepare_cached("SELECT version, created_ms FROM job_validity WHERE id = ?1")?;
@@ -565,6 +577,7 @@ pub(crate) struct OwnedValidity {
     pub validity: Validity,
     pub owner: Option<String>,
     pub owner_host: Option<String>,
+    pub unstarted_finished: Option<u64>,
 }
 
 /// Every validity and its owner from one read, so a reader never pairs a validity row with
@@ -572,8 +585,8 @@ pub(crate) struct OwnedValidity {
 pub(crate) fn owned_validities(ledger: &Ledger) -> Result<Vec<OwnedValidity>> {
     store::read(ledger, |tx| {
         let mut statement = tx.prepare_cached(
-            "SELECT id, version, created_ms, owner, owner_host FROM job_validity
-             ORDER BY created_ms, id",
+            "SELECT id, version, created_ms, owner, owner_host, unstarted_finished_ms
+             FROM job_validity ORDER BY created_ms, id",
         )?;
         let mut rows = statement.query([])?;
         let mut values = Vec::new();
@@ -586,6 +599,7 @@ pub(crate) fn owned_validities(ledger: &Ledger) -> Result<Vec<OwnedValidity>> {
                 },
                 owner: row.get("owner")?,
                 owner_host: row.get("owner_host")?,
+                unstarted_finished: number(row, "unstarted_finished_ms")?,
             });
         }
         Ok(values)
