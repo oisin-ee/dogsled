@@ -264,6 +264,7 @@ pub fn local(shell: &dyn Shell, ledger: &Ledger, item: &Item) -> Result<Dropped>
                     deleted.stderr.trim()
                 )));
             }
+            crate::integration::forget_merged(shell, &branch.repo, &branch.name)?;
         }
         1 => (),
         _ => {

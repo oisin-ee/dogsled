@@ -2656,6 +2656,7 @@ fn delete_branch(shell: &dyn Shell, tree: &Tree) -> Result<Outcome> {
             out.stderr.trim()
         )));
     }
+    crate::integration::forget_merged(shell, &tree.repo, &tree.branch)?;
     Ok(Outcome::Done(format!(
         "deleted branch {} in {}",
         tree.branch, tree.repo
