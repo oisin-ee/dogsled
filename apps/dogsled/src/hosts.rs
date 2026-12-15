@@ -444,10 +444,15 @@ pub(crate) fn command_host(fleet: &Fleet<'_>, host: &str) -> Result<Host> {
     if matches!(fleet.resolution, Resolution::Published(_)) {
         return ActionFleet::from_fleet(fleet)?.find(host).cloned();
     }
-    if let Ok(host) = fleet.find(host) {
+    if let Some(host) = fleet.configured(host) {
         return Ok(host.clone());
     }
-    ActionFleet::from_fleet(fleet)?.find(host).cloned()
+    // A published peer may carry the label that is also this machine's hostname, so the
+    // hostname means this machine only after the published hosts.
+    match ActionFleet::from_fleet(fleet) {
+        Ok(published) => published.find(host).cloned(),
+        Err(error) => fleet.find(host).cloned().map_err(|_| error),
+    }
 }
 
 /// A recorded selection carries its immutable transport target through cold recovery.
@@ -639,10 +644,12 @@ impl<'a> Fleet<'a> {
         Thresholds::from(self.policy)
     }
 
+    fn configured(&self, host: &str) -> Option<&Host> {
+        self.hosts.iter().find(|h| h.id == host || h.label == host)
+    }
+
     pub fn find(&self, host: &str) -> Result<&Host> {
-        self.hosts
-            .iter()
-            .find(|h| h.id == host || h.label == host)
+        self.configured(host)
             .or_else(|| {
                 if host == crate::inbox::hostname() {
                     self.hosts.iter().find(|h| h.is_local())

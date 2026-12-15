@@ -144,6 +144,13 @@ pub(super) fn branch_exists(rig: &Rig, branch: &str) -> bool {
 fn native_close_forwards_its_declared_setup_budget_instead_of_the_generic_call_budget() {
     let (rig, _) = close_rig("close-mcp-budget");
     rig.peer();
+    // The peer's label is also this machine's hostname, so the close must still reach the
+    // published peer: the hostname names this machine only when no host carries it.
+    let hostname = nix::unistd::gethostname().unwrap().into_string().unwrap();
+    rig.put(
+        "machines.json",
+        &json!([{"id":"8103","label":hostname,"target":"netcup-dev"}]),
+    );
     // The peer still shows the child's pane, so the service keeps its item open and the
     // close reaches the host instead of replaying a saved close.
     let mut remote = rig.read("remote.json");
@@ -172,7 +179,7 @@ esac
 "#,
     );
     let mut client = super::mcp::Client::start(&rig);
-    let (closed, error) = client.call("close", &json!({"pane":"w2:p1","host":"netcup"}));
+    let (closed, error) = client.call("close", &json!({"pane":"w2:p1","host":hostname}));
     assert!(!error, "{closed}");
     let log = rig.log("ssh.log");
     let call = log
