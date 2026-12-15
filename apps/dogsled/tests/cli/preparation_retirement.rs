@@ -832,6 +832,45 @@ fn retired_unstarted_request_releases_its_ownership(job: bool) {
     );
 }
 
+/// A job that named its host can reach that host's ingress although its admission saved no
+/// host, and then wait until it is cancelled. Its unstarted release goes to the named host, so
+/// that host's validity of the request does not stay held for good.
+#[test]
+fn an_unstarted_release_reaches_the_host_its_request_named() {
+    let (rig, repo) = place::place_rig("unstarted-named-host");
+    let request = json!({"id":"a","action":{"type":"job","cmd":["true"],"timeout_ms":null,"idle_timeout_ms":null,"validity":rig.job_validity()},
+        "host":"netcup","branch":null,"base":null,"cwd":repo,"repository":{"path":repo,"origin":rig.dir.join("place-origin.git"),"relative":"repo space","working_root":repo},
+        "workspace":"w1","workspace_name":"caller","owner":"w1:p1","owner_host":"local"});
+    let error = "netcup: Reserve: unavailable";
+    rig.put_tickets(&json!([{"id":"ticket-a","request":request,"created_ms":rig.origin_ms,"finished_ms":rig.origin_ms,
+        "state":"failed","waiting":false,"waiting_until_ms":null,"notified":true,"result":null,"error":error,"retry":{"attempts":0,"next_ms":0}}]));
+    let request = rig.tickets()[0]["request"].clone();
+    rig.put_validity("a", &rig.job_validity());
+    rig.put_admission("a", &json!({"request":request,"launch":null,"error":error}));
+    remote(&rig);
+    let script = fs::read_to_string(rig.dir.join("bin/ssh")).unwrap();
+    let peer = script.replace(
+        "'preparation-lookup '*|'prepared '*)",
+        "'preparation-lookup '*|'prepared '*|'release-unstarted '*)",
+    );
+    assert_ne!(peer, script);
+    rig.script("ssh", &peer);
+    service(&rig);
+    assert_eq!(rig.cancellation("a")["outcome"], "not_started");
+    let log = fs::read_to_string(rig.dir.join("ssh.log")).unwrap_or_default();
+    assert!(log.contains("release-unstarted"), "{log}");
+    let reserve = rig
+        .cmd(&["host", "reserve", "--id", "a", "--job-validity", "2"])
+        .args(["--job-created-ms", &rig.origin_ms.to_string()])
+        .env("DOGSLED_STATE", rig.dir.join("peer-state"))
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&reserve.stderr).contains("released without execution"),
+        "{reserve:?}"
+    );
+}
+
 #[test]
 fn unknown_and_duplicate_claims_refuse() {
     let (rig, _) = prepared("retire-refusals", "a");

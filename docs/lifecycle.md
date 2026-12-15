@@ -480,6 +480,8 @@ A conflicting receipt or claim remains held.
 The fence can transfer ownership to a recorded launch or prohibit future startup.
 A cancelled request that never started, whether a job, an agent, or a placement, gets an unstarted release on its host.
 That release prohibits future startup there and frees the host's validity for the request.
+Its host is the admitted or selected host, else the host that the request named.
+A request can reach the named host before its admission saves a host, for example when a reserve gets no answer.
 Ownership release is not proof that execution never started.
 A retained fence prevents an old request from starting after release.
 

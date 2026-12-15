@@ -3639,12 +3639,15 @@ pub(crate) fn release_unstarted_requests(fleet: &Fleet) -> Result<()> {
                     .clone()
                     .ok_or_else(|| Error::Invalid("unstarted origin missing".into()))?,
             };
+            // A request that named its host reached that host even when its admission saved
+            // no host: a reserve can record the request there and then fail to answer.
             let selected = saved
                 .admission
                 .as_ref()
                 .and_then(|value| value.pointer("/host/id").and_then(Value::as_str))
                 .map(str::to_owned)
-                .or(crate::job_store::selection(fleet.ledger, &request.id)?);
+                .or(crate::job_store::selection(fleet.ledger, &request.id)?)
+                .or_else(|| request.host.clone());
             let host = crate::hosts::command_host(
                 fleet,
                 selected.as_deref().unwrap_or(crate::hosts::LOCAL),
