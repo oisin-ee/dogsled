@@ -3810,6 +3810,7 @@ pub(crate) struct SettlementSnapshot {
     validities: Result<BTreeMap<String, crate::job_store::SettlementValidity>>,
     cancellations: SettlementRows<Cancellation>,
     delivered_leads: Result<BTreeSet<String>>,
+    closed_leads: Result<BTreeSet<String>>,
     launch: crate::launch::RetentionSnapshot,
 }
 
@@ -3889,6 +3890,7 @@ impl SettlementSnapshot {
             cancellations: crate::job_store::settlement_cancellations(tx),
             delivered_leads: crate::leads::requests::delivered_elsewhere(tx)
                 .map(|leads| leads.into_keys().collect()),
+            closed_leads: crate::lead_store::closed_in(tx),
             launch: crate::launch::RetentionSnapshot {
                 launch: crate::launch_store::SettlementRows::read(tx),
                 jobs: crate::job_store::settlement_jobs(tx),
@@ -4118,13 +4120,12 @@ fn decide_settlement(
                 },
             );
         }
-        // A lead placed on another host holds nothing here once that host started it.
-        if !snapshot
-            .delivered_leads
-            .as_ref()
-            .map_err(retained_error)?
-            .contains(id)
-        {
+        // A lead placed on another host holds nothing here once that host started it. A lead
+        // the owner closed holds nothing either: its pane closed, and its prune settles its team.
+        let lead_done = |leads: &Result<BTreeSet<String>>| -> Result<bool> {
+            Ok(leads.as_ref().map_err(retained_error)?.contains(id))
+        };
+        if !lead_done(&snapshot.delivered_leads)? && !lead_done(&snapshot.closed_leads)? {
             return Ok(Pending("missing completion or ordinary release proof"));
         }
     }

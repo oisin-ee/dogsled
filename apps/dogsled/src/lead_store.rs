@@ -56,6 +56,13 @@ pub(crate) fn list(ledger: &Ledger) -> Result<Vec<Record>> {
     })
 }
 
+/// The leads whose owner closed them.
+pub(crate) fn closed_in(tx: &Transaction<'_>) -> Result<std::collections::BTreeSet<String>> {
+    let mut statement = tx.prepare_cached("SELECT id FROM leads WHERE closed_ms IS NOT NULL")?;
+    let ids = statement.query_map([], |row| row.get(0))?;
+    Ok(ids.collect::<rusqlite::Result<_>>()?)
+}
+
 pub(crate) fn on_pane_in(tx: &Transaction<'_>, pane: &str) -> Result<Vec<Record>> {
     let mut query = tx.prepare_cached("SELECT * FROM leads WHERE pane = ?1")?;
     let mut rows = query.query([pane])?;

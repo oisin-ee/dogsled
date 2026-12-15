@@ -47,6 +47,37 @@ fn ownerless_lead_validity_is_reported_without_a_missing_parent_gap() {
     }
 }
 
+/// An open lead holds its validity on its pane. Once the owner closed the lead, nothing is
+/// held: before, every closed lead kept a validity hold forever.
+#[test]
+fn a_closed_lead_holds_no_validity() {
+    let ledger = ledger();
+    let mut lead = record("closing");
+    lead.pane = Some("w1:p1".into());
+    lead.validity = crate::jobs::issue_unowned_validity(&ledger, &lead.id).unwrap();
+    crate::lead_store::insert(&ledger, &lead).unwrap();
+    let held = |ledger: &Ledger| {
+        crate::holds::local(ledger, "local", crate::ledger::now_ms(), 90_000)
+            .unwrap()
+            .into_iter()
+            .filter(|hold| hold.resource == "job-validity/closing")
+            .map(|hold| hold.code)
+            .collect::<Vec<_>>()
+    };
+    let open = held(&ledger);
+    crate::lead_store::update(&ledger, &lead.id, |saved| {
+        saved.closed_ms = Some(saved.created_ms + 1);
+        Ok(())
+    })
+    .unwrap();
+    let closed = held(&ledger);
+    let saved = crate::jobs::request_validity(&ledger, &lead.id).unwrap();
+    std::fs::remove_dir_all(&ledger.dir).unwrap();
+    assert_eq!(open, ["validity"]);
+    assert_eq!(closed, Vec::<String>::new());
+    assert_eq!(saved, Some(lead.validity), "the lead keeps its record");
+}
+
 #[test]
 fn mismatched_lead_validity_still_reports_missing_provenance() {
     let ledger = ledger();
