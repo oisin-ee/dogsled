@@ -405,6 +405,48 @@ fn missing_terminal_identity_is_not_proof_that_a_record_has_lost_ownership() {
     }
 }
 
+/// After a Herdr restart the pane keeps its ID, gets a new terminal, and Pi resumes the
+/// launch's own session. Only that session proves the restored agent is the launch's; a
+/// closed launch and an agent with another session leave the saved terminal alone.
+#[test]
+fn a_restored_agent_in_its_launch_session_takes_the_launch_to_its_new_terminal() {
+    let ledger = fixture();
+    let own = ledger.child("launches").dir.join("own.sessions");
+    let agent = |session: std::path::PathBuf| crate::probe::Agent {
+        pane: "w2:p2".into(),
+        terminal_id: Some("term_restored".into()),
+        agent_session: Some(session.display().to_string()),
+        ..crate::probe::Agent::default()
+    };
+    let owns = |ledger: &Ledger| {
+        crate::launch::item_owns_pane(ledger, "own", "w2:p2", Some("term_restored")).unwrap()
+    };
+    assert!(!owns(&ledger));
+    let other = ledger
+        .child("launches")
+        .dir
+        .join("other.sessions/1_other.jsonl");
+    rebind_restored(&ledger, &[agent(other)]).unwrap();
+    assert!(!owns(&ledger));
+
+    let mut closed = crate::launch_store::progress(&ledger, "own")
+        .unwrap()
+        .unwrap();
+    closed.closed_ms = Some(5);
+    crate::launch_store::put_progress_value(&ledger, "own", &closed).unwrap();
+    rebind_restored(&ledger, &[agent(own.join("1_own.jsonl"))]).unwrap();
+    let saved = crate::launch_store::progress(&ledger, "own")
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.terminal.as_deref(), Some("term_shell"));
+
+    closed.closed_ms = None;
+    crate::launch_store::put_progress_value(&ledger, "own", &closed).unwrap();
+    rebind_restored(&ledger, &[agent(own.join("1_own.jsonl"))]).unwrap();
+    assert!(owns(&ledger));
+    std::fs::remove_dir_all(ledger.dir).unwrap();
+}
+
 fn pending_paths(ledger: &Ledger, agents: &[crate::probe::Agent]) -> Result<Vec<String>> {
     Ok(Survey::load(ledger, &[], &std::collections::BTreeMap::new(), agents)?.pending_paths)
 }
