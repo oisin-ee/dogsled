@@ -500,6 +500,18 @@ pub(super) fn settle_retired(fleet: &Fleet, request: &Request) -> Result<()> {
                 None => return Ok(()),
             }
         }
+        Some(PlacementPhase::Prepared { prepared }) => {
+            match retired_result(fleet, request, prepared)? {
+                Some(phase) => Some(phase),
+                None => return Ok(()),
+            }
+        }
+        Some(PlacementPhase::ResultSaved { saved }) => {
+            match retired_result(fleet, request, &saved.prepared)? {
+                Some(phase) => Some(phase),
+                None => return Ok(()),
+            }
+        }
         Some(PlacementPhase::PreparationFailed { failed })
             if failed
                 .disposition
@@ -514,6 +526,30 @@ pub(super) fn settle_retired(fleet: &Fleet, request: &Request) -> Result<()> {
         save_phase(fleet, request, &mut attempt, phase)?;
     }
     finish_failure(fleet, request, attempt).map(drop)
+}
+
+/// A prepared placement whose checkout the host retired. The host holds one disposition per
+/// request, so it can never acknowledge this result's own release. The retirement released
+/// the claim instead, and settles the placement as it settles a pending preparation. The
+/// retirement binding keeps the prepared pane and path, and the checkout stays.
+fn retired_result(
+    fleet: &Fleet,
+    request: &Request,
+    prepared: &PreparedPlacement,
+) -> Result<Option<PlacementPhase>> {
+    let Some(preparation) = &prepared.preparation else {
+        return Ok(None);
+    };
+    let Some(phase) = retired_phase(fleet, request, &prepared.grant, preparation)? else {
+        return Ok(None);
+    };
+    if let PlacementPhase::PreparationFailed { failed } = &phase
+        && failed.disposition.as_ref().map(|intent| &intent.binding)
+            != prepared.launch.preparation.as_deref()
+    {
+        return Err(conflict("retired checkout is not this placement's"));
+    }
+    Ok(Some(phase))
 }
 
 /// The host acknowledged a request-scoped retirement of this preparation. Its outcome is
@@ -560,7 +596,6 @@ fn retired(intent: &disposition::Request, request: &Request) -> bool {
     ) && intent.version == disposition::VERSION
         && intent.outcome == disposition::Outcome::Unknown
         && intent.binding.request_id == request.id
-        && intent.binding.prepared.is_none()
         && intent
             .binding
             .claim

@@ -584,6 +584,7 @@ The pinned Git recovery ref is not one of the released references, so it stays.
 A child whose pane still shows its terminal has no terminal record, and it keeps its references.
 
 `retire-preparation` prohibits future dispatch for one historical request claim.
+You can also run it on the request's host. The origin's `retire-preparation` with the same reason then adopts that retirement.
 It also retires a preparation that stopped before it claimed a checkout.
 That retirement records a disposition with no claim, and it releases nothing.
 An older release cannot read that disposition, so it refuses only that request.
@@ -605,6 +606,7 @@ The origin never sends an acknowledged retirement again.
 So the host's retention pass also settles each such row from the released retirement receipt, under the same rule.
 This covers a retirement that a host released before it settled these rows.
 A placement that waits on a retired preparation settles when its owner runs `place --resume`.
+This includes a placement that saved its result but whose release never reached the host: the retirement released that claim.
 After the host acknowledged the retirement, the resumed placement fails with `preparation_held` and dispatches nothing.
 Its host grant then completes in the same way as the grant of any failed preparation.
 Every preparation claim names its request. Status reports a claim without a request ID as `unreadable`.
