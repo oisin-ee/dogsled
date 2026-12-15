@@ -545,6 +545,10 @@ Cancellation never stops a process.
 A placement cancelled before the origin selected a host holds nothing: no host holds a grant for it.
 `dogsled place` admits a placement without a ticket, and only its caller replays it.
 Cancel such a placement by its request ID before it saves a host grant. After that, retire its preparation and resume it.
+You can also cancel a placement whose ticket failed before it saved a host grant. The queue never admits it again.
+A placement cancelled while it was selecting a host may have reached that host.
+So the service sends that host an unstarted release, as for a job. The host refuses it while it holds a grant for the request, and it grants nothing after it.
+The placement settles when that host acknowledges the release.
 An unreachable host leaves release pending.
 The service retries a pending release after admission, outside the admission lock, at most 16 per pass.
 Some releases cannot progress until an operator acts. The service holds these as `cancellation_held`, and their release stays pending:

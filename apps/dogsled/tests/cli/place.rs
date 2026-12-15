@@ -440,6 +440,80 @@ fn a_placement_without_a_ticket_cancels_by_its_request_id() {
     assert!(!rig.log("herdr.log").contains("worktree open"));
 }
 
+/// A placement whose ticket failed while it was selecting a host waits for a replay that no
+/// queue runs. An operator cancels it, and the host it asked fences the request. With that
+/// fence, the host holds no grant for it now or later, and the placement settles.
+#[test]
+fn a_failed_placement_that_was_selecting_a_host_cancels_and_settles() {
+    let rig = Rig::short("cancelled-selecting-place");
+    real_reservation_peer(&rig, false);
+    let script = fs::read_to_string(rig.dir.join("bin/ssh")).unwrap();
+    let peer = script
+        .replacen(
+            "  *'host reserve'*)\n",
+            "  *'host reserve'*)\n    if test -f \"$RIG/refuse-reserve\"; then exit 255; fi\n",
+            1,
+        )
+        .replacen(
+            "  *'host preparation-lookup'*)",
+            "  *'host preparation-lookup'*|*'host release-unstarted'*)",
+            1,
+        );
+    assert_eq!(peer.matches("refuse-reserve").count(), 1);
+    assert!(peer.contains("release-unstarted"));
+    rig.script("ssh", &peer);
+    fs::write(rig.dir.join("refuse-reserve"), "").unwrap();
+    let observer = peer_observer(&rig);
+    drop(observer);
+    let publisher = super::observation::seeded(&rig);
+    let (code, queued) = rig.json(&["place", "--host", "netcup"]);
+    assert_eq!(code, 1, "{queued}");
+    drop(publisher);
+    let mut tickets = rig.tickets();
+    let id = tickets[0]["request"]["id"].as_str().unwrap().to_owned();
+    let ticket = tickets[0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        rig.admission(&id)["placement"]["phase"],
+        "selection_pending"
+    );
+    assert!(!rig.preparation_record("peer-state", "grant", &id).exists());
+    tickets[0]["state"] = json!("failed");
+    tickets[0]["finished_ms"] = json!(rig.now_ms());
+    tickets[0]["error"] = json!("deadline reached");
+    rig.put_tickets(&tickets);
+    let (code, cancelled) = rig.json(&["cancel", &ticket]);
+    assert_eq!(code, 0, "{cancelled}");
+    assert_eq!(cancelled["outcome"], "not_started", "{cancelled}");
+    assert_eq!(cancelled["release"], "not_needed", "{cancelled}");
+    assert_eq!(rig.json(&["cancel", &ticket]).0, 0);
+    assert_eq!(rig.tickets()[0]["state"], "failed");
+    let output = rig.run(&["serve", "--once"]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(rig.log("ssh.log").contains("host release-unstarted"));
+    let validity = &rig.tickets()[0]["request"]["validity"];
+    let reserve = rig
+        .cmd(&["host", "reserve", "--id", &id, "--job-validity"])
+        .arg(validity["version"].to_string())
+        .args(["--job-created-ms", &validity["created_ms"].to_string()])
+        .env("DOGSLED_STATE", rig.dir.join("peer-state"))
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&reserve.stderr).contains("released without execution"),
+        "{reserve:?}"
+    );
+    let _service = rig.serve();
+    let frame = wait_publication(&rig, |frame| frame["local"]["host"]["holds"].is_array());
+    let held: Vec<_> = frame["local"]["host"]["holds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|hold| hold.to_string().contains(&id))
+        .collect();
+    assert_eq!(held, Vec::<&Value>::new());
+    assert!(!rig.log("ssh.log").contains("host prepare"));
+}
+
 #[test]
 fn cancellation_basis_refuses_invalid_operation_or_request_without_releasing_claim() {
     for case in ["operation", "request"] {
