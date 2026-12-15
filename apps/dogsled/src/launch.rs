@@ -898,7 +898,7 @@ pub(crate) fn release_owned(
     retries: &ReleaseRetries,
     now: u64,
 ) -> Result<()> {
-    crate::work::settle_failed_jobs(fleet.ledger)?;
+    crate::work::settle_failed_dispatches(fleet.ledger)?;
     crate::work::release_unstarted_requests(fleet)?;
     refresh_job_ends(fleet.ledger, now)?;
     retries.release(fleet, now, |line| eprintln!("{line}"))

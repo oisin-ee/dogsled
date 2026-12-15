@@ -2046,6 +2046,21 @@ fn persistent_prelaunch_ssh_failure_exhausts_the_launch_attempt_budget() {
             3
         );
         assert!(!rig.log("ssh.log").contains("host launch"));
+        if step == "prepare" {
+            // The admission saved no launch, so the agent never started. The service cancels
+            // the failed request as `dogsled cancel` does. The release then asks the host
+            // about the preparation; this rig's host cannot answer, so it stays pending.
+            let id = ticket["request"]["id"].as_str().unwrap();
+            let out = rig.run(&["serve", "--once", "--interval", "1"]);
+            assert!(out.status.success(), "{out:?}");
+            let cancellation = rig.cancellation(id);
+            assert_eq!(cancellation["outcome"], "not_started", "{cancellation}");
+            assert_eq!(cancellation["ticket"]["id"], ticket["id"], "{cancellation}");
+            assert_eq!(
+                cancellation["preparation"]["host"]["id"], "8103",
+                "{cancellation}"
+            );
+        }
     }
 }
 
