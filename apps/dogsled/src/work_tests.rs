@@ -555,6 +555,42 @@ fn only_a_claim_that_ended_before_any_wrapper_started_it_proves_no_start() {
     std::fs::remove_dir_all(ledger.dir).unwrap();
 }
 
+#[test]
+fn a_retired_ownerless_validity_acknowledges_its_origins_release() {
+    let ledger = Ledger::temporary();
+    let validity = crate::jobs::Validity::new(crate::ledger::now_ms());
+    // A host saved these before it bound owners; a retirement settled only the first.
+    for id in ["retired", "unsettled"] {
+        crate::jobs::record_request_validity(&ledger, id, Some(validity)).unwrap();
+    }
+    crate::jobs::settle_retired_validity(&ledger, "retired", 1000).unwrap();
+    let release = |id: &str, validity| {
+        crate::jobs::release_unstarted(
+            &ledger,
+            &crate::jobs::UnstartedRelease {
+                id: id.into(),
+                validity,
+                owner: "owner".into(),
+                owner_host: "origin".into(),
+            },
+        )
+    };
+    assert_eq!(release("retired", validity).unwrap().finished_ms, 1000);
+    assert_eq!(
+        crate::job_store::owners(&ledger).unwrap().len(),
+        0,
+        "the host binds no owner it cannot check"
+    );
+    let other = crate::jobs::Validity::new(validity.created_ms + 1);
+    assert!(release("retired", other).is_err());
+    assert!(release("unsettled", validity).is_err());
+    assert_eq!(
+        crate::job_store::unstarted_finished(&ledger, "unsettled").unwrap(),
+        None
+    );
+    std::fs::remove_dir_all(ledger.dir).unwrap();
+}
+
 fn unstarted_settlement_evidence(ledger: &Ledger) {
     let request = settlement_request("unstarted");
     crate::jobs::record_request_validity(ledger, &request.id, request.validity).unwrap();

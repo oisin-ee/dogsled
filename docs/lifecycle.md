@@ -577,9 +577,11 @@ After host acknowledgement, it reports `outcome: "unknown"`, `future_dispatch: "
 It also reports `task: "unresolved"`.
 Retirement never removes a checkout, kills a process, or settles a task.
 Before hosts bound owners at grant time, a host saved some placement validity without its owner.
-No origin can send such a row an unstarted release.
+The host cannot match such a row to an origin's unstarted release.
 When the host acknowledges a retirement, the retirement settles that row, unless the host holds a job or launch record for the request.
 The row keeps no owner. An owned validity still waits for its owner's release.
+An origin that kept the owner still sends its unstarted release for the row.
+The host acknowledges it with the retirement's release time, and binds no owner to the row.
 The origin never sends an acknowledged retirement again.
 So the host's retention pass also settles each such row from the released retirement receipt, under the same rule.
 This covers a retirement that a host released before it settled these rows.
