@@ -284,7 +284,9 @@ pub fn retire(
                 else {
                     return Err(conflict("not a retirement disposition"));
                 };
-                if audit.host != host || audit.reason != reason {
+                // The disposition lives on `host`. A retirement run on that host itself
+                // names its own host `local`, so it is a retirement of `host` all the same.
+                if (audit.host != host && !audit.host.is_local()) || audit.reason != reason {
                     return Err(conflict("saved retirement host or reason changed"));
                 }
                 existing.request

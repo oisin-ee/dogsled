@@ -277,6 +277,49 @@ fn lost_ack_replays_the_same_retirement() {
     assert_eq!(remote_retire(&rig), (0, replay));
 }
 
+/// A retirement run on the host itself names its host `local`. The origin adopts it with the
+/// same reason, so the origin's placement or cancellation can settle. Before, the origin
+/// refused it forever as a changed host.
+#[test]
+fn an_origin_adopts_the_retirement_its_host_recorded() {
+    let (rig, _) = prepared("retire-on-host", "a");
+    remote(&rig);
+    let out = rig
+        .cmd(&[
+            "retire-preparation",
+            "a",
+            "--host",
+            "local",
+            "--cleanup",
+            "--reason",
+            "audit",
+            "--json",
+        ])
+        .env("DOGSLED_STATE", rig.dir.join("peer-state"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let receipt = rig
+        .preparation_record("peer-state", "disposition", "a")
+        .read();
+    let _publisher = rig.serve();
+    wait_publication(&rig, |frame| {
+        frame["views"]["hosts"]["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|host| host["id"] == "8103" && host["target"] == "netcup-dev")
+    });
+    let (code, adopted) = remote_retire(&rig);
+    assert_eq!(code, 0, "{adopted}");
+    retired(&adopted);
+    assert_eq!(
+        rig.preparation_record("peer-state", "disposition", "a")
+            .read(),
+        receipt
+    );
+}
+
 #[test]
 fn unreachable_peer_reports_pending_not_released() {
     let (rig, _) = prepared("retire-unreachable", "a");
@@ -685,6 +728,44 @@ fn a_retired_placement_resumes_as_a_failure() {
     assert!(rig.preparation_record("state", "lifecycle", &id).exists());
     assert_eq!(rig.json(&["place", "--resume", &id]), (code, failed));
     assert!(!rig.log("herdr.log").contains("worktree open"));
+}
+
+/// A placement saved its result, but its release never reached the host. An operator then
+/// retired its preparation, which released the claim. The resumed placement settles as a
+/// failure. Before, every resume refused it as cancelled, and its journal held forever.
+#[test]
+fn a_retired_placement_with_a_saved_result_resumes_as_a_failure() {
+    let (rig, _, id, _observer) = place::interrupted_placement("placement-result-saved");
+    assert_eq!(rig.admission(&id)["placement"]["phase"], "result_saved");
+    let (code, result) = rig.json(&[
+        "retire-preparation",
+        &id,
+        "--host",
+        "local",
+        "--cleanup",
+        "--reason",
+        "audit",
+    ]);
+    assert_eq!(code, 0, "{result}");
+    retired(&result);
+    let (code, failed) = rig.json(&["place", "--resume", &id]);
+    assert_ne!(code, 0, "{failed}");
+    assert_eq!(
+        failed["diagnostic"]["cause"], "preparation_held",
+        "{failed}"
+    );
+    let admission = rig.admission(&id);
+    assert_eq!(
+        admission["placement"]["phase"], "preparation_failed",
+        "{admission}"
+    );
+    assert_eq!(
+        admission["placement"]["completion_ack"], true,
+        "{admission}"
+    );
+    assert!(admission["finished_ms"].is_u64(), "{admission}");
+    assert!(rig.preparation_record("state", "lifecycle", &id).exists());
+    assert_eq!(rig.json(&["place", "--resume", &id]), (code, failed));
 }
 
 #[test]
