@@ -1398,17 +1398,7 @@ fn execute_removal(
                 .directory
                 .ok_or_else(|| refuse("original directory protection missing"))?,
         )
-        .map_err(|error| {
-            let error = if error
-                .diagnostic()
-                .is_some_and(|d| d.operation == crate::diagnostic::Operation::Close)
-            {
-                error
-            } else {
-                operation.refusal(error)
-            };
-            withdraw_untouched(ledger, operation, error)
-        })?
+        .map_err(|error| preservation_failed(ledger, operation, error))?
     } else {
         worktree::remove(shell, ledger, &tree, removal)?
     };
@@ -1441,6 +1431,30 @@ fn execute_removal(
 /// A refusal before teardown changed nothing, so its operation must not hold the checkout.
 /// Withdraw it and keep its pinned recovery; the next close begins a new operation. After
 /// teardown is entered, the record stays so that close can resume it.
+/// A failed preserved removal: the operation keeps the failure for the close that resumes
+/// it, and the error names the operation once.
+fn preservation_failed(
+    ledger: &Ledger,
+    operation: &mut crate::preservation::Operation,
+    error: Error,
+) -> Error {
+    let error = if error
+        .diagnostic()
+        .is_some_and(|d| d.operation == crate::diagnostic::Operation::Close)
+    {
+        error
+    } else {
+        if let Err(recording) = operation.record_failure(ledger, &error) {
+            return Error::CloseRecording {
+                source: Box::new(operation.refusal(error)),
+                recording: Box::new(recording),
+            };
+        }
+        operation.refusal(error)
+    };
+    withdraw_untouched(ledger, operation, error)
+}
+
 fn withdraw_untouched(
     ledger: &Ledger,
     operation: &crate::preservation::Operation,

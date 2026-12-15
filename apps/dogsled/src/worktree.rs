@@ -1708,7 +1708,7 @@ fn normalize_preserved(
     let resumed = operation.stage == Stage::Normalizing;
     let proof = if resumed {
         crate::preservation::VerifiedRemoval::resume(shell, &now, saved).map_err(|e| {
-            operation.refusal(format!(
+            Error::Invalid(format!(
                 "normalization was interrupted and cannot resume: {e}"
             ))
         })?
@@ -1738,9 +1738,7 @@ fn normalize_preserved(
         operation.advance(ledger, Stage::Normalizing)?;
         crate::work::launch_test_barrier("PRESERVATION_NORMALIZING")?;
     }
-    proof
-        .normalize(shell, &now)
-        .map_err(|e| operation.refusal(e))?;
+    proof.normalize(shell, &now)?;
     operation.advance(ledger, Stage::Normalized)?;
     crate::work::launch_test_barrier("PRESERVATION_NORMALIZED")?;
     Ok(())
