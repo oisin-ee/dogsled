@@ -571,7 +571,10 @@ Only no-launch proof permits `not_started`.
 
 A job or agent ticket can fail before its dispatch saved a launch, for example when its preparation failed or reached a deadline.
 Every dispatch saves its launch before it starts anything, so that request never started.
+This is also true for a request that failed before it saved an admission, for example when no host accepted its reservation.
 The service cancels it as `dogsled cancel` does. For an agent, the release asks the host about the preparation.
+A job or agent that `dogsled job` or `dogsled agent` started directly and that failed keeps a failed ticket, so the service settles it the same way.
+A failure that the service retries is queued instead.
 
 A dispatch can fail after the origin saved its launch, for example when the host command fails or the transport reaches its deadline.
 The origin then has a launch but no result.

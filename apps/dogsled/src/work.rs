@@ -2782,8 +2782,10 @@ fn submit_using(
         }
         allow_admission(fleet.ledger, request)?;
         let result = perform();
+        // A failed direct job or agent keeps a failed ticket, so the service settles what it
+        // holds as it settles a failed queued request. A retryable failure is queued instead.
         if let Err(error) = &result
-            && matches!(request.action, Action::Job { .. })
+            && matches!(request.action, Action::Job { .. } | Action::Agent { .. })
             && !matches!(error, Error::Launch(_))
         {
             let ticket = enqueue(fleet.ledger, request.clone(), false, now)?;
@@ -3744,8 +3746,9 @@ pub(crate) fn reconcile_finished(ledger: &Ledger) -> Result<()> {
 /// Failed ordinary jobs and agents with a saved pre-dispatch witness use the same durable
 /// prohibition and preparation-release protocol as cancelled requests. Every dispatch saves
 /// its launch under the admission lock before it starts anything, so an admission without a
-/// launch never started one. An agent's preparation can still be uncertain; the release asks
-/// its host, as for a cancelled agent.
+/// launch never started one, and neither did a request that failed before it saved an
+/// admission. An agent's preparation can still be uncertain; the release asks its host, as
+/// for a cancelled agent.
 pub(crate) fn settle_failed_dispatches(ledger: &Ledger) -> Result<()> {
     for ticket in tickets_in_states(ledger, &["failed"])? {
         if !matches!(
@@ -3754,17 +3757,18 @@ pub(crate) fn settle_failed_dispatches(ledger: &Ledger) -> Result<()> {
         ) {
             continue;
         }
-        // A failed ticket stays in the queue. Only an unfinished admission without a launch
+        // A failed ticket stays in the queue. Only an unsettled request without a launch
         // needs the lock, so a settled or launched request costs no lock on later passes.
         // The locked check decides again.
-        if !crate::admissions::get(ledger, &ticket.request.id)?.is_some_and(|attempt| {
+        let unsettled = crate::admissions::get(ledger, &ticket.request.id)?.is_none_or(|attempt| {
             attempt.unit.is_none() && attempt.launch.is_none() && attempt.finished_ms.is_none()
-        }) {
+        });
+        if !unsettled || cancellation(ledger, &ticket.request)?.is_some() {
             continue;
         }
         crate::admissions::lock(ledger, &ticket.request.id, || {
             if crate::admissions::get(ledger, &ticket.request.id)?
-                .is_some_and(|attempt| attempt.unit.is_none() && attempt.launch.is_none())
+                .is_none_or(|attempt| attempt.unit.is_none() && attempt.launch.is_none())
                 && no_launch_proof(ledger, &ticket)?
                 && let Some(saved) = cancellation(ledger, &ticket.request)?
             {

@@ -2092,7 +2092,25 @@ fn prelaunch_deadlines_structured_refusals_and_invalid_requests_are_terminal() {
         let (code, result) = remote_agent(&rig, None);
         drop(observer);
         assert_eq!(code, 2, "{case}: {result}");
-        assert_eq!(rig.tickets(), json!([]), "{case}");
+        // The failure is terminal: its ticket is failed and never retried. The agent saved no
+        // admission, so the service settles it as not started.
+        let tickets = rig.tickets();
+        assert_eq!(tickets.as_array().unwrap().len(), 1, "{case}: {tickets}");
+        let ticket = &tickets[0];
+        assert_eq!(ticket["state"], "failed", "{case}: {ticket}");
+        assert_eq!(ticket["retry"]["attempts"], 0, "{case}: {ticket}");
+        let id = ticket["request"]["id"].as_str().unwrap();
+        let out = rig.run(&["serve", "--once", "--interval", "1"]);
+        assert!(out.status.success(), "{case}: {out:?}");
+        let cancellation = rig.cancellation(id);
+        assert_eq!(
+            cancellation["outcome"], "not_started",
+            "{case}: {cancellation}"
+        );
+        assert_eq!(
+            cancellation["ticket"]["id"], ticket["id"],
+            "{case}: {cancellation}"
+        );
     }
     let rig = Rig::new("queued-invalid");
     rig.snapshot("state", now(), 0.0, 8);

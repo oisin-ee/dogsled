@@ -11,6 +11,8 @@ fn tick_admits_pending_without_locking_finished_tickets() {
         settlement_ticket("old-cancelled", "cancelled"),
     ];
     crate::store::put_tickets(&ledger, &finished).unwrap();
+    // The failed agent already settled: its admission finished.
+    settlement_admission(&ledger, "old-failed-agent", false, true);
     let pending = work::enqueue(&ledger, place_request(&ledger, "new-place"), false, 100).unwrap();
     crate::host_store::put_snapshot(&ledger, &snapshot(100)).unwrap();
     let shell = Fake::new();
@@ -511,4 +513,33 @@ fn a_missing_pane_does_not_close_a_running_job() {
     assert_eq!(repaired.closed_ms, Some(350));
     assert_eq!(repaired.job_ended_ms, Some(350));
     std::fs::remove_dir_all(ledger.dir).unwrap();
+}
+
+/// A request that failed before it saved an admission never prepared or launched anything.
+/// The service cancels it as not started, so the release frees what its hosts hold.
+#[test]
+fn a_failed_ticket_without_an_admission_settles_as_not_started() {
+    let ledger = Ledger::temporary();
+    let ticket = settlement_ticket("unadmitted", "failed");
+    crate::store::put_tickets(&ledger, std::slice::from_ref(&ticket)).unwrap();
+
+    work::settle_failed_dispatches(&ledger).unwrap();
+
+    let saved = crate::job_store::cancellation(&ledger, "unadmitted")
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.ticket.id, ticket.id);
+    assert_eq!(
+        saved.outcome,
+        crate::prepare::disposition::Outcome::NotStarted
+    );
+    assert!(
+        crate::admissions::get(&ledger, "unadmitted")
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        work::queued(&ledger, &ticket.id).unwrap().unwrap().state,
+        "failed"
+    );
 }
