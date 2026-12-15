@@ -288,6 +288,7 @@ When you close a lead, Dogsled:
    - stops each running job of the lead;
    - closes each child whose turn has ended, as your own `dogsled close` does, and saves uncommitted work as a pinned recovery;
    - drops each closed child's retained branch, locally and on origin, as `dogsled drop` does.
+   - releases each task that the lead dispatched while it ran, as the lead's provider would, when the task's host has terminal evidence. A task that is still running waits for its evidence.
 
 A child in a turn finishes that turn first. Dogsled then closes it and drops its branch, with no action from you.
 If a child cannot close, for example because its host is unavailable or its checkout is held, the service log names the reason. The next pass tries again.
@@ -631,6 +632,8 @@ An identical retry returns the saved acknowledgement. A changed certificate refu
 The command returns `pending` if terminal evidence or host acknowledgement is not available.
 The provider keeps the marker until the command returns `acknowledged`. A lost reply leaves the saved certificate available for retry.
 An inbox acknowledgement, settlement acknowledgement, silent owner, or offline origin does not prove reference release.
+The owner's close of a lead is the one exception to the provider rule: the lead's prune sends the marker for each task of the closed lead.
+It still needs the host's terminal evidence. A lead that disappears without a close releases nothing.
 
 The protocol commands are:
 
