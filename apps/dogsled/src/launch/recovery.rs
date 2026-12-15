@@ -65,6 +65,14 @@ pub fn holds_pane(ledger: &Ledger, pane: &str, id: &str) -> Result<bool> {
         .any(|(found, _)| found == id))
 }
 
+/// The record of launch `id` in `pane`, also when a later launch replaced it there.
+pub(super) fn requested(ledger: &Ledger, pane: &str, id: &str) -> Result<Option<Progress>> {
+    Ok(candidates(ledger, Some(pane))?
+        .into_iter()
+        .find(|(found, _)| found == id)
+        .map(|(_, progress)| progress))
+}
+
 /// The launch records that claim `pane` while `terminal` runs in it.
 pub(super) fn owned_candidates(
     ledger: &Ledger,

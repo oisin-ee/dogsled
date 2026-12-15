@@ -396,6 +396,8 @@ It also stops claiming the pane when its host confirmed a later launch in a diff
 The later start proves that another terminal ran there, also when the pane is now gone.
 Without both terminals and both confirmation times, the earlier record keeps its claim, and a close of that pane refuses.
 The refusal names each launch and the checkout it saved.
+A close request names its item, so it acts on the checkout that this item's launch saved in the pane.
+A later launch that took the pane never lends its checkout to that close.
 After a Herdr restart, a restored pane keeps its ID and gets a new terminal, and Pi resumes its session in it.
 A unit launch gives Pi a fresh `launches/<id>.sessions` directory.
 When the agent in the new terminal has its session in that directory, the children pass records the new terminal on the open launch.
