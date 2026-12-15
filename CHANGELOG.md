@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.6](https://github.com/oisin-ee/dogsled/compare/v0.57.5...v0.57.6) (2026-12-15)
+
+
+### Bug Fixes
+
+* **cleanup:** wait for a running teardown before a prune reads its checkout ([#866](https://github.com/oisin-ee/dogsled/issues/866)) ([7f36ad6](https://github.com/oisin-ee/dogsled/commit/7f36ad61efdd6038f50a0474b617c0b2facdee84))
+* **close:** let a custodian close the child it claimed ([#865](https://github.com/oisin-ee/dogsled/issues/865)) ([50fe212](https://github.com/oisin-ee/dogsled/commit/50fe2129deccc251179e23cdaff968f0118b3cfe))
+* **jobs:** type only the wrapper into a job's pane ([#864](https://github.com/oisin-ee/dogsled/issues/864)) ([2974d6e](https://github.com/oisin-ee/dogsled/commit/2974d6ebf4b2644e222ca02206912bc0ea2a89d6))
+* **launch:** settle a lost dispatch on its host's no-start proof ([#862](https://github.com/oisin-ee/dogsled/issues/862)) ([3f9791e](https://github.com/oisin-ee/dogsled/commit/3f9791ec87973d2808f8bac77164be4f6a59131f))
+* **preparation:** settle ownerless validity from a released retirement receipt ([#868](https://github.com/oisin-ee/dogsled/issues/868)) ([b7301dd](https://github.com/oisin-ee/dogsled/commit/b7301ddbe77350c3dfe0406d8a25cf3c920536a4))
+* **sweep:** withdraw an unfinished close whose pane is gone ([#867](https://github.com/oisin-ee/dogsled/issues/867)) ([6a2693a](https://github.com/oisin-ee/dogsled/commit/6a2693a09cd986deac9366d961c98878f021f277))
+
 ## [0.57.5](https://github.com/oisin-ee/dogsled/compare/v0.57.4...v0.57.5) (2026-12-15)
 
 
