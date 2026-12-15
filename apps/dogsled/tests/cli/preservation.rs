@@ -779,6 +779,66 @@ fn p3_a_peer_close_without_a_request_names_the_host_item() {
     assert_eq!(operations(&rig), Vec::<Value>::new());
 }
 
+/// A stopped-orphan close whose pane went away leaves no caller once its item closed: a close
+/// of the item replays its saved result, and its owner can be gone. The next sweep withdraws
+/// it under the loss rule. It keeps a checkout with unsaved work.
+#[test]
+fn the_sweep_withdraws_an_unfinished_close_whose_pane_is_gone() {
+    for (phase, content) in [("NORMALIZING", "landed"), ("CAPTURED", "dirty")] {
+        let (rig, tree) = super::close::close_rig(&format!("sweep-stale-{content}"));
+        let repo = rig.dir.join("home/repo");
+        super::sweep::stopped_orphan(&rig, &tree);
+        fs::write(tree.join("work"), b"committed\n").unwrap();
+        super::close::git(&tree, &["add", "work"]);
+        super::close::git(&tree, &["commit", "-qm", "work"]);
+        super::close::git(&repo, &["merge", "--ff-only", "feat/x"]);
+        if content == "dirty" {
+            fs::write(tree.join("draft"), b"live work\n").unwrap();
+        }
+        let episode = rig.state(&["watchdog"])["stopped"]["i1"].to_string();
+        // The sweep's close carries the orphan item's request.
+        let request = json!({"item":"i1","created_ms":1,"owner_pane":"w9:p1",
+            "owner_session":null,"host":"local"})
+        .to_string();
+        let args = [
+            "host",
+            "close",
+            "w2:p1",
+            "--stopped-orphan",
+            &episode,
+            "--preservation-request",
+            &request,
+            "--json",
+        ];
+        pause_close(&rig, phase, &args).interrupt();
+        let operation = operations(&rig).remove(0);
+        let initial = operation["initial_id"].as_str().unwrap().to_owned();
+        // The pane went away, and its item closed with it.
+        remove_child_pane(&rig);
+        let mut items = rig.items();
+        items[0]["closed_ms"] = json!(2);
+        rig.put_items(&items);
+        let journal = super::sweep::requested_sweep(&rig);
+        if content == "dirty" {
+            assert!(
+                journal.contains("failed: unfinished close of gone pane w2:p1"),
+                "{journal}"
+            );
+            assert!(journal.contains("draft"), "{journal}");
+            assert_eq!(fs::read(tree.join("draft")).unwrap(), b"live work\n");
+            assert_eq!(operations(&rig)[0]["id"], operation["id"]);
+            continue;
+        }
+        assert!(
+            journal.contains("withdrew the unfinished close of gone pane w2:p1"),
+            "{journal}"
+        );
+        assert!(!tree.exists());
+        assert_eq!(operations(&rig), Vec::<Value>::new());
+        assert_eq!(recovery_ref(&rig, &initial), operation["initial"]["commit"]);
+    }
+}
+
 #[test]
 fn p3_requestless_close_adopts_only_its_matching_launch_request() {
     for phase in [

@@ -277,7 +277,7 @@ pub fn hold(
     Ok(pending_for(ledger, tree)?.first().map(|operation| {
         operation
             .refusal(format!(
-                "unfinished preservation operation; checkout retained; {} resumes it, or withdraws it once pane {} is gone",
+                "unfinished preservation operation; checkout retained; {} resumes it; once pane {} is gone, the next sweep withdraws it unless the checkout holds unsaved work",
                 operation.resume_command(),
                 operation.expectation.pane
             ))

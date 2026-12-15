@@ -246,6 +246,11 @@ There is no separate public snapshot-creation command.
 Owner close and stopped-orphan close create snapshots through durable preservation operations.
 A successful preservation reports `saved (recovery <id>)` and retains recovery metadata with the resource result.
 This result does not complete the original task or prove that its branch merged.
+An unfinished preservation operation whose pane is gone can never resume, because each step checks the original pane again.
+A close of its closed item replays the saved result, and a close of the bare pane on a peer carries no item request.
+The next sweep on the operation's host withdraws it under the ordinary loss rule, as the owner's close of the gone pane does.
+The sweep removes the checkout only when refs already hold its content. Otherwise the checkout remains, and the sweep reports why.
+The recovery ref stays pinned. An interrupted teardown still waits for the owner's inspection.
 
 `restore` always creates an independent checkout at a new destination.
 It refuses an existing destination or a changed recovery ref.

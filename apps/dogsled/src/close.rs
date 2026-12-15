@@ -307,6 +307,50 @@ pub fn with_request<T>(
     )
 }
 
+/// Settle every unfinished close on this host whose pane is gone, and return each pane with
+/// its outcome. Every preservation step rechecks the original pane, so such a close can never
+/// resume. A close of its closed item replays the saved result, and a close of the bare pane on
+/// a peer carries no item request, so only an operator's bare-pane close on the item's own host
+/// reached it. The sweep therefore withdraws it with its saved request, as the owner's close
+/// of the gone pane does, under the ordinary loss rule. Its recovery refs stay pinned. An
+/// interrupted teardown still waits for the owner's inspection.
+pub fn settle_stale(
+    shell: &dyn crate::shell::Shell,
+    ledger: &Ledger,
+) -> Result<Vec<(String, Result<Closed>)>> {
+    let pending: Vec<_> = crate::preservation::operations(ledger)?
+        .into_iter()
+        .filter(|operation| {
+            !matches!(
+                operation.stage,
+                crate::preservation::Stage::Removed | crate::preservation::Stage::Finished
+            ) && operation.check_teardown().is_ok()
+        })
+        .collect();
+    if pending.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (panes, _) = crate::cleanup::pane_snapshot(shell)?;
+    Ok(pending
+        .into_iter()
+        .filter(|operation| {
+            panes
+                .iter()
+                .all(|pane| pane.pane_id != operation.expectation.pane)
+        })
+        .map(|operation| {
+            let pane = operation.expectation.pane.clone();
+            let options = Options {
+                guard: Guard::Clean,
+                request: operation.expectation.request.as_ref(),
+                rerun_teardown: false,
+            };
+            let closed = with_request(shell, ledger, &pane, &Caller::default(), options, Ok);
+            (pane, closed)
+        })
+        .collect())
+}
+
 fn pane_gone(shell: &dyn crate::shell::Shell, pane: &str) -> Result<bool> {
     let (panes, _) = crate::cleanup::pane_snapshot(shell)?;
     Ok(panes.iter().all(|target| target.pane_id != pane))

@@ -185,13 +185,34 @@ pub fn requested(node: &crate::node::Node<'_>) -> Result<()> {
 
 /// Record both successful removals and a failed survey. Child completion is independent.
 pub fn pass(node: &crate::node::Node<'_>, now: u64) -> Result<()> {
-    let applied = match crate::cleanup::sweep(node, now) {
+    // First, so that the survey reads what each withdrawn close left.
+    let stale = crate::close::settle_stale(node.shell, node.ledger);
+    let mut applied = match crate::cleanup::sweep(node, now) {
         Ok(applied) => applied,
         Err(error) => crate::cleanup::Applied {
             failures: vec![error.to_string()],
             ..Default::default()
         },
     };
+    match stale {
+        Ok(settled) => {
+            for (pane, closed) in settled {
+                match closed {
+                    Ok(closed) => applied.results.push(format!(
+                        "withdrew the unfinished close of gone pane {pane}{}",
+                        closed.worktree.map_or_else(String::new, |tree| format!(
+                            "; closed {} ({})",
+                            tree.path, tree.branch
+                        ))
+                    )),
+                    Err(error) => applied
+                        .failures
+                        .push(format!("unfinished close of gone pane {pane}: {error}")),
+                }
+            }
+        }
+        Err(error) => applied.failures.push(format!("unfinished closes: {error}")),
+    }
     for result in &applied.results {
         eprintln!("dogsled sweep: {result}");
     }
