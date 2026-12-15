@@ -124,11 +124,11 @@ fn resource_holds_name_the_resource_reason_and_next_command_without_releasing() 
         held["reason"]
             .as_str()
             .unwrap()
-            .contains("disposition missing")
+            .contains("no owner item or custody records this request")
     );
     assert_eq!(
         held["next_command"],
-        "dogsled retire-preparation request-held --host local --reason 'release reported historical preparation claim'"
+        "dogsled retire-preparation request-held --host local --reason 'release reported historical preparation claim' --cleanup"
     );
 
     let human = String::from_utf8(
