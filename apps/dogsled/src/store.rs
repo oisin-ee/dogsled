@@ -19,7 +19,7 @@ const BASE_REVISION: i64 = 10;
 
 /// Additive revisions leave `user_version` alone. Before version 19, a store with
 /// no recorded revision starts at `BASE_REVISION`. Never lower a newer revision.
-const REVISION: i64 = 26;
+const REVISION: i64 = 27;
 const CLOSE_STAGE_TIMES: &str = "CREATE TABLE IF NOT EXISTS close_stage_times (
     operation TEXT NOT NULL REFERENCES host_operations_entries(row_key) ON DELETE CASCADE,
     stage TEXT NOT NULL,
@@ -187,6 +187,11 @@ fn revise(tx: &Transaction<'_>, from: i64) -> Result<()> {
                 "ALTER TABLE notification_failures ADD COLUMN failed_ms INTEGER CHECK(failed_ms >= 0);",
             )?;
         }
+    }
+    if from < 27 {
+        // A prune now also releases the closed lead's tasks. Each finished prune runs once
+        // more, and finishes again when nothing is left.
+        tx.execute_batch("UPDATE lead_prunes SET finished_ms = NULL, detail = NULL;")?;
     }
     tx.execute_batch(REVISION_SCHEMA)?;
     tx.execute(

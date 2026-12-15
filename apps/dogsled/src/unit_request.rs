@@ -157,10 +157,15 @@ fn correlate(ledger: &Ledger, execution: &ExecutionRef) -> Result<Attempt> {
 
 /// Commit and abandonment belong to the origin owner alone.
 fn load(ledger: &Ledger, execution: &ExecutionRef) -> Result<Attempt> {
+    check_owner(execution)?;
+    correlate(ledger, execution)
+}
+
+fn check_owner(execution: &ExecutionRef) -> Result<()> {
     if execution.executor != "dogsled" || execution.owner_id != owner()? {
         return Err(conflict("execution owner does not match caller"));
     }
-    correlate(ledger, execution)
+    Ok(())
 }
 
 /// The caller as custody knows it: its pane and its harness session.
@@ -1297,7 +1302,62 @@ enum ReleaseDisposition {
     Dropped,
 }
 
+/// The owner's close of a lead disposes of every task that the lead dispatched, and its
+/// provider can no longer release them. The lead's prune therefore releases each launched
+/// unit request that `owner` made while the lead ran, from `since` to `until`, as the
+/// provider would, with `dropped`. A release still needs the host's terminal evidence, so a
+/// unit without it stays pending. Returns why each unit that is not acknowledged yet waits.
+/// A unit without a launch holds nothing on a host.
+pub(crate) fn release_closed_owner(
+    fleet: &Fleet,
+    owner: &str,
+    since: u64,
+    until: u64,
+) -> Result<Vec<String>> {
+    let mut left = Vec::new();
+    for attempt in admissions::owned(fleet.ledger, owner)? {
+        let created = attempt.request["validity"]["created_ms"].as_u64();
+        if !created.is_some_and(|created| (since..=until).contains(&created)) {
+            continue;
+        }
+        let (Some(unit), Some(_)) = (attempt.unit, attempt.launch) else {
+            continue;
+        };
+        let Some(committed) = unit.committed else {
+            continue;
+        };
+        if unit
+            .reference_release
+            .is_some_and(|release| release.acknowledgement.is_some())
+        {
+            continue;
+        }
+        let marker = ProviderRelease {
+            version: 1,
+            execution: unit.execution,
+            binding: committed.binding,
+            _disposition: ReleaseDisposition::Dropped,
+        };
+        let id = &marker.execution.request_id;
+        match release_unit(fleet, &marker) {
+            Ok(state) if state["state"] == "acknowledged" => {}
+            Ok(state) => left.push(format!(
+                "unit {id}: {}",
+                state["reason"].as_str().unwrap_or("release pending")
+            )),
+            Err(error) => left.push(format!("unit {id}: {error}")),
+        }
+    }
+    Ok(left)
+}
+
+/// The provider's release: only the unit's origin owner sends it.
 fn release(fleet: &Fleet, marker: &ProviderRelease) -> Result<Value> {
+    check_owner(&marker.execution)?;
+    release_unit(fleet, marker)
+}
+
+fn release_unit(fleet: &Fleet, marker: &ProviderRelease) -> Result<Value> {
     use crate::launch::{ReferenceRelease, ReleasedReference};
 
     if marker.version != 1 {
@@ -1307,7 +1367,7 @@ fn release(fleet: &Fleet, marker: &ProviderRelease) -> Result<Value> {
     let id = &marker.execution.request_id;
     crate::jobs::validate_id(id)?;
     let pending = admissions::lock(ledger, id, || {
-        let mut attempt = load(ledger, &marker.execution)?;
+        let mut attempt = correlate(ledger, &marker.execution)?;
         let origin_host = crate::inbox::hostname();
         let saved_origin = match &attempt.launch {
             Some(launch) => launch.owner_host.as_deref(),
@@ -1950,6 +2010,78 @@ mod stopped_tests {
             settlement(&unit).unwrap()["eventId"],
             format!("{ID}-stopped")
         );
+        std::fs::remove_dir_all(&ledger.dir).ok();
+    }
+
+    /// The request, made at 150, of the lead in pane `w1:p1`, launched when `launched`.
+    fn lead_request(stopped: bool, launched: bool) -> Ledger {
+        let (ledger, _) = admission(stopped);
+        let mut attempt = admissions::get(&ledger, ID).unwrap().unwrap();
+        let origin = crate::inbox::hostname();
+        attempt.request["owner_host"] = json!(origin);
+        attempt.request["validity"] = json!({"version":1,"created_ms":150});
+        if launched {
+            let committed = attempt.unit.as_ref().unwrap().committed.clone().unwrap();
+            let mut launch: work::Launch =
+                serde_json::from_value(json!({"id":ID,"host":"local","cwd":"/",
+                    "action":{"type":"agent","kind":"pi","name":"n","message":"m"},
+                    "pane":"w1:p2","workspace":null,"workspace_name":null,
+                    "owner":"w1:p1","owner_host":origin}))
+                .unwrap();
+            launch.unit = Some(crate::unit_transport::seed_from_commit(committed));
+            attempt.host = Some(crate::hosts::Host::local());
+            attempt.launch = Some(launch);
+        }
+        admissions::put(&ledger, ID, &attempt).unwrap();
+        ledger
+    }
+
+    #[test]
+    fn a_closed_leads_prune_releases_its_ended_units_as_their_provider() {
+        let shell = crate::shell::Fake::new();
+        let policy = crate::config::Policy::default();
+        let released = |ledger: &Ledger| {
+            let attempt = admissions::get(ledger, ID).unwrap().unwrap();
+            attempt.unit.unwrap().reference_release
+        };
+        let none = Vec::<String>::new();
+        // A unit without a launch holds nothing on a host.
+        let ledger = lead_request(true, false);
+        let origin = fleet(&ledger, &shell, &policy);
+        assert_eq!(
+            release_closed_owner(&origin, "w1:p1", 100, 200).unwrap(),
+            none
+        );
+        std::fs::remove_dir_all(&ledger.dir).ok();
+        // A running unit has no terminal evidence: nothing is released.
+        let ledger = lead_request(false, true);
+        let origin = fleet(&ledger, &shell, &policy);
+        assert_eq!(
+            release_closed_owner(&origin, "w1:p1", 100, 200).unwrap(),
+            vec![format!("unit {ID}: no terminal evidence yet")]
+        );
+        assert!(released(&ledger).is_none());
+        std::fs::remove_dir_all(&ledger.dir).ok();
+
+        let ledger = lead_request(true, true);
+        let origin = fleet(&ledger, &shell, &policy);
+        // Another lead that ran in the same pane, before or after, made no such request.
+        for (since, until) in [(151, 200), (100, 149)] {
+            assert_eq!(
+                release_closed_owner(&origin, "w1:p1", since, until).unwrap(),
+                none
+            );
+        }
+        assert!(released(&ledger).is_none());
+        // The lead's stopped unit gets its provider's release, with the stop as evidence.
+        let left = release_closed_owner(&origin, "w1:p1", 100, 200).unwrap();
+        assert_eq!(left.len(), 1, "{left:?}");
+        let intent = released(&ledger).unwrap_or_else(|| panic!("{left:?}"));
+        assert!(matches!(
+            intent.certificate.terminal_evidence,
+            crate::unit_reply::HostEvidence::Stopped(_)
+        ));
+        assert_eq!(intent.certificate.execution.request_id, ID);
         std::fs::remove_dir_all(&ledger.dir).ok();
     }
 

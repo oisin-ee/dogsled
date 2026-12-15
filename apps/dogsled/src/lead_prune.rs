@@ -5,8 +5,10 @@
 //! so that the lead cannot start new work, and cancels the lead's queued work. Each pass of
 //! the children sweep then settles the rest, on every host. It closes each child whose turn
 //! has ended, saving uncommitted work as a pinned recovery, and drops each retained branch
-//! locally and on origin. A child in a turn finishes that turn first. An agent's close of a
-//! lead closes only its pane, and a lead that disappears without a close is never pruned.
+//! locally and on origin. A child in a turn finishes that turn first. The lead can no longer
+//! release the tasks it dispatched, so the sweep releases each one as its provider would,
+//! once the task's host has terminal evidence. An agent's close of a lead closes only its
+//! pane, and a lead that disappears without a close is never pruned.
 
 use std::collections::BTreeMap;
 
@@ -223,6 +225,14 @@ fn settle(fleet: &Fleet<'_>, reports: &[HostReport], lead: &Record) -> Result<Ve
         {
             left.push(format!("{name}: {error}"));
         }
+    }
+    if let (Some(pane), Some(closed)) = (&lead.pane, lead.closed_ms) {
+        left.extend(crate::unit_request::release_closed_owner(
+            fleet,
+            pane,
+            lead.created_ms,
+            closed,
+        )?);
     }
     Ok(left)
 }
