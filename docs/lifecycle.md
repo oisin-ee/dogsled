@@ -482,8 +482,6 @@ A cancelled request that never started, whether a job, an agent, or a placement,
 That release prohibits future startup there and frees the host's validity for the request.
 Its host is the admitted or selected host, else the host that the request named.
 A request can reach the named host before its admission saves a host, for example when a reserve gets no answer.
-Before hosts bound owners at grant time, a host saved some placement validity without its owner.
-The release also settles such a row when its validity matches, and the row keeps no owner.
 Ownership release is not proof that execution never started.
 A retained fence prevents an old request from starting after release.
 
