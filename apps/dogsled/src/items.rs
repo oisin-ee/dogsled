@@ -783,7 +783,7 @@ pub(crate) fn closed_child_on_pane<'a>(
     items: &'a [Item],
     pane: &str,
     host: Option<&str>,
-    owner: &str,
+    holds: impl Fn(&Item) -> bool,
 ) -> Option<&'a Item> {
     let matching = || {
         items
@@ -795,7 +795,7 @@ pub(crate) fn closed_child_on_pane<'a>(
         return None;
     }
     matching()
-        .filter(|item| item.kind == "agent" && item.owner_pane == owner)
+        .filter(|item| item.kind == "agent" && holds(item))
         .max_by_key(|item| item.created_ms)
 }
 

@@ -441,6 +441,8 @@ dogsled accept <item-id> --result <result-id> --evidence "Reviewed the exact ret
 
 A claim refuses a wrong host, a live custodian, an unproven orphan, a stale revision, or custody that moved during the claim. Refusals include a typed reason.
 
+After a claim, the custodian closes the child by its ID, ticket, or name, as the origin owner could. The custodian's live session must be the claimed session. The origin owner's pane no longer closes the child.
+
 `accept` records the custodian's review of the exact saved result from a unit request. The caller must hold a custody claim. The receipt names the claim, revision, execution, result, reviewer, and review evidence. The original task stays open. Acceptance does not prove original task completion. An identical acceptance returns the same review without another write. A different review for the same claim is refused.
 
 Both commands support `--json`. MCP exposes `claim` and `accept`, named `mcp__dogsled__claim` and `mcp__dogsled__accept` in Pi. Pi stores successful receipts with the custom type `dogsled.custody.v1`. These entries are audit receipts only. They do not call todo or its provider, and they do not change task state.
