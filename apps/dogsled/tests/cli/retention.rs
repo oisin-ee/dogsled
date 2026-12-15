@@ -500,7 +500,7 @@ fn unstarted_release_fence_expires_only_after_its_completion_window() {
 }
 
 #[test]
-fn r1a_unknown_cancelled_ticket_remains_unsettled_despite_age() {
+fn r1a_a_ticket_cancelled_before_admission_never_started_and_expires() {
     let rig = Rig::short("r1-ticket");
     let issued = rig.now_ms();
     clock(&rig, issued);
@@ -514,14 +514,19 @@ fn r1a_unknown_cancelled_ticket_remains_unsettled_despite_age() {
     clock(&rig, issued + WINDOW - 1);
     let (code, result) = rig.json(&["cancel", ticket]);
     assert_eq!(code, 0, "{result}");
-    let finished = rig.now_ms();
+    // No admission had begun, so nothing started. The service releases the request's
+    // validity as unstarted, so nothing holds it.
+    serve(&rig);
+    let observer = rig.serve();
+    super::wait_publication(&rig, |frame| frame["local"]["host"]["holds"] == json!([]));
+    drop(observer);
+    let finished = rig.tickets()[0]["finished_ms"].as_u64().unwrap();
     clock(&rig, finished + WINDOW);
     serve(&rig);
     assert_eq!(rig.tickets().as_array().unwrap().len(), 1);
     clock(&rig, finished + WINDOW + 1);
     serve(&rig);
-    assert_eq!(rig.tickets().as_array().unwrap().len(), 1);
-    assert!(rig.tickets()[0]["finished_ms"].is_number());
+    assert_eq!(rig.tickets(), json!([]));
 }
 
 #[test]
