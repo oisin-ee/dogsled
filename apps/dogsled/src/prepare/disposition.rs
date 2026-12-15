@@ -673,19 +673,55 @@ pub fn dispose(
     crate::jobs::validate_id(id)?;
     ledger.child("preparation-receipts").with_lock(id, || {
         let acknowledgement = dispose_guarded(ledger, shell, request)?;
-        if let Policy::Prohibit {
-            basis: Basis::Retired { .. },
-        } = request.policy
-            && let Some(Receipt {
-                progress: Progress::Released,
-                finished_ms: Some(finished),
-                ..
-            }) = read(ledger, id)?
-        {
-            crate::jobs::settle_retired_validity(ledger, id, finished)?;
+        if matches!(
+            request.policy,
+            Policy::Prohibit {
+                basis: Basis::Retired { .. }
+            }
+        ) {
+            settle_released_retirement(ledger, id)?;
         }
         Ok(acknowledgement)
     })
+}
+
+/// The caller holds the preparation gate.
+fn settle_released_retirement(ledger: &Ledger, id: &str) -> Result<()> {
+    if let Some(Receipt {
+        progress: Progress::Released,
+        finished_ms: Some(finished),
+        request:
+            Request {
+                policy:
+                    Policy::Prohibit {
+                        basis: Basis::Retired { .. },
+                    },
+                ..
+            },
+    }) = read(ledger, id)?
+    {
+        crate::jobs::settle_retired_validity(ledger, id, finished)?;
+    }
+    Ok(())
+}
+
+/// A retirement that this host released before disposal settled ownerless validity keeps its
+/// released receipt. Its origin never sends it again, because the origin's saved
+/// acknowledgement is final. So the receipt itself settles each ownerless validity still held.
+pub fn settle_released_retirements(ledger: &Ledger) -> Result<()> {
+    for validity in crate::job_store::owned_validities(ledger)? {
+        if validity.owner.is_none()
+            && validity.unstarted_finished.is_none()
+            && crate::preparation_store::dispositions::get(ledger, &validity.id)?.is_some()
+        {
+            ledger
+                .child("preparation-receipts")
+                .with_lock(&validity.id, || {
+                    settle_released_retirement(ledger, &validity.id)
+                })?;
+        }
+    }
+    Ok(())
 }
 
 /// The preparation gate is already held by disposal or final launch replay.
