@@ -2211,3 +2211,72 @@ fn lead_holder_blocks_checkout_removal() {
     assert_eq!(rig.log("hook.log"), "");
     assert!(tree.join("feature").exists());
 }
+
+/// Herdr reuses pane IDs. A close request names its item, so a peer close of an earlier
+/// launch removes that launch's own checkout, never the checkout of a later launch in the
+/// same pane. local-mac answered a close of `refactor-api-event-family-reads` on `w1KC:p1`
+/// with the checkout of a later launch there.
+#[test]
+fn a_requested_close_removes_its_own_launchs_checkout_in_a_reused_pane() {
+    let (rig, earlier) = close_rig("close-reused-pane-request");
+    let repo = rig.dir.join("home/repo");
+    fs::write(earlier.join("work"), b"committed\n").unwrap();
+    git(&earlier, &["add", "work"]);
+    git(&earlier, &["commit", "-qm", "work"]);
+    git(&repo, &["merge", "--ff-only", "feat/x"]);
+    git(
+        &repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--lock",
+            "--reason",
+            "agent:worktree",
+            "-b",
+            "feat/later",
+            ".worktrees/later",
+        ],
+    );
+    let later = repo.join(".worktrees/later").canonicalize().unwrap();
+    // The pane is gone: only the caller's pane is live.
+    rig.put(
+        "panes.json",
+        &json!({"result":{"panes":[
+            {"pane_id":"w1:p1","workspace_id":"w1","agent":"pi","agent_status":"working"}
+        ]}}),
+    );
+    rig.put_items(&json!([]));
+    let common = repo.join(".git").canonicalize().unwrap();
+    for (id, tree, generation, confirmed) in
+        [("earlier", &earlier, "a", 10), ("later", &later, "b", 20)]
+    {
+        let gitdir = PathBuf::from(git(tree, &["rev-parse", "--absolute-git-dir"]).trim())
+            .canonicalize()
+            .unwrap();
+        let generation = generation.repeat(32);
+        fs::write(gitdir.join("dogsled-checkout-id"), &generation).unwrap();
+        let checkout = json!({"repo":repo.canonicalize().unwrap(),"path":tree,
+            "branch":git(tree, &["branch", "--show-current"]).trim(),
+            "head":git(tree, &["rev-parse", "HEAD"]).trim(),
+            "identity":{"common":common,"gitdir":gitdir,"generation":generation}});
+        rig.put_launch_progress(id, &json!({"request":{"id":id,
+            "action":{"type":"agent","kind":"pi","name":id,"message":"go"},
+            "host":"local","cwd":tree,"pane":null,"workspace":"w2","workspace_name":"x","owner":"w1:p1"},
+            "pane":"w2:p1","terminal":format!("term_{id}"),"attempted":true,"confirmed":true,
+            "result":{"checkout":checkout,"launch_confirmed_ms":confirmed},"error":null}));
+    }
+    let request = json!({"item":"earlier","created_ms":1,"owner_pane":"w1:p1",
+        "owner_session":"owner-session","host":"local"});
+    let (code, closed) = rig.json(&[
+        "host",
+        "close",
+        "w2:p1",
+        "--preservation-request",
+        &request.to_string(),
+    ]);
+    assert_eq!(code, 0, "{closed}");
+    assert_eq!(closed["worktree"]["path"], json!(earlier), "{closed}");
+    assert!(!earlier.exists());
+    assert!(later.exists());
+}
