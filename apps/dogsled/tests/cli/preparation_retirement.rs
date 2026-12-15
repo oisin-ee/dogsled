@@ -745,15 +745,36 @@ fn a_request_its_host_never_prepared_retires_there() {
     assert_eq!(remote_retire(&rig), (0, result));
 }
 
-/// A job that failed at reservation never started, so retiring it releases its ownership
-/// on the origin and on its host. The retirement settles no task.
+/// A job that failed at reservation, or a placement cancelled after its reservation failed,
+/// never started, so retiring it releases its ownership on the origin and on its host. The
+/// retirement settles no task.
 #[test]
-fn a_retired_job_that_never_started_releases_its_ownership() {
-    let (rig, repo) = place::place_rig("retire-unstarted-job");
-    let request = json!({"id":"a","action":{"type":"job","cmd":["true"],"timeout_ms":null,"idle_timeout_ms":null,"validity":rig.job_validity()},"host":"netcup","branch":"retire","base":null,"cwd":repo,"repository":{"path":repo,"origin":rig.dir.join("place-origin.git"),"relative":"repo space","working_root":repo},"workspace":"w1","workspace_name":"caller","owner":"w1:p1","owner_host":"local"});
+fn a_retired_request_that_never_started_releases_its_ownership() {
+    for job in [true, false] {
+        retired_unstarted_request_releases_its_ownership(job);
+    }
+}
+
+fn retired_unstarted_request_releases_its_ownership(job: bool) {
+    let (rig, repo) = place::place_rig(if job {
+        "retire-unstarted-job"
+    } else {
+        "retire-unstarted-place"
+    });
+    let mut request = json!({"id":"a","action":{"type":"place"},"validity":rig.job_validity(),"host":"netcup","branch":"retire","base":null,"cwd":repo,"repository":{"path":repo,"origin":rig.dir.join("place-origin.git"),"relative":"repo space","working_root":repo},"workspace":"w1","workspace_name":"caller","owner":"w1:p1","owner_host":"local"});
+    if job {
+        request["action"] = json!({"type":"job","cmd":["true"],"timeout_ms":null,"idle_timeout_ms":null,"validity":rig.job_validity()});
+        request.as_object_mut().unwrap().remove("validity");
+    }
     let error = "netcup: Reserve: unavailable";
-    rig.put_tickets(&json!([{"id":"ticket-a","request":request,"created_ms":rig.origin_ms,"finished_ms":rig.origin_ms,
-        "state":"failed","waiting":false,"waiting_until_ms":null,"notified":true,"result":null,"error":error,"retry":{"attempts":0,"next_ms":0}}]));
+    // A failed job settles itself; a pending placement is cancelled.
+    let (state, finished) = if job {
+        ("failed", json!(rig.origin_ms))
+    } else {
+        ("pending", Value::Null)
+    };
+    rig.put_tickets(&json!([{"id":"ticket-a","request":request,"created_ms":rig.origin_ms,"finished_ms":finished,
+        "state":state,"waiting":false,"waiting_until_ms":null,"notified":job,"result":null,"error":error,"retry":{"attempts":0,"next_ms":0}}]));
     let request = rig.tickets()[0]["request"].clone();
     rig.put_validity("a", &rig.job_validity());
     rig.put_admission(
@@ -768,6 +789,10 @@ fn a_retired_job_that_never_started_releases_its_ownership() {
     );
     assert_ne!(peer, script);
     rig.script("ssh", &peer);
+    if !job {
+        let (code, cancelled) = rig.json(&["cancel", "ticket-a"]);
+        assert_eq!(code, 0, "{cancelled}");
+    }
     service(&rig);
     // With no preparation identity, the cancellation's release waits for an operator.
     assert_eq!(rig.cancellation("a")["outcome"], "not_started");
