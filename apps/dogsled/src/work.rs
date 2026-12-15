@@ -968,9 +968,11 @@ fn capture_cancellation_from(
             "cancellation admission request changed",
         ));
     }
+    // The caller holds the admission lock. Every dispatch saves its admission before it
+    // prepares or launches anything, so a request with no admission has not started.
     let no_launch = attempt
         .as_ref()
-        .is_some_and(|a| a.launch.is_none() && a.result.is_none())
+        .is_none_or(|a| a.launch.is_none() && a.result.is_none())
         && ticket.result.is_none()
         && crate::launch_store::receipt(ledger, &request.id)?.is_none()
         && crate::launch_store::progress_value(ledger, &request.id)?.is_none();

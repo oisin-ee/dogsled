@@ -19,7 +19,7 @@ const BASE_REVISION: i64 = 10;
 
 /// Additive revisions leave `user_version` alone. Before version 19, a store with
 /// no recorded revision starts at `BASE_REVISION`. Never lower a newer revision.
-const REVISION: i64 = 27;
+const REVISION: i64 = 28;
 const CLOSE_STAGE_TIMES: &str = "CREATE TABLE IF NOT EXISTS close_stage_times (
     operation TEXT NOT NULL REFERENCES host_operations_entries(row_key) ON DELETE CASCADE,
     stage TEXT NOT NULL,
@@ -192,6 +192,19 @@ fn revise(tx: &Transaction<'_>, from: i64) -> Result<()> {
         // A prune now also releases the closed lead's tasks. Each finished prune runs once
         // more, and finishes again when nothing is left.
         tx.execute_batch("UPDATE lead_prunes SET finished_ms = NULL, detail = NULL;")?;
+    }
+    if from < 28 {
+        // A ticket cancelled before any admission never started, but its cancellation saved
+        // `unknown`. No admission can follow a cancellation, so the saved record still holds
+        // the proof. The service then releases each request as unstarted.
+        tx.execute_batch(
+            "UPDATE cancellations SET outcome = 'not_started'
+             WHERE outcome = 'unknown' AND attempt_message IS NULL
+               AND ticket_result_message IS NULL AND intent_message IS NULL
+               AND NOT EXISTS (SELECT 1 FROM admissions WHERE admissions.id = cancellations.id)
+               AND NOT EXISTS (SELECT 1 FROM launch_receipts WHERE launch_receipts.id = cancellations.id)
+               AND NOT EXISTS (SELECT 1 FROM launch_progress WHERE launch_progress.id = cancellations.id);",
+        )?;
     }
     tx.execute_batch(REVISION_SCHEMA)?;
     tx.execute(
