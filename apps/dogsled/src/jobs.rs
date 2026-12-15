@@ -116,20 +116,13 @@ fn fence_unstarted(
                         "unstarted release contradicts execution or preparation ownership".into(),
                     ));
                 }
-                // A release only prohibits dispatch. So it also settles a matching validity
-                // that a host saved without its owner, and it never assigns that row an owner.
-                let unowned = crate::store::read(ledger, |tx| {
-                    crate::job_store::unowned_validity_in(tx, &request.id, request.validity)
-                })?;
-                if !unowned {
-                    receive_owned_validity(
-                        ledger,
-                        &request.id,
-                        Some(request.validity),
-                        &request.owner,
-                        Some(&request.owner_host),
-                    )?;
-                }
+                receive_owned_validity(
+                    ledger,
+                    &request.id,
+                    Some(request.validity),
+                    &request.owner,
+                    Some(&request.owner_host),
+                )?;
                 let mut finished = crate::job_store::unstarted_finished(ledger, &request.id)?;
                 finish_once(ledger, &mut finished, Some(request.validity.created_ms))?;
                 let finished_ms = finished
