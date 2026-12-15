@@ -2817,6 +2817,46 @@ fn concurrent_close_and_prune_run_one_teardown() {
     }
 }
 
+/// A close that meets another close's teardown waits for it without the lifecycle lock, so
+/// that removal can finish, and then reads its outcome. It never calls the outcome unknown.
+#[test]
+fn a_running_teardown_is_awaited_without_the_lifecycle_lock() {
+    use std::sync::mpsc::RecvTimeoutError;
+    let fixture = lifecycle_fixture(false);
+    let captured = recorded(&fixture.ledger)[0].clone();
+    let common = fixture.repo.repo.join(".git");
+    let budget = crate::budget::Budget::until(
+        std::time::Instant::now() + crate::test_support::WAIT_DEADLINE,
+    );
+    let awaited = |guard: &crate::worktree::Guard| guard.await_teardown(&captured, budget);
+    let idle =
+        crate::worktree::with_lifecycle(&System, &fixture.ledger, &fixture.repo.repo, awaited);
+    assert!(!idle.unwrap());
+    let removing = Ledger::new(common.join("dogsled-removing"));
+    let generation = &captured.identity.as_ref().unwrap().generation;
+    let running = removing.try_lock(generation).unwrap().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let waited = crate::worktree::with_lifecycle(
+                &System,
+                &fixture.ledger,
+                &fixture.repo.repo,
+                awaited,
+            );
+            tx.send(waited.unwrap()).unwrap();
+        });
+        assert_eq!(
+            rx.recv_timeout(std::time::Duration::from_millis(200)),
+            Err(RecvTimeoutError::Timeout)
+        );
+        // The running removal can take the lifecycle lock to finish.
+        assert!(!locked(&Ledger::new(common.clone()), "dogsled-lifecycle").unwrap());
+        drop(running);
+        assert!(rx.recv_timeout(crate::test_support::WAIT_DEADLINE).unwrap());
+    });
+}
+
 #[test]
 fn concurrent_closes_reconcile_an_item_closed_by_the_winner() {
     use std::sync::{Arc, Barrier, atomic::Ordering::SeqCst};

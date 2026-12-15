@@ -436,6 +436,29 @@ impl Guard {
         self.lock.without(step)
     }
 
+    /// Wait without the lifecycle lock while a removal runs the teardown of `tree`, within
+    /// `budget`. `true`: a removal ran, so the caller reads its outcome again.
+    pub fn await_teardown(
+        &self,
+        tree: &crate::cleanup::Tree,
+        budget: crate::budget::Budget,
+    ) -> Result<bool> {
+        let Some(identity) = &tree.identity else {
+            return Ok(false);
+        };
+        let locks = Ledger {
+            budget,
+            ..Ledger::new(self.common.join(REMOVING))
+        };
+        if !locks.lock_path(&identity.generation).exists()
+            || locks.try_lock(&identity.generation)?.is_some()
+        {
+            return Ok(false);
+        }
+        self.without(|| locks.wait_lock(&identity.generation).map(drop))??;
+        Ok(true)
+    }
+
     /// The lock reason of the worktree at `path`. A removal that stopped during its teardown
     /// left its mark: this puts back the reason from before it. A running removal keeps its
     /// mark, which holds the worktree.
