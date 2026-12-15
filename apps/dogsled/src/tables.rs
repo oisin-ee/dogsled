@@ -323,8 +323,44 @@ pub(crate) fn sync_tickets(tx: &Transaction<'_>, tickets: &[Ticket]) -> Result<(
 }
 
 pub(crate) fn items(tx: &Transaction<'_>) -> Result<Vec<Item>> {
-    let mut statement = tx.prepare_cached("SELECT * FROM items ORDER BY seq")?;
-    let mut rows = statement.query([])?;
+    select_items(tx, "SELECT * FROM items ORDER BY seq", [])
+}
+
+/// The items that are not closed, in insertion order.
+pub(crate) fn open_items(tx: &Transaction<'_>) -> Result<Vec<Item>> {
+    select_items(
+        tx,
+        "SELECT * FROM items WHERE closed_ms IS NULL ORDER BY seq",
+        [],
+    )
+}
+
+/// The items on `host` that are not closed and name `pane`, in insertion order.
+pub(crate) fn open_items_on(tx: &Transaction<'_>, host: &str, pane: &str) -> Result<Vec<Item>> {
+    select_items(
+        tx,
+        "SELECT * FROM items WHERE host = ?1 AND pane = ?2 AND closed_ms IS NULL ORDER BY seq",
+        [host, pane],
+    )
+}
+
+/// The ids of the items whose resources are closed.
+pub(crate) fn resource_closed_item_ids(
+    tx: &Transaction<'_>,
+) -> Result<std::collections::BTreeSet<String>> {
+    let mut statement =
+        tx.prepare_cached("SELECT id FROM items WHERE resource_closed_ms IS NOT NULL")?;
+    let ids = statement.query_map([], |row| row.get(0))?;
+    Ok(ids.collect::<rusqlite::Result<_>>()?)
+}
+
+fn select_items(
+    tx: &Transaction<'_>,
+    sql: &str,
+    parameters: impl rusqlite::Params,
+) -> Result<Vec<Item>> {
+    let mut statement = tx.prepare_cached(sql)?;
+    let mut rows = statement.query(parameters)?;
     let mut items = Vec::new();
     let mut positions = rows::Positions::default();
     while let Some(row) = rows.next()? {
@@ -784,6 +820,54 @@ mod targeted_read_tests {
         assert_eq!(
             ids(unnotified_tickets(&tx).unwrap()),
             ["z-failed", "a-admitted"]
+        );
+    }
+
+    #[test]
+    fn item_lists_decode_only_matching_rows_in_insertion_order() {
+        let mut db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(SCHEMA).unwrap();
+        let tx = db.transaction().unwrap();
+        records(&tx);
+        for (id, host, pane, closed_ms, resource_closed_ms) in [
+            ("z-open", "local", "w:p1", None, None),
+            ("other-pane", "local", "w:p2", None, Some(5)),
+            ("other-host", "peer", "w:p1", None, None),
+            ("a-open", "local", "w:p1", None, None),
+            ("closed", "local", "w:p1", Some(10), Some(10)),
+        ] {
+            save_item(
+                &tx,
+                &Item {
+                    id: id.into(),
+                    host: host.into(),
+                    pane: pane.into(),
+                    closed_ms,
+                    resource_closed_ms,
+                    ..Item::default()
+                },
+            )
+            .unwrap();
+        }
+        // A closed row that cannot be decoded proves that the open lists skip it.
+        tx.execute(
+            "UPDATE items SET created_ms = -1 WHERE closed_ms IS NOT NULL",
+            [],
+        )
+        .unwrap();
+        assert!(items(&tx).is_err());
+        let ids = |items: Vec<Item>| -> Vec<String> { items.into_iter().map(|i| i.id).collect() };
+        assert_eq!(
+            ids(open_items(&tx).unwrap()),
+            ["z-open", "other-pane", "other-host", "a-open"]
+        );
+        assert_eq!(
+            ids(open_items_on(&tx, "local", "w:p1").unwrap()),
+            ["z-open", "a-open"]
+        );
+        assert_eq!(
+            resource_closed_item_ids(&tx).unwrap(),
+            ["closed", "other-pane"].map(String::from).into()
         );
     }
 

@@ -1268,9 +1268,8 @@ pub fn target(fleet: &Fleet, target: &str, host: Option<&str>) -> Result<Target>
         });
     }
     let to = if host.is_none_or(|host| fleet.find(host).is_ok_and(crate::hosts::Host::is_local))
-        && crate::items::list(fleet.ledger)?.iter().any(|item| {
-            item.host == crate::hosts::LOCAL && item.pane == target && item.closed_ms.is_none()
-        }) {
+        && !crate::items::open_on(fleet.ledger, crate::hosts::LOCAL, target)?.is_empty()
+    {
         Target {
             host: crate::hosts::Host::local(),
             agent: local_agent(fleet.shell, target)?,
@@ -1520,15 +1519,12 @@ impl ChildIdentity {
         id: &str,
         custody: Option<&crate::custody::Custody>,
     ) -> Result<Custodian> {
-        let items = crate::items::list(ledger)?;
-        let mut matches = items.iter().filter(|item| item.id == self.item.id);
-        let Some(item) = matches.next() else {
+        let Some(item) = &crate::items::get(ledger, &self.item.id)? else {
             return Err(Error::Invalid(
                 "child notification undelivered: subject expired or missing".into(),
             ));
         };
-        if matches.next().is_some()
-            || item.host != self.item.host
+        if item.host != self.item.host
             || item.pane != self.item.pane
             || item.kind != self.item.kind
             || item.created_ms != self.item.created_ms
@@ -1599,13 +1595,10 @@ pub(crate) fn notify_job_ended(
     now: u64,
 ) -> Result<bool> {
     crate::custody::locked(fleet.ledger, &item.id, |custody| {
-        let items = crate::items::list(fleet.ledger)?;
-        let mut matches = items.iter().filter(|current| current.id == item.id);
-        let Some(current) = matches.next() else {
+        let Some(current) = &crate::items::get(fleet.ledger, &item.id)? else {
             return Ok(false);
         };
-        if matches.next().is_some()
-            || item.kind != "job"
+        if item.kind != "job"
             || current.kind != item.kind
             || current.host != item.host
             || current.pane != item.pane

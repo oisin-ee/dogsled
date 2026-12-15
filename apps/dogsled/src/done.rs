@@ -245,12 +245,8 @@ pub(crate) fn identity(
     if let Some(id) = crate::launch::identity(ledger, pane, terminal)? {
         return Ok(Some(id));
     }
-    for item in crate::items::list(ledger)? {
-        if item.pane == pane
-            && item.host == crate::hosts::LOCAL
-            && item.closed_ms.is_none()
-            && crate::launch::item_owns_pane(ledger, &item.id, pane, terminal)?
-        {
+    for item in crate::items::open_on(ledger, crate::hosts::LOCAL, pane)? {
+        if crate::launch::item_owns_pane(ledger, &item.id, pane, terminal)? {
             return Ok(Some(item.id));
         }
     }
@@ -277,10 +273,7 @@ pub(crate) fn marked(tx: &rusqlite::Transaction<'_>, agent: &Agent) -> Result<bo
 
 fn owners(ledger: &Ledger) -> Result<BTreeMap<String, Vec<String>>> {
     let mut owners: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for item in crate::items::list(ledger)?
-        .into_iter()
-        .filter(|i| i.closed_ms.is_none())
-    {
+    for item in crate::items::open(ledger)? {
         owners
             .entry(item.owner_pane)
             .or_default()
@@ -1693,11 +1686,10 @@ fn handoff_locked(
             save(ledger, &mark)?;
         }
         if let (Some(id), Some(reply)) = (&mark.item, &mark.reply)
-            && !crate::items::list(ledger)?.iter().any(|i| {
-                i.id == *id
-                    && i.reply
-                        .as_ref()
-                        .is_some_and(|r| r.result_id.is_some() || (r.seq == reply.seq && r.done))
+            && !crate::items::get(ledger, id)?.is_some_and(|i| {
+                i.reply
+                    .as_ref()
+                    .is_some_and(|r| r.result_id.is_some() || (r.seq == reply.seq && r.done))
             })
         {
             crate::items::set_reply_with(ledger, id, reply.clone(), mark.native_done)?;

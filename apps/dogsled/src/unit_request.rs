@@ -357,9 +357,7 @@ fn phase<'a>(
     } else if unit.committed.is_none() {
         Phase::Prepared
     } else if attempt.result.is_some() {
-        let item = crate::items::list(ledger)?
-            .into_iter()
-            .find(|item| item.id == unit.execution.request_id);
+        let item = crate::items::get(ledger, &unit.execution.request_id)?;
         // A captured reply is prose, not an execution seal or terminal acknowledgement.
         match item {
             Some(item) if item.closed_ms.is_some() => Phase::Ended,
@@ -791,11 +789,7 @@ impl Scope<'_> {
 /// Every in-scope remote unit on one host is read with one ssh call; units outside
 /// the scope or already acknowledged never enter a host's batch.
 fn resource_closed_items(ledger: &Ledger) -> Result<std::collections::BTreeSet<String>> {
-    Ok(crate::items::list(ledger)?
-        .into_iter()
-        .filter(|item| item.resource_closed_ms.is_some())
-        .map(|item| item.id)
-        .collect())
+    crate::store::read(ledger, crate::tables::resource_closed_item_ids)
 }
 
 fn resource_only(attempt: &Attempt, closed: &std::collections::BTreeSet<String>) -> bool {

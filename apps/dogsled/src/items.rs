@@ -533,6 +533,21 @@ pub fn list(ledger: &Ledger) -> Result<Vec<Item>> {
     crate::store::read(ledger, crate::tables::items)
 }
 
+/// One item by its id, without decoding the others.
+pub(crate) fn get(ledger: &Ledger, id: &str) -> Result<Option<Item>> {
+    crate::store::read(ledger, |tx| crate::tables::item(tx, id))
+}
+
+/// The items that are not closed.
+pub(crate) fn open(ledger: &Ledger) -> Result<Vec<Item>> {
+    crate::store::read(ledger, crate::tables::open_items)
+}
+
+/// The items on `host` that are not closed and name `pane`.
+pub(crate) fn open_on(ledger: &Ledger, host: &str, pane: &str) -> Result<Vec<Item>> {
+    crate::store::read(ledger, |tx| crate::tables::open_items_on(tx, host, pane))
+}
+
 /// One explicit close request per child on its origin host.
 #[derive(Debug)]
 pub(crate) struct CloseRequest {
