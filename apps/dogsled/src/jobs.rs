@@ -72,7 +72,8 @@ pub(crate) fn release_unstarted(
 /// request's creation less the clock skew allowance, and retention keeps it for
 /// `RECORD_KEEP_MS` after that. So while the request is younger than this, the absence of
 /// every launch, job and preparation claim under the launch locks proves that nothing
-/// started. The fence of an unstarted release then prohibits every future dispatch.
+/// started. So does a job claim that ended before any wrapper started it: see
+/// [`never_started`]. The fence of an unstarted release then prohibits every future dispatch.
 pub(crate) fn confirm_unstarted(
     ledger: &Ledger,
     request: &UnstartedRelease,
@@ -108,7 +109,8 @@ fn fence_unstarted(
                         "request is too old to prove that it never started".into(),
                     ));
                 }
-                if record(ledger, &request.id)?.is_some()
+                if record(ledger, &request.id)?
+                    .is_some_and(|job| !(confirm && never_started(&job, request)))
                     || crate::launch_store::exists(ledger, &request.id)?
                     || crate::prepare::held(ledger, &request.id)?
                 {
@@ -136,6 +138,19 @@ fn fence_unstarted(
         })?;
     crate::job_store::release_reservation(ledger, &request.id)?;
     Ok(ack)
+}
+
+/// A claim of this request that ended before any wrapper started it. A wrapper starts only a
+/// pending claim, and an ended claim never becomes pending again, so the request can never
+/// run here. A failed dispatch leaves such a claim when its owner stops it.
+fn never_started(job: &Job, request: &UnstartedRelease) -> bool {
+    terminal(job)
+        && job.started_ms.is_none()
+        && job.exit.is_none()
+        && job.signal.is_none()
+        && job.id == request.id
+        && job.owner == request.owner
+        && job.validity == Some(request.validity)
 }
 
 /// A host saved some placement validity without its owner before it bound owners at grant

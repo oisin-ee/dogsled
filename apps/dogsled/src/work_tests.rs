@@ -519,6 +519,42 @@ fn only_a_request_younger_than_its_record_window_proves_no_start() {
     std::fs::remove_dir_all(ledger.dir).unwrap();
 }
 
+#[test]
+fn only_a_claim_that_ended_before_any_wrapper_started_it_proves_no_start() {
+    let ledger = Ledger::temporary();
+    let validity = crate::jobs::Validity::new(crate::ledger::now_ms());
+    // A stopped claim, a pending claim, a job that ran, and another owner's stopped claim.
+    for (id, state, started, ended, owner, proves) in [
+        ("stopped", "blocked", None, Some(90), "owner", true),
+        ("pending", "pending", None, None, "owner", false),
+        ("ran", "idle", Some(80), Some(90), "owner", false),
+        ("foreign", "blocked", None, Some(90), "other", false),
+    ] {
+        let claim: crate::jobs::Job = serde_json::from_value(serde_json::json!({
+            "id":id,"cmd":["true"],"cwd":"/","host":"local","owner":owner,"pane":"pane",
+            "state":state,"started_ms":started,"ended_ms":ended,"validity":validity
+        }))
+        .unwrap();
+        crate::job_store::put(&ledger, &claim).unwrap();
+        let proof = crate::jobs::UnstartedRelease {
+            id: id.into(),
+            validity,
+            owner: "owner".into(),
+            owner_host: "origin".into(),
+        };
+        let confirmed = crate::jobs::confirm_unstarted(&ledger, &proof);
+        assert_eq!(confirmed.is_ok(), proves, "{id}: {confirmed:?}");
+        assert_eq!(
+            crate::job_store::unstarted_finished(&ledger, id)
+                .unwrap()
+                .is_some(),
+            proves,
+            "{id}"
+        );
+    }
+    std::fs::remove_dir_all(ledger.dir).unwrap();
+}
+
 fn unstarted_settlement_evidence(ledger: &Ledger) {
     let request = settlement_request("unstarted");
     crate::jobs::record_request_validity(ledger, &request.id, request.validity).unwrap();

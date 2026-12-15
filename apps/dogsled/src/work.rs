@@ -379,9 +379,30 @@ fn owner_reference_hold_from(
                 .then_some("missing ordinary release acknowledgement for current custody"),
         );
     }
+    if confirmed_unstarted(ledger, id, attempt, snapshot)? {
+        return Ok(None);
+    }
     Ok((attempt.launch.is_some()
         || completion_from_admission_with(ledger, id, attempt, snapshot)?.is_none())
     .then_some("missing ordinary release certificate"))
+}
+
+/// An ordinary launch that ended without a result, whose host then confirmed that it never
+/// started. The origin saved that no-start completion as the admission's own, and a launch
+/// that never started holds no reference to release.
+fn confirmed_unstarted(
+    ledger: &Ledger,
+    id: &str,
+    attempt: &Attempt,
+    snapshot: Option<&SettlementSnapshot>,
+) -> Result<bool> {
+    Ok(attempt.launch.is_some()
+        && attempt.result.is_none()
+        && attempt.unit.is_none()
+        && attempt.placement.is_none()
+        && attempt.ordinary_release.is_none()
+        && attempt.finished_ms.is_some()
+        && settlement_unstarted(ledger, id, snapshot)? == attempt.finished_ms)
 }
 
 fn unit_references_released(
@@ -2766,6 +2787,7 @@ fn completion_from_admission_with(
                 })
             })
         }) || settlement_cancellation(ledger, &request, snapshot)?.is_some()
+            || confirmed_unstarted(ledger, id, attempt, snapshot)?
     };
     let created = request.validity.map(|v| v.created_ms);
     if let Some(snapshot) = snapshot {

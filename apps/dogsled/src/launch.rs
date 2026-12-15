@@ -705,6 +705,8 @@ struct ReleaseFailure {
 
 enum ReleaseCandidate<'a> {
     RefusedJob(&'a Launch),
+    /// An agent launch without a result or an item: only its host's no-start proof settles it.
+    LostAgent(&'a Launch),
     OwnedItem(&'a crate::items::Item, &'a work::Attempt),
     UnconfirmedUnit(&'a work::Attempt),
 }
@@ -747,12 +749,19 @@ impl ReleaseRetries {
                     Some(item) if ordinary_item_ready(item, attempt.ordinary_release.is_some()) => {
                         Some((id, ReleaseCandidate::OwnedItem(item, attempt)))
                     }
-                    None if attempt.result.is_none()
-                        && matches!(launch.action, Action::Job { .. }) =>
+                    // A launch completed by its host's no-start proof has nothing to release.
+                    None if attempt.result.is_some()
+                        || (attempt.finished_ms.is_some()
+                            && attempt.ordinary_release.is_none()) =>
                     {
-                        Some((id, ReleaseCandidate::RefusedJob(launch)))
+                        None
                     }
-                    Some(_) | None => None,
+                    None => match launch.action {
+                        Action::Job { .. } => Some((id, ReleaseCandidate::RefusedJob(launch))),
+                        Action::Agent { .. } => Some((id, ReleaseCandidate::LostAgent(launch))),
+                        Action::Place => None,
+                    },
+                    Some(_) => None,
                 }
             })
             .collect();
@@ -776,6 +785,10 @@ impl ReleaseRetries {
                 ReleaseCandidate::RefusedJob(launch) => {
                     ("job refusal", release_refused_job(fleet, launch))
                 }
+                ReleaseCandidate::LostAgent(launch) => (
+                    "lost launch no-start confirmation",
+                    confirm_lost_launch(fleet, launch).map(drop),
+                ),
                 ReleaseCandidate::OwnedItem(item, attempt) => (
                     "ordinary reference release",
                     release_owned_item(fleet, item, attempt),
@@ -951,10 +964,19 @@ fn release_refused_job(fleet: &crate::hosts::Fleet, launch: &Launch) -> Result<(
     let intent = if let Some(intent) = attempt.ordinary_release {
         *intent
     } else {
-        let evidence = fleet.ordinary_evidence(
+        let evidence = match fleet.ordinary_evidence(
             &crate::hosts::command_host(fleet, &launch.host)?,
             &launch.id,
-        )?;
+        ) {
+            Ok(evidence) => evidence,
+            // A host without execution evidence may still prove that the launch never
+            // started, as when a failed dispatch left a claim that its owner then stopped.
+            Err(error) => {
+                return confirm_lost_launch(fleet, launch)?
+                    .then_some(())
+                    .ok_or(error);
+            }
+        };
         if evidence.launch != *launch {
             return Err(crate::unit_transport::conflict(
                 "origin execution evidence changed",
@@ -967,6 +989,68 @@ fn release_refused_job(fleet: &crate::hosts::Fleet, launch: &Launch) -> Result<(
         save_ordinary_intent(fleet.ledger, launch, evidence.terminal_evidence, result)?
     };
     acknowledge_ordinary_release(fleet, &intent, None)
+}
+
+/// An ordinary launch whose dispatch ended without a result. No dispatch holds its admission,
+/// and its ticket ended or it had none, so nothing at the origin resumes it. Its host
+/// confirms that nothing started there and prohibits every future dispatch. The origin then
+/// saves that no-start completion as the admission's own. Returns whether it settled.
+fn confirm_lost_launch(fleet: &crate::hosts::Fleet, launch: &Launch) -> Result<bool> {
+    let id = &launch.id;
+    // A dispatch holds the admission lock until it saves its result or fails.
+    let Some(_admission) = fleet.ledger.child("admissions").try_lock(id)? else {
+        return Ok(false);
+    };
+    let Some(mut attempt) = crate::admissions::get(fleet.ledger, id)? else {
+        return Ok(false);
+    };
+    if attempt.launch.as_ref() != Some(launch)
+        || attempt.result.is_some()
+        || attempt.finished_ms.is_some()
+        || attempt.ordinary_release.is_some()
+        || attempt.unit.is_some()
+        || attempt.placement.is_some()
+    {
+        return Ok(false);
+    }
+    // Admission resumes a saved launch while its ticket is pending or admitting.
+    let ticket = crate::store::read(fleet.ledger, |tx| crate::tables::ticket_by_request(tx, id))?;
+    if ticket.is_some_and(|ticket| !matches!(ticket.state.as_str(), "failed" | "cancelled")) {
+        return Ok(false);
+    }
+    let proof = crate::jobs::UnstartedRelease {
+        id: id.clone(),
+        validity: crate::jobs::request_validity(fleet.ledger, id)?.ok_or_else(|| {
+            crate::unit_transport::conflict("lost launch has no request validity")
+        })?,
+        owner: launch.owner.clone(),
+        owner_host: launch
+            .owner_host
+            .clone()
+            .ok_or_else(|| crate::unit_transport::conflict("lost launch has no origin host"))?,
+    };
+    let host = crate::hosts::request_host(fleet, id, &launch.host)?;
+    if fleet.confirm_unstarted(&host, &proof)?.request != proof {
+        return Err(crate::unit_transport::conflict(
+            "unstarted confirmation changed",
+        ));
+    }
+    // A local host already saved its completion in this ledger.
+    if crate::job_store::unstarted_finished(fleet.ledger, id)?.is_none() {
+        let mut finished = None;
+        crate::jobs::finish_once(fleet.ledger, &mut finished, Some(proof.validity.created_ms))?;
+        let finished = finished
+            .ok_or_else(|| crate::unit_transport::conflict("unstarted completion missing"))?;
+        crate::job_store::finish_unstarted(fleet.ledger, id, finished)?;
+    }
+    attempt.finished_ms = crate::job_store::unstarted_finished(fleet.ledger, id)?;
+    if attempt.finished_ms.is_none() {
+        return Err(crate::unit_transport::conflict(
+            "unstarted completion missing",
+        ));
+    }
+    crate::admissions::put(fleet.ledger, id, &attempt)?;
+    Ok(true)
 }
 
 fn acknowledge_ordinary_release(
@@ -3686,6 +3770,103 @@ mod release_retry_tests {
             .unwrap();
         assert_eq!(logs.len(), 2);
         assert_eq!(crate::store::transaction_counts().1, writes);
+        std::fs::remove_dir_all(ledger.dir).unwrap();
+    }
+
+    #[test]
+    fn a_lost_dispatch_settles_once_its_host_proves_that_nothing_started() {
+        let ledger = Ledger::temporary();
+        let shell = crate::shell::System::default();
+        let policy = crate::config::Policy::default();
+        let host = Host::local();
+        let fleet = Fleet::cold(&shell, &ledger, &policy, "/".into(), vec![host.clone()]);
+        let origin = crate::inbox::hostname();
+        // A job whose failed dispatch left a claim that its owner stopped, and an agent that
+        // its host never received. A dispatch still holds one admission; a ticket queues one.
+        let lost = ["stopped-job", "lost-agent"];
+        let open = ["in-flight", "queued"];
+        let mut tickets = Vec::new();
+        for id in lost.into_iter().chain(open) {
+            let validity =
+                crate::jobs::issue_request_validity(&ledger, id, "owner", &origin).unwrap();
+            let mut request = json!({"id":id,"cwd":"/","owner":"owner","owner_host":origin,
+                "action":{"type":"job","cmd":["true"],"validity":validity}});
+            if id == "lost-agent" {
+                request["validity"] = json!(validity);
+                request["action"] =
+                    json!({"type":"agent","kind":"pi","name":"child","message":"task"});
+            }
+            let mut launch = request.clone();
+            launch["host"] = json!("local");
+            crate::admissions::put_value(
+                &ledger,
+                id,
+                &json!({"request":request,"host":host,"launch":launch,"error":"dispatch failed"}),
+            )
+            .unwrap();
+            if id == "stopped-job" {
+                let claim: crate::jobs::Job = serde_json::from_value(json!({
+                    "id":id,"cmd":["true"],"cwd":"/","host":"local","owner":"owner",
+                    "pane":"pane","state":"blocked","reason":"stopped","ended_ms":90,
+                    "validity":validity
+                }))
+                .unwrap();
+                crate::job_store::put(&ledger, &claim).unwrap();
+            }
+            if let Some(state) = match id {
+                "stopped-job" => Some("failed"),
+                "queued" => Some("pending"),
+                _ => None,
+            } {
+                tickets.push(work::Ticket {
+                    id: format!("ticket-{id}"),
+                    request: serde_json::from_value(request).unwrap(),
+                    finished_ms: (state == "failed").then_some(95),
+                    created_ms: 50,
+                    state: state.into(),
+                    waiting: false,
+                    waiting_until_ms: None,
+                    wait_reason: None,
+                    notified: true,
+                    result: None,
+                    error: Some("dispatch failed".into()),
+                    diagnostic: None,
+                    retry: crate::backoff::Backoff::default(),
+                });
+            }
+        }
+        crate::store::put_tickets(&ledger, &tickets).unwrap();
+        let dispatch = ledger.child("admissions").try_lock("in-flight").unwrap();
+        assert!(dispatch.is_some());
+        let retries = ReleaseRetries::default();
+        let mut logs = Vec::new();
+        retries
+            .release(&fleet, 100, |line| logs.push(line))
+            .unwrap();
+        let now = crate::ledger::now_ms();
+        for id in lost {
+            let finished = crate::job_store::unstarted_finished(&ledger, id).unwrap();
+            assert!(finished.is_some(), "{id}");
+            let attempt = crate::admissions::get(&ledger, id).unwrap().unwrap();
+            assert_eq!(attempt.finished_ms, finished, "{id}");
+            assert!(work::settled(&ledger, id, now).unwrap(), "{id}");
+        }
+        for id in open {
+            assert_eq!(
+                crate::job_store::unstarted_finished(&ledger, id).unwrap(),
+                None,
+                "{id}"
+            );
+            assert!(!work::settled(&ledger, id, now).unwrap(), "{id}");
+        }
+        assert_eq!(logs.len(), 2, "{logs:?}");
+        // A settled launch is no candidate: a later pass writes nothing.
+        let (_, writes) = crate::store::transaction_counts();
+        retries
+            .release(&fleet, 100 + 3_600_000, |line| logs.push(line))
+            .unwrap();
+        assert_eq!(crate::store::transaction_counts().1, writes);
+        drop(dispatch);
         std::fs::remove_dir_all(ledger.dir).unwrap();
     }
 
