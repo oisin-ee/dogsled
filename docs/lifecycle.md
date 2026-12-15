@@ -574,6 +574,12 @@ A running agent has no terminal record, its host refuses no-start, and the launc
 When the agent ended, the service releases its references, as for an agent that its owner closed.
 The admission's completion is the time when the agent closed.
 
+The references of a closed child item are released in the same way, from the host's terminal record.
+The service sends the origin's saved launch with the read, so the host can record the end of an agent that left no done mark.
+Thus a child closed before its done reply releases its references, and so does a child whose close saved a pinned recovery.
+The pinned Git recovery ref is not one of the released references, so it stays.
+A child whose pane still shows its terminal has no terminal record, and it keeps its references.
+
 `retire-preparation` prohibits future dispatch for one historical request claim.
 It also retires a preparation that stopped before it claimed a checkout.
 That retirement records a disposition with no claim, and it releases nothing.
