@@ -223,8 +223,9 @@ impl Containments {
 }
 
 /// The branch tip, local or remote-tracking, is an ancestor of the merged head. A merged
-/// head that this checkout lacks is fetched from the pull request's own ref without
-/// updating any ref. Any failure is "not proved", so the branch stays a decision.
+/// head that this checkout lacks is fetched from the pull request's own ref. A proved head is
+/// kept at the branch's merged pull request ref, so every landing check of this checkout
+/// finds it. Any failure is "not proved", so the branch stays a decision.
 fn contained(shell: &dyn Shell, key: &ContainmentKey, timeout: Duration) -> bool {
     let (path, branch, number, head) = key;
     let git = |args: &[String]| {
@@ -273,6 +274,12 @@ fn contained(shell: &dyn Shell, key: &ContainmentKey, timeout: Duration) -> bool
         head.clone(),
     ])
     .is_some_and(|out| out.ok())
+        && git(&[
+            "update-ref".into(),
+            crate::integration::merged_ref(branch),
+            head.clone(),
+        ])
+        .is_some_and(|out| out.ok())
 }
 
 #[derive(Debug)]

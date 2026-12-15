@@ -8,7 +8,9 @@
 //! branches merged first. Pull request hosts and merge styles do not matter.
 //!
 //! Runs compare their net diff, not every historical path, so merges from main do not count
-//! as branch work. A tip also lands through a containing ref whose work is integrated.
+//! as branch work. A tip also lands through a containing ref whose work is integrated. One
+//! such ref is the head of the branch's merged pull request, which the pull request collector
+//! keeps under `refs/dogsled/merged/` once Git proved that the head holds the tip.
 //!
 //! Each path merges on its own, from blob ids in Git's raw diffs, with `git merge-file` only
 //! where both sides changed a file. A doubtful path is a conflict, so the error is to keep a
@@ -20,6 +22,29 @@ use crate::shell::Shell;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
+
+/// Each ref holds the head of a merged pull request that contains its branch's tip. A squash
+/// can apply more than the branch, such as a lead's later commits, and the pull request's
+/// head branch is then usually deleted, so only this ref keeps the head that the squash applied.
+pub const MERGED_PULL_REQUESTS: &str = "refs/dogsled/merged/";
+
+#[must_use]
+pub fn merged_ref(branch: &str) -> String {
+    format!("{MERGED_PULL_REQUESTS}{branch}")
+}
+
+/// A deleted branch takes its merged pull request ref with it. A missing ref is not an error.
+pub fn forget_merged(shell: &dyn Shell, repo: &str, branch: &str) -> Result<()> {
+    let out = git(shell, repo, &["update-ref", "-d", &merged_ref(branch)])?;
+    if !out.ok() {
+        return Err(failed(
+            repo,
+            &format!("delete the merged pull request ref of {branch}"),
+            &out,
+        ));
+    }
+    Ok(())
+}
 
 /// Direct proofs belong to one repository's evidence pass, never to persistent state.
 #[derive(Debug, Default)]
@@ -161,6 +186,7 @@ pub fn check_cached(
             "--format=%(objectname) %(refname)",
             "refs/heads/",
             "refs/remotes/",
+            MERGED_PULL_REQUESTS,
         ],
     )?;
     if !containing.ok() {
@@ -928,6 +954,40 @@ mod tests {
             None
         );
         assert_eq!(shell.0.load(std::sync::atomic::Ordering::SeqCst), 4);
+    }
+
+    #[test]
+    fn a_branch_inside_a_merged_pull_request_head_lands_with_the_squash_of_that_head() {
+        let repo = Repo::new("merged-pull-request");
+        repo.git(&["switch", "-q", "-c", "feat"]);
+        repo.commit("a", "1\n2\nchild\n", "child");
+        // The lead adds to the pull request after the child stops, on the same file.
+        repo.git(&["switch", "-q", "-c", "pull"]);
+        repo.commit("a", "1\nlead\nchild\n", "lead");
+        repo.commit("b", "new\n", "lead two");
+        repo.git(&["switch", "-q", "main"]);
+        repo.git(&["merge", "-q", "--squash", "pull"]);
+        repo.git(&["commit", "-q", "-m", "squash pull"]);
+        let head = repo.git(&["rev-parse", "pull"]);
+        repo.git(&["branch", "-q", "-D", "pull"]);
+        repo.commit("a", "one\nlead\nchild\n", "base after");
+        // The squash applied more than the child's branch, so Git alone cannot prove it.
+        assert_eq!(repo.check("feat"), None);
+        repo.git(&["update-ref", &merged_ref("feat"), &head]);
+        assert_eq!(
+            repo.check("feat"),
+            Some(Integrated::Contained {
+                reference: merged_ref("feat"),
+            })
+        );
+        // A later commit on the branch is not in the merged head.
+        repo.git(&["switch", "-q", "feat"]);
+        repo.commit("c", "later\n", "later");
+        repo.git(&["switch", "-q", "main"]);
+        assert_eq!(repo.check("feat"), None);
+        forget_merged(&Isolated, repo.path(), "feat").unwrap();
+        forget_merged(&Isolated, repo.path(), "feat").unwrap();
+        assert_eq!(repo.git(&["for-each-ref", MERGED_PULL_REQUESTS]), "");
     }
 
     #[test]

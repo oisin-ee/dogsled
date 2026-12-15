@@ -951,6 +951,11 @@ fn a_branch_tip_is_contained_only_when_the_merged_head_holds_it() {
     };
     let limit = std::time::Duration::from_secs(30);
     assert!(contained(&shell, &key(&merged), limit));
+    // The proof stays in the checkout, so the landing check finds the merged head.
+    assert_eq!(
+        git(&checkout, &["rev-parse", "refs/dogsled/merged/topic"]),
+        merged
+    );
     // A commit after the merge is not in the merged head.
     git(&checkout, &["checkout", "-q", "topic"]);
     git(&checkout, &["commit", "-q", "--allow-empty", "-m", "later"]);

@@ -1821,6 +1821,7 @@ fn delete_held(shell: &dyn Shell, tree: &Linked, evidence: &crate::loss::Evidenc
         return Ok(false);
     }
     git_ok(shell, &tree.checkout, &["branch", "-D", &tree.branch])?;
+    crate::integration::forget_merged(shell, &tree.checkout.to_string_lossy(), &tree.branch)?;
     Ok(true)
 }
 
