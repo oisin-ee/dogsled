@@ -3662,11 +3662,25 @@ pub(crate) fn reconcile_finished(ledger: &Ledger) -> Result<()> {
     Ok(())
 }
 
-/// Failed ordinary jobs with a saved pre-dispatch witness use the same durable
-/// prohibition and preparation-release protocol as cancelled requests.
-pub(crate) fn settle_failed_jobs(ledger: &Ledger) -> Result<()> {
+/// Failed ordinary jobs and agents with a saved pre-dispatch witness use the same durable
+/// prohibition and preparation-release protocol as cancelled requests. Every dispatch saves
+/// its launch under the admission lock before it starts anything, so an admission without a
+/// launch never started one. An agent's preparation can still be uncertain; the release asks
+/// its host, as for a cancelled agent.
+pub(crate) fn settle_failed_dispatches(ledger: &Ledger) -> Result<()> {
     for ticket in tickets_in_states(ledger, &["failed"])? {
-        if !matches!(ticket.request.action, Action::Job { .. }) {
+        if !matches!(
+            ticket.request.action,
+            Action::Job { .. } | Action::Agent { .. }
+        ) {
+            continue;
+        }
+        // A failed ticket stays in the queue. Only an unfinished admission without a launch
+        // needs the lock, so a settled or launched request costs no lock on later passes.
+        // The locked check decides again.
+        if !crate::admissions::get(ledger, &ticket.request.id)?.is_some_and(|attempt| {
+            attempt.unit.is_none() && attempt.launch.is_none() && attempt.finished_ms.is_none()
+        }) {
             continue;
         }
         crate::admissions::lock(ledger, &ticket.request.id, || {
@@ -4228,7 +4242,7 @@ pub fn tick(
     })?;
     // After admission and outside its lock: each record takes its own request lock,
     // so release work never delays admission of unrelated tickets.
-    settle_failed_jobs(fleet.ledger)?;
+    settle_failed_dispatches(fleet.ledger)?;
     repair_cancellations(fleet)?;
     release_unstarted_requests(fleet)
 }

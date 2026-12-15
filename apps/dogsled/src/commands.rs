@@ -59,7 +59,7 @@ pub(crate) fn prune(
         .filter(|entry| entry.class == "resources")
         .collect();
     if !resources.is_empty() {
-        crate::work::settle_failed_jobs(fleet.ledger)?;
+        crate::work::settle_failed_dispatches(fleet.ledger)?;
         crate::work::repair_cancellations(fleet)?;
         crate::launch::release_owned(fleet, &crate::launch::ReleaseRetries::default(), now)?;
         crate::jobs::expire(fleet.ledger, now)?;
