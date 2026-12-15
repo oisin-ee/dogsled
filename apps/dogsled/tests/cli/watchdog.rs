@@ -52,6 +52,7 @@ case "$*" in
  *'worktree move '*) mv "$5" "$6" ;;
  *'worktree remove '*) touch "$RIG/removed"; rm -rf "$RIG/home/repo/tree" "$RIG/home/repo/.git/worktrees/tree" ;;
  *'branch -D feature') touch "$RIG/deleted" ;;
+ *'update-ref -d refs/dogsled/merged/feature') ;;
  *'show-ref --verify --quiet refs/heads/feature') if test -f "$RIG/deleted"; then exit 1; fi ;;
  *'symbolic-ref --quiet refs/remotes/origin/HEAD') printf 'refs/remotes/origin/main\n' ;;
  *'merge-base --is-ancestor'*) if test -f "$RIG/unmerged"; then exit 1; fi ;;
@@ -60,7 +61,7 @@ case "$*" in
  *'merge-base main abc') printf 'fork\n' ;;
  *'diff --no-ext-diff --no-textconv --raw -z --no-renames --no-abbrev fork abc --')
  printf ':100644 100644 1111111111111111111111111111111111111111 2222222222222222222222222222222222222222 M\0file\0' ;;
- *'for-each-ref --contains abc --format=%(objectname) %(refname) refs/heads/ refs/remotes/') printf 'abc refs/heads/feature\n' ;;
+ *'for-each-ref --contains abc --format=%(objectname) %(refname) refs/heads/ refs/remotes/ refs/dogsled/merged/') printf 'abc refs/heads/feature\n' ;;
  *'log --no-ext-diff --no-textconv --reverse --no-renames --raw --no-abbrev --diff-merges=first-parent -z --format=%x01%H %P --first-parent fork..abc --')
  printf '\001abc fork\0\n:100644 100644 1111111111111111111111111111111111111111 2222222222222222222222222222222222222222 M\0file\0' ;;
  *'log --no-ext-diff --no-textconv --reverse --no-renames --raw --no-abbrev --diff-merges=first-parent -z --format=%x01%H %P --no-merges fork..main -- :(literal)file') ;;
