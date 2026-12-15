@@ -283,3 +283,66 @@ fn a_retry_cannot_turn_a_historical_ownerless_hold_into_release_proof() {
     );
     std::fs::remove_dir_all(ledger.dir).unwrap();
 }
+
+fn retirement(id: &str, recorded_ms: u64) -> crate::prepare::disposition::Request {
+    serde_json::from_value(serde_json::json!({
+        "version": crate::prepare::disposition::VERSION,
+        "binding": {"request_id":id, "request":["/home/repo", "branch", null],
+            "claim":null, "prepared":null},
+        "policy": {"kind":"prohibit", "basis":{"retired":{"provenance":null, "audit":{
+            "operation_id":"retirement", "request_id":id,
+            "host":{"id":"worker", "label":"worker", "target":"worker"},
+            "actor":{"host":"origin", "user":"501", "pane":null, "session":null},
+            "authority":{"kind":"cleanup"}, "reason":"declined placement",
+            "recorded_ms":recorded_ms}}}},
+        "outcome": "unknown"
+    }))
+    .unwrap()
+}
+
+/// Before hosts bound owners at grant time, a host saved some placement validity without
+/// its owner, so no origin can send it an unstarted release. An operator retirement that the
+/// host acknowledged releases that hold, and the row keeps no owner. An owned validity keeps
+/// waiting for its owner's release.
+#[test]
+fn an_acknowledged_retirement_releases_a_historical_ownerless_hold() {
+    let root = std::env::temp_dir().join(crate::ledger::new_id());
+    let ledger = Ledger::new(root.clone());
+    let shell = shell();
+    let policy = crate::config::Policy::default();
+    let node = crate::node::Node::new(&shell, &ledger, &policy, "/home");
+    let validity = crate::jobs::origin_validity(&ledger).unwrap();
+    let now = validity.created_ms;
+    crate::jobs::receive_request_validity(&ledger, "historical", Some(validity)).unwrap();
+    crate::jobs::receive_owned_validity(&ledger, "owned", Some(validity), "owner", Some("origin"))
+        .unwrap();
+    let mut collector = collect::Collector::with_scripted_shell();
+    let held = collector.collect(&node, now);
+    held.sample.unwrap();
+    assert_eq!(held.input.gaps.len(), 1);
+    assert_eq!(held.input.gaps[0].domain, "holds/job-validity/historical");
+
+    for id in ["historical", "owned", "historical"] {
+        let acknowledgement =
+            crate::prepare::disposition::dispose(&ledger, &shell, &retirement(id, now)).unwrap();
+        assert!(acknowledgement.released);
+    }
+    let released = collector.collect(&node, now + 1);
+    released.sample.unwrap();
+    assert_eq!(released.input.gaps, []);
+    let holds: Vec<crate::holds::Hold> =
+        serde_json::from_value(released.input.local["host"]["holds"].clone()).unwrap();
+    let validity_holds: Vec<_> = holds
+        .iter()
+        .filter(|hold| hold.resource.starts_with("job-validity/"))
+        .map(|hold| (hold.resource.as_str(), hold.code.as_str()))
+        .collect();
+    assert_eq!(validity_holds, [("job-validity/owned", "validity")]);
+    assert!(crate::job_store::owner(&ledger, "historical").is_err());
+    assert!(crate::jobs::reject_unstarted(&ledger, "historical").is_err());
+    assert_eq!(
+        crate::job_store::unstarted_finished(&ledger, "owned").unwrap(),
+        None
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

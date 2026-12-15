@@ -138,6 +138,20 @@ fn fence_unstarted(
     Ok(ack)
 }
 
+/// A host saved some placement validity without its owner before it bound owners at grant
+/// time. No origin can send such a row an unstarted release, so an acknowledged retirement
+/// settles it with the retirement's own release time, and the row keeps no owner. The caller
+/// holds the preparation gate. A job or launch record here leaves the row held, and an owned
+/// row keeps its owner's release.
+pub(crate) fn settle_retired_validity(ledger: &Ledger, id: &str, finished_ms: u64) -> Result<()> {
+    ledger.child("launches").with_lock(id, || {
+        if record(ledger, id)?.is_some() || crate::launch_store::exists(ledger, id)? {
+            return Ok(());
+        }
+        crate::job_store::finish_ownerless_unstarted(ledger, id, finished_ms)
+    })
+}
+
 /// Version 2 requires recorded request validity and checkout ownership through spawn.
 /// Peers advertising an older version cannot safely execute a new job.
 pub const VALIDITY_PROTOCOL_VERSION: u32 = 2;

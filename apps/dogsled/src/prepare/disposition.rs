@@ -671,9 +671,21 @@ pub fn dispose(
     }
     let id = &request.binding.request_id;
     crate::jobs::validate_id(id)?;
-    ledger
-        .child("preparation-receipts")
-        .with_lock(id, || dispose_guarded(ledger, shell, request))
+    ledger.child("preparation-receipts").with_lock(id, || {
+        let acknowledgement = dispose_guarded(ledger, shell, request)?;
+        if let Policy::Prohibit {
+            basis: Basis::Retired { .. },
+        } = request.policy
+            && let Some(Receipt {
+                progress: Progress::Released,
+                finished_ms: Some(finished),
+                ..
+            }) = read(ledger, id)?
+        {
+            crate::jobs::settle_retired_validity(ledger, id, finished)?;
+        }
+        Ok(acknowledgement)
+    })
 }
 
 /// The preparation gate is already held by disposal or final launch replay.

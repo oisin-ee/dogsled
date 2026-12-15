@@ -549,6 +549,10 @@ An older host refuses a retirement query that carries a preparation.
 After host acknowledgement, it reports `outcome: "unknown"`, `future_dispatch: "prohibited"`, and `ownership: "released"`.
 It also reports `task: "unresolved"`.
 Retirement never removes a checkout, kills a process, or settles a task.
+Before hosts bound owners at grant time, a host saved some placement validity without its owner.
+No origin can send such a row an unstarted release.
+When the host acknowledges a retirement, the retirement settles that row, unless the host holds a job or launch record for the request.
+The row keeps no owner. An owned validity still waits for its owner's release.
 A placement that waits on a retired preparation settles when its owner runs `place --resume`.
 After the host acknowledged the retirement, the resumed placement fails with `preparation_held` and dispatches nothing.
 Its host grant then completes in the same way as the grant of any failed preparation.
