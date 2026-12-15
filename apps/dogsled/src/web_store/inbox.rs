@@ -209,21 +209,23 @@ pub(crate) fn put_sent(tx: &Transaction<'_>, records: &[Sent]) -> Result<()> {
 pub(crate) fn failures(
     tx: &Transaction<'_>,
 ) -> Result<BTreeMap<String, crate::inbox::NotificationFailure>> {
-    Ok(tx
-        .prepare_cached(
-            "SELECT id, reason, owner, owner_host FROM notification_failures ORDER BY id",
-        )?
-        .query_map([], |row| {
-            Ok((
-                row.get(0)?,
-                crate::inbox::NotificationFailure {
-                    reason: row.get(1)?,
-                    owner: row.get(2)?,
-                    owner_host: row.get(3)?,
-                },
-            ))
-        })?
-        .collect::<rusqlite::Result<_>>()?)
+    let mut statement = tx.prepare_cached(
+        "SELECT id, reason, owner, owner_host, failed_ms FROM notification_failures ORDER BY id",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut failures = BTreeMap::new();
+    while let Some(row) = rows.next()? {
+        failures.insert(
+            required(row, "id")?,
+            crate::inbox::NotificationFailure {
+                reason: required(row, "reason")?,
+                owner: required(row, "owner")?,
+                owner_host: required(row, "owner_host")?,
+                failed_ms: number(row, "failed_ms")?,
+            },
+        );
+    }
+    Ok(failures)
 }
 
 pub(crate) fn put_failure(
@@ -236,5 +238,20 @@ pub(crate) fn put_failure(
     columns.text("reason", Some(&failure.reason));
     columns.text("owner", Some(&failure.owner));
     columns.text("owner_host", Some(&failure.owner_host));
+    columns.number("failed_ms", failure.failed_ms)?;
     columns.upsert(tx, "notification_failures", "id")
+}
+
+/// Remove each notification failure recorded at or before `cutoff`. A failure that an older
+/// release recorded without a time is timed now, so it stays the same retention from here.
+pub(crate) fn expire_failures(tx: &Transaction<'_>, now: u64, cutoff: u64) -> Result<()> {
+    tx.execute(
+        "UPDATE notification_failures SET failed_ms = ?1 WHERE failed_ms IS NULL",
+        [rows::integer(now)?],
+    )?;
+    tx.execute(
+        "DELETE FROM notification_failures WHERE failed_ms <= ?1",
+        [rows::integer(cutoff)?],
+    )?;
+    Ok(())
 }

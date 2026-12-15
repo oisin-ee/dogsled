@@ -22,7 +22,8 @@ use serde::{Deserialize, Serialize};
 pub const MAX_TEXT: usize = 64 * 1024;
 /// A record claimed this many times without an acknowledgement fails.
 const MAX_ATTEMPTS: u32 = 8;
-/// Delivered and failed records stay this long, so their senders can read the outcome.
+/// Delivered and failed records, and notification failures, stay this long, so their senders
+/// and owners can read the outcome.
 const KEEP_MS: u64 = 24 * 60 * 60 * 1000;
 /// The file in the host's state directory that readers watch. A commit that makes a record
 /// pending rewrites it. Other writes to the host database leave it alone, so readers do not
@@ -560,8 +561,8 @@ pub fn received(ledger: &Ledger, terminal: &str) -> Result<Vec<Record>> {
 }
 
 /// The service's pass over this host's inboxes: fail the records of a terminal that is gone,
-/// and of a record claimed too often; drop old final records and the files of gone terminals.
-/// `live` holds the terminals in this host's latest snapshot.
+/// and of a record claimed too often; drop old final records, old notification failures, and
+/// the files of gone terminals. `live` holds the terminals in this host's latest snapshot.
 pub fn maintain(ledger: &Ledger, live: &[String], now: u64) -> Result<()> {
     for terminal in crate::store::read(ledger, records_store::terminals)? {
         let terminal = terminal.as_str();
@@ -599,7 +600,9 @@ pub fn maintain(ledger: &Ledger, live: &[String], now: u64) -> Result<()> {
             })?;
         }
     }
-    Ok(())
+    crate::store::write(ledger, |tx| {
+        records_store::expire_failures(tx, now, now.saturating_sub(KEEP_MS))
+    })
 }
 
 /// One record this host sent, and what its sender knows of it.
@@ -636,6 +639,9 @@ pub(crate) struct NotificationFailure {
     pub reason: String,
     pub owner: String,
     pub owner_host: String,
+    /// When delivery last failed. An older release recorded no time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed_ms: Option<u64>,
 }
 
 pub(crate) fn notification_failures(
@@ -1574,6 +1580,7 @@ pub fn notify_child(
                         reason: reason.clone(),
                         owner: owner.pane,
                         owner_host: hostname(),
+                        failed_ms: Some(now),
                     },
                 )
             })?;
@@ -1892,6 +1899,35 @@ mod tests {
         assert_eq!(records(&rig.ledger, "term_a").unwrap(), []);
         assert!(reader(&rig.ledger, "term_a").unwrap().is_none());
         assert_ne!(records(&rig.ledger, "term_b").unwrap(), []);
+    }
+
+    #[test]
+    fn notification_failures_age_out_like_final_records() {
+        let rig = Rig::new(&["term_a"]);
+        let failure = |failed_ms| NotificationFailure {
+            reason: "child notification superseded: subject or custody changed".into(),
+            owner: "w1:p0".into(),
+            owner_host: "origin".into(),
+            failed_ms,
+        };
+        crate::store::write(&rig.ledger, |tx| {
+            records_store::put_failure(tx, "timed", &failure(Some(10)))?;
+            // An older release recorded no time; the first pass times it.
+            records_store::put_failure(tx, "untimed", &failure(None))
+        })
+        .unwrap();
+        let ids = || {
+            notification_failures(&rig.ledger)
+                .unwrap()
+                .into_keys()
+                .collect::<Vec<_>>()
+        };
+        maintain(&rig.ledger, &["term_a".into()], 9 + KEEP_MS).unwrap();
+        assert_eq!(ids(), ["timed", "untimed"]);
+        maintain(&rig.ledger, &["term_a".into()], 10 + KEEP_MS).unwrap();
+        assert_eq!(ids(), ["untimed"]);
+        maintain(&rig.ledger, &["term_a".into()], 9 + 2 * KEEP_MS).unwrap();
+        assert_eq!(ids(), Vec::<String>::new());
     }
 
     #[test]

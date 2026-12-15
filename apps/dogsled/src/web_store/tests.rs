@@ -86,6 +86,7 @@ fn sent_and_failure_tables_round_trip_and_clear_updates() -> Result<()> {
         reason: "failed".into(),
         owner: "w1:p1".into(),
         owner_host: "origin".into(),
+        failed_ms: Some(5),
     };
     write(&ledger, |tx| {
         inbox::put_sent(tx, std::slice::from_ref(&sent))?;
@@ -96,6 +97,7 @@ fn sent_and_failure_tables_round_trip_and_clear_updates() -> Result<()> {
     assert_eq!(saved["event"].reason, "failed");
     assert_eq!(saved["event"].owner, "w1:p1");
     assert_eq!(saved["event"].owner_host, "origin");
+    assert_eq!(saved["event"].failed_ms, Some(5));
     sent.name = None;
     sent.harness = None;
     sent.reason = None;

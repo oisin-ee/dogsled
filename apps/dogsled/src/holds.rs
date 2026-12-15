@@ -2073,6 +2073,7 @@ mod tests {
                     reason: "child notification undelivered: subject expired or missing".into(),
                     owner: "w1:p1".into(),
                     owner_host: "worker".into(),
+                    failed_ms: Some(1),
                 },
             )?;
             crate::web_store::inbox::put_failure(
@@ -2082,6 +2083,7 @@ mod tests {
                     reason: "child notification superseded: subject or custody changed".into(),
                     owner: "w1:p1".into(),
                     owner_host: "worker".into(),
+                    failed_ms: Some(1),
                 },
             )
         })
