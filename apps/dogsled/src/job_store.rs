@@ -441,6 +441,27 @@ pub(crate) fn remember_owner_in(
     Ok(())
 }
 
+/// The saved validity of `id` equals `validity` and has no owner. A host recorded such
+/// rows for placements before it bound owners at grant time.
+pub(crate) fn unowned_validity_in(
+    tx: &Transaction<'_>,
+    id: &str,
+    validity: Validity,
+) -> Result<bool> {
+    Ok(validity_owner(tx, id)?.is_none() && self::validity(tx, id)? == Some(validity))
+}
+
+fn validity_owner(tx: &Transaction<'_>, id: &str) -> Result<Option<String>> {
+    Ok(tx
+        .query_row(
+            "SELECT owner FROM job_validity WHERE id = ?1",
+            [id],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .flatten())
+}
+
 /// A retry must match recorded provenance. A transport stamp cannot assign an
 /// owner to an existing ownerless validity row.
 pub(crate) fn owner_matches_in(

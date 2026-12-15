@@ -519,6 +519,44 @@ fn only_a_request_younger_than_its_record_window_proves_no_start() {
     std::fs::remove_dir_all(ledger.dir).unwrap();
 }
 
+/// Hosts saved placement validity without its owner before they bound owners at grant
+/// time. The origin's unstarted release settles such a row when the validity matches, and
+/// the row stays ownerless. A different validity still refuses.
+#[test]
+fn an_unstarted_release_settles_a_validity_saved_without_its_owner() {
+    let ledger = Ledger::temporary();
+    let created_ms = crate::ledger::now_ms();
+    let validity = crate::jobs::Validity::new(created_ms);
+    for id in ["unowned", "changed"] {
+        crate::jobs::record_request_validity(&ledger, id, Some(validity)).unwrap();
+    }
+    let proof = |id: &str, validity| crate::jobs::UnstartedRelease {
+        id: id.into(),
+        validity,
+        owner: "w1:p1".into(),
+        owner_host: "origin".into(),
+    };
+    crate::jobs::release_unstarted(&ledger, &proof("unowned", validity)).unwrap();
+    assert!(
+        crate::job_store::unstarted_finished(&ledger, "unowned")
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        crate::job_store::owners(&ledger)
+            .unwrap()
+            .iter()
+            .all(|owner| owner.id != "unowned")
+    );
+    let changed = crate::jobs::Validity::new(created_ms + 1);
+    assert!(crate::jobs::release_unstarted(&ledger, &proof("changed", changed)).is_err());
+    assert_eq!(
+        crate::job_store::unstarted_finished(&ledger, "changed").unwrap(),
+        None
+    );
+    std::fs::remove_dir_all(ledger.dir).unwrap();
+}
+
 fn unstarted_settlement_evidence(ledger: &Ledger) {
     let request = settlement_request("unstarted");
     crate::jobs::record_request_validity(ledger, &request.id, request.validity).unwrap();
