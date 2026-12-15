@@ -1526,7 +1526,8 @@ pub fn exec(
             job.id
         )));
     }
-    if job.cmd != cmd {
+    // The claim carries the command. A wrapper that names one must name the same one.
+    if !cmd.is_empty() && job.cmd != cmd {
         return Err(Error::Invalid(
             "exec command differs from the launch record".into(),
         ));

@@ -4,10 +4,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod placement;
 
-#[cfg(test)]
-#[path = "work_tests/ticket_update.rs"]
-mod ticket_update_tests;
-
 fn placement(
     fleet: &ActionFleet,
     request: &Request,
@@ -22,6 +18,10 @@ fn placement(
     }
     Ok(placed)
 }
+
+#[cfg(test)]
+#[path = "work_tests/ticket_update.rs"]
+mod ticket_update_tests;
 pub(crate) use placement::{
     PlacementPhase, PlacementProgress, resume as resume_placement,
     validate_completion as validate_placement_completion,
@@ -2024,14 +2024,15 @@ fn launch_job(
             format!("DOGSLED_FILES={} ", quote(&dir.display().to_string()))
         });
     // The wrapper carries the protocol it speaks and the request's own creation time, so
-    // the wrapper checks the same age the launch checked.
+    // the wrapper checks the same age the launch checked. It runs the claim's command, so the
+    // typed line stays short: a terminal in canonical mode refuses a longer line, at 1024
+    // bytes on macOS.
     let command = format!(
-        "{files}DOGSLED_STATE={} {} exec --job-validity {} {} -- {}",
+        "{files}DOGSLED_STATE={} {} exec --job-validity {} {}",
         quote(&ledger.dir.display().to_string()),
         quote(&executable),
         crate::jobs::VALIDITY_PROTOCOL_VERSION,
         quote(&launch.id),
-        cmd.iter().map(|c| quote(c)).collect::<Vec<_>>().join(" ")
     );
     if let Err(error) = shell.run_ok(
         "herdr",
