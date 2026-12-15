@@ -2433,7 +2433,7 @@ mod tests {
     /// unavailable base, because the base never got its chance to resolve.
     #[test]
     fn a_base_fetch_that_hits_the_deadline_reports_the_deadline() {
-        let root = std::env::temp_dir().join(crate::ledger::new_id());
+        let root = crate::temporary::Directory::new().unwrap();
         let repo = root.join("repo");
         std::fs::create_dir_all(repo.join(".git")).unwrap();
         let git = |args: &str| format!("git -C {} {args}", repo.display());
