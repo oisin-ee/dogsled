@@ -446,6 +446,7 @@ A claim refuses a wrong host, a live custodian, an unproven orphan, a stale revi
 Both commands support `--json`. MCP exposes `claim` and `accept`, named `mcp__dogsled__claim` and `mcp__dogsled__accept` in Pi. Pi stores successful receipts with the custom type `dogsled.custody.v1`. These entries are audit receipts only. They do not call todo or its provider, and they do not change task state.
 
 `dogsled close` waits for the result. `--host` defaults to the host of the pane's open item, or local if there is no open item.
+If this host has no item for the child, `close --host` names the item that the child's host records for that pane. The result is the same as a `dogsled close` run on that host.
 
 When you close a lead from the portal, the sidebar, or a terminal that runs no agent, Dogsled closes the lead's pane at once, also during a turn. It then closes all the lead's children and drops their branches, locally and on origin. A child in a turn finishes that turn first. An agent's close of a lead closes only its idle pane. See [Close a lead](docs/lifecycle.md#close-a-lead).
 

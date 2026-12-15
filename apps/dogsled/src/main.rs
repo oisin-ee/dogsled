@@ -1129,46 +1129,7 @@ fn child(cmd: HostCommand, node: &Node<'_>) -> Result<()> {
                 String::new,
             )?;
         }
-        // Over SSH the caller has no pane or workspace on this host.
-        HostCommand::Close {
-            pane,
-            pushed,
-            stopped_orphan,
-            preservation_request,
-            landed,
-            writer,
-            rerun_teardown,
-        } => {
-            let episode = stopped_orphan
-                .as_deref()
-                .map(serde_json::from_str)
-                .transpose()?;
-            let request = preservation_request
-                .as_deref()
-                .map(serde_json::from_str)
-                .transpose()?;
-            let mode = episode.as_ref().map_or_else(
-                || close::Guard::from_flags(pushed, landed, writer),
-                |episode| close::Guard::StoppedOrphan { episode },
-            );
-            let closed = close::with_request(
-                node.shell,
-                node.ledger,
-                &pane,
-                &close::Caller::default(),
-                close::Options {
-                    guard: mode,
-                    request: request.as_ref(),
-                    rerun_teardown,
-                },
-                |closed| {
-                    items::saved_close(node.ledger, hosts::LOCAL, &closed)?;
-                    Ok(closed)
-                },
-            )
-            .map_err(close_refusal)?;
-            print(true, &closed, String::new)?;
-        }
+        close @ HostCommand::Close { .. } => print_host_close(node, close)?,
         HostCommand::Parent { pane } => {
             watchdog::register_parent(node.ledger, node.shell, &pane)?;
             print(true, &true, String::new)?;
@@ -1190,6 +1151,54 @@ fn child(cmd: HostCommand, node: &Node<'_>) -> Result<()> {
         _ => unreachable!("only child commands"),
     }
     Ok(())
+}
+
+/// Over SSH the caller has no pane or workspace on this host.
+fn print_host_close(node: &Node<'_>, command: HostCommand) -> Result<()> {
+    let HostCommand::Close {
+        pane,
+        pushed,
+        stopped_orphan,
+        preservation_request,
+        landed,
+        writer,
+        rerun_teardown,
+    } = command
+    else {
+        unreachable!("only host close")
+    };
+    let episode = stopped_orphan
+        .as_deref()
+        .map(serde_json::from_str)
+        .transpose()?;
+    let request = match preservation_request.as_deref() {
+        Some(request) => Some(serde_json::from_str(request)?),
+        // The sweep always sends its request. A plain close from a peer that never
+        // recorded the child names this host's item, as a close run here does.
+        None if episode.is_none() => runtime::local_pane_request(node.shell, node.ledger, &pane)?,
+        None => None,
+    };
+    let mode = episode.as_ref().map_or_else(
+        || close::Guard::from_flags(pushed, landed, writer),
+        |episode| close::Guard::StoppedOrphan { episode },
+    );
+    let closed = close::with_request(
+        node.shell,
+        node.ledger,
+        &pane,
+        &close::Caller::default(),
+        close::Options {
+            guard: mode,
+            request: request.as_ref(),
+            rerun_teardown,
+        },
+        |closed| {
+            items::saved_close(node.ledger, hosts::LOCAL, &closed)?;
+            Ok(closed)
+        },
+    )
+    .map_err(close_refusal)?;
+    print(true, &closed, String::new)
 }
 
 /// The caller sees a peer's refusal only by code. A close refusal without its own code keeps
