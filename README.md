@@ -79,7 +79,7 @@ The plugins update once for each binary version. A failed step runs again at the
 
 Then `serve` finishes its running lanes and exits. Its supervisor starts the new release (see [Build and development](#build-and-development) for the service templates). Queued work is in the ledger, so the new process takes it up.
 `dogsled web` exits when a new file replaces its executable, and its supervisor starts it again.
-The Herdr sidebar replaces its own process with the new build. The pane stays open.
+The Herdr sidebar replaces its own process with the new build. The pane stays open, and the new build runs in its own installation's directory, as Herdr starts it.
 Running Pi, Claude, and Codex sessions keep the plugin they started with until you restart them.
 
 Herdr's running server keeps its version after you install a newer Herdr, because a restart ends every pane. At each check, Dogsled compares `herdr status client --json` (the `herdr` on `PATH`) with `herdr status server --json`. When the installed Herdr is newer and the server supports live handoff, Dogsled runs:

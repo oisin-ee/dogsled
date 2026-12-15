@@ -460,6 +460,12 @@ pub fn command(
     home: &str,
     owner: Option<String>,
 ) -> Result<()> {
+    // Herdr starts a plugin pane in its installation's root. A process that replaced itself
+    // with a newer installation still runs in the old one, so that installation stays in use
+    // and every pane-based repository discovery reads its outdated checkout.
+    if let Some(root) = std::env::var_os("HERDR_PLUGIN_ROOT") {
+        std::env::set_current_dir(root)?;
+    }
     let next = std::sync::OnceLock::new();
     run(shell, ledger, policy, home, owner, &next)?;
     next.into_inner()
