@@ -537,6 +537,16 @@ The host refuses if it holds a job, a launch, or a pending claim for the request
 A saved launch remains possibly executed until durable evidence proves otherwise.
 Only no-launch proof permits `not_started`.
 
+A dispatch can fail after the origin saved its launch, for example when the host command fails or the transport reaches its deadline.
+The origin then has a launch but no result.
+The service asks the execution host to confirm that the launch never started.
+It asks only when no dispatch holds the admission, and the ticket ended or the request had no ticket.
+The host confirms only if it has no launch, job, or preparation claim for the request, or if its job claim ended before a wrapper started it.
+A wrapper starts only a pending claim, so an ended claim can never run.
+The host then prohibits future dispatch and frees its validity for the request.
+The origin saves the host's completion as the admission's completion, and the request holds nothing more.
+A host that ran the job refuses, and the launch stays possibly executed.
+
 `retire-preparation` prohibits future dispatch for one historical request claim.
 It also retires a preparation that stopped before it claimed a checkout.
 That retirement records a disposition with no claim, and it releases nothing.
