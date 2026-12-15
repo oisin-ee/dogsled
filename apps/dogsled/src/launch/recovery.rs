@@ -100,6 +100,42 @@ fn unreplaced(ledger: &Ledger, pane: &str) -> Result<Vec<(String, Progress)>> {
         .collect())
 }
 
+/// Herdr restores a pane after its server restarts: the pane keeps its ID, gets a new
+/// terminal, and Pi resumes its session in it. A unit launch gives Pi a fresh
+/// `launches/<id>.sessions` directory, so an agent whose session lies there is that launch's
+/// own agent. The open launch then names the restored terminal, so its owner can close it
+/// and its signals find it again. Any other changed terminal still releases the launch.
+pub fn rebind_restored(ledger: &Ledger, agents: &[crate::probe::Agent]) -> Result<()> {
+    let launches = ledger.child("launches").dir;
+    for agent in agents {
+        let (Some(live), Some(session)) = (
+            agent.terminal_id.as_deref().filter(|id| !id.is_empty()),
+            agent.agent_session.as_deref(),
+        ) else {
+            continue;
+        };
+        let restored = |id: &str, progress: &Progress| {
+            progress.closed_ms.is_none()
+                && progress.pane.as_deref() == Some(agent.pane.as_str())
+                && known_terminal(progress).is_some_and(|saved| saved != live)
+                && std::path::Path::new(session)
+                    .starts_with(launches.join(format!("{id}.sessions")))
+        };
+        for (id, progress) in candidates(ledger, Some(&agent.pane))? {
+            if restored(&id, &progress) {
+                crate::launch_store::update_progress(ledger, &id, |progress| {
+                    let rebind = restored(&id, progress);
+                    if rebind {
+                        progress.terminal = Some(live.to_owned());
+                    }
+                    Ok(rebind)
+                })?;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn known_terminal(progress: &Progress) -> Option<&str> {
     progress
         .terminal

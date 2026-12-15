@@ -234,6 +234,14 @@ pub fn children(fleet: &crate::hosts::ActionFleet, now: u64) -> Result<()> {
     crate::unit_request::refresh(fleet, crate::unit_request::Scope::All)?;
     crate::done::handoff_if_free(fleet.ledger, fleet.shell, now)?;
     let reports = fleet.reports()?;
+    // A child that Herdr restored must be closable before any close below needs it.
+    if let Some(probe) = reports
+        .iter()
+        .find(|report| report.host.is_local())
+        .and_then(|report| report.probe.as_ref())
+    {
+        crate::launch::rebind_restored(fleet.ledger, &probe.agent_panes)?;
+    }
     crate::items::handoffs(fleet.ledger, &reports)?;
     close_requested(fleet)?;
     // The owner closed these leads: their work closes before any orphan rule keeps it.
