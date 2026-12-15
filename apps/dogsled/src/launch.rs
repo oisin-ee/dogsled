@@ -2277,15 +2277,7 @@ pub fn checkout_for_pane(
     let candidates = recovery::owned_candidates(ledger, pane, terminal)?;
     let mut captured: Option<(String, crate::cleanup::Tree)> = None;
     for (id, progress) in candidates {
-        if let Some(value) = progress.result.get("checkout") {
-            let tree: crate::cleanup::Tree = serde_json::from_value(value.clone())?;
-            if tree
-                .identity
-                .as_ref()
-                .is_some_and(|identity| identity.common == identity.gitdir)
-            {
-                continue;
-            }
+        if let Some(tree) = linked_checkout(&progress)? {
             if let Some((other, old)) = captured.as_ref().filter(|(_, old)| *old != tree) {
                 // Name both launches: the reader can tell which one still runs in the pane.
                 return Err(crate::worktree::refuse(&format!(
@@ -2297,6 +2289,47 @@ pub fn checkout_for_pane(
         }
     }
     Ok(captured.map(|(_, tree)| tree))
+}
+
+/// The checkout a close of `pane` acts on. A close request names its item, so when this host
+/// recorded that launch in `pane`, the checkout is that launch's own: a later launch that
+/// reused the pane never lends its checkout to it. Otherwise the pane's launches decide.
+pub fn checkout_for_close(
+    ledger: &Ledger,
+    pane: &str,
+    terminal: Option<&str>,
+    requested: Option<&str>,
+) -> Result<Option<crate::cleanup::Tree>> {
+    match requested_launch(ledger, pane, requested)? {
+        Some(launch) => linked_checkout(&launch),
+        None => checkout_for_pane(ledger, pane, terminal),
+    }
+}
+
+/// The record of the launch a close request names in `pane`, also when a later launch
+/// replaced it there.
+pub(crate) fn requested_launch(
+    ledger: &Ledger,
+    pane: &str,
+    requested: Option<&str>,
+) -> Result<Option<Progress>> {
+    Ok(requested
+        .map(|id| recovery::requested(ledger, pane, id))
+        .transpose()?
+        .flatten())
+}
+
+/// A launch's saved linked checkout. A launch in a repository's main checkout has none.
+pub(crate) fn linked_checkout(progress: &Progress) -> Result<Option<crate::cleanup::Tree>> {
+    let Some(value) = progress.result.get("checkout") else {
+        return Ok(None);
+    };
+    let tree: crate::cleanup::Tree = serde_json::from_value(value.clone())?;
+    Ok(tree
+        .identity
+        .as_ref()
+        .is_none_or(|identity| identity.common != identity.gitdir)
+        .then_some(tree))
 }
 
 #[cfg(test)]

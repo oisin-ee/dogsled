@@ -468,7 +468,7 @@ fn capture_expected(
             return Err(refuse("pane terminal does not match the saved item owner"));
         }
     }
-    let saved = crate::launch::checkout_for_pane(ledger, pane, terminal)?;
+    let saved = crate::launch::checkout_for_close(ledger, pane, terminal, requested)?;
     let cwd = target
         .and_then(|p| p.cwd.as_deref())
         .or_else(|| saved.as_ref().map(|tree| tree.path.as_str()));
@@ -598,6 +598,7 @@ fn with_expected<T>(
             terminal: context.terminal,
             owners: &owners,
             saved: saved.is_some(),
+            requested: context.request.map(|request| request.item.as_str()),
         };
         if absent {
             return reconcile(close_absent(shell, ledger, close)?);
@@ -704,6 +705,8 @@ struct AbsentClose<'a> {
     terminal: Option<&'a str>,
     owners: &'a [crate::items::Item],
     saved: bool,
+    /// The item a close request names. Its own launch record decides the checkout.
+    requested: Option<&'a str>,
 }
 
 fn close_absent(
@@ -718,9 +721,10 @@ fn close_absent(
         terminal,
         owners,
         saved,
+        requested,
     } = close;
     validate_absent_target(shell, ledger, pane, caller, &planned, terminal, owners)?;
-    if saved {
+    if saved && crate::launch::requested_launch(ledger, pane, requested)?.is_none() {
         crate::launch::validate_checkout_owner(ledger, pane, None, terminal)?;
     }
     crate::cleanup::forget_matching(ledger, &planned)?;
@@ -755,12 +759,18 @@ fn remove_without_pane(
         caller,
         planned,
         owners,
+        requested,
         ..
     } = close;
     validate_absent_target(shell, ledger, pane, caller, &planned, None, owners)?;
-    crate::launch::validate_checkout_owner(ledger, pane, None, None)?;
-    let saved = crate::launch::checkout_for_pane(ledger, pane, None)?
-        .ok_or_else(|| refuse("saved checkout disappeared"))?;
+    // A request's own launch record decides, also after a later launch took the pane.
+    let saved = if let Some(launch) = crate::launch::requested_launch(ledger, pane, requested)? {
+        crate::launch::linked_checkout(&launch)?
+    } else {
+        crate::launch::validate_checkout_owner(ledger, pane, None, None)?;
+        crate::launch::checkout_for_pane(ledger, pane, None)?
+    }
+    .ok_or_else(|| refuse("saved checkout disappeared"))?;
     if close_expectation(Some(&saved), Some(live)).as_ref() != Some(&planned) {
         return Err(refuse("worktree identity changed"));
     }
