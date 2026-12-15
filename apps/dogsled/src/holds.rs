@@ -271,7 +271,7 @@ const RULES: &[Rule] = &[
             "normalization was interrupted",
             "preservation close expectation changed",
         ],
-        reason: "preservation is incomplete; inspect recovery before another close",
+        reason: "preservation is incomplete; after inspecting its recovery, `dogsled close` on its pane withdraws it once that pane is gone",
         command: &["dogsled", "doctor", "--host", "{host}"],
     },
     Rule {

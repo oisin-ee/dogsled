@@ -264,13 +264,18 @@ pub fn with_request<T>(
     let existing = if let Some(mode) = mode.preservation() {
         let existing = crate::preservation::operation(ledger, pane, request)?;
         if let Some(operation) = &existing {
+            let removed = matches!(
+                operation.stage,
+                crate::preservation::Stage::Removed | crate::preservation::Stage::Finished
+            );
+            // A gone pane ends every unfinished operation, whichever close began it.
+            if !removed && options.guard == Guard::Clean && pane_gone(shell, pane)? {
+                return close_stale(shell, ledger, pane, caller, options, reconcile);
+            }
             if operation.expectation.mode != mode {
                 return Err(operation.refusal("close mode or stopped episode changed"));
             }
-            if matches!(
-                operation.stage,
-                crate::preservation::Stage::Removed | crate::preservation::Stage::Finished
-            ) {
+            if removed {
                 validate_replay(shell, ledger, operation)?;
                 let closed = operation
                     .result
@@ -285,9 +290,6 @@ pub fn with_request<T>(
                     save_branch_facts(ledger, &closed, Some(&operation), false)?;
                     reconcile(closed)
                 });
-            }
-            if options.guard == Guard::Clean && pane_gone(shell, pane)? {
-                return close_stale(shell, ledger, pane, caller, options, reconcile);
             }
         }
         existing
@@ -310,10 +312,10 @@ fn pane_gone(shell: &dyn crate::shell::Shell, pane: &str) -> Result<bool> {
     Ok(panes.iter().all(|target| target.pane_id != pane))
 }
 
-/// Every preservation step rechecks the original pane, so an unfinished owner close whose
-/// pane is gone can never resume. Withdraw it and close the checkout under the ordinary loss
-/// rule, which removes only work that refs already hold. Its recovery refs stay pinned, so
-/// content that an interrupted normalization cleared stays restorable.
+/// Every preservation step rechecks the original pane, so an unfinished owner or stopped-orphan
+/// close whose pane is gone can never resume. Withdraw it and close the checkout under the
+/// ordinary loss rule, which removes only work that refs already hold. Its recovery refs stay
+/// pinned, so content that an interrupted normalization cleared stays restorable.
 fn close_stale<T>(
     shell: &dyn crate::shell::Shell,
     ledger: &Ledger,
@@ -333,7 +335,7 @@ fn close_stale<T>(
             operation.request_teardown_rerun(ledger)?;
         }
         // An unknown teardown outcome still needs the owner's inspection first.
-        operation.check_retry(&crate::preservation::CloseMode::Owner)?;
+        operation.check_teardown()?;
         if !pane_gone(shell, pane)? {
             return Err(operation.refusal("pane reappeared"));
         }
@@ -380,10 +382,10 @@ fn remove_stale(
     let planned = &operation.expectation.tree;
     let tree = worktree::linked_or_detached(shell, &planned.path)?
         .ok_or_else(|| operation.refusal("checkout identity is unreadable"))?;
-    // HEAD may have moved since the close began; the loss rule judges the current content.
+    // HEAD may have moved, even to another branch, since the close began; the loss rule
+    // judges the current content.
     if planned.identity.is_none()
         || tree.identity != planned.identity
-        || tree.branch != planned.branch
         || !worktree::same(&tree.path, &planned.path)
     {
         return Err(operation.refusal("worktree identity changed"));
