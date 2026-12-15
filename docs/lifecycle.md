@@ -377,6 +377,8 @@ The next close, preparation, or sweep that reads the checkout's lock reason puts
 A close can find its checkout's teardown running in another removal: a second close of the same pane, prune, or the sweep.
 It then releases the lifecycle lock and waits for the removal lock.
 When that removal is finished, the close reads its result. It does not refuse, and it does not report an unknown teardown outcome.
+A prune or a sweep that is about to remove a checkout waits for its running teardown in the same way.
+It then reads the checkout again. When the other removal deleted the checkout, the prune forgets it and reports no failure.
 
 Removal deletes a checkout's files without this lock, because ignored build output can take minutes to delete.
 Under the lock, Dogsled makes the same checks as `git worktree remove` without `--force`.
@@ -411,7 +413,7 @@ A close of the same pane whose terminal, checkout, or caller changed also refuse
 
 The outer lock order is admission, preparation receipt, repository lifecycle, `done`, launch, then launch pane.
 Short store locks come last. Callers skip unused levels.
-Dogsled only tries a checkout's removal lock. The one exception is a close that waits for a running teardown, and it holds no lifecycle lock while it waits.
+Dogsled only tries a checkout's removal lock. The exceptions are a close, a prune, or a sweep that waits for a running teardown. It holds no lifecycle lock while it waits.
 Callers release queue locks before they acquire admission locks or make peer requests.
 
 Source: [`src/worktree.rs`](../src/worktree.rs), [`src/close.rs`](../src/close.rs), and [`src/cleanup.rs`](../src/cleanup.rs).

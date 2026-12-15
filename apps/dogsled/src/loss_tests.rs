@@ -2857,6 +2857,45 @@ fn a_running_teardown_is_awaited_without_the_lifecycle_lock() {
     });
 }
 
+/// A prune that meets a running teardown waits for it without the lifecycle lock, so that
+/// removal can finish, and then reads its outcome. The checkout is gone, so the prune forgets
+/// it. Neither a failure nor a skip results.
+#[test]
+fn a_prune_awaits_a_running_teardown_and_reads_its_outcome() {
+    use std::sync::mpsc::RecvTimeoutError;
+    let fixture = lifecycle_fixture(false);
+    let shell = LifecycleShell::new(&fixture.repo.tree, || ());
+    let plan = fixture.plan(&shell);
+    assert!(plan.entries[0].removable, "{:?}", plan.entries);
+    let captured = recorded(&fixture.ledger)[0].clone();
+    let common = fixture.repo.repo.join(".git");
+    let removing = Ledger::new(common.join("dogsled-removing"));
+    let generation = &captured.identity.as_ref().unwrap().generation;
+    let running = removing.try_lock(generation).unwrap().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let applied = crate::cleanup::apply(&fixture.node(&shell), &plan, 100);
+            tx.send(applied.unwrap()).unwrap();
+        });
+        assert!(matches!(
+            rx.recv_timeout(std::time::Duration::from_millis(200)),
+            Err(RecvTimeoutError::Timeout)
+        ));
+        // The running removal can take the lifecycle lock to finish.
+        assert!(!locked(&Ledger::new(common.clone()), "dogsled-lifecycle").unwrap());
+        let tree = fixture.repo.tree.to_str().unwrap();
+        git(&fixture.repo.repo, &["worktree", "unlock", tree]);
+        git(&fixture.repo.repo, &["worktree", "remove", "--force", tree]);
+        drop(running);
+        let applied = rx.recv_timeout(crate::test_support::WAIT_DEADLINE).unwrap();
+        assert!(applied.failures.is_empty(), "{:?}", applied.failures);
+        assert!(applied.skipped.is_empty(), "{:?}", applied.skipped);
+    });
+    assert!(!fixture.repo.tree.exists());
+    assert_eq!(recorded(&fixture.ledger), []);
+}
+
 #[test]
 fn concurrent_closes_reconcile_an_item_closed_by_the_winner() {
     use std::sync::{Arc, Barrier, atomic::Ordering::SeqCst};
