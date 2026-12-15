@@ -436,6 +436,44 @@ fn first_service_pass_finishes_a_close_saved_before_startup() {
     assert!(!tree.exists());
 }
 
+/// A claim moves the custody of an orphan. Its custodian then closes it by ID, as the
+/// origin owner could. Before the claim it cannot, and neither can another session that
+/// runs in the custodian's pane.
+#[test]
+fn a_custodian_closes_the_child_it_claimed() {
+    let (rig, tree) = close_rig("close-claimed");
+    panes(&rig, "idle", &tree);
+    let id = super::claim::ID;
+    rig.put_items(
+        &json!([{"id":id,"kind":"agent","host":"local","pane":"w2:p1",
+        "owner_pane":"w9:p9","owner_session":"owner-session","name":"worker",
+        "created_ms":1,"closed_ms":null}]),
+    );
+    let lead = |session: &str| {
+        rig.put(
+            "agents.json",
+            &json!({"result":{"agents":[
+                {"pane_id":"w1:p1","agent_session":{"kind":"id","value":session}},
+                {"pane_id":"w2:p1","agent_session":{"kind":"id","value":"child-session"}}
+            ]}}),
+        );
+    };
+    lead("lead-session");
+    let (code, refused) = rig.json(&["close", id]);
+    assert_eq!(code, 2, "{refused}");
+    assert!(rig.items()[0]["closed_ms"].is_null());
+    let (code, claimed) = rig.json(&["claim", id]);
+    assert_eq!(code, 0, "{claimed}");
+    lead("other-session");
+    let (code, refused) = rig.json(&["close", id]);
+    assert_eq!(code, 2, "{refused}");
+    assert!(rig.items()[0]["closed_ms"].is_null());
+    lead("lead-session");
+    let (code, closed) = rig.json(&["close", id]);
+    assert_eq!(code, 0, "{closed}");
+    assert!(rig.items()[0]["closed_ms"].is_number(), "{closed}");
+}
+
 #[test]
 fn close_replays_saved_result_by_id_name_and_pane() {
     let (rig, tree) = close_rig("close-replay");

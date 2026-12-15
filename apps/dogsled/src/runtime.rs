@@ -523,8 +523,14 @@ pub(crate) fn close_target(
             }
         })
         .transpose()?;
+    let holder = caller
+        .pane
+        .as_deref()
+        .map(|pane| Holder::of(fleet, pane))
+        .transpose()?;
+    let holder = holder.as_ref();
     let named = if let Some(id) = &request {
-        let item = named_child(&records, id, None, caller.pane.as_deref())
+        let item = named_child(&records, id, None, holder)
             .filter(|item| item.id == *id)
             .ok_or_else(|| Error::Invalid(format!("no child item for {target}")))?;
         if host_id.as_ref().is_some_and(|host| *host != item.host) {
@@ -535,7 +541,7 @@ pub(crate) fn close_target(
         }
         Some(item)
     } else {
-        named_child(&records, target, host_id.as_deref(), caller.pane.as_deref())
+        named_child(&records, target, host_id.as_deref(), holder)
     }
     .cloned();
     let records = if named.is_none() && host_id.as_deref().is_none_or(|h| h == crate::hosts::LOCAL)
@@ -547,8 +553,10 @@ pub(crate) fn close_target(
     let named = named.as_ref();
     let saved = match named {
         Some(item) => item.closed_ms.is_some().then_some(item),
-        None => caller.pane.as_deref().and_then(|owner| {
-            items::closed_child_on_pane(&records, pane, host_id.as_deref(), owner)
+        None => holder.and_then(|holder| {
+            items::closed_child_on_pane(&records, pane, host_id.as_deref(), |item| {
+                holder.holds(item)
+            })
         }),
     };
     if let Some(item) = saved {
@@ -570,9 +578,7 @@ pub(crate) fn close_target(
         pane_item(&records, &host.id, pane)
     };
     let owned_child = item.is_some_and(|item| {
-        item.kind == "agent"
-            && item.closed_ms.is_none()
-            && caller.pane.as_deref() == Some(item.owner_pane.as_str())
+        item.kind == "agent" && item.closed_ms.is_none() && holder.is_some_and(|h| h.holds(item))
     });
     Ok(CloseTarget::Pane {
         pane: pane.to_owned(),
@@ -1249,11 +1255,52 @@ pub fn read_text(read: &Value) -> String {
 }
 
 /// Exact IDs win. A reused name still selects the live child rather than its predecessor.
+/// The calling agent's hold on recorded children.
+struct Holder<'a> {
+    pane: &'a str,
+    /// The caller's live session, read only when a claim names the caller's pane.
+    session: Option<String>,
+    custodies: Vec<crate::custody::Custody>,
+}
+
+impl<'a> Holder<'a> {
+    fn of(fleet: &Fleet, pane: &'a str) -> Result<Self> {
+        let custodies = crate::custody::list(fleet.ledger)?;
+        let session = custodies
+            .iter()
+            .any(|record| !record.claims.is_empty() && record.custodian_pane == pane)
+            .then(|| crate::inbox::local_agent(fleet.shell, pane).ok())
+            .flatten()
+            .and_then(|agent| agent.agent_session);
+        Ok(Self {
+            pane,
+            session,
+            custodies,
+        })
+    }
+
+    /// Whether the caller answers for `item`. Its origin owner does, until a claim moves the
+    /// custody. Then the claiming custodian does while its recorded session is the live one,
+    /// the rule that delivery and restart use. A reused pane never inherits a claimed child.
+    fn holds(&self, item: &Item) -> bool {
+        let custodian = match self.custodies.iter().find(|record| record.item == item.id) {
+            Some(record) if !record.claims.is_empty() => {
+                crate::inbox::custodian_of(&self.custodies, item)
+            }
+            _ => crate::inbox::Custodian {
+                pane: item.owner_pane.clone(),
+                session: None,
+            },
+        };
+        crate::inbox::holds(&custodian, self.pane, self.session.as_deref())
+    }
+}
+
 fn named_child<'a>(
     items: &'a [Item],
     target: &str,
     host: Option<&str>,
-    owner: Option<&str>,
+    holder: Option<&Holder<'_>>,
 ) -> Option<&'a Item> {
     let eligible = || {
         items.iter().rev().filter(|item| {
@@ -1261,8 +1308,8 @@ fn named_child<'a>(
             (item.kind == "agent" || item.closed_ms.is_none())
                 && !item.pane.is_empty()
                 && host.is_none_or(|host| host == item.host)
-                && match owner {
-                    Some(owner) => owner == item.owner_pane,
+                && match holder {
+                    Some(holder) => holder.holds(item),
                     None => item.closed_ms.is_none(),
                 }
         })
