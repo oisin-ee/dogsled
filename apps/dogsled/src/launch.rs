@@ -722,11 +722,19 @@ impl ReleaseRetries {
             .failures
             .lock()
             .map_err(|_| Error::Invalid("ordinary release retries lock poisoned".into()))?;
-        let items: std::collections::BTreeMap<_, _> = crate::items::list(fleet.ledger)?
-            .into_iter()
-            .map(|item| (item.id.clone(), item))
-            .collect();
         let attempts = crate::admissions::releasable(fleet.ledger)?;
+        // Only the items of ordinary launches can be candidates; the others are not read.
+        let items = crate::store::read(fleet.ledger, |tx| {
+            let mut items = std::collections::BTreeMap::new();
+            for attempt in attempts.iter().filter(|attempt| attempt.unit.is_none()) {
+                if let Some(launch) = &attempt.launch
+                    && let Some(item) = crate::tables::item(tx, &launch.id)?
+                {
+                    items.insert(launch.id.clone(), item);
+                }
+            }
+            Ok(items)
+        })?;
         let mut candidates: std::collections::BTreeMap<_, _> = attempts
             .iter()
             .filter_map(|attempt| {
@@ -2254,12 +2262,9 @@ pub fn validate_checkout_owner(
     };
     if request.is_some_and(|request| request != id)
         || terminal.is_some_and(|terminal| progress.terminal.as_deref() != Some(terminal))
-        || crate::items::list(ledger)?.iter().any(|item| {
-            item.host == crate::hosts::LOCAL
-                && item.pane == pane
-                && item.closed_ms.is_none()
-                && item.id != *id
-        })
+        || crate::items::open_on(ledger, crate::hosts::LOCAL, pane)?
+            .iter()
+            .any(|item| item.id != *id)
     {
         return Err(CheckoutOwnerError::Refused(format!(
             "pane {pane} or its item belongs to another checkout owner than launch {id}"
