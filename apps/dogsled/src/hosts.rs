@@ -890,7 +890,7 @@ impl<'a> Fleet<'a> {
         launch: Option<&crate::work::Launch>,
     ) -> Result<crate::launch::OrdinaryEvidence> {
         if host.is_local() {
-            crate::launch::ordinary_evidence(self.ledger, id, launch)
+            crate::launch::ordinary_evidence(self.ledger, self.shell, id, launch)
         } else {
             let mut args = vec!["execution-evidence".into(), id.into()];
             if let Some(launch) = launch {

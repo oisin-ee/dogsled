@@ -1015,7 +1015,8 @@ pub enum HostCommand {
     ExecutionEvidence {
         id: String,
         /// The origin's saved launch. A job that its wrapper started on this host, whose
-        /// dispatch saved no receipt, gets the receipt that matches its own record.
+        /// dispatch saved no receipt, gets the receipt that matches its own record. An agent
+        /// that such a dispatch started, whose terminal no pane shows, gets its closure.
         #[arg(long)]
         launch: Option<String>,
     },
