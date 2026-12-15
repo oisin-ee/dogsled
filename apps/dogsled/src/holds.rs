@@ -1481,13 +1481,28 @@ fn checkouts(
                 .iter()
                 .any(|operation| crate::preservation::pending_at(operation, &tree))
         {
-            hold.command_argv = vec![
-                "dogsled".into(),
-                "close".into(),
-                pane.into(),
-                "--host".into(),
-                host.into(),
-            ];
+            hold.command_argv = if crate::launch::holds_pane(ledger, pane, &request.id)? {
+                vec![
+                    "dogsled".into(),
+                    "close".into(),
+                    pane.into(),
+                    "--host".into(),
+                    host.into(),
+                ]
+            } else {
+                // A later launch in another terminal took the pane, so a close of the pane
+                // reaches that launch. Prune revalidates this checkout by its own path.
+                vec![
+                    "dogsled".into(),
+                    "prune".into(),
+                    "worktrees".into(),
+                    "--path".into(),
+                    tree.path.clone(),
+                    "--host".into(),
+                    host.into(),
+                    "--yes".into(),
+                ]
+            };
             hold.next_command = command_line(&hold.command_argv);
         }
         holds.push(hold);
@@ -1669,6 +1684,52 @@ mod tests {
             crate::cli::Cli::try_parse_from(&hold.command_argv)
                 .unwrap_or_else(|error| panic!("{}: {error}", rule.code));
         }
+    }
+
+    /// Herdr reuses pane IDs. Once a later launch in another terminal took the pane, a close
+    /// of that pane reaches the later launch, so the earlier launch's checkout names a prune
+    /// of its own path. local-mac `w1KC:p1` named a close that answered for another checkout.
+    #[test]
+    fn a_replaced_launchs_registered_checkout_names_a_prune_of_its_path() {
+        let ledger = Ledger::temporary();
+        let pane = "w2:p2";
+        let mut launches = Vec::new();
+        for (id, confirmed) in [("earlier", 10), ("later", 20)] {
+            let path = format!("/repo/.worktrees/{id}");
+            let value = serde_json::json!({"request":{"id":id,
+                "action":{"type":"agent","kind":"pi","name":id,"message":"go"},
+                "host":"local","cwd":path,"pane":pane,"owner":"w1:p1"},
+                "pane":pane,"terminal":format!("term_{id}"),"attempted":true,"confirmed":true,
+                "closed_ms":null,"result":{"launch_confirmed_ms":confirmed},"error":null});
+            crate::launch_store::put_progress_value(&ledger, id, &value).unwrap();
+            crate::cleanup::remember(
+                &ledger,
+                crate::cleanup::Tree {
+                    repo: "/repo".into(),
+                    path,
+                    branch: id.into(),
+                    head: String::new(),
+                    identity: None,
+                },
+            )
+            .unwrap();
+            launches.push((id.to_owned(), Some(value)));
+        }
+        let holds = checkouts(&ledger, "local", &launches, &BTreeSet::new(), &[]).unwrap();
+        let command = |id: &str| {
+            holds
+                .iter()
+                .find(|hold| hold.request_id.as_deref() == Some(id))
+                .unwrap()
+                .next_command
+                .clone()
+        };
+        assert_eq!(command("later"), "dogsled close w2:p2 --host local");
+        assert_eq!(
+            command("earlier"),
+            "dogsled prune worktrees --path /repo/.worktrees/earlier --host local --yes"
+        );
+        std::fs::remove_dir_all(ledger.dir).unwrap();
     }
 
     #[test]

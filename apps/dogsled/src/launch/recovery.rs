@@ -58,6 +58,13 @@ pub(super) fn claims_pane(progress: &Progress, current: Option<&str>) -> bool {
     progress.closed_ms.is_none() || owns_pane(progress, current)
 }
 
+/// Whether launch `id` still holds `pane`: no later launch in another terminal replaced it.
+pub fn holds_pane(ledger: &Ledger, pane: &str, id: &str) -> Result<bool> {
+    Ok(unreplaced(ledger, pane)?
+        .iter()
+        .any(|(found, _)| found == id))
+}
+
 /// The launch records that claim `pane` while `terminal` runs in it.
 pub(super) fn owned_candidates(
     ledger: &Ledger,

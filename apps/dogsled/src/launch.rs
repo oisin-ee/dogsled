@@ -12,8 +12,8 @@ use std::borrow::Cow;
 
 mod recovery;
 pub use recovery::{
-    PaneLaunch, Survey, close_final, close_unfinished, final_pane, launched, rebind_restored,
-    requests,
+    PaneLaunch, Survey, close_final, close_unfinished, final_pane, holds_pane, launched,
+    rebind_restored, requests,
 };
 #[cfg(test)]
 mod diagnostic_tests;
