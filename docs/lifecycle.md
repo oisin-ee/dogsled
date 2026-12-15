@@ -98,6 +98,17 @@ An explicit question or blocker takes priority over inferred `waiting`.
 The owner receives the question or blocker through its inbox.
 For a signal with no form, such as `dogsled ask`, the owner answers through `send`.
 The next positively identified turn clears the visible signal, but not an undelivered event.
+A signal is not a done handoff, so the handoff pass never treats it as one.
+
+A signal record, or a done call that never sealed, can outlive its pane.
+Retention removes such a record when all of these are true:
+
+- its pane is gone;
+- it names no item, or its item is closed or already expired;
+- it keeps no open branch;
+- it is older than the record retention time.
+
+Removing it releases nothing. For a done call whose item another close already closed, the handoff pass also no longer warns that the removed checkout handoff is unproven.
 Questions and blockers never replace the final reply.
 
 ### Ask

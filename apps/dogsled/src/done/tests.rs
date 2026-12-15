@@ -1932,3 +1932,63 @@ fn done_refuses_closed_children_with_branches_that_are_not_merged() {
     );
     assert_eq!(crate::host_store::marks(&ledger).unwrap(), BTreeMap::new());
 }
+
+/// A turn signal and a done call that never sealed keep no handoff. Once their pane is gone
+/// and their child settled without them, retention removes them, unless an open branch or a
+/// live item still needs them.
+#[test]
+fn superseded_signal_and_unsealed_done_marks_expire_with_their_pane() {
+    let ledger = ledger();
+    let keep = crate::jobs::RECORD_KEEP_MS;
+    let signal = Signal {
+        kind: crate::lifecycle::Signal::Ask,
+        text: "which one?".into(),
+        event_id: "sig".into(),
+        turn: Turn::of_agent(&agent("working")),
+        session: "session".into(),
+        recorded_ms: 1,
+        cleared_ms: Some(2),
+    };
+    let marks = [
+        ("w2:p1", None, Some(signal.clone()), None),
+        ("w2:p2", Some("expired-item"), None, None),
+        ("w2:p3", None, Some(signal), None),
+        (
+            "w2:p4",
+            None,
+            None,
+            Some(Branch {
+                repo: "/repo".into(),
+                name: "feat/open".into(),
+                ahead: 1,
+                landed: false,
+                gone: None,
+            }),
+        ),
+    ];
+    let mut saved = Marks::new();
+    for (pane, item, signal, branch) in marks {
+        let mut mark = mark_at();
+        mark.pane = pane.into();
+        mark.item = item.map(str::to_owned);
+        mark.done_turn = signal.is_none().then(|| Turn::of_agent(&agent("working")));
+        mark.signal = signal;
+        mark.branch = branch;
+        saved.insert(key(&mark), mark);
+    }
+    crate::host_store::put_marks(&ledger, &saved).unwrap();
+    let live = [crate::probe::Pane {
+        pane_id: "w2:p3".into(),
+        ..crate::probe::Pane::default()
+    }];
+    expire_with(&ledger, &live, keep).unwrap();
+    assert_eq!(
+        list(&ledger).unwrap().len(),
+        4,
+        "retention keeps a recent mark"
+    );
+    expire_with(&ledger, &live, keep + 2).unwrap();
+    let mut left: Vec<_> = list(&ledger).unwrap().into_iter().map(|m| m.pane).collect();
+    left.sort();
+    assert_eq!(left, ["w2:p3", "w2:p4"]);
+}
