@@ -2398,6 +2398,9 @@ fn validate_tree(
     node: &Node<'_>,
     planned: &Tree,
 ) -> Result<Recheck> {
+    // A close or another prune can be running this checkout's teardown without the lifecycle
+    // lock. Its outcome is not a failure: wait for it, then read what it left.
+    guard.await_teardown(planned, node.ledger.budget)?;
     let mut current = repository_trees(node.shell, &planned.repo)?
         .into_iter()
         .find(|t| crate::worktree::same(&t.path, &planned.path));
