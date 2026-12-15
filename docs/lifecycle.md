@@ -228,6 +228,9 @@ A teardown that exited with a failure runs again on the next close, after the ch
 The next close resumes an interrupted normalization from its pinned snapshot.
 It continues only when each live path holds its snapshot content, its HEAD content, or nothing.
 Other content keeps the checkout for inspection.
+When a preserved close fails, the host that ran it saves the error with the operation.
+A failed teardown keeps its own saved reason.
+A peer does not get that error text, so every refusal that names the close to run again also names this failure.
 Shared ownership, changed checkout identity, and unsupported content prevent removal.
 
 Recovery snapshots keep HEAD, the staged index, and working content in local Git refs.

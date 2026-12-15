@@ -180,6 +180,9 @@ pub const TEARDOWN_FAILED: &str = "failed teardown: ";
 /// The blocker prefix of an interrupted teardown that the owner asked to run again.
 const TEARDOWN_RERUN: &str = "teardown rerun requested: ";
 
+/// The blocker prefix of a resumed close that failed after its teardown.
+const LAST_ATTEMPT_FAILED: &str = "last close attempt failed: ";
+
 /// Kept by this store, not item retention. Incomplete operations must never expire.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Operation {
@@ -320,11 +323,12 @@ impl Operation {
             .filter(|saved| !saved.matches_expectation(&expectation))
         {
             return Err(saved.refusal(format_args!(
-                "refuse: preservation close expectation changed ({}) since this close began, so nothing was closed; {} from the original caller {} resumes it, or withdraws it once pane {} is gone",
+                "refuse: preservation close expectation changed ({}) since this close began, so nothing was closed; {} from the original caller {} resumes it, or withdraws it once pane {} is gone{}",
                 saved.changed(&expectation).join(", "),
                 saved.resume_command(),
                 saved.expectation.caller.pane.as_deref().unwrap_or("outside Herdr"),
                 saved.expectation.pane,
+                saved.last_failure(),
             )));
         }
         if let Some(other) = pending_for(ledger, &expectation.tree)?
@@ -333,9 +337,10 @@ impl Operation {
         {
             // Only the close that started the other operation can finish it: name that close.
             return Err(other.refusal(format_args!(
-                "refuse: an unfinished preservation operation of pane {pane} owns this checkout, so nothing was closed; finish its close with {command}",
+                "refuse: an unfinished preservation operation of pane {pane} owns this checkout, so nothing was closed; finish its close with {command}{failure}",
                 pane = other.expectation.pane,
                 command = other.resume_command(),
+                failure = other.last_failure(),
             )));
         }
         if let Some(mut saved) = saved {
@@ -456,6 +461,30 @@ impl Operation {
                 crate::shell::quote(&self.expectation.pane)
             ),
         }
+    }
+
+    /// A close resumed from another host carries no reason back: its peer error text is
+    /// redacted. So the host that ran it keeps the failure, and every refusal that sends a
+    /// caller to resume the close names it there. Teardown keeps its own blocker.
+    pub fn record_failure(
+        &mut self,
+        ledger: &crate::ledger::Ledger,
+        error: &crate::error::Error,
+    ) -> crate::error::Result<()> {
+        if self.stage == Stage::TeardownEntered {
+            return Ok(());
+        }
+        self.blocker = Some(format!("{LAST_ATTEMPT_FAILED}{error}"));
+        self.save(ledger)
+    }
+
+    fn last_failure(&self) -> String {
+        self.blocker
+            .as_deref()
+            .filter(|blocker| blocker.starts_with(LAST_ATTEMPT_FAILED))
+            .map_or_else(String::new, |blocker| {
+                format!("; {blocker}; fix its cause, then run that close again")
+            })
     }
 
     fn live_content(&self) -> &'static str {
@@ -2672,7 +2701,8 @@ mod tests {
         }
     }
 
-    /// A close that an unfinished operation refuses names the close that finishes it.
+    /// A close that an unfinished operation refuses names the close that finishes it, and
+    /// the failure of its last attempt, which a peer's redacted refusal cannot carry.
     #[test]
     fn a_refused_close_names_the_close_that_finishes_the_unfinished_one() {
         let repo = Repo::new(true);
@@ -2705,7 +2735,11 @@ mod tests {
             mode: CloseMode::Owner,
             caller: crate::close::Caller::default(),
         };
-        Operation::begin(&ledger, expected.clone()).unwrap();
+        let mut saved = Operation::begin(&ledger, expected.clone()).unwrap();
+        let failure = "git read-tree: index.lock: File exists";
+        saved
+            .record_failure(&ledger, &crate::error::Error::Invalid(failure.into()))
+            .unwrap();
 
         let other_pane = Operation::begin(
             &ledger,
@@ -2722,7 +2756,8 @@ mod tests {
         assert!(
             other_pane.contains("unfinished preservation operation of pane w2:p2")
                 && other_pane.contains("`dogsled close child` on the host of its owner w1:p1")
-                && other_pane.contains("dogsled recovery show"),
+                && other_pane.contains("dogsled recovery show")
+                && other_pane.contains(&format!("last close attempt failed: {failure}")),
             "{other_pane}"
         );
 
@@ -2740,7 +2775,8 @@ mod tests {
         .to_string();
         assert!(
             other_caller.contains("preservation close expectation changed (caller)")
-                && other_caller.contains("withdraws it once pane w2:p2 is gone"),
+                && other_caller.contains("withdraws it once pane w2:p2 is gone")
+                && other_caller.contains(&format!("last close attempt failed: {failure}")),
             "{other_caller}"
         );
     }
