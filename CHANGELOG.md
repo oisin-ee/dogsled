@@ -2,6 +2,40 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.5](https://github.com/oisin-ee/dogsled/compare/v0.57.4...v0.57.5) (2026-12-15)
+
+
+### Bug Fixes
+
+* **close:** act on the requested launch's own checkout in a reused pane ([#856](https://github.com/oisin-ee/dogsled/issues/856)) ([8709ac5](https://github.com/oisin-ee/dogsled/commit/8709ac55c478e16826d55585972d8d73c680a935))
+* **close:** let a lead close a child that Herdr restored in a new terminal ([#842](https://github.com/oisin-ee/dogsled/issues/842)) ([dbda393](https://github.com/oisin-ee/dogsled/commit/dbda393738918f370ff60402d20e1f5542b32e71))
+* **close:** name the host's own item when a peer closes by pane ([#849](https://github.com/oisin-ee/dogsled/issues/849)) ([40f0309](https://github.com/oisin-ee/dogsled/commit/40f030919a3ad9d2f24638edcd962f54441b1553))
+* **close:** name the last failure of an unfinished close ([#851](https://github.com/oisin-ee/dogsled/issues/851)) ([262c0d1](https://github.com/oisin-ee/dogsled/commit/262c0d112c1aa89368ed5b9d7e9a4b27cef0e291))
+* **close:** wait for a running teardown instead of calling its outcome unknown ([#847](https://github.com/oisin-ee/dogsled/issues/847)) ([c3baf04](https://github.com/oisin-ee/dogsled/commit/c3baf045c65aa85e637441a88d4947ccd315e98d))
+* **close:** wait for any running teardown of the checkout before reading it ([#850](https://github.com/oisin-ee/dogsled/issues/850)) ([d1b0d03](https://github.com/oisin-ee/dogsled/commit/d1b0d03142e8f6cb0b2d3d86528f592b37eab3c4))
+* **close:** withdraw any unfinished close whose pane is gone ([#848](https://github.com/oisin-ee/dogsled/issues/848)) ([5cf2f20](https://github.com/oisin-ee/dogsled/commit/5cf2f206535c4188e095ca5bbe43b94ece502c26))
+* **holds:** name a prune for a checkout whose launch lost its pane ([#853](https://github.com/oisin-ee/dogsled/issues/853)) ([857d946](https://github.com/oisin-ee/dogsled/commit/857d946053c1a9a7ec0160602a09b44257275b8c))
+* **holds:** name cleanup authority for a claim without owner provenance ([#845](https://github.com/oisin-ee/dogsled/issues/845)) ([110c6ed](https://github.com/oisin-ee/dogsled/commit/110c6ed785916d918094338c0c62417ced6ab18b))
+* **holds:** settle historical ownerless validity once a retirement releases it ([#861](https://github.com/oisin-ee/dogsled/issues/861)) ([710dd23](https://github.com/oisin-ee/dogsled/commit/710dd236b5b9cb95cefe380e989566bd29feaf19))
+* **hosts:** resolve a published peer before this machine's hostname ([#843](https://github.com/oisin-ee/dogsled/issues/843)) ([eb689fb](https://github.com/oisin-ee/dogsled/commit/eb689fbe21e32cbef85d43809c7e318d04ea14da))
+* **integration:** keep a proved merged pull request head as a landing ref ([#844](https://github.com/oisin-ee/dogsled/issues/844)) ([56e37a5](https://github.com/oisin-ee/dogsled/commit/56e37a5d1372937c935a88c869eb1ae9eda56b01))
+* **jobs:** let an unstarted release settle validity saved without its owner ([#858](https://github.com/oisin-ee/dogsled/issues/858)) ([63693c4](https://github.com/oisin-ee/dogsled/commit/63693c409507aee1c0fdf5cd16b25f051e809649))
+* **jobs:** let stop end a claiming intent whose launch stopped ([#860](https://github.com/oisin-ee/dogsled/issues/860)) ([ae9e87e](https://github.com/oisin-ee/dogsled/commit/ae9e87e76a2b80c3f29558894e30c6a9e6cbbc28))
+* **work:** release an unstarted request on the host it named ([#857](https://github.com/oisin-ee/dogsled/issues/857)) ([9d3649a](https://github.com/oisin-ee/dogsled/commit/9d3649a4f665d0d5b62fe8ff1e7ce882edc37450))
+* **work:** release every cancelled request that never started ([#852](https://github.com/oisin-ee/dogsled/issues/852)) ([6c1caf8](https://github.com/oisin-ee/dogsled/commit/6c1caf8487c7189a76f1d74785b6a89854257f4c))
+
+
+### Performance Improvements
+
+* **items:** read only the items a caller needs ([#855](https://github.com/oisin-ee/dogsled/issues/855)) ([d90bdd4](https://github.com/oisin-ee/dogsled/commit/d90bdd40c0d9131275e53ba4aa151c5c13f98ff2))
+* **store:** check a cached connection's schema version inside its transaction ([#841](https://github.com/oisin-ee/dogsled/issues/841)) ([8af0c6e](https://github.com/oisin-ee/dogsled/commit/8af0c6e4385c28718f25020f1744dd9adac926d4))
+* **work:** expire request tickets and sidecars only once they can be due ([#839](https://github.com/oisin-ee/dogsled/issues/839)) ([c924aa2](https://github.com/oisin-ee/dogsled/commit/c924aa208633c6dc4b4142c5799f0866b592082c))
+
+
+### Reverts
+
+* **jobs:** keep ownerless validity out of unstarted release proof ([#859](https://github.com/oisin-ee/dogsled/issues/859)) ([62b5549](https://github.com/oisin-ee/dogsled/commit/62b554910ba74e19f0483e75fab54d47835dacc9))
+
 ## [0.57.4](https://github.com/oisin-ee/dogsled/compare/v0.57.3...v0.57.4) (2026-12-14)
 
 
