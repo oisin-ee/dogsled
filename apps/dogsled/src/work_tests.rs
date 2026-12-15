@@ -2025,7 +2025,7 @@ pub(crate) fn assert_a_job_launched_by_a_local_lead_joins_its_team() -> crate::e
         )
         .on(
             &format!(
-                "herdr pane run child DOGSLED_STATE={} {} exec --job-validity {} lead-job -- true",
+                "herdr pane run child DOGSLED_STATE={} {} exec --job-validity {} lead-job",
                 crate::shell::quote(&ledger.dir.display().to_string()),
                 crate::shell::quote(&std::env::current_exe()?.display().to_string()),
                 crate::jobs::VALIDITY_PROTOCOL_VERSION,

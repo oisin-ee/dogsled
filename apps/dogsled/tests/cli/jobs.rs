@@ -302,6 +302,34 @@ fn dispatch_before_removal_keeps_pending_job_checkout() {
     assert!(rig.dir.join("command-marker").exists());
 }
 
+/// A terminal in canonical mode refuses a typed line longer than 1024 bytes on macOS. The
+/// launch types only the wrapper, and the wrapper runs the command that its claim saved.
+#[test]
+fn a_long_job_command_dispatches_a_short_line() {
+    let (rig, tree) = close::close_rig("startup-long-command");
+    startup_herdr(&rig);
+    let mut request = startup_request(&rig, &tree);
+    let script = format!("touch \"$RIG/command-marker\" # {}", "x".repeat(1100));
+    request["action"]["cmd"] = json!(["sh", "-c", script]);
+    let (code, result) = rig.json(&[
+        "host",
+        "launch",
+        "--job-validity",
+        "2",
+        "--request",
+        &request.to_string(),
+    ]);
+    assert_eq!(code, 0, "{result}");
+    register_startup_tree(&rig, &result["checkout"]);
+    let line = fs::read_to_string(rig.dir.join("startup-wrapper")).unwrap();
+    assert!(line.len() < 1024, "{} bytes: {line}", line.len());
+    assert!(!line.contains("command-marker"), "{line}");
+    let mut wrapper = rig.spawn_recorded(&rig.dir.join("startup-wrapper"), "long wrapper");
+    assert!(wrapper.wait().success(), "{}", rig.log("wrapper-error"));
+    assert!(rig.dir.join("command-marker").exists());
+    assert_eq!(rig.job("startup")["cmd"], request["action"]["cmd"]);
+}
+
 #[test]
 fn hook_environment_cannot_redirect_a_job_command() {
     let (rig, tree) = close::close_rig("startup-git-env");

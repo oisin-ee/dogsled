@@ -219,7 +219,9 @@ pub enum Command {
         timeout: Option<u64>,
         #[arg(long, value_parser = crate::jobs::duration)]
         idle_timeout: Option<u64>,
-        #[arg(last = true, required = true)]
+        /// The job's command. It must equal the claim's command. Without it, the claim's
+        /// command runs.
+        #[arg(last = true)]
         cmd: Vec<String>,
     },
     /// End a started job on this host that has no process record, after you checked that its
