@@ -1095,6 +1095,7 @@ fn child(cmd: HostCommand, node: &Node<'_>) -> Result<()> {
             true,
             &launch::ordinary_evidence(
                 node.ledger,
+                node.shell,
                 &id,
                 launch
                     .map(|launch| serde_json::from_str::<work::Launch>(&launch))

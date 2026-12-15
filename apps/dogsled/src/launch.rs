@@ -619,9 +619,11 @@ fn ordinary_evidence_from(evidence: RetentionEvidence<'_>, id: &str) -> Result<O
 }
 
 /// The origin's saved launch lets this host first record a job receipt that its stopped
-/// dispatch did not save: see `work::recover_job_receipt`.
+/// dispatch did not save, see `work::recover_job_receipt`, or the end of an agent that such
+/// a dispatch started, see `recover_agent_closure`.
 pub fn ordinary_evidence(
     ledger: &Ledger,
+    shell: &dyn crate::shell::Shell,
     id: &str,
     launch: Option<&Launch>,
 ) -> Result<OrdinaryEvidence> {
@@ -633,10 +635,60 @@ pub fn ordinary_evidence(
             ));
         }
         work::recover_job_receipt(ledger, launch)?;
+        recover_agent_closure(ledger, shell, launch)?;
     }
     ledger
         .child("launches")
         .with_lock(id, || ordinary_evidence_locked(ledger, id))
+}
+
+/// An agent that a dispatch started, whose origin saved no result, has no origin item, so
+/// nothing there sees its pane disappear. This host's own pane list stands in for that
+/// report: when no pane shows the agent's terminal, the agent has ended, and the host
+/// records that closure. A done mark with the agent's reply supplies the closure instead.
+fn recover_agent_closure(
+    ledger: &Ledger,
+    shell: &dyn crate::shell::Shell,
+    launch: &Launch,
+) -> Result<()> {
+    if !matches!(launch.action, Action::Agent { .. }) || launch.unit.is_some() {
+        return Ok(());
+    }
+    let open = |progress: &Progress| {
+        progress.request == *launch
+            && progress.attempted
+            && progress.confirmed
+            && progress.closed_ms.is_none()
+    };
+    let Some(progress) = crate::launch_store::progress(ledger, &launch.id)?.filter(open) else {
+        return Ok(());
+    };
+    let (Some(pane), Some(terminal)) = (&progress.pane, &progress.terminal) else {
+        return Ok(());
+    };
+    if matching_done_mark(&progress, &launch.id, &crate::done::list(ledger)?).is_some() {
+        return Ok(());
+    }
+    let (panes, terminals) = crate::cleanup::pane_snapshot(shell)?;
+    // A pane with the agent's pane ID and no reported terminal may still be the agent.
+    if terminals.values().any(|live| live == terminal)
+        || panes
+            .iter()
+            .any(|live| live.pane_id == *pane && !terminals.contains_key(pane))
+    {
+        return Ok(());
+    }
+    let closed = crate::ledger::now_ms();
+    ledger.child("launches").with_lock(&launch.id, || {
+        crate::launch_store::update_progress(ledger, &launch.id, |progress| {
+            if !open(progress) {
+                return Ok(false);
+            }
+            progress.closed_ms = Some(closed);
+            progress.finished_ms = progress.finished_ms.or(Some(closed));
+            Ok(true)
+        })
+    })
 }
 
 pub fn release_ordinary(
@@ -721,7 +773,8 @@ enum ReleaseCandidate<'a> {
     /// A job launch without a result or an item: its host's refusal, its host's terminal
     /// record, or its host's no-start proof settles it.
     RefusedJob(&'a Launch),
-    /// An agent launch without a result or an item: only its host's no-start proof settles it.
+    /// An agent launch without a result or an item: its host's terminal record of the agent,
+    /// or its host's no-start proof, settles it.
     LostAgent(&'a Launch),
     OwnedItem(&'a crate::items::Item, &'a work::Attempt),
     UnconfirmedUnit(&'a work::Attempt),
@@ -801,10 +854,9 @@ impl ReleaseRetries {
                 ReleaseCandidate::RefusedJob(launch) => {
                     ("job refusal", release_refused_job(fleet, launch))
                 }
-                ReleaseCandidate::LostAgent(launch) => (
-                    "lost launch no-start confirmation",
-                    confirm_lost_launch(fleet, launch).map(drop),
-                ),
+                ReleaseCandidate::LostAgent(launch) => {
+                    ("lost agent launch", release_lost_agent(fleet, launch))
+                }
                 ReleaseCandidate::OwnedItem(item, attempt) => (
                     "ordinary reference release",
                     release_owned_item(fleet, item, attempt),
@@ -1010,7 +1062,7 @@ fn release_refused_job(fleet: &crate::hosts::Fleet, launch: &Launch) -> Result<(
             ));
         }
         let OrdinaryTerminal::Refused { ref failed, .. } = evidence.terminal_evidence else {
-            return release_lost_job(fleet, launch, evidence.terminal_evidence);
+            return release_lost(fleet, launch, evidence.terminal_evidence);
         };
         let result = failed.clone();
         save_ordinary_intent(fleet.ledger, launch, evidence.terminal_evidence, result)?
@@ -1018,11 +1070,33 @@ fn release_refused_job(fleet: &crate::hosts::Fleet, launch: &Launch) -> Result<(
     acknowledge_ordinary_release(fleet, &intent, None)
 }
 
-/// A job that its host dispatched while its origin saved no result, as when the dispatcher
+/// An agent launch whose dispatch ended without a result, as when the host started the
+/// agent and the reply was lost. With the origin's saved launch, its host's terminal record
+/// of the agent settles it. Without execution evidence, only its host's no-start proof does.
+fn release_lost_agent(fleet: &crate::hosts::Fleet, launch: &Launch) -> Result<()> {
+    let host = crate::hosts::command_host(fleet, &launch.host)?;
+    let evidence = match fleet.ordinary_evidence(&host, &launch.id, Some(launch)) {
+        Ok(evidence) => evidence,
+        Err(error) => {
+            return confirm_lost_launch(fleet, launch)?
+                .then_some(())
+                .ok_or(error);
+        }
+    };
+    if evidence.launch != *launch {
+        return Err(crate::unit_transport::conflict(
+            "origin execution evidence changed",
+        ));
+    }
+    release_lost(fleet, launch, evidence.terminal_evidence)
+}
+
+/// A launch that its host dispatched while its origin saved no result, as when the dispatcher
 /// stopped after the host saved its receipt. No item exists to release it. Once nothing at
 /// the origin resumes it, the host's terminal record completes the admission through the
-/// reference release of an owned job, with the job's newest output as its result.
-fn release_lost_job(
+/// reference release of an owned launch. A job's newest output is its result. An agent's
+/// reply would reach its owner through the item that the lost dispatch never recorded.
+fn release_lost(
     fleet: &crate::hosts::Fleet,
     launch: &Launch,
     terminal: OrdinaryTerminal,
@@ -1036,8 +1110,12 @@ fn release_lost_job(
         if lost_attempt(fleet.ledger, launch)?.is_none() {
             return Ok(());
         }
-        let host = crate::hosts::command_host(fleet, &launch.host)?;
-        let retained = crate::watchdog::job_tail_on(fleet, &host, id)?;
+        let retained = if matches!(terminal, OrdinaryTerminal::Job { .. }) {
+            let host = crate::hosts::command_host(fleet, &launch.host)?;
+            crate::watchdog::job_tail_on(fleet, &host, id)?
+        } else {
+            String::new()
+        };
         save_ordinary_intent_locked(fleet.ledger, launch, terminal, retained)?
     };
     acknowledge_ordinary_release(fleet, &intent, None)
@@ -4019,6 +4097,80 @@ mod release_retry_tests {
                 .is_none()
         );
         drop(dispatch);
+        std::fs::remove_dir_all(ledger.dir).unwrap();
+    }
+
+    #[test]
+    fn a_lost_agent_result_settles_from_its_host_record() {
+        let ledger = Ledger::temporary();
+        let shell = Fake::new();
+        let policy = crate::config::Policy::default();
+        let host = Host::local();
+        let fleet = Fleet::cold(&shell, &ledger, &policy, "/".into(), vec![host.clone()]);
+        let origin = crate::inbox::hostname();
+        // Each dispatch started its agent but saved no origin result. A new terminal reuses
+        // the first agent's pane ID; the second agent still runs.
+        shell.on(
+            "herdr pane list",
+            &json!({"result":{"panes":[
+                {"pane_id":"w1:p1","terminal_id":"new-terminal"},
+                {"pane_id":"w1:p2","terminal_id":"running-terminal"}
+            ]}})
+            .to_string(),
+        );
+        for (id, pane) in [("ended", "w1:p1"), ("running", "w1:p2")] {
+            let validity =
+                crate::jobs::issue_request_validity(&ledger, id, "owner", &origin).unwrap();
+            let request = json!({"id":id,"validity":validity,"cwd":"/","owner":"owner",
+                "owner_host":origin,"action":{"type":"agent","kind":"pi","name":id,"message":"go"}});
+            let mut launch = request.clone();
+            launch["host"] = json!("local");
+            crate::admissions::put_value(
+                &ledger,
+                id,
+                &json!({"request":request,"host":host,"launch":launch}),
+            )
+            .unwrap();
+            crate::launch_store::put_progress_value(
+                &ledger,
+                id,
+                &json!({"request":launch,"pane":pane,"terminal":format!("{id}-terminal"),
+                    "attempted":true,"confirmed":true,"result":{}}),
+            )
+            .unwrap();
+        }
+        let retries = ReleaseRetries::default();
+        let mut logs = Vec::new();
+        retries
+            .release(&fleet, 100, |line| logs.push(line))
+            .unwrap();
+        let now = crate::ledger::now_ms();
+        let closed = crate::launch_store::progress(&ledger, "ended")
+            .unwrap()
+            .unwrap()
+            .closed_ms;
+        assert!(closed.is_some());
+        let attempt = crate::admissions::get(&ledger, "ended").unwrap().unwrap();
+        assert_eq!(attempt.finished_ms, closed);
+        assert!(
+            crate::launch_store::release(&ledger, "ended")
+                .unwrap()
+                .is_some()
+        );
+        assert!(work::settled(&ledger, "ended", now).unwrap());
+        // A running agent has no terminal record, and its host refuses no-start.
+        assert_eq!(logs.len(), 1, "{logs:?}");
+        assert!(logs[0].starts_with("dogsled lost agent launch running: "));
+        let running = crate::launch_store::progress(&ledger, "running")
+            .unwrap()
+            .unwrap();
+        assert_eq!(running.closed_ms, None);
+        assert!(!work::settled(&ledger, "running", now).unwrap());
+        assert!(
+            crate::launch_store::release(&ledger, "running")
+                .unwrap()
+                .is_none()
+        );
         std::fs::remove_dir_all(ledger.dir).unwrap();
     }
 

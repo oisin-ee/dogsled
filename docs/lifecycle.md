@@ -564,6 +564,15 @@ A claim that no wrapper started proves no dispatch, so it gets no receipt.
 When the job is terminal, the service releases its references, as for a job that its owner closed.
 The admission's completion is the time when the job ended.
 
+An agent dispatch can also stop after the host started the agent, for example when the reply was lost.
+The origin then has no item for the agent, so nothing there sees its pane disappear.
+The service reads the host's terminal record of the agent, under the same two conditions, with the origin's saved launch.
+An agent that ended with a done mark has that closure.
+If no pane on the host shows the agent's terminal, the agent has ended, and the host records its closure then.
+A running agent has no terminal record, its host refuses no-start, and the launch stays possibly executed.
+When the agent ended, the service releases its references, as for an agent that its owner closed.
+The admission's completion is the time when the agent closed.
+
 `retire-preparation` prohibits future dispatch for one historical request claim.
 It also retires a preparation that stopped before it claimed a checkout.
 That retirement records a disposition with no claim, and it releases nothing.
