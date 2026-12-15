@@ -551,6 +551,32 @@ pub(crate) fn finish_ownerless_unstarted(ledger: &Ledger, id: &str, finished: u6
     })
 }
 
+/// The release time of this validity when the host saved it without its owner and a retirement
+/// then settled it: see [`finish_ownerless_unstarted`].
+pub(crate) fn ownerless_unstarted(
+    ledger: &Ledger,
+    id: &str,
+    validity: Validity,
+) -> Result<Option<u64>> {
+    store::read(ledger, |tx| {
+        let saved = tx
+            .query_row(
+                "SELECT version, created_ms, unstarted_finished_ms FROM job_validity
+                 WHERE id = ?1 AND owner IS NULL AND unstarted_finished_ms IS NOT NULL",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, i64>(2)?)),
+            )
+            .optional()?;
+        let Some((version, created_ms, finished)) = saved else {
+            return Ok(None);
+        };
+        if rows::validity(version, created_ms)? != Some(validity) {
+            return Ok(None);
+        }
+        rows::unsigned(finished).map(Some)
+    })
+}
+
 pub(crate) fn validity(tx: &Transaction<'_>, id: &str) -> Result<Option<Validity>> {
     let mut statement =
         tx.prepare_cached("SELECT version, created_ms FROM job_validity WHERE id = ?1")?;

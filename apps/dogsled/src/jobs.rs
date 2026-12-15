@@ -118,6 +118,17 @@ fn fence_unstarted(
                         "unstarted release contradicts execution or preparation ownership".into(),
                     ));
                 }
+                // A retirement already settled this validity, which the host saved without its
+                // owner. That fence prohibits every dispatch here, so the origin gets its time.
+                // The host cannot check the origin's owner, so it never binds one to the row.
+                if let Some(finished_ms) =
+                    crate::job_store::ownerless_unstarted(ledger, &request.id, request.validity)?
+                {
+                    return Ok(UnstartedAck {
+                        request: request.clone(),
+                        finished_ms,
+                    });
+                }
                 receive_owned_validity(
                     ledger,
                     &request.id,
@@ -154,8 +165,10 @@ fn never_started(job: &Job, request: &UnstartedRelease) -> bool {
 }
 
 /// A host saved some placement validity without its owner before it bound owners at grant
-/// time. No origin can send such a row an unstarted release, so an acknowledged retirement
-/// settles it with the retirement's own release time, and the row keeps no owner. The caller
+/// time. The host cannot match such a row to an origin's unstarted release, so an acknowledged
+/// retirement settles it with the retirement's own release time, and the row keeps no owner.
+/// An origin that kept the owner still sends its release: the host acknowledges it with that
+/// time. The caller
 /// holds the preparation gate. A job or launch record here leaves the row held, and an owned
 /// row keeps its owner's release.
 pub(crate) fn settle_retired_validity(ledger: &Ledger, id: &str, finished_ms: u64) -> Result<()> {
