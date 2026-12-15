@@ -371,9 +371,9 @@ While the teardown runs, other work in the repository continues.
 Close, cleanup, preparation, handoff, jobs, launches, and continuations do not use the checkout while its removal runs.
 If a removal stops during teardown, its removal lock is free and the mark stays.
 The next close, preparation, or sweep that reads the checkout's lock reason puts back the previous reason.
-A second close of the same pane can find the first close's teardown running.
+A close can find its checkout's teardown running in another removal: a second close of the same pane, prune, or the sweep.
 It then releases the lifecycle lock and waits for the removal lock.
-When the first close is finished, the second close reads its result, so it does not report an unknown teardown outcome.
+When that removal is finished, the close reads its result. It does not refuse, and it does not report an unknown teardown outcome.
 
 Removal deletes a checkout's files without this lock, because ignored build output can take minutes to delete.
 Under the lock, Dogsled makes the same checks as `git worktree remove` without `--force`.
