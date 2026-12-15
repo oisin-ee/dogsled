@@ -3605,11 +3605,13 @@ pub(crate) fn settle_failed_jobs(ledger: &Ledger) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn release_unstarted_jobs(fleet: &Fleet) -> Result<()> {
+/// Release the host's ownership of every cancelled request that never started, so the host
+/// holds nothing for it. A job, an agent launch, and a placement each bind a validity on
+/// their host, and only this release frees the validity of one that never ran.
+pub(crate) fn release_unstarted_requests(fleet: &Fleet) -> Result<()> {
     for saved in crate::job_store::cancellations(fleet.ledger)? {
         let request = &saved.ticket.request;
-        if !matches!(request.action, Action::Job { .. })
-            || saved.outcome != crate::prepare::disposition::Outcome::NotStarted
+        if saved.outcome != crate::prepare::disposition::Outcome::NotStarted
             || saved.release == "pending"
             || crate::job_store::unstarted_finished(fleet.ledger, &request.id)?.is_some()
         {
@@ -4146,7 +4148,7 @@ pub fn tick(
     // so release work never delays admission of unrelated tickets.
     settle_failed_jobs(fleet.ledger)?;
     repair_cancellations(fleet)?;
-    release_unstarted_jobs(fleet)
+    release_unstarted_requests(fleet)
 }
 
 fn ticket_notice(ticket: &Ticket, host: &str) -> String {
