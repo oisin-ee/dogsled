@@ -519,6 +519,7 @@ Placement retains its host grant and saves its result before release.
 A later `place --resume` of a placement with a retired preparation fails with `preparation_held`, dispatches nothing, and completes the host grant.
 After acknowledgement, it reports unknown execution outcome and released ownership. Claims without request IDs are unsupported.
 The separately authorized `--cleanup` override is CLI-only. MCP does not expose it.
+A claim whose request has no owner item or custody record can only be retired with `--cleanup`, so its next command in `status` includes it.
 
 Preparation, placement, agent dispatch, and jobs retain one immutable request creation time.
 Missing, changed, unsupported, expired, or excessive future-dated validity refuses new execution.

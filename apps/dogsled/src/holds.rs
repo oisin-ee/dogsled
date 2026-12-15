@@ -1184,6 +1184,13 @@ fn preparations(
         .collect::<std::result::Result<_, _>>()?;
     let dispositions = crate::preparation_store::dispositions::keyed(ledger)
         .map(|records| records.into_iter().collect::<BTreeMap<_, _>>());
+    // Retirement accepts an owner only through the request's agent item or its custody
+    // record, so a claim without either can only be retired with cleanup authority.
+    let agents: BTreeSet<String> = crate::items::list(ledger)?
+        .into_iter()
+        .filter(|item| item.kind == "agent")
+        .map(|item| item.id)
+        .collect();
     for claim in preparations {
         let resource = format!("preparation claim for {}", text(&claim, "/path"));
         // Every claim names its request. One without it is a damaged record.
@@ -1203,6 +1210,16 @@ fn preparations(
             format!("preparation claim {id} for {}", text(&claim, "/path")),
             id,
         )?;
+        if hold.code == "preparation_claim"
+            && hold.command_argv.get(1).map(String::as_str) == Some("retire-preparation")
+            && !agents.contains(id)
+            && crate::custody::get(ledger, id)?.is_none()
+        {
+            hold.reason
+                .push_str("; no owner item or custody records this request");
+            hold.command_argv.push("--cleanup".into());
+            hold.next_command = command_line(&hold.command_argv);
+        }
         if let Ok(Some(disposition)) = disposition {
             hold.reason = format!(
                 "{} (progress: {:?}; outcome: {:?})",
