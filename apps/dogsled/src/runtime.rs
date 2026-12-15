@@ -540,7 +540,7 @@ pub(crate) fn close_target(
     .cloned();
     let records = if named.is_none() && host_id.as_deref().is_none_or(|h| h == crate::hosts::LOCAL)
     {
-        close_pane_items(fleet, records, pane)?
+        close_pane_items(fleet.shell, fleet.ledger, records, pane)?
     } else {
         records
     };
@@ -567,11 +567,7 @@ pub(crate) fn close_target(
     let item = if request.is_some() {
         named
     } else {
-        records
-            .iter()
-            .rev()
-            .filter(|item| item.host == host.id && item.pane == pane)
-            .min_by_key(|item| item.closed_ms.is_some())
+        pane_item(&records, &host.id, pane)
     };
     let owned_child = item.is_some_and(|item| {
         item.kind == "agent"
@@ -1280,20 +1276,45 @@ fn named_child<'a>(
 
 /// For a bare pane address, do not replay or route through an earlier local terminal.
 /// A request ID, unlike a bare pane address, still addresses its own saved result.
-fn close_pane_items(fleet: &Fleet, items: Vec<Item>, pane: &str) -> Result<Vec<Item>> {
+/// The item a close of `pane` on `host` names: its open item, else its latest one.
+fn pane_item<'a>(records: &'a [Item], host: &str, pane: &str) -> Option<&'a Item> {
+    records
+        .iter()
+        .rev()
+        .filter(|item| item.host == host && item.pane == pane)
+        .min_by_key(|item| item.closed_ms.is_some())
+}
+
+/// The close request of this host's own item on `pane`. A peer that never recorded the child
+/// sends no request, so its close names the same item as a close run on this host.
+pub(crate) fn local_pane_request(
+    shell: &dyn crate::shell::Shell,
+    ledger: &crate::ledger::Ledger,
+    pane: &str,
+) -> Result<Option<crate::preservation::CloseRequest>> {
+    let records = close_pane_items(shell, ledger, items::list(ledger)?, pane)?;
+    Ok(pane_item(&records, crate::hosts::LOCAL, pane).map(crate::preservation::CloseRequest::of))
+}
+
+fn close_pane_items(
+    shell: &dyn crate::shell::Shell,
+    ledger: &crate::ledger::Ledger,
+    items: Vec<Item>,
+    pane: &str,
+) -> Result<Vec<Item>> {
     if !items
         .iter()
         .any(|item| item.host == crate::hosts::LOCAL && item.pane == pane)
-        || !crate::launch::launched(fleet.ledger, pane)?
+        || !crate::launch::launched(ledger, pane)?
     {
         return Ok(items);
     }
-    let current = crate::launch::terminal(fleet.shell, pane).ok();
+    let current = crate::launch::terminal(shell, pane).ok();
     let mut matching = Vec::new();
     for item in items {
         if item.host != crate::hosts::LOCAL
             || item.pane != pane
-            || crate::launch::item_owns_pane(fleet.ledger, &item.id, pane, current.as_deref())?
+            || crate::launch::item_owns_pane(ledger, &item.id, pane, current.as_deref())?
         {
             matching.push(item);
         }

@@ -757,6 +757,27 @@ fn p3_a_stopped_orphan_close_whose_pane_is_gone_is_withdrawn_after_a_branch_swit
     assert_eq!(operations(&rig), Vec::<Value>::new());
     assert_eq!(recovery_ref(&rig, &initial), operation["initial"]["commit"]);
 }
+/// A peer that never recorded the child closes it by pane alone. The host names its own item,
+/// as a close run there does, so the peer's close also withdraws an unfinished owner close.
+#[test]
+fn p3_a_peer_close_without_a_request_names_the_host_item() {
+    let (rig, tree) = p3_rig("p3-peer-requestless");
+    let repo = rig.dir.join("home/repo");
+    fs::write(tree.join("work"), b"committed\n").unwrap();
+    super::close::git(&tree, &["add", "work"]);
+    super::close::git(&tree, &["commit", "-qm", "work"]);
+    super::close::git(&repo, &["merge", "--ff-only", "feat/x"]);
+    interrupt_p3(&rig, "CAPTURED");
+    assert_eq!(
+        operations(&rig)[0]["expectation"]["request"]["item"],
+        "p3-child"
+    );
+    remove_child_pane(&rig);
+    let (code, closed) = rig.json(&["host", "close", "w2:p1"]);
+    assert_eq!(code, 0, "{closed}");
+    assert!(!tree.exists());
+    assert_eq!(operations(&rig), Vec::<Value>::new());
+}
 
 #[test]
 fn p3_requestless_close_adopts_only_its_matching_launch_request() {
