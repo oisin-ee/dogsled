@@ -290,6 +290,8 @@ When you close a lead, Dogsled:
    - drops each closed child's retained branch, locally and on origin, as `dogsled drop` does.
    - releases each task that the lead dispatched while it ran, as the lead's provider would, when the task's host has terminal evidence. A task that is still running waits for its evidence.
 
+A closed lead holds nothing on its host. Its request validity stays in its record, but no longer shows as a hold.
+
 A child in a turn finishes that turn first. Dogsled then closes it and drops its branch, with no action from you.
 If a child cannot close, for example because its host is unavailable or its checkout is held, the service log names the reason. The next pass tries again.
 The lead's name, pane, or `lead-<id>` selects the lead.
