@@ -1925,6 +1925,59 @@ pub(crate) fn correlate(
     Ok(())
 }
 
+/// A job dispatch that stopped after its wrapper started saved no receipt, so its origin
+/// keeps a launch without a result. The wrapper's own record proves that this host ran the
+/// command. When that record correlates to the origin's saved launch, the host records the
+/// receipt that the dispatch did not save, as the dispatch would have saved it, and releases
+/// its preparation the same way. It allocates nothing and dispatches nothing. Only a job that
+/// ended has a result to release, so a running job gets no receipt yet. A claim that no
+/// wrapper started proves no dispatch, so it never gets one.
+pub(crate) fn recover_job_receipt(ledger: &Ledger, launch: &Launch) -> Result<()> {
+    let Action::Job {
+        cmd,
+        timeout_ms,
+        idle_timeout_ms,
+        validity,
+    } = &launch.action
+    else {
+        return Ok(());
+    };
+    jobs::validate_id(&launch.id)?;
+    ledger.with_lock("done", || {
+        ledger.child("launches").with_lock(&launch.id, || {
+            if crate::launch_store::exists(ledger, &launch.id)? {
+                return Ok(());
+            }
+            let Some(job) = jobs::record(ledger, &launch.id)? else {
+                return Ok(());
+            };
+            let Some(started_ms) = job.started_ms.filter(|_| jobs::terminal(&job)) else {
+                return Ok(());
+            };
+            if jobs::request_validity(ledger, &launch.id)? != *validity {
+                return Err(
+                    Error::Invalid(format!("job {} request validity changed", launch.id))
+                        .because(Cause::RequestChanged),
+                );
+            }
+            // The wrapper started in the pane, so the pane existed by then.
+            let mut receipt = json!({"id":launch.id,"host":launch.host,"pane":job.pane,
+                "launch_confirmed_ms":started_ms,"launch":launch,
+                "request":request_evidence(ledger, launch, cmd, *timeout_ms, *idle_timeout_ms)?});
+            if let Some(crate::jobs::Startup {
+                scope: crate::jobs::ExecutionScope::Git { checkout },
+                ..
+            }) = &job.startup
+            {
+                receipt["checkout"] = serde_json::to_value(checkout)?;
+            }
+            correlate(ledger, launch, cmd, *timeout_ms, *idle_timeout_ms, &receipt)?;
+            crate::launch_store::put_receipt(ledger, &launch.id, &receipt)?;
+            crate::prepare::disposition::transfer_guarded(ledger, launch, &receipt)
+        })
+    })
+}
+
 fn require_unclaimed(ledger: &Ledger, id: &str) -> Result<()> {
     let existing = match jobs::ownership(ledger, id)? {
         jobs::Ownership::Unclaimed => None,

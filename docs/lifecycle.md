@@ -554,6 +554,16 @@ The host then prohibits future dispatch and frees its validity for the request.
 The origin saves the host's completion as the admission's completion, and the request holds nothing more.
 A host that ran the job refuses, and the launch stays possibly executed.
 
+A job dispatch can also stop after the host ran the job, for example when the dispatcher stops before it saves the result.
+The service then reads the host's terminal record of the job, under the same two conditions.
+It sends the origin's saved launch with that read.
+If the host has no receipt for the job, but the job's wrapper started and the job ended, the host records the receipt that the dispatch did not save.
+A running job gets no receipt until it ends.
+That receipt must match the host's own job record: the command, directory, owner, request validity, and pane.
+A claim that no wrapper started proves no dispatch, so it gets no receipt.
+When the job is terminal, the service releases its references, as for a job that its owner closed.
+The admission's completion is the time when the job ended.
+
 `retire-preparation` prohibits future dispatch for one historical request claim.
 It also retires a preparation that stopped before it claimed a checkout.
 That retirement records a disposition with no claim, and it releases nothing.

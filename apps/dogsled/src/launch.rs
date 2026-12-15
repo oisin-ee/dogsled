@@ -618,8 +618,22 @@ fn ordinary_evidence_from(evidence: RetentionEvidence<'_>, id: &str) -> Result<O
     })
 }
 
-pub fn ordinary_evidence(ledger: &Ledger, id: &str) -> Result<OrdinaryEvidence> {
+/// The origin's saved launch lets this host first record a job receipt that its stopped
+/// dispatch did not save: see `work::recover_job_receipt`.
+pub fn ordinary_evidence(
+    ledger: &Ledger,
+    id: &str,
+    launch: Option<&Launch>,
+) -> Result<OrdinaryEvidence> {
     crate::jobs::validate_id(id)?;
+    if let Some(launch) = launch {
+        if launch.id != id {
+            return Err(crate::unit_transport::conflict(
+                "execution evidence request changed",
+            ));
+        }
+        work::recover_job_receipt(ledger, launch)?;
+    }
     ledger
         .child("launches")
         .with_lock(id, || ordinary_evidence_locked(ledger, id))
@@ -704,6 +718,8 @@ struct ReleaseFailure {
 }
 
 enum ReleaseCandidate<'a> {
+    /// A job launch without a result or an item: its host's refusal, its host's terminal
+    /// record, or its host's no-start proof settles it.
     RefusedJob(&'a Launch),
     /// An agent launch without a result or an item: only its host's no-start proof settles it.
     LostAgent(&'a Launch),
@@ -906,7 +922,7 @@ fn release_owned_item(
         (**intent).clone()
     } else {
         let host = crate::hosts::command_host(fleet, &item.host)?;
-        let evidence = fleet.ordinary_evidence(&host, &item.id)?;
+        let evidence = fleet.ordinary_evidence(&host, &item.id, None)?;
         if &evidence.launch != launch {
             return Err(crate::unit_transport::conflict(
                 "origin execution evidence changed",
@@ -932,29 +948,39 @@ fn save_ordinary_intent(
     result: String,
 ) -> Result<OrdinaryReleaseIntent> {
     crate::admissions::lock(ledger, &launch.id, || {
-        crate::custody::locked(ledger, &launch.id, |custody| {
-            let mut attempt = crate::admissions::get(ledger, &launch.id)?
-                .ok_or_else(|| crate::unit_transport::conflict("origin admission disappeared"))?;
-            if attempt.launch.as_ref() != Some(launch) {
-                return Err(crate::unit_transport::conflict("origin launch changed"));
-            }
-            if let Some(saved) = attempt.ordinary_release {
-                return Ok(*saved);
-            }
-            let certificate = ordinary_certificate(
-                launch,
-                terminal,
-                custody.map_or(0, |custody| custody.revision),
-            )?;
-            let intent = OrdinaryReleaseIntent {
-                certificate,
-                acknowledgement: None,
-                result,
-            };
-            attempt.ordinary_release = Some(Box::new(intent.clone()));
-            crate::admissions::put(ledger, &launch.id, &attempt)?;
-            Ok(intent)
-        })
+        save_ordinary_intent_locked(ledger, launch, terminal, result)
+    })
+}
+
+/// The caller holds the admission lock.
+fn save_ordinary_intent_locked(
+    ledger: &Ledger,
+    launch: &Launch,
+    terminal: OrdinaryTerminal,
+    result: String,
+) -> Result<OrdinaryReleaseIntent> {
+    crate::custody::locked(ledger, &launch.id, |custody| {
+        let mut attempt = crate::admissions::get(ledger, &launch.id)?
+            .ok_or_else(|| crate::unit_transport::conflict("origin admission disappeared"))?;
+        if attempt.launch.as_ref() != Some(launch) {
+            return Err(crate::unit_transport::conflict("origin launch changed"));
+        }
+        if let Some(saved) = attempt.ordinary_release {
+            return Ok(*saved);
+        }
+        let certificate = ordinary_certificate(
+            launch,
+            terminal,
+            custody.map_or(0, |custody| custody.revision),
+        )?;
+        let intent = OrdinaryReleaseIntent {
+            certificate,
+            acknowledgement: None,
+            result,
+        };
+        attempt.ordinary_release = Some(Box::new(intent.clone()));
+        crate::admissions::put(ledger, &launch.id, &attempt)?;
+        Ok(intent)
     })
 }
 
@@ -967,6 +993,7 @@ fn release_refused_job(fleet: &crate::hosts::Fleet, launch: &Launch) -> Result<(
         let evidence = match fleet.ordinary_evidence(
             &crate::hosts::command_host(fleet, &launch.host)?,
             &launch.id,
+            Some(launch),
         ) {
             Ok(evidence) => evidence,
             // A host without execution evidence may still prove that the launch never
@@ -983,12 +1010,62 @@ fn release_refused_job(fleet: &crate::hosts::Fleet, launch: &Launch) -> Result<(
             ));
         }
         let OrdinaryTerminal::Refused { ref failed, .. } = evidence.terminal_evidence else {
-            return Ok(());
+            return release_lost_job(fleet, launch, evidence.terminal_evidence);
         };
         let result = failed.clone();
         save_ordinary_intent(fleet.ledger, launch, evidence.terminal_evidence, result)?
     };
     acknowledge_ordinary_release(fleet, &intent, None)
+}
+
+/// A job that its host dispatched while its origin saved no result, as when the dispatcher
+/// stopped after the host saved its receipt. No item exists to release it. Once nothing at
+/// the origin resumes it, the host's terminal record completes the admission through the
+/// reference release of an owned job, with the job's newest output as its result.
+fn release_lost_job(
+    fleet: &crate::hosts::Fleet,
+    launch: &Launch,
+    terminal: OrdinaryTerminal,
+) -> Result<()> {
+    let id = &launch.id;
+    let intent = {
+        // A dispatch holds the admission lock until it saves its result or fails.
+        let Some(_admission) = fleet.ledger.child("admissions").try_lock(id)? else {
+            return Ok(());
+        };
+        if lost_attempt(fleet.ledger, launch)?.is_none() {
+            return Ok(());
+        }
+        let host = crate::hosts::command_host(fleet, &launch.host)?;
+        let retained = crate::watchdog::job_tail_on(fleet, &host, id)?;
+        save_ordinary_intent_locked(fleet.ledger, launch, terminal, retained)?
+    };
+    acknowledge_ordinary_release(fleet, &intent, None)
+}
+
+/// The origin attempt of a launch whose dispatch ended without a result, read under its
+/// admission lock. Nothing at the origin resumes it: no dispatch holds the admission, and
+/// its ticket ended or it had none.
+fn lost_attempt(ledger: &Ledger, launch: &Launch) -> Result<Option<work::Attempt>> {
+    let id = &launch.id;
+    let Some(attempt) = crate::admissions::get(ledger, id)? else {
+        return Ok(None);
+    };
+    if attempt.launch.as_ref() != Some(launch)
+        || attempt.result.is_some()
+        || attempt.finished_ms.is_some()
+        || attempt.ordinary_release.is_some()
+        || attempt.unit.is_some()
+        || attempt.placement.is_some()
+    {
+        return Ok(None);
+    }
+    // Admission resumes a saved launch while its ticket is pending or admitting.
+    let ticket = crate::store::read(ledger, |tx| crate::tables::ticket_by_request(tx, id))?;
+    if ticket.is_some_and(|ticket| !matches!(ticket.state.as_str(), "failed" | "cancelled")) {
+        return Ok(None);
+    }
+    Ok(Some(attempt))
 }
 
 /// An ordinary launch whose dispatch ended without a result. No dispatch holds its admission,
@@ -1001,23 +1078,9 @@ fn confirm_lost_launch(fleet: &crate::hosts::Fleet, launch: &Launch) -> Result<b
     let Some(_admission) = fleet.ledger.child("admissions").try_lock(id)? else {
         return Ok(false);
     };
-    let Some(mut attempt) = crate::admissions::get(fleet.ledger, id)? else {
+    let Some(mut attempt) = lost_attempt(fleet.ledger, launch)? else {
         return Ok(false);
     };
-    if attempt.launch.as_ref() != Some(launch)
-        || attempt.result.is_some()
-        || attempt.finished_ms.is_some()
-        || attempt.ordinary_release.is_some()
-        || attempt.unit.is_some()
-        || attempt.placement.is_some()
-    {
-        return Ok(false);
-    }
-    // Admission resumes a saved launch while its ticket is pending or admitting.
-    let ticket = crate::store::read(fleet.ledger, |tx| crate::tables::ticket_by_request(tx, id))?;
-    if ticket.is_some_and(|ticket| !matches!(ticket.state.as_str(), "failed" | "cancelled")) {
-        return Ok(false);
-    }
     let proof = crate::jobs::UnstartedRelease {
         id: id.clone(),
         validity: crate::jobs::request_validity(fleet.ledger, id)?.ok_or_else(|| {
@@ -3509,7 +3572,12 @@ mod release_retry_tests {
             let remote =
                 |args: &[String]| format!("ssh {}", fleet.remote_argv(&peer, args).join(" "));
             shell.on(
-                &remote(&["execution-evidence".into(), launch.id.clone()]),
+                &remote(&[
+                    "execution-evidence".into(),
+                    launch.id.clone(),
+                    "--launch".into(),
+                    serde_json::to_string(&launch).unwrap(),
+                ]),
                 &serde_json::to_string(&evidence).unwrap(),
             );
             let command = remote(&[
@@ -3866,6 +3934,90 @@ mod release_retry_tests {
             .release(&fleet, 100 + 3_600_000, |line| logs.push(line))
             .unwrap();
         assert_eq!(crate::store::transaction_counts().1, writes);
+        drop(dispatch);
+        std::fs::remove_dir_all(ledger.dir).unwrap();
+    }
+
+    #[test]
+    fn a_lost_job_result_settles_from_its_host_record() {
+        let ledger = Ledger::temporary();
+        let shell = crate::shell::System::default();
+        let policy = crate::config::Policy::default();
+        let host = Host::local();
+        let fleet = Fleet::cold(&shell, &ledger, &policy, "/".into(), vec![host.clone()]);
+        let origin = crate::inbox::hostname();
+        // Each dispatch ran its job but saved no origin result. One host saved its receipt;
+        // one stopped after its wrapper started, before it saved the receipt. A dispatch
+        // still holds the third admission.
+        let ids = ["with-receipt", "without-receipt", "in-flight"];
+        let mut launches = Vec::new();
+        for id in ids {
+            let validity =
+                crate::jobs::issue_request_validity(&ledger, id, "owner", &origin).unwrap();
+            let request = json!({"id":id,"cwd":"/","owner":"owner","owner_host":origin,
+                "action":{"type":"job","cmd":["true"],"validity":validity}});
+            let mut launch = request.clone();
+            launch["host"] = json!("local");
+            crate::admissions::put_value(
+                &ledger,
+                id,
+                &json!({"request":request,"host":host,"launch":launch}),
+            )
+            .unwrap();
+            let job: crate::jobs::Job = serde_json::from_value(json!({
+                "id":id,"cmd":["true"],"cwd":"/","host":"local","owner":"owner",
+                "pane":"pane","state":"idle","exit":0,"started_ms":80,"ended_ms":90,
+                "validity":validity
+            }))
+            .unwrap();
+            crate::job_store::put(&ledger, &job).unwrap();
+            if id != "without-receipt" {
+                crate::launch_store::put_receipt(
+                    &ledger,
+                    id,
+                    &json!({"id":id,"host":"local","pane":"pane","launch":launch}),
+                )
+                .unwrap();
+            }
+            launches.push(launch);
+        }
+        let dispatch = ledger.child("admissions").try_lock("in-flight").unwrap();
+        assert!(dispatch.is_some());
+        let retries = ReleaseRetries::default();
+        let mut logs = Vec::new();
+        retries
+            .release(&fleet, 100, |line| logs.push(line))
+            .unwrap();
+        assert_eq!(logs, Vec::<String>::new());
+        let now = crate::ledger::now_ms();
+        for id in ["with-receipt", "without-receipt"] {
+            let attempt = crate::admissions::get(&ledger, id).unwrap().unwrap();
+            assert_eq!(attempt.finished_ms, Some(90), "{id}");
+            assert!(crate::launch_store::release(&ledger, id).unwrap().is_some());
+            assert!(work::settled(&ledger, id, now).unwrap(), "{id}");
+        }
+        // The recovered receipt is the one the dispatch would have saved for that pane.
+        let receipt = crate::launch_store::receipt(&ledger, "without-receipt")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (
+                &receipt["pane"],
+                Launch::deserialize(&receipt["launch"]).unwrap(),
+                &receipt["launch_confirmed_ms"]
+            ),
+            (
+                &json!("pane"),
+                Launch::deserialize(&launches[1]).unwrap(),
+                &json!(80)
+            )
+        );
+        assert!(!work::settled(&ledger, "in-flight", now).unwrap());
+        assert!(
+            crate::launch_store::release(&ledger, "in-flight")
+                .unwrap()
+                .is_none()
+        );
         drop(dispatch);
         std::fs::remove_dir_all(ledger.dir).unwrap();
     }
