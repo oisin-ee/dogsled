@@ -567,7 +567,7 @@ fn with_expected<T>(
     };
     let repo = planned.repo.clone();
     worktree::with_lifecycle(shell, ledger, Path::new(&repo), |lifecycle| {
-        if let Some(closed) = locked_replay(shell, ledger, pane, options)? {
+        if let Some(closed) = locked_replay(shell, ledger, lifecycle, pane, options)? {
             return reconcile(closed);
         }
         let current_owners = local_owners(ledger, pane)?;
@@ -662,6 +662,7 @@ fn owner_identities(owners: &[crate::items::Item]) -> Vec<crate::preservation::C
 fn locked_replay(
     shell: &dyn crate::shell::Shell,
     ledger: &Ledger,
+    lifecycle: &worktree::Guard,
     pane: &str,
     options: Options<'_>,
 ) -> Result<Option<Closed>> {
@@ -671,6 +672,16 @@ fn locked_replay(
     let Some(mut operation) = crate::preservation::operation(ledger, pane, options.request)? else {
         return Ok(None);
     };
+    // Another close of this pane runs its teardown without the lifecycle lock. Its outcome is
+    // not unknown: wait for it, then read the operation that it left.
+    if operation.stage == crate::preservation::Stage::TeardownEntered
+        && lifecycle.await_teardown(&operation.expectation.tree, ledger.budget)?
+    {
+        let Some(after) = crate::preservation::operation(ledger, pane, options.request)? else {
+            return Ok(None);
+        };
+        operation = after;
+    }
     if options.rerun_teardown {
         operation.request_teardown_rerun(ledger)?;
     }
