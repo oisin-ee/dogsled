@@ -543,6 +543,8 @@ Cancellation records intent under the admission lock. Dispatch rechecks that int
 After admission, cancellation returns `status: "too_late"` with the saved result.
 Cancellation never stops a process.
 A placement cancelled before the origin selected a host holds nothing: no host holds a grant for it.
+`dogsled place` admits a placement without a ticket, and only its caller replays it.
+Cancel such a placement by its request ID before it saves a host grant. After that, retire its preparation and resume it.
 An unreachable host leaves release pending.
 The service retries a pending release after admission, outside the admission lock, at most 16 per pass.
 Some releases cannot progress until an operator acts. The service holds these as `cancellation_held`, and their release stays pending:

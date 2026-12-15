@@ -1211,13 +1211,20 @@ fn project_ticket(tickets: &mut [Ticket], saved: &Cancellation) -> Result<bool> 
 }
 
 pub fn cancel(ledger: &Ledger, id: &str) -> Result<Value> {
-    let original = queued_ticket(ledger, id)?;
+    let (original, direct) = match queued_ticket(ledger, id) {
+        Ok(ticket) => (ticket, false),
+        Err(error) => (direct_placement(ledger, id)?.ok_or(error)?, true),
+    };
     let id = original.id.as_str();
     launch_test_barrier("CANCEL_BEFORE_ADMISSION")?;
     crate::admissions::lock(ledger, &original.request.id, || {
         launch_test_barrier("CANCEL_ENTERED_ADMISSION")?;
-        let ticket =
-            queued(ledger, id)?.ok_or_else(|| Error::Invalid(format!("unknown ticket {id}")))?;
+        let ticket = if direct {
+            direct_placement(ledger, id)?
+        } else {
+            queued(ledger, id)?
+        }
+        .ok_or_else(|| Error::Invalid(format!("unknown ticket {id}")))?;
         if serde_json::to_value(&original.request)? != serde_json::to_value(&ticket.request)? {
             return Err(crate::unit_transport::conflict(
                 "ticket changed while cancelling",
@@ -1270,6 +1277,47 @@ pub fn cancel(ledger: &Ledger, id: &str) -> Result<Value> {
             "future_admission":"prohibited","outcome":saved.outcome,"release":saved.release,"error":saved.error}),
         )
     })
+}
+
+/// A placement that `dogsled place` admitted without a queue ticket. Only its caller replays
+/// it, so a placement whose caller is gone waits forever unless an operator cancels it by its
+/// request id. Before a host grant is saved, cancelling it is the same as cancelling a queued
+/// placement, and the cancellation names the request as its ticket. A placement with a saved
+/// grant can have a prepared checkout; its preparation is retired instead.
+fn direct_placement(ledger: &Ledger, id: &str) -> Result<Option<Ticket>> {
+    let Some(attempt) = crate::admissions::get(ledger, id)? else {
+        return Ok(None);
+    };
+    let request: Request = serde_json::from_value(attempt.request)?;
+    if request.id != id
+        || !matches!(request.action, Action::Place)
+        || ticket_for_request(ledger, id)?.is_some()
+    {
+        return Ok(None);
+    }
+    if !matches!(
+        attempt.placement.as_ref().map(|progress| &progress.phase),
+        Some(PlacementPhase::Recorded | PlacementPhase::SelectionPending { .. })
+    ) {
+        return Err(Error::Invalid(format!(
+            "placement {id} has a host grant; run `dogsled retire-preparation {id}`, then `dogsled place --resume {id}`"
+        )));
+    }
+    Ok(Some(Ticket {
+        id: id.to_owned(),
+        finished_ms: None,
+        created_ms: request.validity.map_or(0, |validity| validity.created_ms),
+        request,
+        state: "pending".into(),
+        waiting: false,
+        waiting_until_ms: None,
+        wait_reason: None,
+        notified: false,
+        result: None,
+        error: None,
+        diagnostic: None,
+        retry: crate::backoff::Backoff::default(),
+    }))
 }
 
 fn completed_admission(request: &Request, admission: Option<&Value>) -> Result<Option<Value>> {

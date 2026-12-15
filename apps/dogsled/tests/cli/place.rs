@@ -396,6 +396,50 @@ fn a_placement_cancelled_in_the_queue_holds_nothing() {
     assert_eq!(held, Vec::<&Value>::new());
 }
 
+/// `dogsled place` admits without a queue ticket. When its caller is gone, the recorded
+/// placement is cancelled by its request id. Before, `cancel` knew only tickets, so the
+/// journal, its validity and its completion held forever.
+#[test]
+fn a_placement_without_a_ticket_cancels_by_its_request_id() {
+    let (rig, repo) = place_rig("cancelled-direct-place");
+    rig.config("free_core_fraction_min = 2\n");
+    let publisher = super::observation::seeded(&rig);
+    let (code, queued) = rig.json(&[
+        "place",
+        "--host",
+        "local",
+        "--repo",
+        repo.to_str().unwrap(),
+        "--branch",
+        "cancelled",
+        "--base",
+        "main",
+    ]);
+    assert_eq!(code, 1, "{queued}");
+    drop(publisher);
+    let id = queued["request_id"].as_str().unwrap();
+    rig.put_tickets(&json!([]));
+    assert_eq!(rig.admission(id)["placement"]["phase"], "recorded");
+    let (code, cancelled) = rig.json(&["cancel", id]);
+    assert_eq!(code, 0, "{cancelled}");
+    assert_eq!(cancelled["outcome"], "not_started", "{cancelled}");
+    assert_eq!(cancelled["release"], "not_needed", "{cancelled}");
+    assert!(rig.admission(id)["finished_ms"].is_u64());
+    assert_eq!(rig.json(&["cancel", id]).0, 0);
+    let (code, resumed) = rig.json(&["place", "--resume", id]);
+    assert_ne!(code, 0, "{resumed}");
+    let _service = rig.serve();
+    let frame = wait_publication(&rig, |frame| frame["local"]["host"]["holds"].is_array());
+    let held: Vec<_> = frame["local"]["host"]["holds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|hold| hold.to_string().contains(id))
+        .collect();
+    assert_eq!(held, Vec::<&Value>::new());
+    assert!(!rig.log("herdr.log").contains("worktree open"));
+}
+
 #[test]
 fn cancellation_basis_refuses_invalid_operation_or_request_without_releasing_claim() {
     for case in ["operation", "request"] {
