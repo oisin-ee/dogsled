@@ -346,3 +346,49 @@ fn an_acknowledged_retirement_releases_a_historical_ownerless_hold() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// A host that released a retirement before disposal settled ownerless validity kept that
+/// row held. Its origin never sends the retirement again, because the saved acknowledgement
+/// is final. The retention pass settles the row from the released receipt.
+#[test]
+fn a_retirement_released_before_settlement_settles_its_ownerless_hold() {
+    let root = std::env::temp_dir().join(crate::ledger::new_id());
+    let ledger = Ledger::new(root.clone());
+    let shell = shell();
+    let policy = crate::config::Policy::default();
+    let node = crate::node::Node::new(&shell, &ledger, &policy, "/home");
+    let validity = crate::jobs::origin_validity(&ledger).unwrap();
+    let now = validity.created_ms;
+    crate::jobs::receive_request_validity(&ledger, "historical", Some(validity)).unwrap();
+    crate::jobs::receive_owned_validity(&ledger, "owned", Some(validity), "owner", Some("origin"))
+        .unwrap();
+    for id in ["historical", "owned"] {
+        let acknowledgement =
+            crate::prepare::disposition::dispose(&ledger, &shell, &retirement(id, now)).unwrap();
+        assert!(acknowledgement.released);
+    }
+    // The host released it without settling the row, as hosts did before that rule.
+    crate::store::write(&ledger, |tx| {
+        tx.execute(
+            "UPDATE job_validity SET unstarted_finished_ms = NULL WHERE id = 'historical'",
+            [],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let mut collector = collect::Collector::with_scripted_shell();
+    let held = collector.collect(&node, now);
+    held.sample.unwrap();
+    assert_eq!(held.input.gaps.len(), 1);
+    assert_eq!(held.input.gaps[0].domain, "holds/job-validity/historical");
+
+    crate::prepare::disposition::settle_released_retirements(&ledger).unwrap();
+    let released = collector.collect(&node, now + 1);
+    released.sample.unwrap();
+    assert_eq!(released.input.gaps, []);
+    assert_eq!(
+        crate::job_store::unstarted_finished(&ledger, "owned").unwrap(),
+        None
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

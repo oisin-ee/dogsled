@@ -570,6 +570,9 @@ Before hosts bound owners at grant time, a host saved some placement validity wi
 No origin can send such a row an unstarted release.
 When the host acknowledges a retirement, the retirement settles that row, unless the host holds a job or launch record for the request.
 The row keeps no owner. An owned validity still waits for its owner's release.
+The origin never sends an acknowledged retirement again.
+So the host's retention pass also settles each such row from the released retirement receipt, under the same rule.
+This covers a retirement that a host released before it settled these rows.
 A placement that waits on a retired preparation settles when its owner runs `place --resume`.
 After the host acknowledged the retirement, the resumed placement fails with `preparation_held` and dispatches nothing.
 Its host grant then completes in the same way as the grant of any failed preparation.
