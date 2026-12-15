@@ -822,7 +822,8 @@ fn stop_ends_a_pending_job_that_never_started() {
 
 /// A failed dispatch leaves an uncertain claim that no wrapper may start. The owner's stop
 /// ends it, so it no longer holds its checkout. An intent that is still claiming its pane
-/// stays, because its launch may still be allocating.
+/// stays while its launch holds the launch lock, because it may still be allocating. An
+/// intent whose launch lock is free lost its launch, so the stop ends it too.
 #[test]
 fn stop_ends_an_uncertain_job_whose_dispatch_failed() {
     let rig = Rig::new("stop-uncertain-job");
@@ -850,9 +851,31 @@ fn stop_ends_an_uncertain_job_whose_dispatch_failed() {
     claiming["state"] = json!("claiming");
     claiming["pane"] = json!("");
     rig.put_job("claiming", &claiming);
+    let launch = fs::create_dir_all(rig.dir.join("state/launches"))
+        .and_then(|()| {
+            fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(rig.dir.join("state/launches/claiming.lock"))
+        })
+        .unwrap();
+    launch.try_lock().unwrap();
     let output = rig.run(&["stop", "claiming"]);
     assert!(output.status.success(), "{output:?}");
     assert_eq!(rig.job("claiming"), claiming);
+
+    launch.unlock().unwrap();
+    let output = rig.run(&["stop", "claiming"]);
+    assert!(output.status.success(), "{output:?}");
+    let stopped = rig.job("claiming");
+    assert_eq!(stopped["state"], "blocked");
+    assert_eq!(stopped["reason"], "stopped");
+    assert!(stopped["ended_ms"].as_u64().is_some());
+    assert!(stopped["started_ms"].is_null());
+    let output = rig.run(&["exec", "claiming", "--", "sh", "-c", &command]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(!marker.exists());
 }
 
 /// A wrapper runs nothing when its claim is missing, corrupt, for another command, already

@@ -801,10 +801,17 @@ pub fn stop(ledger: &Ledger, shell: &dyn Shell, id: &str) -> Result<()> {
             // A pending claim has not started, and a failed dispatch left an uncertain claim
             // that no wrapper may start: `start` requires a pending claim. Neither ran a
             // process, so the owner's stop ends both. An intent still claiming its pane
-            // stays: its launch may still be allocating.
+            // stays while its launch holds the launch lock: it may still be allocating.
+            // The launch publishes the intent only under that lock and keeps it until it
+            // claims a pane or refuses, so an intent with a free lock lost its launch.
+            let launch = ledger.child("launches").try_lock(id)?;
             let unstarted = match ownership(ledger, id)? {
                 Ownership::Pending(pending) => Some(pending),
-                Ownership::Uncertain(held) if held.state == UNCERTAIN => Some(held),
+                Ownership::Uncertain(held)
+                    if held.state == UNCERTAIN || (held.state == CLAIMING && launch.is_some()) =>
+                {
+                    Some(held)
+                }
                 _ => None,
             };
             if let Some(mut unstarted) = unstarted {
