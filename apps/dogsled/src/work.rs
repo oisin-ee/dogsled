@@ -3675,6 +3675,14 @@ pub(crate) fn settle_failed_dispatches(ledger: &Ledger) -> Result<()> {
         ) {
             continue;
         }
+        // A failed ticket stays in the queue. Only an unfinished admission without a launch
+        // needs the lock, so a settled or launched request costs no lock on later passes.
+        // The locked check decides again.
+        if !crate::admissions::get(ledger, &ticket.request.id)?.is_some_and(|attempt| {
+            attempt.unit.is_none() && attempt.launch.is_none() && attempt.finished_ms.is_none()
+        }) {
+            continue;
+        }
         crate::admissions::lock(ledger, &ticket.request.id, || {
             if crate::admissions::get(ledger, &ticket.request.id)?
                 .is_some_and(|attempt| attempt.unit.is_none() && attempt.launch.is_none())
