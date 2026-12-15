@@ -604,6 +604,8 @@ A stable event ID removes duplicates. It does not grant delivery authority.
 
 A missing child item, changed custody, or replacement recipient session does not authorize pane-only delivery.
 Dogsled retains a diagnostic for an undelivered or superseded notification.
+The diagnostic records when delivery last failed. It stays for one day, as a failed inbox record does.
+A notification that fails again records a new time.
 Receipt delivery and task acceptance remain separate operations.
 
 The provider sends a release marker for the exact binding to `dogsled unit release` on the origin host.

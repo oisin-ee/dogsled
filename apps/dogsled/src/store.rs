@@ -19,7 +19,7 @@ const BASE_REVISION: i64 = 10;
 
 /// Additive revisions leave `user_version` alone. Before version 19, a store with
 /// no recorded revision starts at `BASE_REVISION`. Never lower a newer revision.
-const REVISION: i64 = 25;
+const REVISION: i64 = 26;
 const CLOSE_STAGE_TIMES: &str = "CREATE TABLE IF NOT EXISTS close_stage_times (
     operation TEXT NOT NULL REFERENCES host_operations_entries(row_key) ON DELETE CASCADE,
     stage TEXT NOT NULL,
@@ -179,6 +179,14 @@ fn revise(tx: &Transaction<'_>, from: i64) -> Result<()> {
     if from < 25 {
         tx.execute_batch(crate::restart::SCHEMA)?;
         tx.execute_batch(crate::restart::WATCH_SCHEMA)?;
+    }
+    if from < 26 {
+        let failed_column: i64 = tx.query_row("SELECT count(*) FROM pragma_table_info('notification_failures') WHERE name='failed_ms'", [], |row| row.get(0))?;
+        if failed_column == 0 {
+            tx.execute_batch(
+                "ALTER TABLE notification_failures ADD COLUMN failed_ms INTEGER CHECK(failed_ms >= 0);",
+            )?;
+        }
     }
     tx.execute_batch(REVISION_SCHEMA)?;
     tx.execute(
