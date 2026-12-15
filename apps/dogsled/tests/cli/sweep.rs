@@ -25,7 +25,7 @@ fn serve_with_disk_gate(rig: &Rig, disk_gate: u8) -> String {
 }
 
 /// Doctor cleanup is requested by Stop, not by the publication interval.
-fn requested_sweep(rig: &Rig) -> String {
+pub(super) fn requested_sweep(rig: &Rig) -> String {
     request_sweep(rig);
     serve(rig)
 }

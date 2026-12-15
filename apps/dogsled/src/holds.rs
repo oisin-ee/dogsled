@@ -261,7 +261,7 @@ const RULES: &[Rule] = &[
     Rule {
         code: "owner_close_pending",
         evidence: &[],
-        reason: "an unfinished owner close holds this checkout; after inspecting its recovery, `dogsled close` on its pane resumes it, or withdraws it once that pane is gone",
+        reason: "an unfinished owner close holds this checkout; after inspecting its recovery, `dogsled close` on its pane resumes it; once that pane is gone, the next sweep withdraws it unless the checkout holds unsaved work",
         command: &["dogsled", "doctor", "--host", "{host}"],
     },
     Rule {
@@ -271,7 +271,7 @@ const RULES: &[Rule] = &[
             "normalization was interrupted",
             "preservation close expectation changed",
         ],
-        reason: "preservation is incomplete; after inspecting its recovery, `dogsled close` on its pane withdraws it once that pane is gone",
+        reason: "preservation is incomplete; once its pane is gone, the next sweep withdraws it unless the checkout holds unsaved work",
         command: &["dogsled", "doctor", "--host", "{host}"],
     },
     Rule {
