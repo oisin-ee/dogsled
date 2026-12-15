@@ -1014,6 +1014,10 @@ pub enum HostCommand {
     /// Read exact ordinary execution-host terminal identity for release.
     ExecutionEvidence {
         id: String,
+        /// The origin's saved launch. A job that its wrapper started on this host, whose
+        /// dispatch saved no receipt, gets the receipt that matches its own record.
+        #[arg(long)]
+        launch: Option<String>,
     },
     /// Read origin release status without inferring it from host or origin silence.
     ReferenceReleaseStatus {

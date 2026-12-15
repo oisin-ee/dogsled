@@ -881,15 +881,22 @@ impl<'a> Fleet<'a> {
         }
     }
 
+    /// With the origin's saved launch, the host may first record a job receipt that its
+    /// stopped dispatch did not save.
     pub fn ordinary_evidence(
         &self,
         host: &Host,
         id: &str,
+        launch: Option<&crate::work::Launch>,
     ) -> Result<crate::launch::OrdinaryEvidence> {
         if host.is_local() {
-            crate::launch::ordinary_evidence(self.ledger, id)
+            crate::launch::ordinary_evidence(self.ledger, id, launch)
         } else {
-            self.remote(host, &["execution-evidence".into(), id.into()])
+            let mut args = vec!["execution-evidence".into(), id.into()];
+            if let Some(launch) = launch {
+                args.extend(["--launch".into(), serde_json::to_string(launch)?]);
+            }
+            self.remote(host, &args)
         }
     }
 

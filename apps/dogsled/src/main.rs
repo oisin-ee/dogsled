@@ -1091,9 +1091,16 @@ fn release_host_references(node: &Node<'_>, input: &str) -> Result<()> {
 fn child(cmd: HostCommand, node: &Node<'_>) -> Result<()> {
     match cmd {
         HostCommand::ReleaseReferences { input } => release_host_references(node, &input)?,
-        HostCommand::ExecutionEvidence { id } => print(
+        HostCommand::ExecutionEvidence { id, launch } => print(
             true,
-            &launch::ordinary_evidence(node.ledger, &id)?,
+            &launch::ordinary_evidence(
+                node.ledger,
+                &id,
+                launch
+                    .map(|launch| serde_json::from_str::<work::Launch>(&launch))
+                    .transpose()?
+                    .as_ref(),
+            )?,
             String::new,
         )?,
         HostCommand::ReferenceReleaseStatus { input } => print(
