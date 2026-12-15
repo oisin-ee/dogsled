@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.7](https://github.com/oisin-ee/dogsled/compare/v0.57.6...v0.57.7) (2026-12-15)
+
+
+### Bug Fixes
+
+* **inbox:** let a notification failure age out like a failed inbox record ([#871](https://github.com/oisin-ee/dogsled/issues/871)) ([5e0443d](https://github.com/oisin-ee/dogsled/commit/5e0443d0c9b9a4aa952e234a4dfd46cadcc1fe7f))
+* **jobs:** acknowledge an origin's unstarted release of a retired ownerless validity ([#873](https://github.com/oisin-ee/dogsled/issues/873)) ([44a8db5](https://github.com/oisin-ee/dogsled/commit/44a8db59a9e71c3b443d570949cc34c3c719143f))
+* **launch:** settle a job whose dispatch lost its result after the host ran it ([#869](https://github.com/oisin-ee/dogsled/issues/869)) ([710b37c](https://github.com/oisin-ee/dogsled/commit/710b37c2d6c8d1c1be5d82523373569a0ae99e55))
+* **sidebar:** run each build in its own Herdr installation's directory ([#872](https://github.com/oisin-ee/dogsled/issues/872)) ([0d07335](https://github.com/oisin-ee/dogsled/commit/0d07335940b892c0565e2f37e8e116e701341b47))
+
 ## [0.57.6](https://github.com/oisin-ee/dogsled/compare/v0.57.5...v0.57.6) (2026-12-15)
 
 
