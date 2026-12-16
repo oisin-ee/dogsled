@@ -851,6 +851,9 @@ impl ReleaseRetries {
             {
                 continue;
             }
+            if in_flight(fleet, &id, &candidate)? {
+                continue;
+            }
             let (operation, result) = match candidate {
                 ReleaseCandidate::RefusedJob(launch) => {
                     ("job refusal", release_refused_job(fleet, launch))
@@ -929,6 +932,19 @@ fn refresh_job_ends(ledger: &Ledger, now: u64) -> Result<()> {
         }
     }
     jobs_finished(ledger, &jobs)
+}
+
+/// A dispatch holds the admission lock until it saves its result or fails. A launch with no
+/// item and no result whose lock is held is still in flight, not refused or lost.
+fn in_flight(
+    fleet: &crate::hosts::Fleet,
+    id: &str,
+    candidate: &ReleaseCandidate<'_>,
+) -> Result<bool> {
+    Ok(matches!(
+        candidate,
+        ReleaseCandidate::RefusedJob(_) | ReleaseCandidate::LostAgent(_)
+    ) && fleet.ledger.child("admissions").try_lock(id)?.is_none())
 }
 
 /// The execution host's own terminal record proves that an agent ended, as it does for a
@@ -3746,6 +3762,26 @@ mod release_retry_tests {
         assert_eq!(rig.attempts(), 9);
     }
 
+    /// The service saves a launch before it dispatches it, and the item and result after.
+    /// While the dispatch holds the admission lock, the release pass leaves the launch alone.
+    #[test]
+    fn a_launch_whose_dispatch_holds_its_admission_is_not_released() {
+        let rig = Rig::new();
+        let retries = ReleaseRetries::default();
+        let mut logs = Vec::new();
+        let dispatch = rig.ledger.child("admissions").try_lock("refused").unwrap();
+        retries
+            .release(&rig.fleet(), 100, |line| logs.push(line))
+            .unwrap();
+        assert_eq!(rig.attempts(), 0);
+        assert_eq!(logs, Vec::<String>::new());
+        drop(dispatch);
+        retries
+            .release(&rig.fleet(), 100, |line| logs.push(line))
+            .unwrap();
+        assert_eq!(rig.attempts(), 1);
+    }
+
     #[test]
     fn changed_errors_log_again_and_success_clears_the_failure_with_one_recovery() {
         let rig = Rig::new();
@@ -4008,7 +4044,12 @@ mod release_retry_tests {
             );
             assert!(!work::settled(&ledger, id, now).unwrap(), "{id}");
         }
-        assert_eq!(logs.len(), 2, "{logs:?}");
+        // The launch whose dispatch holds its admission is in flight, so it is not read.
+        assert_eq!(logs.len(), 1, "{logs:?}");
+        assert!(
+            logs[0].starts_with("dogsled job refusal queued: "),
+            "{logs:?}"
+        );
         // A settled launch is no candidate: a later pass writes nothing.
         let (_, writes) = crate::store::transaction_counts();
         retries
