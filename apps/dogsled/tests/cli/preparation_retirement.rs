@@ -277,13 +277,30 @@ fn lost_ack_replays_the_same_retirement() {
     assert_eq!(remote_retire(&rig), (0, replay));
 }
 
-/// A retirement run on the host itself names its host `local`. The origin adopts it with the
-/// same reason, so the origin's placement or cancellation can settle. Before, the origin
-/// refused it forever as a changed host.
+/// A retirement run on the host itself names its host `local`, and one run from a third host
+/// names it as that host does. The origin adopts either with the same reason, and asks the
+/// host that holds it, so the origin's placement or cancellation can settle. Before, the
+/// origin sent the release of a `local` audit to itself, and refused any other name.
 #[test]
 fn an_origin_adopts_the_retirement_its_host_recorded() {
-    let (rig, _) = prepared("retire-on-host", "a");
+    for (name, audit_host) in [
+        ("retire-on-host", None),
+        (
+            "retire-from-third",
+            Some(json!({"id": "f2e4", "label": "netcup-old", "target": "netcup-dev"})),
+        ),
+    ] {
+        adopts_the_hosts_retirement(name, audit_host);
+    }
+}
+
+fn adopts_the_hosts_retirement(name: &str, audit_host: Option<Value>) {
+    let (rig, _) = prepared(name, "a");
     remote(&rig);
+    // Only the host prepared the request; the origin holds no preparation of its own.
+    rig.preparation_record("state", "receipt", "a").delete();
+    rig.preparation_record("state", "claims", "")
+        .put(&json!([]));
     let out = rig
         .cmd(&[
             "retire-preparation",
@@ -299,9 +316,13 @@ fn an_origin_adopts_the_retirement_its_host_recorded() {
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
-    let receipt = rig
-        .preparation_record("peer-state", "disposition", "a")
-        .read();
+    let disposition = rig.preparation_record("peer-state", "disposition", "a");
+    if let Some(host) = audit_host {
+        let mut renamed = disposition.read();
+        renamed["request"]["policy"]["basis"]["retired"]["audit"]["host"] = host;
+        disposition.put(&renamed);
+    }
+    let receipt = disposition.read();
     let _publisher = rig.serve();
     wait_publication(&rig, |frame| {
         frame["views"]["hosts"]["data"]
@@ -313,11 +334,11 @@ fn an_origin_adopts_the_retirement_its_host_recorded() {
     let (code, adopted) = remote_retire(&rig);
     assert_eq!(code, 0, "{adopted}");
     retired(&adopted);
-    assert_eq!(
-        rig.preparation_record("peer-state", "disposition", "a")
-            .read(),
-        receipt
-    );
+    assert_eq!(adopted["host"]["id"], "8103", "{adopted}");
+    assert!(rig.log("ssh.log").contains("host prepared "));
+    assert!(!rig.preparation_record("state", "disposition", "a").exists());
+    assert_eq!(disposition.read(), receipt);
+    assert_eq!(remote_retire(&rig), (0, adopted));
 }
 
 #[test]

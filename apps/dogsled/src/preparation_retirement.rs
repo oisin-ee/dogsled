@@ -41,6 +41,26 @@ pub(crate) struct Intent {
     pub(crate) disposition: disposition::Request,
     pub(crate) acknowledgement: Option<disposition::Acknowledgement>,
     pub(crate) error: Option<String>,
+    /// The host that holds the disposition, as this origin names it. An adopted audit names
+    /// that host as its own operator did: `local` when the retirement ran on the host itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) host: Option<Host>,
+}
+
+/// The host that holds the intent's disposition. An intent saved before origins kept that
+/// host names it only in its audit. Such an audit says `local` for a retirement that ran on
+/// the host itself, and the request's admission still names the host that holds it.
+fn holder(fleet: &Fleet, intent: &Intent) -> Result<Host> {
+    if let Some(host) = &intent.host {
+        return Ok(host.clone());
+    }
+    let captured = audit(intent)?;
+    if captured.host.is_local()
+        && let Some(admission) = crate::admissions::value(fleet.ledger, &captured.request_id)?
+    {
+        return select_host(fleet, Some(&admission), None);
+    }
+    Ok(captured.host.clone())
 }
 
 fn conflict(message: &str) -> crate::error::Error {
@@ -221,6 +241,34 @@ pub(crate) fn acknowledged(
     Ok(Some((intent.disposition, ack)))
 }
 
+/// The retirement that the request's host already holds, adopted when it has the same reason.
+/// The disposition lives on that host, whatever its audit calls that host: a retirement run
+/// on the host itself says `local`, and one run from another host uses that host's name
+/// for it. The intent keeps the host it asked, for transport.
+fn adopted(
+    existing: disposition::Receipt,
+    reason: &str,
+    cleanup: bool,
+) -> Result<disposition::Request> {
+    let Policy::Prohibit {
+        basis: Basis::Retired { audit, .. },
+    } = &existing.request.policy
+    else {
+        return Err(conflict(
+            "historical preparation already has a conflicting disposition",
+        ));
+    };
+    if !cleanup {
+        return Err(conflict(
+            "historical preparation already has a conflicting disposition",
+        ));
+    }
+    if audit.reason != reason {
+        return Err(conflict("saved retirement reason changed"));
+    }
+    Ok(existing.request)
+}
+
 /// CLI alone may pass cleanup=true. MCP deliberately has no override argument.
 pub fn retire(
     fleet: &Fleet,
@@ -238,10 +286,11 @@ pub fn retire(
             crate::preparation_store::retirements::get(fleet.ledger, id)?
         {
             let captured = audit(&saved)?;
+            let host = holder(fleet, &saved)?;
             if captured.request_id != id
                 || captured.reason != reason
-                || selected.is_some_and(|host| {
-                    crate::hosts::command_host(fleet, host).ok().as_ref() != Some(&captured.host)
+                || selected.is_some_and(|selected| {
+                    crate::hosts::command_host(fleet, selected).ok().as_ref() != Some(&host)
                 })
             {
                 return Err(conflict(
@@ -266,30 +315,7 @@ pub fn retire(
             let historical = crate::prepare::lookup_historical(fleet, &host, id, offered)?;
             validate_origin(fleet, admission.as_ref(), &host, &historical.binding)?;
             let disposition = if let Some(existing) = historical.disposition {
-                if !cleanup
-                    || !matches!(
-                        existing.request.policy,
-                        Policy::Prohibit {
-                            basis: Basis::Retired { .. }
-                        }
-                    )
-                {
-                    return Err(conflict(
-                        "historical preparation already has a conflicting disposition",
-                    ));
-                }
-                let Policy::Prohibit {
-                    basis: Basis::Retired { audit, .. },
-                } = &existing.request.policy
-                else {
-                    return Err(conflict("not a retirement disposition"));
-                };
-                // The disposition lives on `host`. A retirement run on that host itself
-                // names its own host `local`, so it is a retirement of `host` all the same.
-                if (audit.host != host && !audit.host.is_local()) || audit.reason != reason {
-                    return Err(conflict("saved retirement host or reason changed"));
-                }
-                existing.request
+                adopted(existing, reason, cleanup)?
             } else {
                 disposition::Request {
                     version: disposition::VERSION,
@@ -299,7 +325,7 @@ pub fn retire(
                             audit: Box::new(Audit {
                                 operation_id: new_id(),
                                 request_id: id.into(),
-                                host,
+                                host: host.clone(),
                                 actor: actor.clone(),
                                 authority: captured_authority.clone(),
                                 reason: reason.into(),
@@ -317,6 +343,7 @@ pub fn retire(
                 disposition,
                 acknowledgement: None,
                 error: None,
+                host: Some(host),
             };
             crate::custody::locked(fleet.ledger, id, |custody| {
                 if self::actor(fleet) != actor
@@ -331,7 +358,7 @@ pub fn retire(
         };
         crate::work::launch_test_barrier("RETIREMENT_BEFORE_DISPOSE")?;
         finish(fleet, &mut intent)?;
-        result(&intent)
+        result(&intent, &holder(fleet, &intent)?)
     })
 }
 
@@ -442,14 +469,15 @@ fn finish(fleet: &Fleet, intent: &mut Intent) -> Result<()> {
     if current != intent.request {
         return Err(conflict("retirement originating request changed"));
     }
-    if captured.host != crate::hosts::command_host(fleet, &captured.host.id)? {
+    let host = holder(fleet, intent)?;
+    if host != crate::hosts::command_host(fleet, &host.id)? {
         return Err(conflict("retirement transport host changed"));
     }
     if let Some(ack) = &intent.acknowledgement {
         crate::prepare::validate_ack(&intent.disposition, ack)?;
         return Ok(());
     }
-    match crate::prepare::dispose(fleet, &captured.host, &intent.disposition) {
+    match crate::prepare::dispose(fleet, &host, &intent.disposition) {
         Ok(ack) => {
             intent.acknowledgement = Some(ack);
             intent.error = None;
@@ -463,14 +491,14 @@ fn finish(fleet: &Fleet, intent: &mut Intent) -> Result<()> {
     Ok(())
 }
 
-fn result(intent: &Intent) -> Result<Value> {
+fn result(intent: &Intent, host: &Host) -> Result<Value> {
     let captured = audit(intent)?;
     let released = intent.acknowledgement.is_some();
     Ok(json!({
         "resource":"preparation", "status":if released { "retired" } else { "pending" },
         "outcome":"unknown", "future_dispatch":"prohibited",
         "ownership":if released { "released" } else { "pending" }, "task":"unresolved",
-        "request_id":captured.request_id, "host":captured.host,
+        "request_id":captured.request_id, "host":host,
         "receipt_id":captured.operation_id, "audit":captured, "error":intent.error,
     }))
 }

@@ -658,7 +658,9 @@ The pinned Git recovery ref is not one of the released references, so it stays.
 A child whose pane still shows its terminal has no terminal record, and it keeps its references.
 
 `retire-preparation` prohibits future dispatch for one historical request claim.
-You can also run it on the request's host. The origin's `retire-preparation` with the same reason then adopts that retirement.
+You can also run it on the request's host, or on a third host. The origin's `retire-preparation` with the same reason then adopts that retirement.
+The origin keeps the host that holds the retirement, and it sends its release to that host.
+The audit can name that host differently: a retirement run on the host itself names it `local`.
 It also retires a preparation that stopped before it claimed a checkout.
 That retirement records a disposition with no claim, and it releases nothing.
 An older release cannot read that disposition, so it refuses only that request.
