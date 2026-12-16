@@ -334,6 +334,29 @@ fn pending(request: &Request, saved: &SavedPlacement, error: &Error) -> Value {
         "result":saved.result,"error":error.to_string()})
 }
 
+/// The host records a failed preparation in its receipt, and a replay only returns that
+/// failure. So the failure settles now, and the caller that saw it needs no replay. Any
+/// other outcome, or a host that does not answer, stays for the same-request replay.
+fn recorded_failure(
+    fleet: &Fleet,
+    grant: &crate::node::PlacementGrant,
+    preparation: &Envelope,
+    replay: &crate::node::PlacementReplay,
+) -> Option<PlacementPhase> {
+    let query = LookupRequest {
+        version: disposition::VERSION,
+        placement: replay.clone(),
+        preparation: preparation.clone(),
+        binding: None,
+    };
+    match prepare::lookup(fleet, &query) {
+        Ok(LookupState::ReceiptOnly {
+            outcome: LookupOutcome::Failed { failure, binding },
+        }) => failed_phase(grant, preparation, failure, binding, None).ok(),
+        _ => None,
+    }
+}
+
 fn prepare_selected(
     fleet: &Fleet,
     request: &Request,
@@ -391,8 +414,20 @@ fn prepare_selected(
             crate::checkout::ensure(fleet, host, repo, request).map_err(prelaunch_error)?;
             // A replay carries the same acknowledged grant, never a capacity request.
             let replay = transport.ok_or_else(|| conflict("missing acknowledged grant"))?;
-            let prepared = prepare::deliver_placement(fleet, host, &preparation, replay)
-                .map_err(prelaunch_error)?;
+            let prepared = match prepare::deliver_placement(fleet, host, &preparation, replay) {
+                Ok(prepared) => prepared,
+                Err(error) => {
+                    let error = prelaunch_error(error);
+                    if let Some(failed) = recorded_failure(fleet, &grant, &preparation, replay) {
+                        // The caller keeps the error it saw; the saved failure settles now.
+                        save_phase(fleet, request, attempt, failed)?;
+                        let saved = crate::admissions::get(fleet.ledger, &request.id)?
+                            .ok_or_else(|| conflict("placement admission disappeared"))?;
+                        complete_failure(fleet, request, saved)?;
+                    }
+                    return Err(error);
+                }
+            };
             crate::unit_request::crash_point("placement-preparation-received");
             let launch = prepared_launch(fleet, request, host, None, prepared)?;
             PlacementPhase::Prepared {
@@ -634,7 +669,12 @@ fn failed_phase(
     })
 }
 
-fn finish_failure(fleet: &Fleet, request: &Request, mut attempt: Attempt) -> Result<Option<Value>> {
+fn finish_failure(fleet: &Fleet, request: &Request, attempt: Attempt) -> Result<Option<Value>> {
+    Err(complete_failure(fleet, request, attempt)?)
+}
+
+/// Dispose and complete a saved preparation failure, and return the failure it saved.
+fn complete_failure(fleet: &Fleet, request: &Request, mut attempt: Attempt) -> Result<Error> {
     let PlacementPhase::PreparationFailed { failed } = &mut attempt
         .placement
         .as_mut()
@@ -703,7 +743,7 @@ fn finish_failure(fleet: &Fleet, request: &Request, mut attempt: Attempt) -> Res
     )?;
     crate::admissions::put(fleet.ledger, &request.id, &attempt)?;
     finish_grant(fleet, &attempt, &grant)?;
-    Err(error)
+    Ok(error)
 }
 
 fn observe(
@@ -750,6 +790,15 @@ pub(crate) fn validate_completion(proof: &crate::node::GrantCompletion) -> Resul
     validate_attempt_completion(&proof.grant, &attempt)
 }
 
+/// Whether a grant completion proves a preparation failure that has no disposition.
+pub(crate) fn undisposed_failure(proof: &crate::node::GrantCompletion) -> Result<bool> {
+    let attempt: Attempt = serde_json::from_value(proof.admission.clone())?;
+    Ok(matches!(
+        attempt.placement.map(|progress| progress.phase),
+        Some(PlacementPhase::PreparationFailed { failed }) if failed.disposition.is_none()
+    ))
+}
+
 /// The completion check on an admission the origin already holds decoded.
 pub(crate) fn validate_attempt_completion(
     grant: &crate::node::PlacementGrant,
@@ -784,10 +833,14 @@ pub(crate) fn validate_attempt_completion(
             {
                 return Err(conflict("failed grant completion changed"));
             }
-            let intent = failed
-                .disposition
-                .as_ref()
-                .ok_or_else(|| conflict("failed preparation has no disposition"))?;
+            // A preparation that failed before it claimed a checkout has nothing to
+            // dispose. The host checks its own receipt before it completes such a grant.
+            let Some(intent) = failed.disposition.as_ref() else {
+                if failed.acknowledgement.is_some() {
+                    return Err(conflict("unbound failure acknowledgement"));
+                }
+                return Ok(());
+            };
             let ack = failed
                 .acknowledgement
                 .as_ref()

@@ -24,6 +24,7 @@ fn placement(
 mod ticket_update_tests;
 pub(crate) use placement::{
     PlacementPhase, PlacementProgress, resume as resume_placement,
+    undisposed_failure as undisposed_placement_failure,
     validate_completion as validate_placement_completion,
 };
 

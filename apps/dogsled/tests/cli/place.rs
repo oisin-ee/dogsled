@@ -2272,6 +2272,38 @@ fn setup_failure_removes_the_new_worktree_and_branch_and_keeps_the_reservation()
     assert_eq!(rig.reservations().as_array().unwrap().len(), 1);
 }
 
+/// A preparation that fails before it claims a checkout, here on an existing branch, is
+/// final: a replay returns the same failure. The placement settles at once and its grant
+/// completes. Before, the journal waited for a replay that its caller never runs, and the
+/// host grant and receipt were held forever.
+#[test]
+fn a_placement_that_fails_before_its_claim_completes_its_grant() {
+    let (rig, repo) = place_rig("place-branch-exists");
+    let _observer = placement_observer(&rig);
+    git(&repo, &["branch", "taken"]);
+    let (code, error) = place(&rig, &repo, "taken", Some("main"));
+    assert_eq!(code, 2, "{error}");
+    assert_eq!(error["diagnostic"]["cause"], "branch_exists", "{error}");
+    let id = error["request_id"].as_str().unwrap();
+    let admission = rig.admission(id);
+    assert_eq!(
+        admission["placement"]["phase"], "preparation_failed",
+        "{admission}"
+    );
+    assert_eq!(
+        admission["placement"]["completion_ack"], true,
+        "{admission}"
+    );
+    assert!(admission["finished_ms"].is_u64(), "{admission}");
+    assert!(rig.preparation_record("state", "lifecycle", id).exists());
+    let receipt = rig.preparation_record("state", "receipt", id).read();
+    assert!(receipt["finished_ms"].is_u64(), "{receipt}");
+    let (code, replay) = rig.json(&["place", "--resume", id]);
+    assert_eq!(code, 2, "{replay}");
+    assert_eq!(replay["diagnostic"]["cause"], "branch_exists", "{replay}");
+    assert!(!rig.log("herdr.log").contains("worktree open"));
+}
+
 #[test]
 fn queued_setup_failures_observe_the_same_requests_terminal_diagnostic() {
     for (name, config) in [("setup", SETUP), ("config", "[worktree]\nhooks = []\n")] {
