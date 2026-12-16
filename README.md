@@ -76,6 +76,7 @@ After the binary, each harness updates its own dogsled plugin with its own comma
 
 A harness that is not installed is skipped. A pinned plugin stays on its pin: a versioned Pi package, or a marketplace or Herdr plugin on a tag.
 The plugins update once for each binary version. A failed step runs again at the next check.
+npm can serve a release's Pi packages some minutes after the release is published. The Pi step fails until each unpinned package is at the binary's version, so the next check updates it again.
 
 Then `serve` finishes its running lanes and exits. Its supervisor starts the new release (see [Build and development](#build-and-development) for the service templates). Queued work is in the ledger, so the new process takes it up.
 `dogsled web` exits when a new file replaces its executable, and its supervisor starts it again.
