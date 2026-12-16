@@ -2,6 +2,23 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.9](https://github.com/oisin-ee/dogsled/compare/v0.57.8...v0.57.9) (2026-12-16)
+
+
+### Bug Fixes
+
+* **close:** release the tasks of a vanished owner pane on the owner's close ([#889](https://github.com/oisin-ee/dogsled/issues/889)) ([4b0aa30](https://github.com/oisin-ee/dogsled/commit/4b0aa30b44c77ec78cebc8f4e8406e5921a1e462))
+* **done:** retire signal and unsealed done marks that their pane outlived ([#884](https://github.com/oisin-ee/dogsled/issues/884)) ([ed19cad](https://github.com/oisin-ee/dogsled/commit/ed19cad46ca835be807b72fc86461f65a353ab84))
+* **holds:** stop holding the validity of a lead its owner closed ([#881](https://github.com/oisin-ee/dogsled/issues/881)) ([e90df8d](https://github.com/oisin-ee/dogsled/commit/e90df8d41ffa291fdab8250fc16727a994b98e33))
+* **launch:** leave a launch alone while its dispatch holds the admission ([#888](https://github.com/oisin-ee/dogsled/issues/888)) ([b45f43f](https://github.com/oisin-ee/dogsled/commit/b45f43f5ac19b08dff0bbe20f0faf289ffffbc1c))
+* **launch:** release a closed agent's references from its host's terminal record ([#878](https://github.com/oisin-ee/dogsled/issues/878)) ([b7d81b9](https://github.com/oisin-ee/dogsled/commit/b7d81b9e63b1d3deca503cb390e9cb8cb7374390))
+* **placement:** complete the grant of a preparation that failed before its claim ([#886](https://github.com/oisin-ee/dogsled/issues/886)) ([5436c1a](https://github.com/oisin-ee/dogsled/commit/5436c1a6bec37ca432b9b6d9f915a168db0e768a))
+* **placement:** settle a retired placement that saved its result ([#882](https://github.com/oisin-ee/dogsled/issues/882)) ([78d051c](https://github.com/oisin-ee/dogsled/commit/78d051c20b6dab4ae41487a81bc8dfbbeb066e9b))
+* **work:** cancel a failed agent ticket that never started ([#883](https://github.com/oisin-ee/dogsled/issues/883)) ([3908325](https://github.com/oisin-ee/dogsled/commit/39083259b3ceabb2ed14526d65300d82dd2affa0))
+* **work:** cancel and settle placements that stopped before their grant ([#885](https://github.com/oisin-ee/dogsled/issues/885)) ([fbfe9ef](https://github.com/oisin-ee/dogsled/commit/fbfe9efb567755a76d30671175a9b0db1eb44e70))
+* **work:** save not_started for a ticket cancelled before its admission ([#880](https://github.com/oisin-ee/dogsled/issues/880)) ([900057a](https://github.com/oisin-ee/dogsled/commit/900057a27c09330424b3cac74aa79cc6b9a81b93))
+* **work:** settle failed and abandoned dispatches that saved no admission or ticket ([#887](https://github.com/oisin-ee/dogsled/issues/887)) ([22b96c8](https://github.com/oisin-ee/dogsled/commit/22b96c8ad2e8e62844e6024bb2fc919d5d4a38ea))
+
 ## [0.57.8](https://github.com/oisin-ee/dogsled/compare/v0.57.7...v0.57.8) (2026-12-15)
 
 
