@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.15](https://github.com/oisin-ee/dogsled/compare/v0.57.14...v0.57.15) (2026-12-16)
+
+
+### Bug Fixes
+
+* **done:** settle handoff marks that another close finished ([#912](https://github.com/oisin-ee/dogsled/issues/912)) ([dd515b3](https://github.com/oisin-ee/dogsled/commit/dd515b3be19a4712bc8f39d2836994c3403a4e1c))
+
 ## [0.57.14](https://github.com/oisin-ee/dogsled/compare/v0.57.13...v0.57.14) (2026-12-16)
 
 
