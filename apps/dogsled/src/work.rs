@@ -2753,12 +2753,17 @@ pub(crate) fn line_budget_error(kind: &str, len: usize) -> Error {
 /// queue it.
 #[cfg(test)]
 pub fn submit(fleet: &ActionFleet, request: &Request, now: u64) -> Result<Option<Value>> {
-    submit_using(fleet, request, now, || submit_selected(fleet, request, now))
+    admit_direct(fleet, request, || submit_selected(fleet, request, now))
 }
 
 /// Commands keep known-result replay and queueing independent of observation.
-pub(crate) fn submit_current(fleet: &Fleet, request: &Request, now: u64) -> Result<Option<Value>> {
-    submit_using(fleet, request, now, || {
+pub(crate) fn submit_current(
+    fleet: &Fleet,
+    request: &Request,
+    waiting: bool,
+    now: u64,
+) -> Result<Option<Value>> {
+    submit_using(fleet, request, waiting, now, || {
         if let Some(result) = retained_admission(fleet, request, now)? {
             return Ok(Some(result));
         }
@@ -2766,10 +2771,50 @@ pub(crate) fn submit_current(fleet: &Fleet, request: &Request, now: u64) -> Resu
     })
 }
 
+/// Runs `perform` under the request's admission lock. Every queue ticket that the attempt
+/// needs is saved before the lock is released, so an attempt with no launch and no ticket
+/// whose lock is free lost its dispatcher (`fail_abandoned_dispatches`).
 fn submit_using(
     fleet: &Fleet,
     request: &Request,
+    waiting: bool,
     now: u64,
+    perform: impl FnOnce() -> Result<Option<Value>>,
+) -> Result<Option<Value>> {
+    admit_direct(fleet, request, || {
+        match perform() {
+            Ok(None) => {
+                let ticket = enqueue(fleet.ledger, request.clone(), waiting, now)?;
+                Ok(Some(json!({"queued":true,"ticket":ticket})))
+            }
+            Err(error @ Error::Launch(_)) => {
+                let ticket = enqueue_retry(fleet.ledger, request.clone(), waiting, &error, now)?;
+                Ok(Some(
+                    json!({"queued":true,"ticket":ticket,"retrying":error.to_string()}),
+                ))
+            }
+            // A failed direct job or agent keeps a failed ticket, so the service settles what
+            // it holds as it settles a failed queued request. Its caller gets the error now, so
+            // no ticket notice repeats it.
+            Err(error) if matches!(request.action, Action::Job { .. } | Action::Agent { .. }) => {
+                let ticket = enqueue(fleet.ledger, request.clone(), false, now)?;
+                update_ticket(fleet.ledger, &ticket, |ticket| {
+                    ticket.state = "failed".into();
+                    ticket.error = Some(error.to_string());
+                    ticket.diagnostic = error.diagnostic().cloned();
+                    ticket.notified = true;
+                })?;
+                Err(error)
+            }
+            result => result,
+        }
+    })
+}
+
+/// Runs `perform` under the request's admission lock, once the request may be admitted.
+fn admit_direct(
+    fleet: &Fleet,
+    request: &Request,
     perform: impl FnOnce() -> Result<Option<Value>>,
 ) -> Result<Option<Value>> {
     record_request_validity(fleet.ledger, request)?;
@@ -2781,19 +2826,7 @@ fn submit_using(
             placement::settle_retired(fleet, request)?;
         }
         allow_admission(fleet.ledger, request)?;
-        let result = perform();
-        if let Err(error) = &result
-            && matches!(request.action, Action::Job { .. })
-            && !matches!(error, Error::Launch(_))
-        {
-            let ticket = enqueue(fleet.ledger, request.clone(), false, now)?;
-            update_ticket(fleet.ledger, &ticket, |ticket| {
-                ticket.state = "failed".into();
-                ticket.error = Some(error.to_string());
-                ticket.diagnostic = error.diagnostic().cloned();
-            })?;
-        }
-        result
+        perform()
     })
 }
 
@@ -3744,9 +3777,11 @@ pub(crate) fn reconcile_finished(ledger: &Ledger) -> Result<()> {
 /// Failed ordinary jobs and agents with a saved pre-dispatch witness use the same durable
 /// prohibition and preparation-release protocol as cancelled requests. Every dispatch saves
 /// its launch under the admission lock before it starts anything, so an admission without a
-/// launch never started one. An agent's preparation can still be uncertain; the release asks
-/// its host, as for a cancelled agent.
+/// launch never started one, and neither did a request that failed before it saved an
+/// admission. An agent's preparation can still be uncertain; the release asks its host, as
+/// for a cancelled agent.
 pub(crate) fn settle_failed_dispatches(ledger: &Ledger) -> Result<()> {
+    fail_abandoned_dispatches(ledger)?;
     for ticket in tickets_in_states(ledger, &["failed"])? {
         if !matches!(
             ticket.request.action,
@@ -3754,23 +3789,80 @@ pub(crate) fn settle_failed_dispatches(ledger: &Ledger) -> Result<()> {
         ) {
             continue;
         }
-        // A failed ticket stays in the queue. Only an unfinished admission without a launch
+        // A failed ticket stays in the queue. Only an unsettled request without a launch
         // needs the lock, so a settled or launched request costs no lock on later passes.
         // The locked check decides again.
-        if !crate::admissions::get(ledger, &ticket.request.id)?.is_some_and(|attempt| {
+        let unsettled = crate::admissions::get(ledger, &ticket.request.id)?.is_none_or(|attempt| {
             attempt.unit.is_none() && attempt.launch.is_none() && attempt.finished_ms.is_none()
-        }) {
+        });
+        if !unsettled || cancellation(ledger, &ticket.request)?.is_some() {
             continue;
         }
         crate::admissions::lock(ledger, &ticket.request.id, || {
             if crate::admissions::get(ledger, &ticket.request.id)?
-                .is_some_and(|attempt| attempt.unit.is_none() && attempt.launch.is_none())
+                .is_none_or(|attempt| attempt.unit.is_none() && attempt.launch.is_none())
                 && no_launch_proof(ledger, &ticket)?
                 && let Some(saved) = cancellation(ledger, &ticket.request)?
             {
                 project_cancellation(ledger, &saved)?;
             }
             Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+/// A direct job or agent dispatch holds its admission lock until it saves a launch or a
+/// queue ticket. An attempt with neither, whose lock is free, lost its dispatcher: the process
+/// that ran it stopped. Nothing replays it, and it started nothing. It gets the failed ticket
+/// that its dispatcher would have saved, so it settles as a failed dispatch.
+fn fail_abandoned_dispatches(ledger: &Ledger) -> Result<()> {
+    for attempt in crate::admissions::unticketed(ledger)? {
+        let request: Request = serde_json::from_value(attempt.request)?;
+        let Some(_admission) = ledger.child("admissions").try_lock(&request.id)? else {
+            continue;
+        };
+        let Some(abandoned) = crate::admissions::get(ledger, &request.id)?.filter(|attempt| {
+            attempt.unit.is_none()
+                && attempt.placement.is_none()
+                && attempt.launch.is_none()
+                && attempt.finished_ms.is_none()
+        }) else {
+            continue;
+        };
+        if serde_json::to_value(&request)? != abandoned.request
+            || !matches!(request.action, Action::Job { .. } | Action::Agent { .. })
+        {
+            continue;
+        }
+        let error = abandoned
+            .error
+            .unwrap_or_else(|| "the dispatch stopped before it launched anything".into());
+        let floor = jobs::clock_floor(ledger)?;
+        let now = crate::ledger::now_ms();
+        change_queue(ledger, |tx, tickets| {
+            if tickets.iter().any(|t| t.request.id == request.id) {
+                return Ok(((), false));
+            }
+            let mut ticket = Ticket {
+                id: new_id(),
+                finished_ms: None,
+                request,
+                created_ms: now,
+                state: "failed".into(),
+                waiting: false,
+                waiting_until_ms: None,
+                wait_reason: None,
+                notified: false,
+                result: None,
+                error: Some(error),
+                diagnostic: abandoned.diagnostic,
+                retry: crate::backoff::Backoff::default(),
+            };
+            jobs::finish_once_in(tx, floor, &mut ticket.finished_ms, Some(now))?;
+            ticket_completion_in(ledger, tx, &ticket)?;
+            tickets.push(ticket);
+            Ok(((), true))
         })?;
     }
     Ok(())
