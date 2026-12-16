@@ -1389,50 +1389,44 @@ fn import_resource_only(fleet: &Fleet, owner: &str, since: u64, until: u64) -> R
 
 /// The closed owner's acknowledgement of a released task's terminal event. The provider
 /// acknowledges the event when it receives it; a closed owner has no provider left, so its
-/// close stands for that acknowledgement. A claimed custody leaves the acknowledgement to
-/// its custodian. Returns why the task still waits.
+/// close stands for that acknowledgement. A claim moves the custody of the child, never its
+/// task, so the close also ends a task whose child was claimed. Its custodian still reads
+/// the event. Returns why the task still waits.
 fn settle_closed_owner(
     ledger: &crate::ledger::Ledger,
     execution: &ExecutionRef,
 ) -> Result<Option<String>> {
     let id = &execution.request_id;
     admissions::lock(ledger, id, || {
-        crate::custody::locked(ledger, id, |custody| {
-            let mut attempt = correlate(ledger, execution)?;
-            let unit = attempt
-                .unit
-                .as_mut()
-                .ok_or_else(|| conflict("not a unit request"))?;
-            if provider_settled(unit) {
-                return Ok(None);
-            }
-            if unit
-                .reference_release
-                .as_ref()
-                .is_none_or(|release| release.acknowledgement.is_none())
-            {
-                return Ok(Some("awaiting host release acknowledgement".into()));
-            }
-            let terminal = usize::from(unit.abandoned.is_some())
-                + usize::from(unit.returned.is_some())
-                + usize::from(unit.stopped.is_some());
-            if terminal != 1 {
-                return Ok(Some("no settlement event yet".into()));
-            }
-            if custody.is_some_and(|record| !record.is_unclaimed()) {
-                return Ok(Some(
-                    "custody was claimed; its custodian acknowledges the result".into(),
-                ));
-            }
-            let event = settlement(unit)?;
-            let event_id = event["eventId"]
-                .as_str()
-                .ok_or_else(|| conflict("settlement event has no identity"))?;
-            unit.settlement_ack = Some(event_id.to_owned());
-            crate::jobs::finish_once(ledger, &mut attempt.finished_ms, None)?;
-            admissions::put(ledger, id, &attempt)?;
-            Ok(None)
-        })
+        let mut attempt = correlate(ledger, execution)?;
+        let unit = attempt
+            .unit
+            .as_mut()
+            .ok_or_else(|| conflict("not a unit request"))?;
+        if provider_settled(unit) {
+            return Ok(None);
+        }
+        if unit
+            .reference_release
+            .as_ref()
+            .is_none_or(|release| release.acknowledgement.is_none())
+        {
+            return Ok(Some("awaiting host release acknowledgement".into()));
+        }
+        let terminal = usize::from(unit.abandoned.is_some())
+            + usize::from(unit.returned.is_some())
+            + usize::from(unit.stopped.is_some());
+        if terminal != 1 {
+            return Ok(Some("no settlement event yet".into()));
+        }
+        let event = settlement(unit)?;
+        let event_id = event["eventId"]
+            .as_str()
+            .ok_or_else(|| conflict("settlement event has no identity"))?;
+        unit.settlement_ack = Some(event_id.to_owned());
+        crate::jobs::finish_once(ledger, &mut attempt.finished_ms, None)?;
+        admissions::put(ledger, id, &attempt)?;
+        Ok(None)
     })
 }
 
@@ -2345,6 +2339,64 @@ mod stopped_tests {
         );
         assert!(attempt.finished_ms.is_some());
         assert_eq!(state, Some((true, None)));
+    }
+
+    /// Another session claimed the custody of the stopped child. Its provider never holds the
+    /// task, so it never acknowledges the event. The owner's close ends the task anyway.
+    #[test]
+    fn a_closed_owners_prune_settles_a_task_whose_child_was_claimed() {
+        let shell = crate::shell::Fake::new();
+        let policy = crate::config::Policy::default();
+        let ledger = lead_request(true, true);
+        let origin = fleet(&ledger, &shell, &policy);
+        release_closed_owner(&origin, "w1:p1", 100, 200).unwrap();
+        let mut attempt = admissions::get(&ledger, ID).unwrap().unwrap();
+        let intent = attempt
+            .unit
+            .as_mut()
+            .unwrap()
+            .reference_release
+            .as_mut()
+            .unwrap();
+        intent.acknowledgement = Some(crate::launch::ReferenceReleaseAck {
+            certificate: intent.certificate.clone(),
+            accepted_ms: 300,
+        });
+        intent.reason = None;
+        admissions::put(&ledger, ID, &attempt).unwrap();
+        let custody = crate::custody::Custody {
+            item: ID.into(),
+            host: crate::inbox::hostname(),
+            owner_pane: "w1:p1".into(),
+            owner_session: Some("origin-session".into()),
+            custodian_pane: "w9:p9".into(),
+            custodian_session: Some("operator-session".into()),
+            revision: 1,
+            claims: vec![crate::custody::Claim {
+                id: "claim-1".into(),
+                claimant_pane: "w9:p9".into(),
+                claimant_session: Some("operator-session".into()),
+                claimed_ms: 250,
+                previous_custodian: Some("w1:p1".into()),
+                revision: 1,
+            }],
+        };
+        crate::store::write(&ledger, |tx| {
+            crate::host_store::replace_custodies(tx, std::slice::from_ref(&custody))
+        })
+        .unwrap();
+
+        let left = release_closed_owner(&origin, "w1:p1", 100, 200).unwrap();
+
+        let attempt = admissions::get(&ledger, ID).unwrap().unwrap();
+        let kept = crate::custody::get(&ledger, ID).unwrap();
+        std::fs::remove_dir_all(&ledger.dir).ok();
+        assert_eq!(left, Vec::<String>::new());
+        let unit = attempt.unit.unwrap();
+        assert_eq!(unit.settlement_ack, Some(format!("{ID}-stopped")));
+        assert_eq!(unit.custody_acks, Vec::<String>::new());
+        assert!(attempt.finished_ms.is_some());
+        assert_eq!(kept, Some(custody), "the claim keeps the child");
     }
 
     #[test]
