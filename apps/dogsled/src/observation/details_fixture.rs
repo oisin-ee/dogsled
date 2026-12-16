@@ -148,6 +148,19 @@ impl Fixture {
         }
     }
 
+    /// Wait until `pane`'s detail shows screen `revision` and no part is pending. Files come
+    /// from their own worker, so a frame with the screen can still have them pending. Their
+    /// arrival is a real detail change, so a check that nothing changes starts after it.
+    pub fn wait_settled(&self, pane: &str, revision: u64) {
+        self.wait(|frame| {
+            let detail = &frame.views["agent_details"]["data"][pane];
+            detail["screen_revision"] == revision
+                && ["conversation", "screen", "files"]
+                    .iter()
+                    .all(|part| detail[*part]["availability"] != "pending")
+        });
+    }
+
     pub fn drain_closed_activity(&self, pane: &str) {
         let (_stop, thread) = self.collector.lock().unwrap().activity.take().unwrap();
         thread.join().unwrap();

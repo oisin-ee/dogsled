@@ -3246,7 +3246,7 @@ mod tests {
         let fixture =
             crate::observation::details::fixture::Fixture::at(server.client(), state.web.clone());
         let _viewer = fixture.client.detail("w1:p1").unwrap();
-        fixture.wait(|frame| frame.views["agent_details"]["data"]["w1:p1"]["screen_revision"] == 7);
+        fixture.wait_settled("w1:p1", 7);
         let live_server = live::Server::start(&state).await;
         let mut stream = live_server.connect().await;
         live::select(&mut stream, 1, Some(AgentAddress::local("w1:p1"))).await;
@@ -3316,7 +3316,7 @@ mod tests {
         });
         let fixture = crate::observation::details::fixture::Fixture::new(server.client());
         let _viewer = fixture.client.detail("w1:p1").unwrap();
-        fixture.wait(|frame| frame.views["agent_details"]["data"]["w1:p1"]["screen_revision"] == 7);
+        fixture.wait_settled("w1:p1", 7);
         let (reader, mut writer) = std::os::unix::net::UnixStream::pair().unwrap();
         reader
             .set_read_timeout(Some(crate::test_support::WAIT_DEADLINE))
@@ -3356,7 +3356,7 @@ mod tests {
         let mut unchanged = String::new();
         assert!(
             reader.read_line(&mut unchanged).is_err(),
-            "unchanged detail must emit no line"
+            "unchanged detail must emit no line; emitted {unchanged}"
         );
         *screen.lock().unwrap() = json!({"text":"second", "revision":8});
         assert!(fixture.tick("w1:p1"));
