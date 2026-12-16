@@ -1244,7 +1244,7 @@ pub fn cancel(ledger: &Ledger, id: &str) -> Result<Value> {
             return Ok(json!({"status":"too_late","ticket":id,"result":ticket.result}));
         }
         if !matches!(ticket.state.as_str(), "pending" | "admitting" | "cancelled")
-            && !(ticket.state == "failed" && abandoned_placement(ledger, &ticket.request)?)
+            && (ticket.state != "failed" || !abandoned_placement(ledger, &ticket.request)?)
         {
             return Err(Error::Invalid(format!("ticket {id} is {}", ticket.state)));
         }

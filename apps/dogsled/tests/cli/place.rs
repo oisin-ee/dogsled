@@ -490,11 +490,11 @@ fn a_failed_placement_that_was_selecting_a_host_cancels_and_settles() {
     let output = rig.run(&["serve", "--once"]);
     assert!(output.status.success(), "{output:?}");
     assert!(rig.log("ssh.log").contains("host release-unstarted"));
-    let validity = &rig.tickets()[0]["request"]["validity"];
+    // The reserve protocol's validity version, not the request's.
+    let created = rig.tickets()[0]["request"]["validity"]["created_ms"].to_string();
     let reserve = rig
-        .cmd(&["host", "reserve", "--id", &id, "--job-validity"])
-        .arg(validity["version"].to_string())
-        .args(["--job-created-ms", &validity["created_ms"].to_string()])
+        .cmd(&["host", "reserve", "--id", &id, "--job-validity", "2"])
+        .args(["--job-created-ms", &created])
         .env("DOGSLED_STATE", rig.dir.join("peer-state"))
         .output()
         .unwrap();
