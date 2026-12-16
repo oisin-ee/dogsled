@@ -328,6 +328,10 @@ When the host acknowledges the release, Dogsled also acknowledges the task's ter
 A task that a later session dispatches in a reused pane ID is not released.
 An agent's close never releases an owner's tasks, and a pane that disappears without a close releases nothing.
 
+A finished prune, of a lead or of a vanished owner, can still leave a task that is not settled.
+For example, an older service can finish the prune on the same store while an update replaces it.
+Each service pass then releases and settles that task in the same way. The rest of the prune stays finished.
+
 Source: [`src/lead_prune.rs`](../src/lead_prune.rs), [`src/owner_prune.rs`](../src/owner_prune.rs), [`src/close.rs`](../src/close.rs), and [`src/runtime.rs`](../src/runtime.rs).
 
 ## Restart a session

@@ -2238,6 +2238,72 @@ mod stopped_tests {
         assert_eq!(after.2, attempt.finished_ms, "the request finishes once");
     }
 
+    /// An older service ran on the store after an update and finished each closed lead's
+    /// prune once nothing was unreleased, so a released task never settled. Each later pass
+    /// settles the task, and the prune stays finished.
+    #[test]
+    fn a_finished_prune_settles_the_task_that_it_left() {
+        let shell = crate::shell::Fake::new();
+        let policy = crate::config::Policy::default();
+        let ledger = lead_request(true, true);
+        let origin = fleet(&ledger, &shell, &policy);
+        release_closed_owner(&origin, "w1:p1", 100, 200).unwrap();
+        let mut attempt = admissions::get(&ledger, ID).unwrap().unwrap();
+        let intent = attempt
+            .unit
+            .as_mut()
+            .unwrap()
+            .reference_release
+            .as_mut()
+            .unwrap();
+        intent.acknowledgement = Some(crate::launch::ReferenceReleaseAck {
+            certificate: intent.certificate.clone(),
+            accepted_ms: 300,
+        });
+        intent.reason = None;
+        admissions::put(&ledger, ID, &attempt).unwrap();
+        let lead = crate::leads::Record {
+            id: "lead".into(),
+            name: "tidy-lead".into(),
+            repository: crate::checkout::Repository {
+                path: "/home/repo".into(),
+                origin: "https://github.com/oisin-ee/dogsled".into(),
+                relative: "repo".into(),
+                working_root: "/home/repo".into(),
+            },
+            prompt: "go\n".into(),
+            validity: crate::jobs::Validity::new(100),
+            created_ms: 100,
+            phase: crate::leads::Phase::Ready,
+            pane: Some("w1:p1".into()),
+            terminal: Some("lead-terminal".into()),
+            workspace: Some("w1".into()),
+            updated_ms: 100,
+            error: None,
+            close_requested_ms: Some(200),
+            closed_ms: Some(200),
+        };
+        crate::lead_store::insert(&ledger, &lead).unwrap();
+        crate::lead_prune::request(&ledger, "lead", 200).unwrap();
+        crate::store::write(&ledger, |tx| {
+            tx.execute("UPDATE lead_prunes SET finished_ms = 250", [])?;
+            Ok(())
+        })
+        .unwrap();
+
+        crate::lead_prune::pass(&origin, &[], 400).unwrap();
+
+        let attempt = admissions::get(&ledger, ID).unwrap().unwrap();
+        let state = crate::lead_prune::state(&ledger, "lead").unwrap();
+        std::fs::remove_dir_all(&ledger.dir).ok();
+        assert_eq!(
+            attempt.unit.unwrap().settlement_ack,
+            Some(format!("{ID}-stopped"))
+        );
+        assert!(attempt.finished_ms.is_some());
+        assert_eq!(state, Some((true, None)));
+    }
+
     #[test]
     fn the_owners_close_of_a_vanished_pane_releases_its_ended_units() {
         use crate::runtime::CloseTarget;
