@@ -218,8 +218,52 @@ impl Client {
     ///
     /// The reply acknowledges the subscription. Later lines carry the events
     /// themselves. The connection stays open until the subscription is dropped.
+    ///
+    /// Herdr refuses the whole subscription when a `pane_id` filter names a pane that
+    /// closed after the caller listed it. That pane sends no more events, so its filters are
+    /// dropped and the rest is opened again. Herdr names one such pane in each refusal.
     pub fn subscribe(&self, subscriptions: &[Value]) -> Result<Subscription> {
-        Subscription::open(self, subscriptions)
+        let mut subscriptions = subscriptions.to_vec();
+        loop {
+            let refusal = match Subscription::open(self, &subscriptions)? {
+                Ok(subscription) => return Ok(subscription),
+                Err(refusal) => refusal,
+            };
+            let filters = subscriptions.len();
+            if let Some(pane) = refusal.closed_pane() {
+                subscriptions.retain(|filter| filter["pane_id"] != pane);
+            }
+            if subscriptions.len() == filters {
+                return Err(refusal.into());
+            }
+        }
+    }
+}
+
+/// Herdr's error reply to `events.subscribe`.
+struct Refusal {
+    code: String,
+    message: String,
+}
+
+impl Refusal {
+    /// The pane in a `pane_not_found` refusal, which Herdr words as `pane <id> not found`.
+    fn closed_pane(&self) -> Option<&str> {
+        if self.code != "pane_not_found" {
+            return None;
+        }
+        self.message
+            .strip_prefix("pane ")?
+            .strip_suffix(" not found")
+    }
+}
+
+impl From<Refusal> for Error {
+    fn from(refusal: Refusal) -> Self {
+        Self::Invalid(format!(
+            "herdr events.subscribe: {}: {}",
+            refusal.code, refusal.message
+        ))
     }
 }
 
@@ -256,8 +300,11 @@ impl Drop for Subscription {
 }
 
 impl Subscription {
-    /// Open the subscription and read the acknowledgement.
-    fn open(client: &Client, subscriptions: &[Value]) -> Result<Self> {
+    /// Open the subscription and read the acknowledgement, or Herdr's refusal.
+    fn open(
+        client: &Client,
+        subscriptions: &[Value],
+    ) -> Result<std::result::Result<Self, Refusal>> {
         let fail = |detail: String| Error::Invalid(format!("herdr events.subscribe: {detail}"));
         let mut stream = UnixStream::connect(&client.path)
             .map_err(|error| fail(format!("{}: {error}", client.path.display())))?;
@@ -284,11 +331,10 @@ impl Subscription {
         let reply: Value = serde_json::from_str(&reply)
             .map_err(|error| fail(format!("invalid response: {error}")))?;
         if let Some(error) = reply.get("error") {
-            return Err(fail(format!(
-                "{}: {}",
-                error["code"].as_str().unwrap_or("error"),
-                error["message"].as_str().unwrap_or_default()
-            )));
+            return Ok(Err(Refusal {
+                code: error["code"].as_str().unwrap_or("error").to_owned(),
+                message: error["message"].as_str().unwrap_or_default().to_owned(),
+            }));
         }
         if reply["id"] != id.as_str() || reply["result"]["type"] != "subscription_started" {
             return Err(fail("invalid subscription acknowledgement".into()));
@@ -315,11 +361,11 @@ impl Subscription {
                 }
             }
         });
-        Ok(Self {
+        Ok(Ok(Self {
             lines: receiver,
             socket,
             reader: Some(reader),
-        })
+        }))
     }
 
     /// The next event, or that none arrived yet.
@@ -774,6 +820,39 @@ mod tests {
         }
         assert!(closed);
         assert_eq!(subscription.next().expect("a read"), Next::Closed);
+    }
+
+    #[test]
+    fn a_subscription_drops_the_filters_of_a_pane_that_closed() {
+        let server = fake::Server::start(|_, params| {
+            let closed = params["subscriptions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|filter| filter["pane_id"] == "w9:p9");
+            if closed {
+                json!({"error": {"code": "pane_not_found", "message": "pane w9:p9 not found"}})
+            } else {
+                json!({"result": {"type": "subscription_started"}})
+            }
+        });
+        server
+            .client()
+            .subscribe(&[
+                json!({"type": "pane.created"}),
+                json!({"type": "pane.agent_status_changed", "pane_id": "w9:p9"}),
+                json!({"type": "pane.agent_status_changed", "pane_id": "w1:p1"}),
+            ])
+            .expect("the open panes stay subscribed");
+        let requests = server.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(
+            requests[1]["params"]["subscriptions"],
+            json!([
+                {"type": "pane.created"},
+                {"type": "pane.agent_status_changed", "pane_id": "w1:p1"}
+            ])
+        );
     }
 
     #[test]
