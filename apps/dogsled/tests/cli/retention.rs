@@ -385,6 +385,43 @@ fn r1a_grant_expiry_requires_origin_terminal_proof() {
     assert!(!rig.preparation_record("state", "grant", id).exists());
 }
 
+/// A host keeps the grant of a placement that another origin finished, for same-request
+/// replay. The origin's terminal proof settles that request on the host, so the host reports
+/// no hold for it. Before, the host held its validity and its grant until both expired.
+#[test]
+fn a_grant_whose_origin_finished_holds_nothing_on_its_host() {
+    let (rig, repo) = place::place_rig("r1-grant-settled");
+    let publisher = super::place::placement_observer(&rig);
+    let (code, result) = rig.json(&[
+        "place",
+        "--host",
+        "local",
+        "--repo",
+        repo.to_str().unwrap(),
+        "--branch",
+        "settled",
+        "--base",
+        "main",
+    ]);
+    assert_eq!(code, 0, "{result}");
+    drop(publisher);
+    let id = result["request_id"].as_str().unwrap();
+    // Only the host's records stay, as on a host that granted another origin's placement
+    // and whose capacity reservation expired.
+    rig.delete_admission(id);
+    rig.put_state(&["state", "reservations", "--put"], &json!([]));
+    assert!(rig.preparation_record("state", "lifecycle", id).exists());
+    let _service = rig.serve();
+    let frame = wait_publication(&rig, |frame| frame["local"]["host"]["holds"].is_array());
+    let held: Vec<&Value> = frame["local"]["host"]["holds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|hold| hold["request_id"] == id)
+        .collect();
+    assert_eq!(held, Vec::<&Value>::new());
+}
+
 #[test]
 fn r1a_deleted_grant_replay_without_expectation_never_allocates() {
     let (rig, repo) = place::place_rig("r1-grant-replay");

@@ -453,24 +453,6 @@ impl<'a> Node<'a> {
         })
     }
 
-    /// Preparation fencing precedes the short capacity transaction. No lifecycle work
-    /// runs while capacity is locked, and a retired request cannot repair a delayed grant.
-    pub fn grant_completion(&self, id: &str) -> Result<Option<u64>> {
-        crate::jobs::validate_id(id)?;
-        let Some(lifecycle) = crate::preparation_store::lifecycles::get(self.ledger, id)? else {
-            return Ok(None);
-        };
-        if crate::preparation_store::grants::get(self.ledger, id)?.as_ref()
-            != Some(&lifecycle.proof.grant)
-        {
-            return Err(crate::unit_transport::conflict(
-                "grant completion identity changed",
-            ));
-        }
-        crate::work::validate_placement_completion(&lifecycle.proof)?;
-        crate::jobs::completion_time(self.ledger, lifecycle.finished_ms, None, true)
-    }
-
     /// Only exact durable origin-terminal proof permits lifecycle completion.
     pub fn finish_placement(&self, proof: &GrantCompletion) -> Result<bool> {
         let id = &proof.grant.envelope.reservation;
@@ -495,7 +477,7 @@ impl<'a> Node<'a> {
                             "grant completion provenance changed",
                         ));
                     }
-                    self.grant_completion(id)?;
+                    grant_completion(self.ledger, id)?;
                 } else {
                     let undisposed = crate::work::undisposed_placement_failure(proof)?;
                     if undisposed && !crate::prepare::failed_before_claim(self.ledger, id)? {
@@ -729,6 +711,24 @@ impl<'a> Node<'a> {
             })
         })
     }
+}
+
+/// When the origin finished the placement that this host granted, from the exact durable
+/// origin-terminal proof the origin sent. Preparation fencing precedes the short capacity
+/// transaction. No lifecycle work runs while capacity is locked, and a retired request
+/// cannot repair a delayed grant.
+pub(crate) fn grant_completion(ledger: &Ledger, id: &str) -> Result<Option<u64>> {
+    crate::jobs::validate_id(id)?;
+    let Some(lifecycle) = crate::preparation_store::lifecycles::get(ledger, id)? else {
+        return Ok(None);
+    };
+    if crate::preparation_store::grants::get(ledger, id)?.as_ref() != Some(&lifecycle.proof.grant) {
+        return Err(crate::unit_transport::conflict(
+            "grant completion identity changed",
+        ));
+    }
+    crate::work::validate_placement_completion(&lifecycle.proof)?;
+    crate::jobs::completion_time(ledger, lifecycle.finished_ms, None, true)
 }
 
 /// The caller holds the preparation gate. The host store validates the exact
