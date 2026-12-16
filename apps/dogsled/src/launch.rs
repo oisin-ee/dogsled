@@ -4038,7 +4038,12 @@ mod release_retry_tests {
             );
             assert!(!work::settled(&ledger, id, now).unwrap(), "{id}");
         }
-        assert_eq!(logs.len(), 2, "{logs:?}");
+        // The launch whose dispatch holds its admission is in flight, so it is not read.
+        assert_eq!(logs.len(), 1, "{logs:?}");
+        assert!(
+            logs[0].starts_with("dogsled job refusal queued: "),
+            "{logs:?}"
+        );
         // A settled launch is no candidate: a later pass writes nothing.
         let (_, writes) = crate::store::transaction_counts();
         retries
