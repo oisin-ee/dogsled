@@ -1133,16 +1133,24 @@ fn record_branch_probe(
     })
 }
 
-/// Only a closed native handoff with released references is expendable.
+/// Only a closed native handoff with released references is expendable, and a superseded
+/// mark: see [`superseded`].
 pub(crate) fn expire(ledger: &Ledger, now: u64) -> Result<()> {
     let marks: Marks = crate::host_store::marks(ledger)?;
-    if !marks.values().any(|mark| {
-        mark.closed_ms
-            .is_some_and(|closed| now.saturating_sub(closed) > crate::jobs::RECORD_KEEP_MS)
-    }) {
+    let old = |at: u64| now.saturating_sub(at) > crate::jobs::RECORD_KEEP_MS;
+    if !marks
+        .values()
+        .any(|mark| mark.closed_ms.is_some_and(old) || unfinished(mark) && old(mark.marked_ms))
+    {
         return Ok(());
     }
     let (panes, _) = crate::cleanup::pane_snapshot(&crate::shell::System::default())?;
+    expire_with(ledger, &panes, now)
+}
+
+/// Expire the marks of panes that are not in `panes`.
+fn expire_with(ledger: &Ledger, panes: &[crate::probe::Pane], now: u64) -> Result<()> {
+    let old = |at: u64| now.saturating_sub(at) > crate::jobs::RECORD_KEEP_MS;
     // A pass never rewrites a removed mark (`save`) and skips closed marks, so expiry needs
     // no handoff serialization.
     ledger.with_lock("custody", || {
@@ -1150,6 +1158,17 @@ pub(crate) fn expire(ledger: &Ledger, now: u64) -> Result<()> {
             let mut marks: Marks = crate::host_store::marks_rows(tx)?;
             let mut expired = Vec::new();
             for (key, mark) in &marks {
+                if !panes.iter().any(|pane| pane.pane_id == mark.pane)
+                    && old(mark.marked_ms)
+                    && mark
+                        .signal
+                        .as_ref()
+                        .is_none_or(|signal| old(signal.recorded_ms))
+                    && superseded(ledger, mark)?
+                {
+                    expired.push(key.clone());
+                    continue;
+                }
                 let Some(closed) = mark.closed_ms else {
                     continue;
                 };
@@ -1178,6 +1197,28 @@ pub(crate) fn expire(ledger: &Ledger, now: u64) -> Result<()> {
             crate::host_store::replace_marks(tx, &marks)
         })
     })
+}
+
+/// A mark that no handoff can ever finish: a turn signal, or a done call that never sealed.
+fn unfinished(mark: &Mark) -> bool {
+    mark.closed_ms.is_none()
+        && mark.dropped_ms.is_none()
+        && mark.sealed.is_none()
+        && mark.reply.is_none()
+        && !mark.native_done
+}
+
+/// An unfinished mark whose child is settled without it: the mark names no item, or its item
+/// was closed by another path or already expired, and it keeps no open branch. The caller
+/// checks that its pane is gone. Removing such a mark releases nothing.
+fn superseded(ledger: &Ledger, mark: &Mark) -> Result<bool> {
+    if !unfinished(mark) || mark.branch.as_ref().is_some_and(Branch::open) {
+        return Ok(false);
+    }
+    let Some(id) = mark.item.as_deref() else {
+        return Ok(true);
+    };
+    Ok(crate::items::get(ledger, id)?.is_none_or(|item| item.closed_ms.is_some()))
 }
 
 pub fn list(ledger: &Ledger) -> Result<Vec<Mark>> {
@@ -1511,6 +1552,10 @@ fn removed_handoff(
     warnings: &mut HandoffWarnings,
 ) -> Result<bool> {
     if !mark.native_done || mark.item.is_none() {
+        // The child settled without this done call, so there is no handoff to prove.
+        if superseded(ledger, mark)? {
+            return Ok(false);
+        }
         warnings.add(
             &mark.pane,
             "removed checkout",
@@ -1652,7 +1697,8 @@ fn handoff_locked(
                 save_branch(ledger, &mark)?;
             }
         }
-        if mark.closed_ms.is_some() {
+        // A turn signal is not a done call, so it is never a handoff.
+        if mark.closed_ms.is_some() || !has_done(&mark) {
             continue;
         }
         let agent = agents.iter().find(|a| matches(&mark, a) && a.done);
