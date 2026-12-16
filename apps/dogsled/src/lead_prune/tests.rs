@@ -222,11 +222,30 @@ fn the_owner_closes_a_busy_lead_first_and_cancels_its_queued_work() {
     assert_eq!(state(&ledger, &saved.id).unwrap(), Some((false, None)));
     std::fs::remove_dir_all(ledger.dir).unwrap();
 
-    // A terminal that does not prove the lead refuses the close and records no prune.
+    // Another terminal reuses the lead's pane ID, and the lead's terminal is in no pane. The
+    // lead is gone: it closes and its prune is recorded, and the reused pane stays open.
     let ledger = Ledger::temporary();
     let saved = lead(&ledger, false);
     let shell = Fake::new();
     lead_pane(&shell, "replacement", "idle");
+    let (closed, _) = owner_close(&shell, &ledger, &saved).unwrap();
+    assert!(!closed.pane_closed);
+    assert!(!calls(&shell).contains(&"herdr pane close w1:p1".to_owned()));
+    let record = crate::lead_store::get(&ledger, &saved.id).unwrap().unwrap();
+    assert!(record.closed_ms.is_some());
+    assert_eq!(state(&ledger, &saved.id).unwrap(), Some((false, None)));
+    std::fs::remove_dir_all(ledger.dir).unwrap();
+
+    // A pane without a terminal identity does not prove the lead gone: the close is refused
+    // and records no prune.
+    let ledger = Ledger::temporary();
+    let saved = lead(&ledger, false);
+    let shell = Fake::new();
+    shell.on(
+        "herdr pane list",
+        &json!({"result":{"panes":[{"pane_id":LEAD,"workspace_id":"w1","cwd":"/home/repo"}]}})
+            .to_string(),
+    );
     let error = owner_close(&shell, &ledger, &saved).unwrap_err();
     assert!(error.to_string().contains("does not prove"), "{error}");
     assert!(!calls(&shell).contains(&"herdr pane close w1:p1".to_owned()));
