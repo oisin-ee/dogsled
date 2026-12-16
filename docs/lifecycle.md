@@ -690,6 +690,10 @@ A placement that waits on a retired preparation settles when its owner runs `pla
 This includes a placement that saved its result but whose release never reached the host: the retirement released that claim.
 After the host acknowledged the retirement, the resumed placement fails with `preparation_held` and dispatches nothing.
 Its host grant then completes in the same way as the grant of any failed preparation.
+A failed job or agent dispatch that saved no launch never started, even when its preparation was retired.
+After the host acknowledged the retirement, the dispatch settles as a `not_started` cancellation with `release: "retired"`.
+A retirement that the host did not acknowledge yet leaves the dispatch waiting.
+A unit's task stays unresolved: a retirement never settles a task.
 Every preparation claim names its request. Status reports a claim without a request ID as `unreadable`.
 
 For a separately authorized operator cleanup, the CLI accepts `--cleanup` with the required `--reason`.
