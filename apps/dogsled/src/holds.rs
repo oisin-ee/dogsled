@@ -588,9 +588,6 @@ fn owner_panes<'a>(
             request.owner_host.unwrap_or_else(|| host.into()),
         ));
     }
-    for (id, failure) in crate::inbox::notification_failures(ledger)? {
-        owners.insert(id, (failure.owner, failure.owner_host));
-    }
     for (name, request) in requests {
         if request.get("owner").and_then(Value::as_str).is_some() {
             let id = name
@@ -985,7 +982,7 @@ pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<H
         "preservation_holds",
         preservation_holds(&operations, host)
     ));
-    holds.extend(notification_holds(ledger, &owned)?);
+    holds.extend(notification_holds(ledger, host)?);
     holds.extend(self::admissions(admissions, &tickets, settled, &owned)?);
     holds.extend(phase!(
         "releases",
@@ -1042,20 +1039,27 @@ fn authority_holds(
     Ok(holds)
 }
 
-fn notification_holds(
-    ledger: &Ledger,
-    owned: &impl Fn(&str, String, &str) -> Result<Hold>,
-) -> Result<Vec<Hold>> {
+/// A notification failure names a child event, not a request, so its owner comes from the
+/// failure itself. The request owners stay requests only: settlement decides each of them.
+fn notification_holds(ledger: &Ledger, host: &str) -> Result<Vec<Hold>> {
+    let leads = BTreeMap::new();
     let failures = crate::inbox::notification_failures(ledger)?;
-    failures
+    Ok(failures
         .into_iter()
         .map(|(id, failure)| {
-            Ok(
-                owned("child_event_undelivered", format!("child event {id}"), &id)?
-                    .with_reason(&failure.reason),
+            let owner = Owners::from([(id.clone(), (failure.owner, failure.owner_host))]);
+            let resource = format!("child event {id}");
+            owner_hold(
+                &owner,
+                &leads,
+                host,
+                "child_event_undelivered",
+                resource,
+                &id,
             )
+            .with_reason(&failure.reason)
         })
-        .collect()
+        .collect())
 }
 
 fn completion_holds(
@@ -2068,6 +2072,8 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
+        // A child signal's id is no request id: it names the owner's pane.
+        let signal = "signal-r-1-sig-w1:p1-digest-1-unknown-r-2";
         crate::store::write(&ledger, |tx| {
             crate::web_store::inbox::put_failure(
                 tx,
@@ -2081,7 +2087,7 @@ mod tests {
             )?;
             crate::web_store::inbox::put_failure(
                 tx,
-                "reply-child-2",
+                signal,
                 &crate::inbox::NotificationFailure {
                     reason: "child notification superseded: subject or custody changed".into(),
                     owner: "w1:p1".into(),
@@ -2100,7 +2106,15 @@ mod tests {
         ] {
             let hold = holds.iter().find(|hold| hold.code == code).unwrap();
             assert_eq!(hold.command_argv, ["dogsled", "doctor", "--host", "worker"]);
+            assert_eq!(hold.owner_pane.as_deref(), Some("w1:p1"));
         }
+        // The failure is one hold. It is never read as a request's completion evidence.
+        let signal_holds: Vec<_> = holds
+            .iter()
+            .filter(|hold| hold.request_id.as_deref() == Some(signal))
+            .map(|hold| hold.code.as_str())
+            .collect();
+        assert_eq!(signal_holds, ["child_event_superseded"], "{holds:?}");
         assert_eq!(before, saved_files(&ledger.dir));
         std::fs::remove_dir_all(ledger.dir).unwrap();
     }
