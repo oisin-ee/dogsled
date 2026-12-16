@@ -1176,7 +1176,11 @@ fn close_lead(
         .as_deref()
         .ok_or_else(|| refuse(&format!("lead {} has no pane yet", lead.name)))?;
     let (panes, terminals) = crate::cleanup::pane_snapshot(shell)?;
-    if panes.iter().all(|p| p.pane_id != pane) {
+    // The lead's pane is gone. For the owner, the lead is also gone when another terminal
+    // reuses its pane ID; that pane is not the lead's, so it stays open.
+    if panes.iter().all(|p| p.pane_id != pane)
+        || (matches!(by, LeadCloser::Owner(_)) && terminal_gone(lead, pane, &terminals))
+    {
         if let LeadCloser::Owner(prune) = by {
             prune()?;
         }
@@ -1228,6 +1232,24 @@ fn close_lead(
         Ok(())
     })?;
     Ok(closed)
+}
+
+/// Whether another terminal reuses the lead's pane ID and the lead's saved terminal is in no
+/// pane of this host. A terminal ID names one terminal, so the lead no longer runs.
+fn terminal_gone(
+    lead: &crate::leads::Record,
+    pane: &str,
+    terminals: &std::collections::BTreeMap<String, String>,
+) -> bool {
+    lead.terminal
+        .as_deref()
+        .filter(|saved| !saved.is_empty())
+        .is_some_and(|saved| {
+            terminals
+                .get(pane)
+                .is_some_and(|observed| observed != saved)
+                && terminals.values().all(|observed| observed != saved)
+        })
 }
 
 fn pane_only(shell: &dyn crate::shell::Shell, pane: &str) -> Result<Closed> {

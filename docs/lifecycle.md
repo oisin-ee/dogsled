@@ -312,6 +312,9 @@ The lead's name, pane, or `lead-<id>` selects the lead.
 
 A lead that disappears without a close, for example in a crash or a restart, is not pruned.
 Its leftover branches show in the portal's toolbar list, where **Drop** deletes each one.
+You can still close such a lead as its owner, by its name or `lead-<id>`, and the close prunes its work.
+This also applies when another terminal now uses the lead's pane ID and the lead's terminal is in no pane. That pane is not the lead's, so it stays open.
+An agent's close of such a lead is refused.
 
 ### Close a vanished owner
 
