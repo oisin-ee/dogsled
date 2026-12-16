@@ -521,7 +521,7 @@ fn a_missing_pane_does_not_close_a_running_job() {
 fn a_failed_ticket_without_an_admission_settles_as_not_started() {
     let ledger = Ledger::temporary();
     let ticket = settlement_ticket("unadmitted", "failed");
-    crate::store::put_tickets(&ledger, std::slice::from_ref(&ticket)).unwrap();
+    crate::store::put_tickets(&ledger, &[&ticket]).unwrap();
 
     work::settle_failed_dispatches(&ledger).unwrap();
 
@@ -541,5 +541,47 @@ fn a_failed_ticket_without_an_admission_settles_as_not_started() {
     assert_eq!(
         work::queued(&ledger, &ticket.id).unwrap().unwrap().state,
         "failed"
+    );
+}
+
+/// A dispatch whose process stopped after it saved its admission leaves no launch and no
+/// ticket. While a dispatcher holds the admission lock the attempt is live; once the lock is
+/// free, the service saves its failed ticket and settles it as not started.
+#[test]
+fn an_abandoned_dispatch_gets_a_failed_ticket_and_settles_as_not_started() {
+    let ledger = Ledger::temporary();
+    let request = settlement_request("abandoned");
+    crate::admissions::put_value(
+        &ledger,
+        "abandoned",
+        &json!({"request": request, "launch": null, "error": null}),
+    )
+    .unwrap();
+
+    let live = ledger.child("admissions").try_lock("abandoned").unwrap();
+    work::settle_failed_dispatches(&ledger).unwrap();
+    assert!(
+        work::ticket_for_request(&ledger, "abandoned")
+            .unwrap()
+            .is_none()
+    );
+    drop(live);
+
+    work::settle_failed_dispatches(&ledger).unwrap();
+    let ticket = work::ticket_for_request(&ledger, "abandoned")
+        .unwrap()
+        .unwrap();
+    assert_eq!(ticket.state, "failed");
+    assert_eq!(
+        ticket.error.as_deref(),
+        Some("the dispatch stopped before it launched anything")
+    );
+    let saved = crate::job_store::cancellation(&ledger, "abandoned")
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.ticket.id, ticket.id);
+    assert_eq!(
+        saved.outcome,
+        crate::prepare::disposition::Outcome::NotStarted
     );
 }

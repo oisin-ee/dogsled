@@ -2213,10 +2213,11 @@ fn terminal_ssh_categories_never_enter_the_retry_queue() {
             let (code, error) = remote_agent(&rig, Some(&repo));
             drop(observer);
             assert_eq!(code, 2, "{step}/{case}: {error}");
-            assert!(
-                rig.tickets().as_array().unwrap().is_empty(),
-                "{step}/{case}"
-            );
+            // The failed ticket never enters the retry queue.
+            let tickets = rig.tickets();
+            assert_eq!(tickets.as_array().unwrap().len(), 1, "{step}/{case}");
+            assert_eq!(tickets[0]["state"], "failed", "{step}/{case}: {tickets}");
+            assert_eq!(tickets[0]["retry"]["attempts"], 0, "{step}/{case}");
             assert!(!error.to_string().contains("private"), "{error}");
             assert_eq!(
                 rig.log("ssh.log").matches(&format!("host {step}")).count(),
@@ -3003,8 +3004,11 @@ fn a_refused_start_is_not_retried_by_the_service() {
             .unwrap()
             .contains("agent_name_taken")
     );
-    // No ticket waits to retry it.
-    assert_eq!(rig.tickets(), json!([]));
+    // Its ticket failed, so nothing waits to retry it.
+    let tickets = rig.tickets();
+    assert_eq!(tickets.as_array().unwrap().len(), 1, "{tickets}");
+    assert_eq!(tickets[0]["state"], "failed", "{tickets}");
+    assert_eq!(tickets[0]["retry"]["attempts"], 0, "{tickets}");
     assert_eq!(rig.log("herdr.log").matches("agent start w ").count(), 1);
 }
 

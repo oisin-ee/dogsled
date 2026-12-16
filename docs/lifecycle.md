@@ -575,6 +575,10 @@ This is also true for a request that failed before it saved an admission, for ex
 The service cancels it as `dogsled cancel` does. For an agent, the release asks the host about the preparation.
 A job or agent that `dogsled job` or `dogsled agent` started directly and that failed keeps a failed ticket, so the service settles it the same way.
 A failure that the service retries is queued instead.
+A direct dispatch holds the request's admission lock until it saves a launch or a ticket.
+If its process stops before that, the request has an admission with no launch and no ticket, and its lock is free.
+Nothing replays such a request, and it started nothing.
+The service saves the failed ticket that the dispatch would have saved, and then settles it the same way.
 
 A dispatch can fail after the origin saved its launch, for example when the host command fails or the transport reaches its deadline.
 The origin then has a launch but no result.

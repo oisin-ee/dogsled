@@ -197,6 +197,24 @@ pub(crate) fn releasable(ledger: &Ledger) -> Result<Vec<Attempt>> {
     })
 }
 
+/// Ordinary job and agent attempts that saved no launch, did not finish, and have no queue
+/// ticket. A live dispatch holds the admission lock of each one.
+pub(crate) fn unticketed(ledger: &Ledger) -> Result<Vec<Attempt>> {
+    store::read(ledger, |tx| {
+        Ok(select(
+            tx,
+            "launch_message IS NULL AND finished_ms IS NULL AND unit_owner_id IS NULL
+                 AND placement_version IS NULL AND action IN ('job', 'agent')
+                 AND NOT EXISTS (SELECT 1 FROM tickets WHERE tickets.request_id = admissions.id)
+             ORDER BY rowid",
+            None,
+        )?
+        .into_iter()
+        .map(|(_, attempt)| attempt)
+        .collect())
+    })
+}
+
 /// Unit attempts committed by `owner` whose settlement it has not acknowledged.
 pub(crate) fn unsettled(ledger: &Ledger, owner: &str) -> Result<Vec<Attempt>> {
     store::read(ledger, |tx| {

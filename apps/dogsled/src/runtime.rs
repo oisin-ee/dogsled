@@ -292,7 +292,9 @@ pub fn wait_job(fleet: &Fleet, id: &str) -> Result<i32> {
 /// `{"queued":true,"id":…, "ticket":…}`, with `retrying` when the first launch failed and the service
 /// retries it with backoff.
 pub fn start(fleet: &Fleet, request: Request, waiting: bool) -> Result<Value> {
-    start_using(fleet, request, waiting, work::submit_current)
+    start_using(fleet, request, waiting, |fleet, request, now| {
+        work::submit_current(fleet, request, waiting, now)
+    })
 }
 
 /// Hand startup to the admission service instead of spending a tool call's budget.
@@ -317,7 +319,7 @@ fn start_using(
     fleet: &Fleet,
     request: Request,
     waiting: bool,
-    submit: fn(&Fleet, &Request, u64) -> Result<Option<Value>>,
+    submit: impl FnOnce(&Fleet, &Request, u64) -> Result<Option<Value>>,
 ) -> Result<Value> {
     let placement = matches!(request.action, Action::Place);
     let request_id = request.id.clone();
