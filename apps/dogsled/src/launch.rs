@@ -851,14 +851,7 @@ impl ReleaseRetries {
             {
                 continue;
             }
-            // A dispatch holds the admission lock until it saves its result or fails. A launch
-            // with no item and no result whose lock is held is still in flight, not refused
-            // or lost.
-            if matches!(
-                candidate,
-                ReleaseCandidate::RefusedJob(_) | ReleaseCandidate::LostAgent(_)
-            ) && fleet.ledger.child("admissions").try_lock(&id)?.is_none()
-            {
+            if in_flight(fleet, &id, &candidate)? {
                 continue;
             }
             let (operation, result) = match candidate {
@@ -939,6 +932,19 @@ fn refresh_job_ends(ledger: &Ledger, now: u64) -> Result<()> {
         }
     }
     jobs_finished(ledger, &jobs)
+}
+
+/// A dispatch holds the admission lock until it saves its result or fails. A launch with no
+/// item and no result whose lock is held is still in flight, not refused or lost.
+fn in_flight(
+    fleet: &crate::hosts::Fleet,
+    id: &str,
+    candidate: &ReleaseCandidate<'_>,
+) -> Result<bool> {
+    Ok(matches!(
+        candidate,
+        ReleaseCandidate::RefusedJob(_) | ReleaseCandidate::LostAgent(_)
+    ) && fleet.ledger.child("admissions").try_lock(id)?.is_none())
 }
 
 /// The execution host's own terminal record proves that an agent ended, as it does for a
