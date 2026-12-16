@@ -7,6 +7,20 @@ fn run_json(rig: &Rig, args: &[&str]) -> (i32, Value) {
     rig.json(&args)
 }
 
+// A failed direct dispatch keeps one failed ticket, so the service settles what the request
+// holds. The caller already has the error, so no ticket notice repeats it.
+fn assert_failed_ticket(rig: &Rig, error: &Value) {
+    let tickets = rig.tickets();
+    let [ticket] = tickets.as_array().unwrap().as_slice() else {
+        panic!("{tickets}");
+    };
+    assert_eq!(ticket["state"], "failed", "{ticket}");
+    assert_eq!(ticket["notified"], true, "{ticket}");
+    assert_eq!(ticket["request"]["id"], error["diagnostic"]["request_id"]);
+    assert_eq!(ticket["diagnostic"], error["diagnostic"], "{ticket}");
+    assert_eq!(ticket["error"], error["error"], "{ticket}");
+}
+
 // The caller accepts only typed envelopes and binds context to its own launch request.
 fn assert_remote_launch_cause(cause: &str) {
     let rig = Rig::new(&format!("diagnostic-launch-{cause}"));
@@ -476,7 +490,7 @@ fn cli_preserves_known_causes_and_never_peer_text() {
         assert!(error["error"].as_str().unwrap().contains(cause), "{error}");
         assert!(!error.to_string().contains("PRIVATE_SENTINEL"));
         assert!(!error.to_string().contains("TASK_SECRET"));
-        assert_eq!(rig.tickets(), json!([]));
+        assert_failed_ticket(&rig, &error);
         let attempt = rig.admissions()[0].clone();
         assert_eq!(attempt["diagnostic"], error["diagnostic"]);
         assert_eq!(attempt["host"]["label"], "netcup");
@@ -1076,7 +1090,7 @@ setup = ["printf 'https://user:SCRIPT_SECRET@private/PATH_SECRET' >&2; \"$DOGSLE
         assert!(!error.to_string().contains(private), "{error}");
     }
     assert!(!rig.log("ssh.log").contains("host launch"));
-    assert_eq!(rig.tickets(), json!([]));
+    assert_failed_ticket(&rig, &error);
 }
 
 #[test]
@@ -1107,7 +1121,7 @@ fn malformed_unknown_and_secret_envelopes_never_import_peer_text() {
         assert!(!error.to_string().contains("SECRET_SENTINEL"),"{error}");
         assert!(!error.to_string().contains("TASK_SECRET"),"{error}");
         assert!(!error.to_string().contains("\\u001b"),"{error}");
-        assert_eq!(rig.tickets(), json!([]));
+        assert_failed_ticket(&rig, &error);
     }
 }
 
@@ -1141,7 +1155,7 @@ fn parse_errors_do_not_format_launch_payloads_or_echo_remote_output() {
     assert!(error["diagnostic"]["request_id"].is_string());
     assert!(!error.to_string().contains("TASK_SECRET"));
     assert!(!error.to_string().contains("PAYLOAD_SECRET"));
-    assert_eq!(rig.tickets(), json!([]));
+    assert_failed_ticket(&rig, &error);
 }
 
 #[test]
@@ -1172,7 +1186,7 @@ fn remote_deadline_keeps_operation_and_correlation_without_launch_payload() {
     assert!(error["diagnostic"]["request_id"].is_string());
     assert_eq!(error["diagnostic"]["status"], 2);
     assert!(!error.to_string().contains("TASK_SECRET"));
-    assert_eq!(rig.tickets(), json!([]));
+    assert_failed_ticket(&rig, &error);
 }
 
 #[test]
@@ -1211,7 +1225,7 @@ fn remote_checkout_causes_and_legacy_clone_code_keep_the_diagnostic() {
         assert!(error["diagnostic"]["request_id"].is_string());
         assert!(!error.to_string().contains("PRIVATE_SENTINEL"));
         assert!(!rig.log("ssh.log").contains("host prepare"));
-        assert_eq!(rig.tickets(), json!([]));
+        assert_failed_ticket(&rig, &error);
     }
 }
 

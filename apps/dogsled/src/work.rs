@@ -2794,13 +2794,15 @@ fn submit_using(
                 ))
             }
             // A failed direct job or agent keeps a failed ticket, so the service settles what
-            // it holds as it settles a failed queued request.
+            // it holds as it settles a failed queued request. Its caller gets the error now, so
+            // no ticket notice repeats it.
             Err(error) if matches!(request.action, Action::Job { .. } | Action::Agent { .. }) => {
                 let ticket = enqueue(fleet.ledger, request.clone(), false, now)?;
                 update_ticket(fleet.ledger, &ticket, |ticket| {
                     ticket.state = "failed".into();
                     ticket.error = Some(error.to_string());
                     ticket.diagnostic = error.diagnostic().cloned();
+                    ticket.notified = true;
                 })?;
                 Err(error)
             }
