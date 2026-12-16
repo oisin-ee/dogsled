@@ -401,7 +401,7 @@ An accepted native `done` remains `finishing` until the required final handoff e
 A stopped child receives a recorded prompt to signal or wait for its children.
 With a live owner, it remains under NEEDS YOU.
 If its custodian is gone, the sweep records the last reply and can close a positively identified stopped orphan.
-A unit-bound orphan receives resource-only closure. Its task binding remains unresolved.
+A unit-bound orphan receives resource-only closure. Its task binding remains unresolved until the owner closes the orphan's lead or its vanished owner pane.
 Owner close and stopped-orphan close save supported uncommitted work in pinned recovery snapshots before checkout removal.
 Unsupported content or an incomplete preservation keeps the checkout.
 Automatic closure never closes the caller or a busy pane. Shared checkouts remain while other work uses them.
