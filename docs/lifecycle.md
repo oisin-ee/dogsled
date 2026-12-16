@@ -770,7 +770,9 @@ Source: [`src/inbox.rs`](../src/inbox.rs), [`src/launch.rs`](../src/launch.rs), 
 Each report names the resource, host, owner, reason, and next command.
 JSON includes `code`, `command_host`, and `command_argv` as well as the quoted command text.
 Remote commands name the host on which they must operate.
-A command that needs the owner's records runs on the owner's host. For example, a child's item lives on its owner's host, so `dogsled drop <id> --host <child host>` for a branch that the child's host retains runs on the owner's host.
+A command that needs the owner's records runs on the owner's host. For example, a child's item lives on its owner's host, so `dogsled drop <id>` for a branch that the child's host retains runs on the owner's host.
+That command names no host. Each host's Herdr gives a machine its own ID, so the observer's ID for the child's host can be unknown on the owner's host. The item records the child's host by the owner's ID.
+A terminal that runs no agent is never the owner. It drops a branch only when the custody evidence proves that the owner is gone.
 An unavailable host retains its last observed ownership with an explicit warning.
 
 The shared table covers preparation claims, capacity, admissions, cancellation, checkout ownership, retained branches, and origin references.

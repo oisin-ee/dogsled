@@ -242,10 +242,7 @@ fn resource_holds_cover_replay_evidence_capacity_and_retained_branches() {
         .iter()
         .find(|h| h["code"] == "retained_branch")
         .unwrap();
-    assert_eq!(
-        branch["next_command"],
-        "dogsled drop branch-held --host local"
-    );
+    assert_eq!(branch["next_command"], "dogsled drop branch-held");
     assert_eq!(
         rig.admission("place-held")["placement"]["phase"],
         "recorded"
