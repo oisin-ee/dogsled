@@ -1992,3 +1992,109 @@ fn superseded_signal_and_unsealed_done_marks_expire_with_their_pane() {
     left.sort();
     assert_eq!(left, ["w2:p3", "w2:p4"]);
 }
+
+/// A sealed handoff whose child another close settled never reaches `close_mark`, and a mark
+/// whose branch was dropped is skipped by every pass. Once their panes are gone, the pass
+/// records the missing closure instead of reporting an unproven handoff, and retention
+/// expires both, with or without an item. A handoff that can still add something stays.
+#[test]
+fn handoffs_settled_by_another_close_close_and_expire() {
+    let ledger = ledger();
+    let shell = Fake::new();
+    shell.on("herdr agent list", r#"{"result":{"agents":[]}}"#);
+    shell.on("herdr pane list", r#"{"result":{"panes":[]}}"#);
+    let reply = crate::items::Reply {
+        seq: 11,
+        result_id: None,
+        text: "Done.".into(),
+        captured_ms: 1,
+        reported_ms: None,
+        done: true,
+    };
+    for (id, pane, closed_ms, reply) in [
+        ("closed", "w2:p1", Some(1), Some(reply.clone())),
+        ("open", "w2:p4", None, Some(reply.clone())),
+        ("silent", "w2:p5", Some(1), None),
+    ] {
+        crate::items::record(
+            &ledger,
+            crate::items::Item {
+                id: id.into(),
+                kind: "agent".into(),
+                host: crate::hosts::LOCAL.into(),
+                pane: pane.into(),
+                closed_ms,
+                reply,
+                native_done: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+    let open = Branch {
+        repo: "/repo".into(),
+        name: "feat/open".into(),
+        ahead: 1,
+        landed: false,
+        gone: None,
+    };
+    let mut saved = Marks::new();
+    for (pane, item, branch) in [
+        ("w2:p1", Some("closed"), None),
+        ("w2:p2", None, None),
+        ("w2:p3", Some("on-the-owners-host"), None),
+        ("w2:p4", Some("open"), None),
+        ("w2:p5", Some("silent"), None),
+        ("w2:p6", None, Some(open)),
+    ] {
+        let mut mark = mark_at();
+        mark.pane = pane.into();
+        mark.item = item.map(str::to_owned);
+        mark.done_turn = Some(Turn::of_agent(&agent("working")));
+        mark.sealed = Some(11);
+        mark.native_done = true;
+        mark.reply = Some(reply.clone());
+        mark.branch = branch;
+        saved.insert(key(&mark), mark);
+    }
+    let mut dropped = mark_at();
+    dropped.pane = "w2:p7".into();
+    dropped.item = None;
+    dropped.marked_ms = 5;
+    dropped.dropped_ms = Some(5);
+    saved.insert(key(&dropped), dropped);
+    crate::host_store::put_marks(&ledger, &saved).unwrap();
+
+    handoff(&ledger, &shell, 5).unwrap();
+    let closed = |ledger: &Ledger| {
+        let mut panes: Vec<_> = list(ledger)
+            .unwrap()
+            .into_iter()
+            .filter(|mark| mark.closed_ms.is_some())
+            .map(|mark| mark.pane)
+            .collect();
+        panes.sort();
+        panes
+    };
+    assert_eq!(closed(&ledger), ["w2:p1", "w2:p2", "w2:p3"]);
+    handoff(&ledger, &shell, 6).unwrap();
+    assert!(
+        list(&ledger)
+            .unwrap()
+            .iter()
+            .all(|m| m.closed_ms.is_none_or(|at| at == 5))
+    );
+
+    let keep = crate::jobs::RECORD_KEEP_MS;
+    expire_with(&ledger, &[], 5 + keep).unwrap();
+    assert_eq!(
+        list(&ledger).unwrap().len(),
+        7,
+        "retention keeps a recent mark"
+    );
+    expire_with(&ledger, &[], 6 + keep).unwrap();
+    let mut left: Vec<_> = list(&ledger).unwrap().into_iter().map(|m| m.pane).collect();
+    left.sort();
+    // The closed local item keeps its mark until the item itself expires.
+    assert_eq!(left, ["w2:p1", "w2:p4", "w2:p5", "w2:p6"]);
+}
