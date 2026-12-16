@@ -1115,6 +1115,13 @@ pub enum HostCommand {
         #[arg(long)]
         input: String,
     },
+    /// Answer an origin for a lead that it routed here: held here, or never started here and
+    /// refused from now on.
+    #[command(hide = true)]
+    LeadStatus {
+        #[arg(long)]
+        input: String,
+    },
     Reserve {
         #[arg(long)]
         id: String,

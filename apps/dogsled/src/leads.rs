@@ -7,6 +7,7 @@ use dogsled_contract::models::{ModelRef, ThinkingLevel};
 use serde::{Deserialize, Serialize};
 
 mod checkout;
+pub(crate) mod deliveries;
 pub(crate) mod images;
 mod naming;
 pub(crate) mod requests;

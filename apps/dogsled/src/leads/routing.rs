@@ -69,9 +69,24 @@ pub(super) fn create(
             host: None,
         },
     )?;
+    // The status pass of the children sweep must not ask the host while this delivery runs.
+    let _delivering = super::deliveries::hold(context.ledger, &placed.id)
+        .map_err(|error| correlated(&placed.id, error))?;
     let delivery = crate::store::write(context.ledger, |tx| placed.record_in(tx))
         .map_err(|error| correlated(&placed.id, error))?;
-    deliver(&context.launch_context(), &delivery)
+    let started = deliver(&context.launch_context(), &delivery)?;
+    if delivery.route.is_some()
+        && let Err(error) = super::deliveries::put(
+            context.ledger,
+            &delivery.id,
+            &delivery.host,
+            super::deliveries::State::Held,
+        )
+    {
+        // The lead runs on its host. The status pass asks the host for this answer again.
+        eprintln!("lead {}: save its host's answer: {error}", delivery.id);
+    }
+    Ok(started)
 }
 
 /// A host choice is read-only until its authority is committed.
@@ -318,7 +333,7 @@ pub(super) fn peer(context: &CreateContext<'_>, input: &str) -> Result<serde_jso
     {
         return Err(Error::Invalid("unsupported lead delivery".into()));
     }
-    let locks = context.ledger.child("lead-ingress");
+    let locks = context.ledger.child(super::deliveries::INGRESS);
     let _lock = locks.try_lock(&delivery.id)?.ok_or_else(|| {
         Error::Invalid("lead delivery is already in progress; not retried".into())
     })?;
