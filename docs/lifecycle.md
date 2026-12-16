@@ -463,6 +463,9 @@ The execution host refuses missing, changed, unsupported, expired, or excessive 
 It rechecks validity at preparation and dispatch boundaries.
 A host records the request's validity and owner when it grants a reservation.
 A host that declines records nothing, so it holds nothing for that request.
+An older host recorded the request before it declined, and the request then ran on another host.
+The origin's finished admission names the host that ran the request, so the origin sends each other host that holds it an unstarted release.
+That host refuses the release while it holds any execution or preparation of the request.
 A refusal does not release an unresolved preparation claim.
 Request-scoped retirement remains a separate operation.
 

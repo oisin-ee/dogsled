@@ -2791,6 +2791,58 @@ fn peer_reserve_failure_releases_unstarted_evidence_and_fences_dispatch() {
     }
 }
 
+/// Before a host saved a request's validity only when it granted the request, a host that
+/// refused a request saved it all the same, and the request then ran on another host. The
+/// origin's finished admission names the host that ran it, so the origin releases the
+/// validity that the other host holds. Before, that host held it until it expired.
+#[test]
+fn a_request_that_ran_elsewhere_releases_a_peer_validity() {
+    let (rig, _peer_service) = settled_peer_rig("stray-peer-validity");
+    rig.ingest_peers();
+    let observer = super::place::placement_observer(&rig);
+    let mut command = rig.start(&["run", "--host", "local", "--wait", "--", "true"]);
+    let status = command.wait();
+    let (stdout, stderr) = command.output();
+    assert_eq!(status.code(), Some(0), "{stderr}");
+    let id = serde_json::from_str::<Value>(&stdout).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    drop(observer);
+    let admission = rig.admission(&id);
+    let created = rig.validity(&id)["created_ms"].to_string();
+    let owner_host = admission["request"]["owner_host"].as_str().unwrap();
+    // The peer saves the request's authority, as a peer did before it refused a request.
+    let out = rig
+        .cmd(&["host", "reserve", "--id", &id, "--owner", "w1:p1"])
+        .args(["--owner-host", owner_host, "--job-validity", "2"])
+        .args(["--job-created-ms", &created])
+        .env("DOGSLED_STATE", rig.dir.join("peer-state"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    rig.put_peer_state(&["reservations", "--put"], &json!([]));
+    // The peer publishes what it holds. Before, it held the validity until it expired.
+    let peer_state = rig.dir.join("peer-state");
+    let held = |frame: &Value, code: Option<&str>| {
+        frame["local"]["host"]["holds"]
+            .as_array()
+            .is_some_and(|holds| {
+                holds.iter().any(|hold| {
+                    hold["request_id"] == id.as_str()
+                        && code.is_none_or(|code| hold["code"] == code)
+                })
+            })
+    };
+    wait_publication_at(&rig, &peer_state, |frame| held(frame, Some("validity")));
+    let _service = rig.serve();
+    assert_job_holds_cleared(&rig, &id);
+    wait_publication_at(&rig, &peer_state, |frame| {
+        frame["local"]["host"]["holds"].is_array() && !held(frame, None)
+    });
+    assert!(rig.log("ssh.log").contains("host release-unstarted"));
+}
+
 fn assert_peer_dispatch_fenced(rig: &Rig, ticket: &Value) {
     let id = ticket["request"]["id"].as_str().unwrap();
     let validity = ticket["request"]["action"]["validity"].clone();

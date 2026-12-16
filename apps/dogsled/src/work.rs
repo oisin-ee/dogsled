@@ -3946,6 +3946,75 @@ pub(crate) fn release_unstarted_requests(fleet: &Fleet) -> Result<()> {
     Ok(())
 }
 
+/// Before a host saved a request's validity only when it granted the request (#793), a host
+/// that refused a request saved it all the same, and the request then ran on another host.
+/// Such a host keeps the validity, and reports it as held. The origin's finished admission
+/// names the host that ran the request, so the request never starts on any other host.
+/// Returns each other host that reports the request's validity, with the request.
+pub(crate) fn stray_validities(fleet: &ActionFleet) -> Result<Vec<(Host, String)>> {
+    let mut strays = Vec::new();
+    for report in fleet
+        .reports()?
+        .into_iter()
+        .filter(|report| report.reachable && !report.host.is_local())
+    {
+        let ids: BTreeSet<String> = report
+            .holds
+            .iter()
+            .filter(|hold| hold.code == "validity")
+            .filter_map(|hold| hold.request_id.clone())
+            .collect();
+        for id in ids {
+            if jobs::validate_id(&id).is_ok()
+                && ran_elsewhere(fleet.ledger, &id, &report.host.id)?.is_some()
+            {
+                strays.push((report.host.clone(), id));
+            }
+        }
+    }
+    Ok(strays)
+}
+
+/// The finished admission of a request that ran on a host other than `peer`.
+fn ran_elsewhere(ledger: &Ledger, id: &str, peer: &str) -> Result<Option<Attempt>> {
+    Ok(crate::admissions::get(ledger, id)?.filter(|attempt| {
+        attempt.finished_ms.is_some()
+            && attempt
+                .host
+                .as_ref()
+                .is_some_and(|selected| selected.id != peer)
+    }))
+}
+
+/// The origin sends a host that holds a stray validity an unstarted release. That host
+/// refuses it while it holds any execution or preparation of the request; else it fences the
+/// request and settles its validity.
+pub(crate) fn release_stray_validity(fleet: &Fleet, peer: &Host, id: &str) -> Result<()> {
+    let Some(attempt) = ran_elsewhere(fleet.ledger, id, &peer.id)? else {
+        return Ok(());
+    };
+    let request: Request = serde_json::from_value(attempt.request)?;
+    let validity = request_validity(fleet.ledger, &request)?
+        .ok_or_else(|| crate::unit_transport::conflict("stray validity has no request validity"))?;
+    let owner_host = request
+        .owner_host
+        .clone()
+        .ok_or_else(|| crate::unit_transport::conflict("stray validity has no origin host"))?;
+    let proof = jobs::UnstartedRelease {
+        id: request.id.clone(),
+        validity,
+        owner: request.owner.clone(),
+        owner_host,
+    };
+    let host = crate::hosts::command_host(fleet, &peer.id)?;
+    if fleet.release_unstarted(&host, &proof)?.request != proof {
+        return Err(crate::unit_transport::conflict(
+            "unstarted acknowledgement changed",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) const PROVIDER_RELEASE_MISSING: &str =
     "awaiting origin reference release: missing provider release certificate";
 
