@@ -134,7 +134,8 @@ enum Caller<'a> {
 fn drop_item(fleet: &Fleet<'_>, item: &Item, caller: Caller<'_>) -> Result<Dropped> {
     validate(item)?;
     let owner = match caller {
-        Caller::Pane(_) => crate::inbox::own_pane(None)? == item.owner_pane,
+        // A terminal that runs no agent is not the owner. It may still drop a proven orphan.
+        Caller::Pane(_) => crate::inbox::own_pane(None).is_ok_and(|pane| pane == item.owner_pane),
         Caller::Portal(_) => false,
         Caller::Pruned(_) => true,
     };

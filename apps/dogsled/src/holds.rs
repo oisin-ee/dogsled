@@ -161,7 +161,9 @@ const RULES: &[Rule] = &[
         code: "retained_branch",
         evidence: &[],
         reason: "closed child branch retained for integration or explicit drop",
-        command: &["dogsled", "drop", "{id}", "--host", "{host}"],
+        // The command runs on the owner's host, which knows the child's host by its own
+        // Herdr machine ID. The item records that ID, so the command names no host.
+        command: &["dogsled", "drop", "{id}"],
     },
     Rule {
         code: "preservation",
@@ -2156,11 +2158,13 @@ mod tests {
             .iter()
             .find(|hold| hold.code == "retained_branch")
             .unwrap();
-        assert_eq!(
-            hold.command_argv,
-            ["dogsled", "drop", "child", "--host", "worker"]
-        );
+        assert_eq!(hold.command_argv, ["dogsled", "drop", "child"]);
         assert_eq!(hold.command_host, "origin");
+        // An observer names the worker by its own machine ID, which the origin cannot resolve.
+        let observed = hold.clone().on_host("observer-id-of-worker");
+        assert_eq!(observed.command_argv, ["dogsled", "drop", "child"]);
+        assert_eq!(observed.next_command, "dogsled drop child");
+        assert_eq!(observed.command_host, "origin");
         std::fs::remove_dir_all(ledger.dir).unwrap();
     }
 

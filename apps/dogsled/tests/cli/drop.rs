@@ -196,6 +196,35 @@ fn any_session_drops_an_orphan_whose_owner_pane_is_gone() {
     assert!(rig.items()[0]["dropped_ms"].is_u64());
 }
 
+/// An operator's terminal runs no agent, so it is never the owner: it drops only an orphan.
+#[test]
+fn a_terminal_without_a_pane_drops_only_an_orphan() {
+    let (rig, repo) = rig("drop-no-pane");
+    let drop = || {
+        let out = rig
+            .cmd(&["drop", "i1", "--json"])
+            .env_remove("HERDR_PANE_ID")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned()
+            + &String::from_utf8_lossy(&out.stderr);
+        (out.status.code(), text)
+    };
+    live_owner(&rig, "w3:p1");
+    let (code, refused) = drop();
+    assert_eq!(code, Some(2), "{refused}");
+    assert!(
+        refused.contains("only owner w1:p1 can drop i1 while it holds the child"),
+        "{refused}"
+    );
+    assert_ne!(git(&repo, &["branch", "--list", "feat/x"]), "");
+    rig.put("panes.json", &json!({"result":{"panes":[]}}));
+    let (code, dropped) = drop();
+    assert_eq!(code, Some(0), "{dropped}");
+    assert_eq!(git(&repo, &["branch", "--list", "feat/x"]), "");
+    assert!(rig.items()[0]["dropped_ms"].is_u64());
+}
+
 #[test]
 fn drop_recorded_host_command_requires_a_matching_orphan() {
     let (rig, repo) = rig("drop-recorded");
