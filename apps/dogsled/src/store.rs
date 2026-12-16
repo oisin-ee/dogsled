@@ -19,7 +19,7 @@ const BASE_REVISION: i64 = 10;
 
 /// Additive revisions leave `user_version` alone. Before version 19, a store with
 /// no recorded revision starts at `BASE_REVISION`. Never lower a newer revision.
-const REVISION: i64 = 30;
+const REVISION: i64 = 31;
 const CLOSE_STAGE_TIMES: &str = "CREATE TABLE IF NOT EXISTS close_stage_times (
     operation TEXT NOT NULL REFERENCES host_operations_entries(row_key) ON DELETE CASCADE,
     stage TEXT NOT NULL,
@@ -175,6 +175,18 @@ fn revise(tx: &Transaction<'_>, from: i64) -> Result<()> {
             )?;
         }
     }
+    revise_since_24(tx, from)?;
+    tx.execute_batch(REVISION_SCHEMA)?;
+    tx.execute(
+        "INSERT INTO store_revision (id, revision) VALUES (1, ?1)
+         ON CONFLICT (id) DO UPDATE SET revision = excluded.revision",
+        [REVISION],
+    )?;
+    Ok(())
+}
+
+/// The additive revisions from 24, in order.
+fn revise_since_24(tx: &Transaction<'_>, from: i64) -> Result<()> {
     if from < 24 {
         tx.execute_batch(crate::job_store::PROCESSES_SCHEMA)?;
     }
@@ -214,12 +226,14 @@ fn revise(tx: &Transaction<'_>, from: i64) -> Result<()> {
     if from < 30 {
         tx.execute_batch(crate::leads::deliveries::SCHEMA)?;
     }
-    tx.execute_batch(REVISION_SCHEMA)?;
-    tx.execute(
-        "INSERT INTO store_revision (id, revision) VALUES (1, ?1)
-         ON CONFLICT (id) DO UPDATE SET revision = excluded.revision",
-        [REVISION],
-    )?;
+    if from < 31 {
+        // A prune now also acknowledges the terminal event of each task that it released.
+        // Each finished prune runs once more, and finishes again when nothing is left.
+        tx.execute_batch(
+            "UPDATE lead_prunes SET finished_ms = NULL, detail = NULL;
+             UPDATE owner_prunes SET finished_ms = NULL, detail = NULL;",
+        )?;
+    }
     Ok(())
 }
 

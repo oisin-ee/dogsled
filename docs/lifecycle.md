@@ -300,6 +300,7 @@ When you close a lead, Dogsled:
    - closes each child whose turn has ended, as your own `dogsled close` does, and saves uncommitted work as a pinned recovery;
    - drops each closed child's retained branch, locally and on origin, as `dogsled drop` does.
    - releases each task that the lead dispatched while it ran, as the lead's provider would, when the task's host has terminal evidence. A task that is still running waits for its evidence.
+   - acknowledges the terminal event of each released task, as the lead's provider would, so that the task's request finishes. A task whose custody was claimed waits for its custodian's acknowledgement.
 
 A closed lead holds nothing on its host. Its request validity stays in its record, but no longer shows as a hold.
 
@@ -319,10 +320,11 @@ Dogsled accepts the pane only if all of these conditions are true:
 
 - the pane is gone from this host;
 - no open lead or child names the pane;
-- the pane still owns a queued launch or a task that is not released.
+- the pane still owns a queued launch or a task that is not released and settled.
 
 Dogsled then records the prune and cancels the pane's queued launches.
 On each service pass, it releases each task that the pane dispatched before the close, as the pane's provider would, when the task's host has terminal evidence.
+When the host acknowledges the release, Dogsled also acknowledges the task's terminal event, so that the task's request finishes.
 A task that a later session dispatches in a reused pane ID is not released.
 An agent's close never releases an owner's tasks, and a pane that disappears without a close releases nothing.
 
