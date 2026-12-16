@@ -589,6 +589,7 @@ A wrapper starts only a pending claim, so an ended claim can never run.
 The host then prohibits future dispatch and frees its validity for the request.
 The origin saves the host's completion as the admission's completion, and the request holds nothing more.
 A host that ran the job refuses, and the launch stays possibly executed.
+While a dispatch holds the admission, its launch is in flight, so the release pass does not read the host for it.
 
 A job dispatch can also stop after the host ran the job, for example when the dispatcher stops before it saves the result.
 The service then reads the host's terminal record of the job, under the same two conditions.

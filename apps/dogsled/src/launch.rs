@@ -851,6 +851,16 @@ impl ReleaseRetries {
             {
                 continue;
             }
+            // A dispatch holds the admission lock until it saves its result or fails. A launch
+            // with no item and no result whose lock is held is still in flight, not refused
+            // or lost.
+            if matches!(
+                candidate,
+                ReleaseCandidate::RefusedJob(_) | ReleaseCandidate::LostAgent(_)
+            ) && fleet.ledger.child("admissions").try_lock(&id)?.is_none()
+            {
+                continue;
+            }
             let (operation, result) = match candidate {
                 ReleaseCandidate::RefusedJob(launch) => {
                     ("job refusal", release_refused_job(fleet, launch))
@@ -3744,6 +3754,26 @@ mod release_retry_tests {
         // An explicit command or a new serve process gets an immediate attempt.
         release_owned(&rig.fleet(), &ReleaseRetries::default(), 100).unwrap();
         assert_eq!(rig.attempts(), 9);
+    }
+
+    /// The service saves a launch before it dispatches it, and the item and result after.
+    /// While the dispatch holds the admission lock, the release pass leaves the launch alone.
+    #[test]
+    fn a_launch_whose_dispatch_holds_its_admission_is_not_released() {
+        let rig = Rig::new();
+        let retries = ReleaseRetries::default();
+        let mut logs = Vec::new();
+        let dispatch = rig.ledger.child("admissions").try_lock("refused").unwrap();
+        retries
+            .release(&rig.fleet(), 100, |line| logs.push(line))
+            .unwrap();
+        assert_eq!(rig.attempts(), 0);
+        assert_eq!(logs, Vec::<String>::new());
+        drop(dispatch);
+        retries
+            .release(&rig.fleet(), 100, |line| logs.push(line))
+            .unwrap();
+        assert_eq!(rig.attempts(), 1);
     }
 
     #[test]
