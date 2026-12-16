@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.14](https://github.com/oisin-ee/dogsled/compare/v0.57.13...v0.57.14) (2026-12-16)
+
+
+### Bug Fixes
+
+* **drop:** run a retained branch's drop on its owner's host without a host name ([#909](https://github.com/oisin-ee/dogsled/issues/909)) ([093ed84](https://github.com/oisin-ee/dogsled/commit/093ed8471bdb01e20598f7953b4ddacad29000e1))
+
 ## [0.57.13](https://github.com/oisin-ee/dogsled/compare/v0.57.12...v0.57.13) (2026-12-16)
 
 
