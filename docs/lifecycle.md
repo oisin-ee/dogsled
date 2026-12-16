@@ -474,6 +474,7 @@ A host records the request's validity and owner when it grants a reservation.
 A host that declines records nothing, so it holds nothing for that request.
 An older host recorded the request before it declined, and the request then ran on another host.
 The origin's finished admission names the host that ran the request, so the origin sends each other host that holds it an unstarted release.
+A request that the origin cancelled before it saved a host and before it started ran on no host, so every host that holds it gets that release.
 That host refuses the release while it holds any execution or preparation of the request.
 A refusal does not release an unresolved preparation claim.
 Request-scoped retirement remains a separate operation.

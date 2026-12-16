@@ -450,6 +450,26 @@ pub(super) fn assert_an_origin_settles_the_validity_of_an_abandoned_intake() {
     std::fs::remove_dir_all(ledger.dir).unwrap();
 }
 
+/// Before #793, a peer that refused a request saved its validity. The origin cancelled this
+/// request before it saved a host, so the request never ran on that peer, or on any host.
+pub(super) fn assert_a_request_cancelled_before_it_started_never_ran_on_a_peer() {
+    let ledger = Ledger::temporary();
+    let request = place_request(&ledger, "cancelled");
+    let ticket = work::enqueue(&ledger, request.clone(), false, 100).unwrap();
+    assert!(
+        work::never_ran_on(&ledger, "cancelled", "peer")
+            .unwrap()
+            .is_none()
+    );
+    work::cancel(&ledger, &ticket).unwrap();
+    let never_ran = work::never_ran_on(&ledger, "cancelled", "peer").unwrap();
+    assert_eq!(
+        serde_json::to_value(never_ran).unwrap(),
+        serde_json::to_value(Some(request)).unwrap()
+    );
+    std::fs::remove_dir_all(ledger.dir).unwrap();
+}
+
 fn ordinary_host_settlement(ledger: &Ledger, id: &str, backfill: bool) {
     let request = settlement_request(id);
     let launch = json!({
