@@ -558,6 +558,28 @@ fn retired_resource_leaves_unit_unresolved() {
     }
 }
 
+/// A failed agent dispatch that saved no launch never started, whatever happened to its
+/// preparation. Once its host acknowledged the retirement, the dispatch settles as a
+/// not-started cancellation that the retirement released. Before, a retired request gave no
+/// witness, so its admission stayed held.
+#[test]
+fn a_retired_dispatch_that_never_launched_settles() {
+    let (rig, _) = prepared("retire-failed-dispatch", "a");
+    let request = json!({"id":"a","action":{"type":"agent","kind":"pi","name":"worker","message":"task"},"host":"local","branch":"retire","base":"main","cwd":rig.dir.join("home"),"repository":null,"workspace":"w1","workspace_name":"caller","owner":"w1:p1"});
+    rig.put_admission("a", &json!({"request":request,"host":{"id":"local","label":"local"},"launch":null,"error":"refused"}));
+    rig.put_tickets(&json!([{"id":"ticket","request":request,"created_ms":rig.origin_ms,"state":"failed","waiting":false,"notified":true,"error":"refused"}]));
+    let (code, result) = retire(&rig, "a");
+    assert_eq!(code, 0, "{result}");
+    retired(&result);
+    service(&rig);
+    service(&rig);
+    let cancellation = rig.cancellation("a");
+    assert_eq!(cancellation["outcome"], "not_started", "{cancellation}");
+    assert_eq!(cancellation["release"], "retired", "{cancellation}");
+    let admission = rig.admission("a");
+    assert!(admission["finished_ms"].is_number(), "{admission}");
+}
+
 #[test]
 fn retirement_and_dispatch_share_the_request_gate() {
     for retire_first in [true, false] {

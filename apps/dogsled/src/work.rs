@@ -1371,12 +1371,36 @@ fn completed_admission(request: &Request, admission: Option<&Value>) -> Result<O
 }
 
 /// An admission-locked witness, saved before the existing provider settlement event.
+/// A retirement fence never settles a task, so a retired request gives no witness here.
 pub(crate) fn no_launch_proof(ledger: &Ledger, ticket: &Ticket) -> Result<bool> {
     if crate::preparation_retirement::prohibited(ledger, &ticket.request)?
         || crate::prepare::disposition::retired(ledger, &ticket.request.id)?
     {
         return Ok(false);
     }
+    unlaunched_witness(ledger, ticket)
+}
+
+/// The admission-locked witness of an ordinary job or agent dispatch. Every dispatch saves
+/// its launch under the admission lock before it starts anything, so an admission without a
+/// launch proves that nothing started. A retirement of the request's preparation neither
+/// proves that nor changes it. Once its host acknowledged the retirement, the cancellation
+/// that this witness saves settles as retired. A retirement that its host did not
+/// acknowledge yet, or one that only the host recorded, still owns the release: the
+/// cancellation waits for the origin's acknowledged retirement.
+fn ordinary_no_launch_proof(ledger: &Ledger, ticket: &Ticket) -> Result<bool> {
+    let retired = if crate::preparation_retirement::prohibited(ledger, &ticket.request)? {
+        !crate::preparation_retirement::released(ledger, &ticket.request)?
+    } else {
+        crate::prepare::disposition::retired(ledger, &ticket.request.id)?
+    };
+    if retired {
+        return Ok(false);
+    }
+    unlaunched_witness(ledger, ticket)
+}
+
+fn unlaunched_witness(ledger: &Ledger, ticket: &Ticket) -> Result<bool> {
     let saved = if let Some(saved) = cancellation(ledger, &ticket.request)? {
         saved
     } else if ticket.state == "failed" {
@@ -3802,7 +3826,7 @@ pub(crate) fn settle_failed_dispatches(ledger: &Ledger) -> Result<()> {
         crate::admissions::lock(ledger, &ticket.request.id, || {
             if crate::admissions::get(ledger, &ticket.request.id)?
                 .is_none_or(|attempt| attempt.unit.is_none() && attempt.launch.is_none())
-                && no_launch_proof(ledger, &ticket)?
+                && ordinary_no_launch_proof(ledger, &ticket)?
                 && let Some(saved) = cancellation(ledger, &ticket.request)?
             {
                 project_cancellation(ledger, &saved)?;
