@@ -4332,7 +4332,12 @@ fn decide_settlement(
         let lead_done = |leads: &Result<BTreeSet<String>>| -> Result<bool> {
             Ok(leads.as_ref().map_err(retained_error)?.contains(id))
         };
-        if !lead_done(&snapshot.delivered_leads)? && !lead_done(&snapshot.closed_leads)? {
+        // A placement that this host granted to another origin holds nothing here once that
+        // origin proved its completion. The grant stays only for same-request replay.
+        if !lead_done(&snapshot.delivered_leads)?
+            && !lead_done(&snapshot.closed_leads)?
+            && crate::node::grant_completion(ledger, id)?.is_none()
+        {
             return Ok(Pending("missing completion or ordinary release proof"));
         }
     }

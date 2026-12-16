@@ -549,6 +549,8 @@ A retained fence prevents an old request from starting after release.
 
 Placement retains the selected host and its durable capacity grant.
 Grant replay uses the original decision rather than another capacity admission after the reservation TTL.
+When the origin finishes the placement, it sends the host its terminal proof, and the host completes the grant.
+The host keeps that grant for same-request replay until it expires, but the grant holds nothing.
 The journal records preparation, the saved result, release acknowledgement, and completion.
 Dogsled saves the result before release.
 
