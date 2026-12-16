@@ -1303,11 +1303,13 @@ enum ReleaseDisposition {
 }
 
 /// The owner's close of a lead, or of a vanished owner pane, disposes of every task that the
-/// owner dispatched, and its provider can no longer release them. The prune therefore
-/// releases each launched unit request that `owner` made from `since` to `until`, as the
-/// provider would, with `dropped`. A release still needs the host's terminal evidence, so a
-/// unit without it stays pending. Returns why each unit that is not acknowledged yet waits.
-/// A unit without a launch holds nothing on a host.
+/// owner dispatched, and its provider can no longer release or settle them. The prune
+/// therefore releases each launched unit request that `owner` made from `since` to `until`,
+/// as the provider would, with `dropped`. Once the host acknowledges the release, the prune
+/// also acknowledges the task's terminal event, as the provider would, and the request
+/// finishes. A release still needs the host's terminal evidence, so a unit without it stays
+/// pending. Returns why each unit that is not settled yet waits. A unit without a launch
+/// holds nothing on a host.
 pub(crate) fn release_closed_owner(
     fleet: &Fleet,
     owner: &str,
@@ -1315,38 +1317,106 @@ pub(crate) fn release_closed_owner(
     until: u64,
 ) -> Result<Vec<String>> {
     let mut left = Vec::new();
-    for marker in unreleased(fleet.ledger, owner, since, until)? {
+    for (marker, released) in owner_tasks(fleet.ledger, owner, since, until)? {
         let id = &marker.execution.request_id;
-        match release_unit(fleet, &marker) {
-            Ok(state) if state["state"] == "acknowledged" => {}
-            Ok(state) => left.push(format!(
-                "unit {id}: {}",
-                state["reason"].as_str().unwrap_or("release pending")
-            )),
+        let waiting = if released {
+            settle_closed_owner(fleet.ledger, &marker.execution)
+        } else {
+            match release_unit(fleet, &marker) {
+                Ok(state) if state["state"] == "acknowledged" => {
+                    settle_closed_owner(fleet.ledger, &marker.execution)
+                }
+                Ok(state) => Ok(Some(
+                    state["reason"]
+                        .as_str()
+                        .unwrap_or("release pending")
+                        .to_owned(),
+                )),
+                Err(error) => Err(error),
+            }
+        };
+        match waiting {
+            Ok(None) => {}
+            Ok(Some(reason)) => left.push(format!("unit {id}: {reason}")),
             Err(error) => left.push(format!("unit {id}: {error}")),
         }
     }
     Ok(left)
 }
 
-/// How many launched unit requests `owner` made up to `until` whose release is not
-/// acknowledged yet.
-pub(crate) fn unreleased_count(
+/// The closed owner's acknowledgement of a released task's terminal event. The provider
+/// acknowledges the event when it receives it; a closed owner has no provider left, so its
+/// close stands for that acknowledgement. A claimed custody leaves the acknowledgement to
+/// its custodian. Returns why the task still waits.
+fn settle_closed_owner(
+    ledger: &crate::ledger::Ledger,
+    execution: &ExecutionRef,
+) -> Result<Option<String>> {
+    let id = &execution.request_id;
+    admissions::lock(ledger, id, || {
+        crate::custody::locked(ledger, id, |custody| {
+            let mut attempt = correlate(ledger, execution)?;
+            let unit = attempt
+                .unit
+                .as_mut()
+                .ok_or_else(|| conflict("not a unit request"))?;
+            if provider_settled(unit) {
+                return Ok(None);
+            }
+            if unit
+                .reference_release
+                .as_ref()
+                .is_none_or(|release| release.acknowledgement.is_none())
+            {
+                return Ok(Some("awaiting host release acknowledgement".into()));
+            }
+            let terminal = usize::from(unit.abandoned.is_some())
+                + usize::from(unit.returned.is_some())
+                + usize::from(unit.stopped.is_some());
+            if terminal != 1 {
+                return Ok(Some("no settlement event yet".into()));
+            }
+            if custody.is_some_and(|record| !record.is_unclaimed()) {
+                return Ok(Some(
+                    "custody was claimed; its custodian acknowledges the result".into(),
+                ));
+            }
+            let event = settlement(unit)?;
+            let event_id = event["eventId"]
+                .as_str()
+                .ok_or_else(|| conflict("settlement event has no identity"))?;
+            unit.settlement_ack = Some(event_id.to_owned());
+            crate::jobs::finish_once(ledger, &mut attempt.finished_ms, None)?;
+            admissions::put(ledger, id, &attempt)?;
+            Ok(None)
+        })
+    })
+}
+
+/// Whether the provider, or a custodian, acknowledged the task's terminal event.
+fn provider_settled(unit: &Prepared) -> bool {
+    unit.settlement_ack.is_some() || !unit.custody_acks.is_empty()
+}
+
+/// How many launched unit requests `owner` made up to `until` that are not released and
+/// settled yet.
+pub(crate) fn unsettled_count(
     ledger: &crate::ledger::Ledger,
     owner: &str,
     until: u64,
 ) -> Result<usize> {
-    Ok(unreleased(ledger, owner, 0, until)?.len())
+    Ok(owner_tasks(ledger, owner, 0, until)?.len())
 }
 
 /// The provider's release of each launched unit request that `owner` made from `since` to
-/// `until` and whose release is not acknowledged yet.
-fn unreleased(
+/// `until` and that is not settled yet, with whether the host already acknowledged its
+/// release.
+fn owner_tasks(
     ledger: &crate::ledger::Ledger,
     owner: &str,
     since: u64,
     until: u64,
-) -> Result<Vec<ProviderRelease>> {
+) -> Result<Vec<(ProviderRelease, bool)>> {
     let mut markers = Vec::new();
     for attempt in admissions::owned(ledger, owner)? {
         let created = attempt.request["validity"]["created_ms"].as_u64();
@@ -1356,21 +1426,25 @@ fn unreleased(
         let (Some(unit), Some(_)) = (attempt.unit, attempt.launch) else {
             continue;
         };
-        let Some(committed) = unit.committed else {
+        let Some(committed) = &unit.committed else {
             continue;
         };
-        if unit
+        let released = unit
             .reference_release
-            .is_some_and(|release| release.acknowledgement.is_some())
-        {
+            .as_ref()
+            .is_some_and(|release| release.acknowledgement.is_some());
+        if released && provider_settled(&unit) {
             continue;
         }
-        markers.push(ProviderRelease {
-            version: 1,
-            execution: unit.execution,
-            binding: committed.binding,
-            _disposition: ReleaseDisposition::Dropped,
-        });
+        markers.push((
+            ProviderRelease {
+                version: 1,
+                execution: unit.execution.clone(),
+                binding: committed.binding.clone(),
+                _disposition: ReleaseDisposition::Dropped,
+            },
+            released,
+        ));
     }
     Ok(markers)
 }
@@ -2107,6 +2181,61 @@ mod stopped_tests {
         ));
         assert_eq!(intent.certificate.execution.request_id, ID);
         std::fs::remove_dir_all(&ledger.dir).ok();
+    }
+
+    /// The closed owner's provider can no longer acknowledge the task's terminal event, so
+    /// the request never finished and its validity stayed held. Once the host acknowledges
+    /// the release, the prune acknowledges the event in the provider's place.
+    #[test]
+    fn a_closed_owners_prune_settles_each_released_task() {
+        use crate::work::Settlement::Pending;
+
+        let shell = crate::shell::Fake::new();
+        let policy = crate::config::Policy::default();
+        let ledger = lead_request(true, true);
+        let origin = fleet(&ledger, &shell, &policy);
+        let left = release_closed_owner(&origin, "w1:p1", 100, 200).unwrap();
+        let unacknowledged = release_closed_owner(&origin, "w1:p1", 100, 200).unwrap();
+        let mut attempt = admissions::get(&ledger, ID).unwrap().unwrap();
+        let intent = attempt
+            .unit
+            .as_mut()
+            .unwrap()
+            .reference_release
+            .as_mut()
+            .unwrap();
+        intent.acknowledgement = Some(crate::launch::ReferenceReleaseAck {
+            certificate: intent.certificate.clone(),
+            accepted_ms: 300,
+        });
+        intent.reason = None;
+        admissions::put(&ledger, ID, &attempt).unwrap();
+        let unsettled = (
+            unsettled_count(&ledger, "w1:p1", 200).unwrap(),
+            crate::work::settlement(&ledger, ID, crate::ledger::now_ms()).unwrap(),
+        );
+
+        let settled = release_closed_owner(&origin, "w1:p1", 100, 200).unwrap();
+        let attempt = admissions::get(&ledger, ID).unwrap().unwrap();
+        let replayed = release_closed_owner(&origin, "w1:p1", 100, 200).unwrap();
+        let after = (
+            unsettled_count(&ledger, "w1:p1", 200).unwrap(),
+            crate::work::settlement(&ledger, ID, crate::ledger::now_ms()).unwrap(),
+            admissions::get(&ledger, ID).unwrap().unwrap().finished_ms,
+        );
+        std::fs::remove_dir_all(&ledger.dir).ok();
+
+        let waiting = vec![format!("unit {ID}: awaiting host release acknowledgement")];
+        assert_eq!((left, unacknowledged), (waiting.clone(), waiting));
+        assert_eq!(unsettled, (1, Pending("missing origin completion proof")));
+        assert_eq!(settled, Vec::<String>::new());
+        let unit = attempt.unit.unwrap();
+        assert_eq!(unit.settlement_ack, Some(format!("{ID}-stopped")));
+        assert!(attempt.finished_ms.is_some());
+        assert_eq!(replayed, Vec::<String>::new());
+        assert_eq!(after.0, 0);
+        assert_ne!(after.1, Pending("missing origin completion proof"));
+        assert_eq!(after.2, attempt.finished_ms, "the request finishes once");
     }
 
     #[test]

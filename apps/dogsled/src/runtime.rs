@@ -609,7 +609,7 @@ pub(crate) fn close_target(
 
 /// Whether `pane` is the owner's close of a vanished owner pane: the caller is the owner, the
 /// pane is gone from this host, no open lead names it, and it still owns a queued launch or an
-/// unreleased task. No provider can release that pane's tasks any more.
+/// unsettled task. No provider can release or settle that pane's tasks any more.
 fn vanished_owner(fleet: &Fleet, pane: &str, caller: &crate::close::Caller) -> Result<bool> {
     let (panes, _) = crate::cleanup::pane_snapshot(fleet.shell)?;
     Ok(caller.is_owner(&panes)

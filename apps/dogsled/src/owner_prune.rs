@@ -4,10 +4,10 @@
 //! references on its host. A session that is not a lead, or a lead closed without its prune,
 //! leaves its tasks with no provider once its pane is gone. `dogsled close PANE` from a
 //! terminal that runs no agent accepts such a pane: the pane is gone, no open lead or child
-//! names it, and it still owns queued launches or unreleased tasks. The close records the
+//! names it, and it still owns queued launches or unsettled tasks. The close records the
 //! prune and cancels the pane's queued launches. Each pass of the children sweep then
-//! releases each task that the pane dispatched before the close, as its provider would, once
-//! the task's host has terminal evidence. A task that a later session in a reused pane ID
+//! releases and settles each task that the pane dispatched before the close, as its provider
+//! would, once the task's host has terminal evidence. A task that a later session in a reused pane ID
 //! dispatches is not touched. A pane that disappears without a close releases nothing.
 
 use serde::Serialize;
@@ -33,7 +33,8 @@ pub struct Released {
     pub owner: String,
     /// Queued launches whose admission is now prohibited.
     pub cancelled: Vec<String>,
-    /// Launched tasks that the sweep releases once their hosts have terminal evidence.
+    /// Launched tasks that the sweep releases and settles once their hosts have terminal
+    /// evidence.
     pub tasks: usize,
 }
 
@@ -61,10 +62,10 @@ struct Pending {
 }
 
 /// Whether `pane` still owns a queued launch or a launched task that it made up to `until`
-/// and whose release is not acknowledged.
+/// and that is not released and settled.
 pub(crate) fn owns(ledger: &Ledger, pane: &str, until: u64) -> Result<bool> {
     Ok(!queued(ledger, pane, until)?.is_empty()
-        || crate::unit_request::unreleased_count(ledger, pane, until)? > 0)
+        || crate::unit_request::unsettled_count(ledger, pane, until)? > 0)
 }
 
 /// The owner's close of the vanished `pane`: record the prune, cancel the pane's queued
@@ -76,7 +77,7 @@ pub(crate) fn close(ledger: &Ledger, pane: &str) -> Result<Released> {
     let released = Released {
         owner: pane.to_owned(),
         cancelled,
-        tasks: crate::unit_request::unreleased_count(ledger, pane, now)?,
+        tasks: crate::unit_request::unsettled_count(ledger, pane, now)?,
     };
     if let Err(error) = crate::sweep::wake(ledger) {
         eprintln!(
