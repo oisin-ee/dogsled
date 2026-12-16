@@ -1009,11 +1009,13 @@ fn in_flight(
 /// The execution host's own terminal record proves that an agent ended, as it does for a
 /// lost agent. An agent closed without its done reply, or whose close saved its work as a
 /// pinned recovery, has ended all the same. The pinned Git recovery ref is not one of the
-/// released references, so it stays.
+/// released references, so it stays. The branch must have nothing left to land: it landed,
+/// was dropped, or is gone locally and on origin. A gone branch record retires only after
+/// this release, so the release cannot wait for that retirement.
 fn ordinary_item_ready(item: &crate::items::Item) -> bool {
     item.closed_ms.is_some()
         && item.resource_closed_ms.is_none()
-        && (item.dropped_ms.is_some() || item.branch.as_ref().is_none_or(|branch| branch.landed))
+        && (item.dropped_ms.is_some() || item.branch.as_ref().is_none_or(|branch| !branch.open()))
         && (item.kind != "job" || item.job_ended_ms.is_some())
 }
 
@@ -4274,6 +4276,93 @@ mod release_retry_tests {
                 .unwrap()
                 .is_none()
         );
+        std::fs::remove_dir_all(ledger.dir).unwrap();
+    }
+
+    #[test]
+    fn a_closed_agent_whose_branch_is_gone_releases_and_retires_its_branch() {
+        let ledger = Ledger::temporary();
+        let shell = Fake::new();
+        let policy = crate::config::Policy::default();
+        let host = Host::local();
+        let fleet = Fleet::cold(&shell, &ledger, &policy, "/".into(), vec![host.clone()]);
+        let origin = crate::inbox::hostname();
+        shell.on(
+            "herdr pane list",
+            &json!({"result":{"panes":[]}}).to_string(),
+        );
+        // The owner closed both children. One branch is gone locally and on origin, and the
+        // other still has work to land.
+        for (id, pane, gone) in [("gone", "w1:p1", Some(70)), ("open", "w1:p2", None)] {
+            let validity =
+                crate::jobs::issue_request_validity(&ledger, id, "owner", &origin).unwrap();
+            let request = json!({"id":id,"validity":validity,"cwd":"/","owner":"owner",
+                "owner_host":origin,"action":{"type":"agent","kind":"pi","name":id,"message":"go"}});
+            let mut launch = request.clone();
+            launch["host"] = json!("local");
+            crate::admissions::put_value(
+                &ledger,
+                id,
+                &json!({"request":request,"host":host,"launch":launch,"result":{"pane":pane}}),
+            )
+            .unwrap();
+            crate::launch_store::put_progress_value(
+                &ledger,
+                id,
+                &json!({"request":launch,"pane":pane,"terminal":format!("{id}-terminal"),
+                    "attempted":true,"confirmed":true,"result":{}}),
+            )
+            .unwrap();
+            crate::items::record(
+                &ledger,
+                crate::items::Item {
+                    id: id.into(),
+                    kind: "agent".into(),
+                    host: "local".into(),
+                    pane: pane.into(),
+                    owner_pane: "owner".into(),
+                    created_ms: 40,
+                    closed_ms: Some(60),
+                    branch_checked_ms: gone,
+                    branch: Some(crate::done::Branch {
+                        repo: "/repo".into(),
+                        name: format!("feat/{id}"),
+                        ahead: 1,
+                        landed: false,
+                        gone,
+                    }),
+                    ..crate::items::Item::default()
+                },
+            )
+            .unwrap();
+        }
+        let retries = ReleaseRetries::default();
+        let mut logs = Vec::new();
+        retries
+            .release(&fleet, 100, |line| logs.push(line))
+            .unwrap();
+        assert_eq!(logs, Vec::<String>::new());
+        assert!(
+            crate::launch_store::release(&ledger, "gone")
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            crate::launch_store::release(&ledger, "open")
+                .unwrap()
+                .is_none()
+        );
+        crate::items::retire_gone_branches(&ledger, crate::ledger::now_ms(), None).unwrap();
+        let items = crate::items::list(&ledger).unwrap();
+        let branch = |id: &str| {
+            let item = items.iter().find(|item| item.id == id).unwrap();
+            (
+                item.branch.as_ref().map(|b| b.name.clone()),
+                item.branch_retired.clone(),
+            )
+        };
+        assert_eq!(branch("gone"), (None, Some("feat/gone".into())));
+        assert_eq!(branch("open"), (Some("feat/open".into()), None));
         std::fs::remove_dir_all(ledger.dir).unwrap();
     }
 

@@ -660,6 +660,8 @@ The references of a closed child item are released in the same way, from the hos
 The service sends the origin's saved launch with the read, so the host can record the end of an agent that left no done mark.
 Thus a child closed before its done reply releases its references, and so does a child whose close saved a pinned recovery.
 The pinned Git recovery ref is not one of the released references, so it stays.
+A closed child releases its references only when its branch has nothing left to land: the branch landed, was dropped, or is gone locally and on origin.
+The record of a gone branch retires after this release.
 A child whose pane still shows its terminal has no terminal record, and it keeps its references.
 
 `retire-preparation` prohibits future dispatch for one historical request claim.
