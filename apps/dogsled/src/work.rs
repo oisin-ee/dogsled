@@ -4027,8 +4027,9 @@ pub(crate) fn release_unstarted_requests(fleet: &Fleet) -> Result<()> {
 /// Before a host saved a request's validity only when it granted the request (#793), a host
 /// that refused a request saved it all the same, and the request then ran on another host.
 /// Such a host keeps the validity, and reports it as held. The origin's finished admission
-/// names the host that ran the request, so the request never starts on any other host.
-/// Returns each other host that reports the request's validity, with the request.
+/// names the host that ran the request, so the request never starts on any other host. A
+/// request that the origin cancelled before it started never runs on any host.
+/// Returns each such host that reports the request's validity, with the request.
 pub(crate) fn stray_validities(fleet: &ActionFleet) -> Result<Vec<(Host, String)>> {
     let mut strays = Vec::new();
     for report in fleet
@@ -4044,7 +4045,7 @@ pub(crate) fn stray_validities(fleet: &ActionFleet) -> Result<Vec<(Host, String)
             .collect();
         for id in ids {
             if jobs::validate_id(&id).is_ok()
-                && ran_elsewhere(fleet.ledger, &id, &report.host.id)?.is_some()
+                && never_ran_on(fleet.ledger, &id, &report.host.id)?.is_some()
             {
                 strays.push((report.host.clone(), id));
             }
@@ -4053,25 +4054,37 @@ pub(crate) fn stray_validities(fleet: &ActionFleet) -> Result<Vec<(Host, String)
     Ok(strays)
 }
 
-/// The finished admission of a request that ran on a host other than `peer`.
-fn ran_elsewhere(ledger: &Ledger, id: &str, peer: &str) -> Result<Option<Attempt>> {
-    Ok(crate::admissions::get(ledger, id)?.filter(|attempt| {
-        attempt.finished_ms.is_some()
-            && attempt
-                .host
-                .as_ref()
-                .is_some_and(|selected| selected.id != peer)
-    }))
+/// The request, when it never ran on `peer`: the origin's finished admission names another
+/// host, or the origin cancelled the request before it saved a host, and it never started.
+pub(crate) fn never_ran_on(ledger: &Ledger, id: &str, peer: &str) -> Result<Option<Request>> {
+    if let Some(attempt) = crate::admissions::get(ledger, id)? {
+        if attempt.finished_ms.is_none() {
+            return Ok(None);
+        }
+        if let Some(selected) = &attempt.host {
+            if selected.id == peer {
+                return Ok(None);
+            }
+            return Ok(Some(serde_json::from_value(attempt.request)?));
+        }
+    }
+    Ok(crate::job_store::cancellation(ledger, id)?
+        .filter(|saved| {
+            saved.completion_version == Some(1)
+                && saved.finished_ms.is_some()
+                && saved.outcome == crate::prepare::disposition::Outcome::NotStarted
+                && saved.release == "not_needed"
+        })
+        .map(|saved| saved.ticket.request))
 }
 
 /// The origin sends a host that holds a stray validity an unstarted release. That host
 /// refuses it while it holds any execution or preparation of the request; else it fences the
 /// request and settles its validity.
 pub(crate) fn release_stray_validity(fleet: &Fleet, peer: &Host, id: &str) -> Result<()> {
-    let Some(attempt) = ran_elsewhere(fleet.ledger, id, &peer.id)? else {
+    let Some(request) = never_ran_on(fleet.ledger, id, &peer.id)? else {
         return Ok(());
     };
-    let request: Request = serde_json::from_value(attempt.request)?;
     let validity = request_validity(fleet.ledger, &request)?
         .ok_or_else(|| crate::unit_transport::conflict("stray validity has no request validity"))?;
     let owner_host = request
@@ -4532,6 +4545,11 @@ fn an_unstarted_reference_release_settles_the_hosts_validity() {
 #[test]
 fn an_origin_settles_the_validity_of_an_abandoned_intake() {
     crate::work_tests::assert_an_origin_settles_the_validity_of_an_abandoned_intake();
+}
+
+#[test]
+fn a_request_cancelled_before_it_started_never_ran_on_a_peer() {
+    crate::work_tests::assert_a_request_cancelled_before_it_started_never_ran_on_a_peer();
 }
 
 pub fn tick(
