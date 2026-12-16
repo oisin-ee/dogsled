@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.10](https://github.com/oisin-ee/dogsled/compare/v0.57.9...v0.57.10) (2026-12-16)
+
+
+### Bug Fixes
+
+* **close:** settle each task that a closed owner's prune releases ([#892](https://github.com/oisin-ee/dogsled/issues/892)) ([bd3ac5e](https://github.com/oisin-ee/dogsled/commit/bd3ac5ecb224b0fdd1b1b9b7a6296fb4151d2f7c))
+* **leads:** settle a routed lead's origin validity from its host's answer ([#890](https://github.com/oisin-ee/dogsled/issues/890)) ([ad3d71c](https://github.com/oisin-ee/dogsled/commit/ad3d71c58667663b2d59583171cfec3740e79b35))
+
 ## [0.57.9](https://github.com/oisin-ee/dogsled/compare/v0.57.8...v0.57.9) (2026-12-16)
 
 
