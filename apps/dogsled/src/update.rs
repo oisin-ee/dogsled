@@ -8,6 +8,7 @@
 //! The harness plugins follow the binary. They update once per binary version, after the
 //! binary is the newest release, and again on the next check when a step failed. Each
 //! harness updates its own plugin with its own command; dogsled never edits their files.
+//! The Pi step fails until npm serves each Pi package at the binary's version.
 //!
 //! Herdr's running server keeps its version after a newer Herdr is installed, because a
 //! restart ends every pane. Dogsled moves the server to the installed Herdr with Herdr's
@@ -257,7 +258,7 @@ pub fn run(shell: &dyn Shell, settings: &Update, ledger: &Path, apply: bool) -> 
     let recorded = std::fs::read_to_string(&state).unwrap_or_default();
     let plugins = match target {
         Some(version) if apply && recorded.trim() != version => {
-            let plugins = plugins(shell);
+            let plugins = plugins(shell, &version);
             if plugins
                 .iter()
                 .all(|p| !matches!(p.outcome, Outcome::Failed(_)))
@@ -410,23 +411,61 @@ fn step(shell: &dyn Shell, program: &str, words: &[&str]) -> Result<()> {
     .map(drop)
 }
 
-/// The unpinned Dogsled packages in `pi list`. A pinned package stays where the user put it.
-fn pi_sources(list: &str) -> Vec<&str> {
-    list.lines()
-        .filter_map(|line| line.split_whitespace().next())
-        .filter(|source| PI_PACKAGES.contains(source))
-        .collect()
+/// The unpinned Dogsled packages in `pi list`, each with the directory that Pi names for it on
+/// the next line. A pinned package stays where the user put it.
+fn pi_packages(list: &str) -> Vec<(&str, Option<&str>)> {
+    let mut lines = list.lines().peekable();
+    let mut packages = Vec::new();
+    while let Some(line) = lines.next() {
+        let Some(source) = line
+            .split_whitespace()
+            .next()
+            .filter(|source| PI_PACKAGES.contains(source))
+        else {
+            continue;
+        };
+        let directory = lines
+            .peek()
+            .map(|next| next.trim())
+            .filter(|next| next.starts_with('/'));
+        packages.push((source, directory));
+    }
+    packages
 }
 
-fn pi(shell: &dyn Shell) -> Result<bool> {
+/// The version in the `package.json` of an installed package.
+fn installed_version(directory: &str) -> Option<String> {
+    let manifest = std::fs::read_to_string(Path::new(directory).join("package.json")).ok()?;
+    serde_json::from_str::<serde_json::Value>(&manifest).ok()?["version"]
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// Each Dogsled package publishes with the binary's version. npm can serve a release's
+/// packages minutes after the release is published, and `pi update` then keeps the older
+/// version. The step fails until every package is at `version`, so the next check runs it again.
+fn pi(shell: &dyn Shell, version: &str) -> Result<bool> {
     let Some(list) = read(shell, "pi", &["list"])? else {
         return Ok(false);
     };
-    let sources = pi_sources(&list);
-    for source in &sources {
+    let packages = pi_packages(&list);
+    if packages.is_empty() {
+        return Ok(false);
+    }
+    for (source, _) in &packages {
         step(shell, "pi", &["update", source])?;
     }
-    Ok(!sources.is_empty())
+    let list = read(shell, "pi", &["list"])?.unwrap_or_default();
+    for (source, directory) in pi_packages(&list) {
+        let installed = directory.and_then(installed_version);
+        if installed.as_deref() != Some(version) {
+            return Err(Error::Invalid(format!(
+                "{source} is at {}, not {version}; npm has not served it yet",
+                installed.as_deref().unwrap_or("an unknown version")
+            )));
+        }
+    }
+    Ok(true)
 }
 
 fn json(text: &str) -> Result<serde_json::Value> {
@@ -488,14 +527,15 @@ fn herdr(shell: &dyn Shell) -> Result<bool> {
 }
 
 /// A harness's update. `Ok(false)` means the harness or its dogsled plugin is absent.
-type Harness = fn(&dyn Shell) -> Result<bool>;
+type Harness<'a> = &'a dyn Fn(&dyn Shell) -> Result<bool>;
 
-fn plugins(shell: &dyn Shell) -> Vec<Plugin> {
-    let harnesses: [(&'static str, Harness); 4] = [
-        ("pi", pi),
-        ("claude", claude),
-        ("codex", codex),
-        ("herdr", herdr),
+fn plugins(shell: &dyn Shell, version: &str) -> Vec<Plugin> {
+    let pi = |shell: &dyn Shell| pi(shell, version);
+    let harnesses: [(&'static str, Harness<'_>); 4] = [
+        ("pi", &pi),
+        ("claude", &claude),
+        ("codex", &codex),
+        ("herdr", &herdr),
     ];
     harnesses
         .into_iter()
@@ -799,16 +839,50 @@ mod tests {
     fn only_unpinned_dogsled_pi_packages_update() {
         let list = "User packages:\n  npm:@oisin-ee/pi-dogsled\n    /x\n  npm:@oisin-ee/pi-tiers@0.38.0\n    /y\n  npm:@other/pi-dogsled\n  npm:@oisin-ee/pi-prewalk (filtered)\n";
         assert_eq!(
-            pi_sources(list),
-            ["npm:@oisin-ee/pi-dogsled", "npm:@oisin-ee/pi-prewalk"]
+            pi_packages(list),
+            [
+                ("npm:@oisin-ee/pi-dogsled", Some("/x")),
+                ("npm:@oisin-ee/pi-prewalk", None)
+            ]
         );
+    }
+
+    /// A package directory that `pi list` names, with the version npm served.
+    fn installed(version: &str) -> (crate::temporary::Directory, String) {
+        let directory = crate::temporary::Directory::new().unwrap();
+        std::fs::write(
+            directory.join("package.json"),
+            format!(r#"{{"name":"@oisin-ee/pi-dogsled","version":"{version}"}}"#),
+        )
+        .unwrap();
+        let list = format!(
+            "User packages:\n  npm:@oisin-ee/pi-dogsled\n    {}\n",
+            directory.display()
+        );
+        (directory, list)
+    }
+
+    #[test]
+    fn the_pi_step_fails_until_npm_serves_the_binarys_version() {
+        let (_directory, list) = installed("0.57.10");
+        let shell = Fake::new();
+        shell
+            .on("pi list", &list)
+            .on("pi update npm:@oisin-ee/pi-dogsled", "");
+        let outcome = pi(&shell, "0.57.11").unwrap_err().to_string();
+        assert!(
+            outcome.contains("npm:@oisin-ee/pi-dogsled is at 0.57.10, not 0.57.11"),
+            "{outcome}"
+        );
+        assert!(pi(&shell, "0.57.10").unwrap());
     }
 
     #[test]
     fn each_installed_harness_runs_its_own_update_command() {
+        let (_directory, list) = installed("0.57.11");
         let shell = Fake::new();
         shell
-            .on("pi list", "User packages:\n  npm:@oisin-ee/pi-dogsled\n")
+            .on("pi list", &list)
             .on("pi update npm:@oisin-ee/pi-dogsled", "")
             .on("claude plugin list --json", r#"[{"id":"dogsled@dogsled"}]"#)
             .on("claude plugin marketplace update dogsled", "")
@@ -822,7 +896,7 @@ mod tests {
                 r#"{"result":{"plugins":[{"source":{"kind":"github"}}]}}"#,
             )
             .on("herdr plugin update dogsled --yes", "");
-        let outcomes: Vec<_> = plugins(&shell)
+        let outcomes: Vec<_> = plugins(&shell, "0.57.11")
             .into_iter()
             .map(|p| (p.harness, p.outcome))
             .collect();
