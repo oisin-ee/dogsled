@@ -1172,20 +1172,20 @@ fn expire_with(ledger: &Ledger, panes: &[crate::probe::Pane], now: u64) -> Resul
                 let Some(closed) = mark.closed_ms else {
                     continue;
                 };
-                let Some(id) = mark.item.as_deref() else {
-                    continue;
-                };
+                // A done call from a pane without an item has no launch or item to keep.
                 if !panes.iter().any(|pane| pane.pane_id == mark.pane)
                     && now.saturating_sub(closed) > crate::jobs::RECORD_KEEP_MS
                     && closed >= mark.marked_ms
-                    && mark.sealed.is_some()
-                    && mark.native_done
-                    && mark.reply.as_ref().is_some_and(|reply| reply.done)
+                    && sealed_handoff(mark)
                     && (mark.dropped_ms.is_some()
                         || mark.branch.as_ref().is_none_or(|branch| branch.landed))
-                    && crate::work::references_released(ledger, id)?
-                    && !crate::items::retained(ledger, id, now)?
-                    && !crate::launch::retained_execution(ledger, id)?
+                    && match mark.item.as_deref() {
+                        None => true,
+                        Some(id) => {
+                            launch_released(ledger, id)?
+                                && !crate::items::retained(ledger, id, now)?
+                        }
+                    }
                 {
                     expired.push(key.clone());
                 }
@@ -1199,13 +1199,50 @@ fn expire_with(ledger: &Ledger, panes: &[crate::probe::Pane], now: u64) -> Resul
     })
 }
 
-/// A mark that no handoff can ever finish: a turn signal, or a done call that never sealed.
+/// A mark that no handoff can ever finish: a turn signal, a done call that never sealed, or
+/// any mark whose branch the owner dropped, which a handoff pass skips.
 fn unfinished(mark: &Mark) -> bool {
     mark.closed_ms.is_none()
-        && mark.dropped_ms.is_none()
-        && mark.sealed.is_none()
-        && mark.reply.is_none()
-        && !mark.native_done
+        && (mark.dropped_ms.is_some()
+            || mark.sealed.is_none() && mark.reply.is_none() && !mark.native_done)
+}
+
+/// A native done call with its sealed final reply: what a handoff closes and later expires.
+fn sealed_handoff(mark: &Mark) -> bool {
+    mark.sealed.is_some() && mark.native_done && mark.reply.as_ref().is_some_and(|r| r.done)
+}
+
+/// Nothing on this host still references the launch: its owner released it.
+fn launch_released(ledger: &Ledger, id: &str) -> Result<bool> {
+    Ok(crate::work::references_released(ledger, id)?
+        && !crate::launch::retained_execution(ledger, id)?)
+}
+
+/// An unclosed sealed handoff whose child another close already settled: it keeps no open
+/// branch, and it names no item, or its item is closed with a done reply, or kept only on
+/// the owner's host, and its owner released the launch. Its pane is gone, so no handoff can
+/// add to it; only its closure is missing. The caller checks that its pane is gone.
+fn closed_elsewhere(ledger: &Ledger, mark: &Mark) -> Result<bool> {
+    if mark.closed_ms.is_some()
+        || mark.dropped_ms.is_some()
+        || !sealed_handoff(mark)
+        || mark.branch.as_ref().is_some_and(Branch::open)
+    {
+        return Ok(false);
+    }
+    let Some(id) = mark.item.as_deref() else {
+        return Ok(true);
+    };
+    if crate::items::get(ledger, id)?.is_some_and(|item| {
+        item.closed_ms.is_none()
+            || !item
+                .reply
+                .as_ref()
+                .is_some_and(|reply| reply.done || reply.result_id.is_some())
+    }) {
+        return Ok(false);
+    }
+    launch_released(ledger, id)
 }
 
 /// An unfinished mark whose child is settled without it: the mark names no item, or its item
@@ -1610,6 +1647,28 @@ fn removed_handoff(
     Ok(proven)
 }
 
+/// Record the missing closure of a handoff whose child another close settled, once its pane
+/// is gone. Nothing is closed: see [`closed_elsewhere`].
+fn close_settled(
+    ledger: &Ledger,
+    shell: &dyn crate::shell::Shell,
+    mark: &mut Mark,
+    now: u64,
+) -> Result<bool> {
+    if !closed_elsewhere(ledger, mark)?
+        || crate::cleanup::pane_snapshot(shell)?
+            .0
+            .iter()
+            .any(|pane| pane.pane_id == mark.pane)
+    {
+        return Ok(false);
+    }
+    mark.closed_ms = Some(now);
+    save(ledger, mark)?;
+    eprintln!("dogsled handoff: {}: another close settled it", mark.pane);
+    Ok(true)
+}
+
 fn close_mark(
     ledger: &Ledger,
     shell: &dyn crate::shell::Shell,
@@ -1706,6 +1765,7 @@ fn handoff_locked(
         // sealed native reply plus saved checkout identity permits finishing that handoff.
         if agent.is_none()
             && (agents.iter().any(|agent| agent.pane == mark.pane)
+                || close_settled(ledger, shell, &mut mark, now)?
                 || !removed_handoff(ledger, shell, &mark, warnings)?)
         {
             continue;

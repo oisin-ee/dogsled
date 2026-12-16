@@ -100,7 +100,7 @@ For a signal with no form, such as `dogsled ask`, the owner answers through `sen
 The next positively identified turn clears the visible signal, but not an undelivered event.
 A signal is not a done handoff, so the handoff pass never treats it as one.
 
-A signal record, or a done call that never sealed, can outlive its pane.
+A signal record, a done call that never sealed, or any record whose branch the owner dropped can outlive its pane.
 Retention removes such a record when all of these are true:
 
 - its pane is gone;
@@ -109,6 +109,16 @@ Retention removes such a record when all of these are true:
 - it is older than the record retention time.
 
 Removing it releases nothing. For a done call whose item another close already closed, the handoff pass also no longer warns that the removed checkout handoff is unproven.
+
+A sealed done handoff can also lose its pane to another close before the handoff pass closes it.
+The pass then records the missing closure, and closes nothing, when all of these are true:
+
+- its pane is gone;
+- it keeps no open branch;
+- it names no item, or its item is closed with a done reply, or its item is kept only on the owner's host;
+- the owner released its launch.
+
+Retention then removes it like any closed handoff. A closed handoff that names no item has no launch or item to keep, so it needs only its age and no open branch.
 Questions and blockers never replace the final reply.
 
 ### Ask
