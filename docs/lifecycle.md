@@ -517,6 +517,10 @@ If a placement reply or acknowledgement is lost, resume the recorded request:
 dogsled place --resume REQUEST_ID --json
 ```
 
+A preparation failure that the host recorded is final, because a replay returns the same failure.
+The placement settles it at once and completes its host grant, so no resume is needed.
+A failure before the host claimed a checkout, such as an existing branch with `--base`, has nothing to release.
+
 Resume uses the original request, host, grant, and preparation envelope.
 It does not allocate another grant, repeat completed setup, or create another pane.
 Completed replay only reads the saved result.

@@ -1432,7 +1432,40 @@ pub(crate) struct PreparationReceipt {
     pub(crate) failure: Option<crate::error::RetainedFailure>,
 }
 
-/// Retention requires the exact acknowledged disposition, not a prepared worktree.
+/// A receipt whose preparation failed before it claimed a checkout: there is no claim and
+/// no disposition. The failure is final, because a replay returns it without preparing.
+/// The caller holds the preparation gate.
+pub(crate) fn failed_before_claim(ledger: &crate::ledger::Ledger, id: &str) -> Result<bool> {
+    let Some(receipt) = crate::preparation_store::receipts::get(ledger, id)? else {
+        return Ok(false);
+    };
+    Ok(receipt.version == Some(disposition::VERSION)
+        && receipt.failure.is_some()
+        && receipt.binding.is_none()
+        && receipt.prepared.is_none()
+        && !held(ledger, id)?
+        && crate::preparation_store::dispositions::get(ledger, id)?.is_none())
+}
+
+/// The completion of a receipt that failed before its claim, from its grant completion.
+/// Only the first completion is saved. The caller holds the preparation gate.
+pub(crate) fn finish_failed_receipt(
+    ledger: &crate::ledger::Ledger,
+    id: &str,
+    finished: u64,
+) -> Result<()> {
+    let Some(mut receipt) = crate::preparation_store::receipts::get(ledger, id)? else {
+        return Ok(());
+    };
+    if receipt.finished_ms.is_none() {
+        receipt.finished_ms = Some(finished);
+        crate::preparation_store::receipts::put(ledger, id, &receipt)?;
+    }
+    Ok(())
+}
+
+/// Retention requires the exact acknowledged disposition, not a prepared worktree. A receipt
+/// that failed before its claim has no disposition; its grant completion is its completion.
 pub(crate) fn retention_completion(
     ledger: &crate::ledger::Ledger,
     id: &str,
@@ -1444,7 +1477,11 @@ pub(crate) fn retention_completion(
     let Some(finished) = receipt.finished_ms else {
         return Ok(None);
     };
-    if disposition::retention_completion(ledger, id)? != Some(finished) {
+    let undisposed = crate::preparation_store::dispositions::get(ledger, id)?.is_none()
+        && receipt.failure.is_some()
+        && receipt.binding.is_none()
+        && receipt.prepared.is_none();
+    if !undisposed && disposition::retention_completion(ledger, id)? != Some(finished) {
         return Err(
             worktree::refuse("preparation completion provenance changed")
                 .because(Cause::RequestChanged),

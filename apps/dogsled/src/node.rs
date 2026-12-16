@@ -497,6 +497,12 @@ impl<'a> Node<'a> {
                     }
                     self.grant_completion(id)?;
                 } else {
+                    let undisposed = crate::work::undisposed_placement_failure(proof)?;
+                    if undisposed && !crate::prepare::failed_before_claim(self.ledger, id)? {
+                        return Err(crate::unit_transport::conflict(
+                            "failed preparation has no disposition",
+                        ));
+                    }
                     let mut finished_ms = None;
                     crate::jobs::finish_once(self.ledger, &mut finished_ms, None)?;
                     crate::preparation_store::lifecycles::put(
@@ -507,6 +513,9 @@ impl<'a> Node<'a> {
                             finished_ms,
                         },
                     )?;
+                    if undisposed && let Some(finished) = finished_ms {
+                        crate::prepare::finish_failed_receipt(self.ledger, id, finished)?;
+                    }
                 }
                 Ok(true)
             })
