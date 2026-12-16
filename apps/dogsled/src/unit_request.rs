@@ -1302,9 +1302,9 @@ enum ReleaseDisposition {
     Dropped,
 }
 
-/// The owner's close of a lead disposes of every task that the lead dispatched, and its
-/// provider can no longer release them. The lead's prune therefore releases each launched
-/// unit request that `owner` made while the lead ran, from `since` to `until`, as the
+/// The owner's close of a lead, or of a vanished owner pane, disposes of every task that the
+/// owner dispatched, and its provider can no longer release them. The prune therefore
+/// releases each launched unit request that `owner` made from `since` to `until`, as the
 /// provider would, with `dropped`. A release still needs the host's terminal evidence, so a
 /// unit without it stays pending. Returns why each unit that is not acknowledged yet waits.
 /// A unit without a launch holds nothing on a host.
@@ -1315,7 +1315,40 @@ pub(crate) fn release_closed_owner(
     until: u64,
 ) -> Result<Vec<String>> {
     let mut left = Vec::new();
-    for attempt in admissions::owned(fleet.ledger, owner)? {
+    for marker in unreleased(fleet.ledger, owner, since, until)? {
+        let id = &marker.execution.request_id;
+        match release_unit(fleet, &marker) {
+            Ok(state) if state["state"] == "acknowledged" => {}
+            Ok(state) => left.push(format!(
+                "unit {id}: {}",
+                state["reason"].as_str().unwrap_or("release pending")
+            )),
+            Err(error) => left.push(format!("unit {id}: {error}")),
+        }
+    }
+    Ok(left)
+}
+
+/// How many launched unit requests `owner` made up to `until` whose release is not
+/// acknowledged yet.
+pub(crate) fn unreleased_count(
+    ledger: &crate::ledger::Ledger,
+    owner: &str,
+    until: u64,
+) -> Result<usize> {
+    Ok(unreleased(ledger, owner, 0, until)?.len())
+}
+
+/// The provider's release of each launched unit request that `owner` made from `since` to
+/// `until` and whose release is not acknowledged yet.
+fn unreleased(
+    ledger: &crate::ledger::Ledger,
+    owner: &str,
+    since: u64,
+    until: u64,
+) -> Result<Vec<ProviderRelease>> {
+    let mut markers = Vec::new();
+    for attempt in admissions::owned(ledger, owner)? {
         let created = attempt.request["validity"]["created_ms"].as_u64();
         if !created.is_some_and(|created| (since..=until).contains(&created)) {
             continue;
@@ -1332,23 +1365,14 @@ pub(crate) fn release_closed_owner(
         {
             continue;
         }
-        let marker = ProviderRelease {
+        markers.push(ProviderRelease {
             version: 1,
             execution: unit.execution,
             binding: committed.binding,
             _disposition: ReleaseDisposition::Dropped,
-        };
-        let id = &marker.execution.request_id;
-        match release_unit(fleet, &marker) {
-            Ok(state) if state["state"] == "acknowledged" => {}
-            Ok(state) => left.push(format!(
-                "unit {id}: {}",
-                state["reason"].as_str().unwrap_or("release pending")
-            )),
-            Err(error) => left.push(format!("unit {id}: {error}")),
-        }
+        });
     }
-    Ok(left)
+    Ok(markers)
 }
 
 /// The provider's release: only the unit's origin owner sends it.
@@ -2082,6 +2106,62 @@ mod stopped_tests {
             crate::unit_reply::HostEvidence::Stopped(_)
         ));
         assert_eq!(intent.certificate.execution.request_id, ID);
+        std::fs::remove_dir_all(&ledger.dir).ok();
+    }
+
+    #[test]
+    fn the_owners_close_of_a_vanished_pane_releases_its_ended_units() {
+        use crate::runtime::CloseTarget;
+
+        let shell = crate::shell::Fake::new();
+        let policy = crate::config::Policy::default();
+        let ledger = lead_request(true, true);
+        let origin = fleet(&ledger, &shell, &policy);
+        let target = |caller: &crate::close::Caller| {
+            crate::runtime::close_target(&origin, "w1:p1", None, caller).unwrap()
+        };
+        let operator = crate::close::Caller::default();
+        let panes = |panes: serde_json::Value| {
+            shell.on(
+                "herdr pane list",
+                &json!({"result":{"panes":panes}}).to_string(),
+            );
+        };
+        // The owner pane still runs: its own session is the provider.
+        panes(json!([{"pane_id":"w1:p1"},{"pane_id":"w1:p3","agent":"pi"}]));
+        assert!(matches!(target(&operator), CloseTarget::Pane { .. }));
+        panes(json!([{"pane_id":"w1:p3","agent":"pi"}]));
+        // An agent never releases an owner's tasks, in its pane or from outside Herdr.
+        let agent = crate::close::Caller {
+            pane: Some("w1:p3".into()),
+            ..crate::close::Caller::default()
+        };
+        assert!(matches!(target(&agent), CloseTarget::Pane { .. }));
+        assert!(matches!(
+            target(&operator).for_agent(),
+            CloseTarget::Pane { .. }
+        ));
+
+        let closing = target(&operator).run(&origin, &operator, false).unwrap();
+        assert_eq!(closing.released.unwrap().tasks, 1);
+        assert_eq!(
+            crate::owner_prune::state(&ledger, "w1:p1").unwrap(),
+            Some((false, None))
+        );
+        // The sweep releases the stopped unit as its provider would.
+        crate::owner_prune::pass(&origin, crate::ledger::now_ms()).unwrap();
+        let attempt = admissions::get(&ledger, ID).unwrap().unwrap();
+        let intent = attempt.unit.unwrap().reference_release.unwrap();
+        assert!(matches!(
+            intent.certificate.terminal_evidence,
+            crate::unit_reply::HostEvidence::Stopped(_)
+        ));
+        // The prune waits for the host's acknowledgement.
+        let (finished, detail) = crate::owner_prune::state(&ledger, "w1:p1")
+            .unwrap()
+            .unwrap();
+        assert!(!finished);
+        assert!(detail.unwrap().contains(ID));
         std::fs::remove_dir_all(&ledger.dir).ok();
     }
 

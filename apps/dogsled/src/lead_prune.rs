@@ -166,6 +166,7 @@ pub(crate) fn owner_close_pane(
         closed,
         label: crate::hosts::LOCAL.to_owned(),
         pruning: Some(pruning),
+        released: None,
     }))
 }
 

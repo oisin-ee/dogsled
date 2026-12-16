@@ -452,6 +452,8 @@ If this host has no item for the child, `close --host` names the item that the c
 
 When you close a lead from the portal, the sidebar, or a terminal that runs no agent, Dogsled closes the lead's pane at once, also during a turn. It then closes all the lead's children and drops their branches, locally and on origin. A child in a turn finishes that turn first. An agent's close of a lead closes only its idle pane. See [Close a lead](docs/lifecycle.md#close-a-lead).
 
+A session that is not a lead keeps the tasks it dispatched after its pane is gone, because only its pane can release them. Run `dogsled close PANE` with the gone pane, in a terminal that runs no agent, to release them. See [Close a vanished owner](docs/lifecycle.md#close-a-vanished-owner).
+
 For an owned child, the `close` tool can return `closing` after 30 seconds. The service sends the result to your inbox. A `closing` child still counts as open for `done`.
 
 If the owner closes the same child again by ID, name, or pane, Dogsled returns the saved pane, retained branch, and recovery.
