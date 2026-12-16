@@ -272,6 +272,9 @@ pub fn children(fleet: &crate::hosts::ActionFleet, now: u64) -> Result<()> {
     if let Err(error) = crate::owner_prune::pass(fleet, now) {
         eprintln!("dogsled sweep: failed: release the tasks of closed owners: {error}");
     }
+    if let Err(error) = crate::leads::deliveries::pass(fleet, &reports) {
+        eprintln!("dogsled sweep: failed: ask hosts about routed leads: {error}");
+    }
     let items: Vec<Item> = crate::items::list(fleet.ledger)?
         .into_iter()
         .filter(|i| i.closed_ms.is_none() && i.kind == "agent")

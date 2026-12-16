@@ -1836,6 +1836,18 @@ fn route_host(
     Ok(ExitCode::SUCCESS)
 }
 
+fn print_host_todos(node: &Node<'_>) -> Result<()> {
+    print(
+        true,
+        &observation::read::view::<Vec<board::TodoSections>>(
+            &observation::ipc::Client::at(&node.ledger.dir)
+                .current(&observation::ipc::Select::views(["todos"]))?,
+            "todos",
+        )?,
+        String::new,
+    )
+}
+
 fn host(cmd: HostCommand, node: &Node<'_>) -> Result<ExitCode> {
     match cmd {
         HostCommand::Lead { .. }
@@ -1888,6 +1900,11 @@ fn host(cmd: HostCommand, node: &Node<'_>) -> Result<ExitCode> {
         }
         HostCommand::Tail { kind, id } => print_tail(node, &kind, &id)?,
         HostCommand::Doctor => print(true, &cleanup::doctor(node, now_ms())?, String::new)?,
+        HostCommand::LeadStatus { input } => print(
+            true,
+            &leads::deliveries::status(node.ledger, &serde_json::from_str(&input)?)?,
+            String::new,
+        )?,
         HostCommand::Reply { .. }
         | HostCommand::Close { .. }
         | HostCommand::UnitReceipt { .. }
@@ -1916,15 +1933,7 @@ fn host(cmd: HostCommand, node: &Node<'_>) -> Result<ExitCode> {
         cmd @ (HostCommand::Restart { .. } | HostCommand::RestartState { .. }) => {
             restart::host(node.ledger, node.shell, cmd)?;
         }
-        HostCommand::Todos => print(
-            true,
-            &observation::read::view::<Vec<board::TodoSections>>(
-                &observation::ipc::Client::at(&node.ledger.dir)
-                    .current(&observation::ipc::Select::views(["todos"]))?,
-                "todos",
-            )?,
-            String::new,
-        )?,
+        HostCommand::Todos => print_host_todos(node)?,
         HostCommand::QuotaStore => print(
             true,
             &quota::store(node.ledger, std::io::stdin().lock())?,

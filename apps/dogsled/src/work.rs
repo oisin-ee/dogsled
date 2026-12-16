@@ -240,6 +240,7 @@ fn expire_request_sidecars(
             continue;
         }
         crate::job_store::expire_validity_in(tx, id, now)?;
+        crate::leads::deliveries::expire_in(tx, id)?;
     }
     Ok(())
 }
@@ -4082,8 +4083,11 @@ impl SettlementSnapshot {
             }),
             validities: crate::job_store::settlement_validities(tx),
             cancellations: crate::job_store::settlement_cancellations(tx),
-            delivered_leads: crate::leads::requests::delivered_elsewhere(tx)
-                .map(|leads| leads.into_keys().collect()),
+            delivered_leads: crate::leads::requests::delivered_elsewhere(tx).and_then(|leads| {
+                let mut delivered: BTreeSet<String> = leads.into_keys().collect();
+                delivered.extend(crate::leads::deliveries::answered_in(tx)?);
+                Ok(delivered)
+            }),
             closed_leads: crate::lead_store::closed_in(tx),
             launch: crate::launch::RetentionSnapshot {
                 launch: crate::launch_store::SettlementRows::read(tx),
@@ -4210,6 +4214,14 @@ impl SettlementSnapshot {
         }
     }
 
+    /// Whether the host that a lead was routed to started it, or answered for it. Such a
+    /// validity has no owner pane at this origin.
+    pub(crate) fn delivered_lead(&self, id: &str) -> bool {
+        self.delivered_leads
+            .as_ref()
+            .is_ok_and(|delivered| delivered.contains(id))
+    }
+
     /// Every admission of the snapshot, or the first error that kept one unread.
     pub(crate) fn admissions(&self) -> Result<Vec<(&str, &Attempt)>> {
         retained_rows(&self.admissions)
@@ -4314,8 +4326,9 @@ fn decide_settlement(
                 },
             );
         }
-        // A lead placed on another host holds nothing here once that host started it. A lead
-        // the owner closed holds nothing either: its pane closed, and its prune settles its team.
+        // A lead placed on another host holds nothing here once that host has answered for it:
+        // it holds the lead, or it never started it and refuses it now. A lead the owner
+        // closed holds nothing either: its pane closed, and its prune settles its team.
         let lead_done = |leads: &Result<BTreeSet<String>>| -> Result<bool> {
             Ok(leads.as_ref().map_err(retained_error)?.contains(id))
         };

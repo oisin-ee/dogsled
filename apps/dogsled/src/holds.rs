@@ -807,10 +807,13 @@ impl<'a> SettlementReports<'a> {
     ) -> Self {
         let mut reports = Self::default();
         // A validity without an owner has no owner pane, but a finished unstarted release
-        // still settles it.
+        // still settles it. So does the answer of the host that a lead was routed to.
         let released = validities
             .iter()
-            .filter(|saved| saved.owner.is_none() && saved.unstarted_finished.is_some())
+            .filter(|saved| {
+                saved.owner.is_none()
+                    && (saved.unstarted_finished.is_some() || snapshot.delivered_lead(&saved.id))
+            })
             .map(|saved| saved.id.as_str());
         let ids = owners.keys().map(String::as_str).chain(released);
         let decisions = snapshot.decide(ledger, ids, now);

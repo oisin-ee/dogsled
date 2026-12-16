@@ -119,6 +119,141 @@ fn a_lead_routed_elsewhere_is_attributed_by_its_selection() {
     assert_eq!(held("job-validity/stranded").code, "unreadable");
 }
 
+/// The codes of the holds on one validity.
+fn validity_holds(ledger: &Ledger, id: &str) -> Vec<String> {
+    crate::holds::local(ledger, "local", crate::ledger::now_ms(), 90_000)
+        .unwrap()
+        .into_iter()
+        .filter(|hold| hold.resource == format!("job-validity/{id}"))
+        .map(|hold| hold.code)
+        .collect()
+}
+
+/// The selected host answers under the lock of every delivery: it holds the lead, or the
+/// lead never started there and the host refuses it from now on. Either answer settles the
+/// lead's validity at the origin.
+#[test]
+fn the_selected_hosts_answer_settles_a_routed_lead() {
+    use super::deliveries::{INGRESS, Query, State, put, status};
+    let origin = ledger();
+    let host = ledger();
+    let mut queries = Vec::new();
+    for id in ["held", "unstarted"] {
+        let validity = crate::jobs::issue_unowned_validity(&origin, id).unwrap();
+        crate::job_store::put_selection(&origin, id, Some("netcup")).unwrap();
+        queries.push(Query {
+            version: Query::VERSION,
+            id: id.into(),
+            validity,
+        });
+    }
+    let mut lead = record("held");
+    lead.validity = queries[0].validity;
+    crate::lead_store::insert(&host, &lead).unwrap();
+    let routed = validity_holds(&origin, "held");
+
+    let delivering = host.child(INGRESS).try_lock("held").unwrap().unwrap();
+    let busy = status(&host, &queries[0]).unwrap_err().to_string();
+    drop(delivering);
+    let mut changed = queries[0].clone();
+    changed.validity.created_ms += 1;
+    let mismatch = status(&host, &changed).unwrap_err().to_string();
+    let held = status(&host, &queries[0]).unwrap();
+    let unstarted = status(&host, &queries[1]).unwrap();
+    let replayed = status(&host, &queries[1]).unwrap();
+    let fenced = crate::job_store::ownerless_unstarted(&host, "unstarted", queries[1].validity)
+        .unwrap()
+        .is_some();
+    let host_holds = validity_holds(&host, "unstarted");
+    for answer in [&held, &unstarted] {
+        put(&origin, &answer.id, "netcup", answer.state).unwrap();
+    }
+    let settled = ["held", "unstarted"].map(|id| validity_holds(&origin, id));
+    let saved = super::deliveries::state(&origin, "unstarted").unwrap();
+    std::fs::remove_dir_all(&origin.dir).unwrap();
+    std::fs::remove_dir_all(&host.dir).unwrap();
+
+    assert_eq!(routed, ["lead_validity"]);
+    assert_eq!(busy, "lead delivery is in progress on this host");
+    assert_eq!(mismatch, "lead validity does not match this host's record");
+    assert_eq!(held.state, State::Held);
+    assert_eq!(unstarted.state, State::NotStarted);
+    assert_eq!(replayed, unstarted);
+    assert!(
+        fenced,
+        "a later delivery finds the released validity and is refused"
+    );
+    assert_eq!(host_holds, Vec::<String>::new());
+    assert_eq!(settled, [Vec::<String>::new(), Vec::new()]);
+    assert_eq!(saved, Some(State::NotStarted));
+}
+
+/// The children sweep asks the selected host about each routed lead without an answer. It
+/// never asks about a lead whose delivery is in progress, and never asks a host that is not
+/// reachable.
+#[test]
+fn the_sweep_asks_the_selected_host_about_a_routed_lead() {
+    use super::deliveries::{Query, State, hold, pass, state};
+    let ledger = ledger();
+    let shell = Fake::new();
+    let policy = crate::config::Policy::default();
+    let peer = crate::hosts::Host {
+        id: "peer".into(),
+        label: "peer".into(),
+        target: Some("peer-ssh".into()),
+    };
+    let fleet = crate::hosts::Fleet::cold(&shell, &ledger, &policy, "/".into(), vec![peer.clone()]);
+    for id in ["routed", "delivering"] {
+        crate::jobs::issue_unowned_validity(&ledger, id).unwrap();
+        crate::job_store::put_selection(&ledger, id, Some("peer")).unwrap();
+    }
+    let query = Query {
+        version: Query::VERSION,
+        id: "routed".into(),
+        validity: crate::jobs::request_validity(&ledger, "routed")
+            .unwrap()
+            .unwrap(),
+    };
+    let args = [
+        "lead-status".into(),
+        "--input".into(),
+        serde_json::to_string(&query).unwrap(),
+    ];
+    shell.on(
+        &format!("ssh {}", fleet.remote_argv(&peer, &args).join(" ")),
+        &json!({"id":"routed","state":"held"}).to_string(),
+    );
+    let report = |reachable: bool| -> crate::hosts::HostReport {
+        serde_json::from_value(json!({
+            "id":"peer","label":"peer","target":"peer-ssh","service":"up",
+            "reachable":reachable,"sampled_ms":1,"probe":null,"headroom":null,"error":null,
+            "jobs":[]
+        }))
+        .unwrap()
+    };
+    let delivering = hold(&ledger, "delivering").unwrap();
+
+    pass(&fleet, &[report(false)]).unwrap();
+    let unreachable = state(&ledger, "routed").unwrap();
+    pass(&fleet, &[report(true)]).unwrap();
+    let answers = ["routed", "delivering"].map(|id| state(&ledger, id).unwrap());
+    let holds = ["routed", "delivering"].map(|id| validity_holds(&ledger, id));
+    let asked = shell
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|call| call.contains("lead-status"))
+        .count();
+    drop(delivering);
+    std::fs::remove_dir_all(&ledger.dir).unwrap();
+
+    assert_eq!(unreachable, None);
+    assert_eq!(answers, [Some(State::Held), None]);
+    assert_eq!(holds, [Vec::new(), vec!["lead_validity".to_owned()]]);
+    assert_eq!(asked, 1, "only the routed lead's host is asked, once");
+}
+
 fn record(id: &str) -> Record {
     Record {
         id: id.into(),

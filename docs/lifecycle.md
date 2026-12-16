@@ -471,6 +471,29 @@ These timestamps do not implement the pending R1, part 2 expiry rules.
 
 Source: [`src/jobs.rs`](../src/jobs.rs), [`src/prepare.rs`](../src/prepare.rs), [`src/node.rs`](../src/node.rs), and [`src/launch.rs`](../src/launch.rs).
 
+### A lead routed to another host
+
+A lead that the origin routes to another host lives on that host, and that host owns it.
+The origin keeps only the lead's validity, so that it refuses a replay of the lead's ID.
+That validity holds nothing when the selected host has given a definite answer:
+
+- The host holds the lead.
+- The lead never started on the host, and the host refuses its delivery from now on.
+
+A ready start receipt gives the first answer.
+A lead that `dogsled lead` starts saves the host's answer when the host replies.
+Otherwise, each pass of the children sweep sends `dogsled host lead-status` to the reachable selected host.
+The pass skips a lead whose delivery is in progress, and a lead whose start receipt is not finished.
+The host answers under the lock that every delivery of the lead holds there:
+
+- A lead record with the same validity means that the host holds the lead.
+- No lead record means that nothing started, because a lead saves its record before its first effect.
+  The host saves the validity as released without a start, so that a later delivery is refused.
+
+Age, observation, and a missing record at the origin are not answers.
+
+Source: [`src/leads/deliveries.rs`](../src/leads/deliveries.rs).
+
 ## Job startup ownership
 
 The execution host records ownership before job startup.
