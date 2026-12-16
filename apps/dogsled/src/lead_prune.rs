@@ -58,7 +58,7 @@ impl Pruning {
     }
 }
 
-/// One recorded prune that is not finished.
+/// One recorded prune, with what it last left.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Pending {
     lead_id: String,
@@ -78,19 +78,41 @@ pub(crate) fn request(ledger: &Ledger, lead_id: &str, now: u64) -> Result<()> {
 }
 
 fn pending(ledger: &Ledger) -> Result<Vec<Pending>> {
+    prunes(ledger, false)
+}
+
+/// Each finished prune, with what its tasks last waited for.
+fn finished(ledger: &Ledger) -> Result<Vec<Pending>> {
+    prunes(ledger, true)
+}
+
+fn prunes(ledger: &Ledger, finished: bool) -> Result<Vec<Pending>> {
     crate::store::read(ledger, |tx| {
-        let mut query = tx.prepare_cached(
-            "SELECT lead_id, detail FROM lead_prunes WHERE finished_ms IS NULL ORDER BY requested_ms, lead_id",
-        )?;
+        let mut query = tx.prepare_cached(if finished {
+            "SELECT lead_id, detail FROM lead_prunes WHERE finished_ms IS NOT NULL ORDER BY requested_ms, lead_id"
+        } else {
+            "SELECT lead_id, detail FROM lead_prunes WHERE finished_ms IS NULL ORDER BY requested_ms, lead_id"
+        })?;
         let mut rows = query.query([])?;
-        let mut pending = Vec::new();
+        let mut prunes = Vec::new();
         while let Some(row) = rows.next()? {
-            pending.push(Pending {
+            prunes.push(Pending {
                 lead_id: row.get("lead_id")?,
                 detail: text(row, "detail")?,
             });
         }
-        Ok(pending)
+        Ok(prunes)
+    })
+}
+
+/// Save what a finished prune's tasks still wait for. The prune stays finished.
+fn tasks_left(ledger: &Ledger, lead_id: &str, detail: Option<&str>) -> Result<()> {
+    crate::store::write(ledger, |tx| {
+        tx.execute(
+            "UPDATE lead_prunes SET detail = ?2 WHERE lead_id = ?1 AND finished_ms IS NOT NULL",
+            rusqlite::params![lead_id, detail],
+        )?;
+        Ok(())
     })
 }
 
@@ -174,7 +196,8 @@ pub(crate) fn owner_close_pane(
 /// whose turns ended, and drop retained branches. A prune finishes when nothing is left.
 pub(crate) fn pass(fleet: &Fleet<'_>, reports: &[HostReport], now: u64) -> Result<()> {
     let pending = pending(fleet.ledger)?;
-    if pending.is_empty() {
+    let unsettled = crate::admissions::unsettled_unit_owners(fleet.ledger)?;
+    if pending.is_empty() && unsettled.is_empty() {
         return Ok(());
     }
     let leads: BTreeMap<String, Record> = crate::lead_store::list(fleet.ledger)?
@@ -200,6 +223,39 @@ pub(crate) fn pass(fleet: &Fleet<'_>, reports: &[HostReport], now: u64) -> Resul
             );
         }
         settled(fleet.ledger, &lead.id, detail.as_deref(), now)?;
+    }
+    settle_finished(fleet, &leads, &unsettled)
+}
+
+/// A finished prune can still leave a task unsettled: an older service that ran on the same
+/// store after an update counted only unreleased tasks. Each pass releases and settles such
+/// a task. The rest of the prune stays finished, so nothing else runs again.
+fn settle_finished(
+    fleet: &Fleet<'_>,
+    leads: &BTreeMap<String, Record>,
+    unsettled: &std::collections::BTreeSet<String>,
+) -> Result<()> {
+    if unsettled.is_empty() {
+        return Ok(());
+    }
+    for prune in finished(fleet.ledger)? {
+        let Some(lead) = leads.get(&prune.lead_id) else {
+            continue;
+        };
+        let (Some(pane), Some(closed)) = (&lead.pane, lead.closed_ms) else {
+            continue;
+        };
+        if !unsettled.contains(pane) {
+            continue;
+        }
+        let left = crate::unit_request::release_closed_owner(fleet, pane, lead.created_ms, closed)?;
+        let detail = (!left.is_empty()).then(|| left.join("; "));
+        if detail != prune.detail {
+            if let Some(detail) = &detail {
+                eprintln!("dogsled sweep: prune lead {}: {detail}", lead.name);
+            }
+            tasks_left(fleet.ledger, &lead.id, detail.as_deref())?;
+        }
     }
     Ok(())
 }

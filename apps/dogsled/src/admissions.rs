@@ -241,6 +241,21 @@ pub(crate) fn owned(ledger: &Ledger, owner: &str) -> Result<Vec<Attempt>> {
     })
 }
 
+/// The owner panes with a unit request whose settlement is not acknowledged. The read uses
+/// the partial index of such requests, so it is cheap when every task is settled.
+pub(crate) fn unsettled_unit_owners(ledger: &Ledger) -> Result<std::collections::BTreeSet<String>> {
+    store::read(ledger, |tx| {
+        let mut statement = tx.prepare_cached(
+            "SELECT DISTINCT unit_owner_id FROM admissions
+             WHERE unit_owner_id IS NOT NULL AND unit_settlement_ack IS NULL",
+        )?;
+        let owners = statement
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(owners)
+    })
+}
+
 /// Hold the request's admission lock while `f` runs.
 pub(crate) fn lock<T>(ledger: &Ledger, id: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
     ledger.child("admissions").with_lock(id, f)
