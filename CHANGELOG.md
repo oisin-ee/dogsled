@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.12](https://github.com/oisin-ee/dogsled/compare/v0.57.11...v0.57.12) (2026-12-16)
+
+
+### Bug Fixes
+
+* **holds:** stop reading a notification failure's id as a request's completion evidence ([#905](https://github.com/oisin-ee/dogsled/issues/905)) ([a3d8bac](https://github.com/oisin-ee/dogsled/commit/a3d8bacb66c3a30a0a6943649d71e0b018ba42ec))
+* **settle:** fence the validity of an intake that saved no ticket or admission ([514f885](https://github.com/oisin-ee/dogsled/commit/514f8852ba745c786cfdbde994d99c48a654d840))
+* **settle:** release a peer's validity for a request cancelled before it started ([7e9e200](https://github.com/oisin-ee/dogsled/commit/7e9e200f97720101805c8b996ae7d001ebe8cadb))
+* **units:** settle a closed owner's task whose child another session claimed ([#902](https://github.com/oisin-ee/dogsled/issues/902)) ([a4c0967](https://github.com/oisin-ee/dogsled/commit/a4c0967f388c3f202c85cfb334c6236794855735))
+* **units:** settle a host's validity for a unit release it accepted with its unstarted fence ([49ea647](https://github.com/oisin-ee/dogsled/commit/49ea647f133b0c71e09008a0a3b38d93fb807148))
+
 ## [0.57.11](https://github.com/oisin-ee/dogsled/compare/v0.57.10...v0.57.11) (2026-12-16)
 
 
