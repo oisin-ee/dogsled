@@ -521,6 +521,8 @@ impl<'a> Node<'a> {
             .child("preparation-receipts")
             .with_lock(&envelope.reservation, || {
                 crate::prepare::disposition::allow_preparation(self.ledger, &envelope.reservation)?;
+                // An unstarted release fenced the request under this gate: no grant after it.
+                crate::jobs::reject_unstarted(self.ledger, &envelope.reservation)?;
                 crate::work::launch_test_barrier("PLACEMENT_ENTERED_GATE")?;
                 let request: crate::work::Request =
                     serde_json::from_value(envelope.request.clone())?;

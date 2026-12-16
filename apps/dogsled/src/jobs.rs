@@ -113,6 +113,7 @@ fn fence_unstarted(
                     .is_some_and(|job| !(confirm && never_started(&job, request)))
                     || crate::launch_store::exists(ledger, &request.id)?
                     || crate::prepare::held(ledger, &request.id)?
+                    || crate::preparation_store::grants::get(ledger, &request.id)?.is_some()
                 {
                     return Err(Error::Invalid(
                         "unstarted release contradicts execution or preparation ownership".into(),

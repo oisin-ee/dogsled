@@ -354,7 +354,17 @@ fn owner_reference_hold_from(
     if let Some(placement) = &attempt.placement {
         // The origin saves its selection before it asks any host, and a host that declines
         // keeps no grant. A placement cancelled while recorded has no grant to complete.
-        if cancellation.is_some() && matches!(placement.phase, PlacementPhase::Recorded) {
+        // One cancelled while selecting has none once the asked host fenced the request:
+        // that host refuses the fence while it holds a grant, and every later grant after it.
+        if cancellation.is_some()
+            && match placement.phase {
+                PlacementPhase::Recorded => true,
+                PlacementPhase::SelectionPending { .. } => {
+                    settlement_unstarted(ledger, id, snapshot)?.is_some()
+                }
+                _ => false,
+            }
+        {
             return Ok(None);
         }
         if placement.completion_ack != Some(true) {
@@ -1211,13 +1221,20 @@ fn project_ticket(tickets: &mut [Ticket], saved: &Cancellation) -> Result<bool> 
 }
 
 pub fn cancel(ledger: &Ledger, id: &str) -> Result<Value> {
-    let original = queued_ticket(ledger, id)?;
+    let (original, direct) = match queued_ticket(ledger, id) {
+        Ok(ticket) => (ticket, false),
+        Err(error) => (direct_placement(ledger, id)?.ok_or(error)?, true),
+    };
     let id = original.id.as_str();
     launch_test_barrier("CANCEL_BEFORE_ADMISSION")?;
     crate::admissions::lock(ledger, &original.request.id, || {
         launch_test_barrier("CANCEL_ENTERED_ADMISSION")?;
-        let ticket =
-            queued(ledger, id)?.ok_or_else(|| Error::Invalid(format!("unknown ticket {id}")))?;
+        let ticket = if direct {
+            direct_placement(ledger, id)?
+        } else {
+            queued(ledger, id)?
+        }
+        .ok_or_else(|| Error::Invalid(format!("unknown ticket {id}")))?;
         if serde_json::to_value(&original.request)? != serde_json::to_value(&ticket.request)? {
             return Err(crate::unit_transport::conflict(
                 "ticket changed while cancelling",
@@ -1226,7 +1243,9 @@ pub fn cancel(ledger: &Ledger, id: &str) -> Result<Value> {
         if ticket.state == "admitted" {
             return Ok(json!({"status":"too_late","ticket":id,"result":ticket.result}));
         }
-        if !matches!(ticket.state.as_str(), "pending" | "admitting" | "cancelled") {
+        if !matches!(ticket.state.as_str(), "pending" | "admitting" | "cancelled")
+            && (ticket.state != "failed" || !abandoned_placement(ledger, &ticket.request)?)
+        {
             return Err(Error::Invalid(format!("ticket {id} is {}", ticket.state)));
         }
         let admission = crate::admissions::get_as::<Value>(ledger, &ticket.request.id)?;
@@ -1270,6 +1289,65 @@ pub fn cancel(ledger: &Ledger, id: &str) -> Result<Value> {
             "future_admission":"prohibited","outcome":saved.outcome,"release":saved.release,"error":saved.error}),
         )
     })
+}
+
+/// A placement that `dogsled place` admitted without a queue ticket. Only its caller replays
+/// it, so a placement whose caller is gone waits forever unless an operator cancels it by its
+/// request id. Before a host grant is saved, cancelling it is the same as cancelling a queued
+/// placement, and the cancellation names the request as its ticket. A placement with a saved
+/// grant can have a prepared checkout; its preparation is retired instead.
+fn direct_placement(ledger: &Ledger, id: &str) -> Result<Option<Ticket>> {
+    let Some(attempt) = crate::admissions::get(ledger, id)? else {
+        return Ok(None);
+    };
+    let request: Request = serde_json::from_value(attempt.request.clone())?;
+    if request.id != id
+        || !matches!(request.action, Action::Place)
+        || ticket_for_request(ledger, id)?.is_some()
+    {
+        return Ok(None);
+    }
+    if !before_grant(&attempt) {
+        return Err(Error::Invalid(format!(
+            "placement {id} has a host grant; run `dogsled retire-preparation {id}`, then `dogsled place --resume {id}`"
+        )));
+    }
+    Ok(Some(Ticket {
+        id: id.to_owned(),
+        finished_ms: None,
+        created_ms: request.validity.map_or(0, |validity| validity.created_ms),
+        request,
+        state: "pending".into(),
+        waiting: false,
+        waiting_until_ms: None,
+        wait_reason: None,
+        notified: false,
+        result: None,
+        error: None,
+        diagnostic: None,
+        retry: crate::backoff::Backoff::default(),
+    }))
+}
+
+/// A placement before the origin saved a host grant. No host prepared anything for it.
+fn before_grant(attempt: &Attempt) -> bool {
+    matches!(
+        attempt.placement.as_ref().map(|progress| &progress.phase),
+        Some(PlacementPhase::Recorded | PlacementPhase::SelectionPending { .. })
+    )
+}
+
+/// A placement whose queue ticket failed before it got a host grant. The queue never admits
+/// it again, and only an operator resume could replay it, so an operator may cancel it.
+fn abandoned_placement(ledger: &Ledger, request: &Request) -> Result<bool> {
+    if !matches!(request.action, Action::Place) {
+        return Ok(false);
+    }
+    if cancellation(ledger, request)?.is_some() {
+        return Ok(true);
+    }
+    Ok(crate::admissions::get(ledger, &request.id)?
+        .is_some_and(|attempt| attempt.finished_ms.is_none() && before_grant(&attempt)))
 }
 
 fn completed_admission(request: &Request, admission: Option<&Value>) -> Result<Option<Value>> {
@@ -3732,11 +3810,20 @@ pub(crate) fn release_unstarted_requests(fleet: &Fleet) -> Result<()> {
                     .ok_or_else(|| Error::Invalid("unstarted origin missing".into()))?,
             };
             // A request that named its host reached that host even when its admission saved
-            // no host: a reserve can record the request there and then fail to answer.
-            let selected = saved
-                .admission
-                .as_ref()
+            // no host: a reserve can record the request there and then fail to answer. A
+            // placement that was selecting a host asked the host its envelope names.
+            let admission = saved.admission.as_ref();
+            let selected = admission
                 .and_then(|value| value.pointer("/host/id").and_then(Value::as_str))
+                .or_else(|| {
+                    admission
+                        .filter(|value| {
+                            value.pointer("/placement/phase").and_then(Value::as_str)
+                                == Some("selection_pending")
+                        })
+                        .and_then(|value| value.pointer("/placement/envelope/host/id"))
+                        .and_then(Value::as_str)
+                })
                 .map(str::to_owned)
                 .or(crate::job_store::selection(fleet.ledger, &request.id)?)
                 .or_else(|| request.host.clone());
