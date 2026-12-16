@@ -302,7 +302,7 @@ When you close a lead, Dogsled:
    - closes each child whose turn has ended, as your own `dogsled close` does, and saves uncommitted work as a pinned recovery;
    - drops each closed child's retained branch, locally and on origin, as `dogsled drop` does.
    - releases each task that the lead dispatched while it ran, as the lead's provider would, when the task's host has terminal evidence. A task that is still running waits for its evidence.
-   - acknowledges the terminal event of each released task, as the lead's provider would, so that the task's request finishes. A task whose custody was claimed waits for its custodian's acknowledgement.
+   - acknowledges the terminal event of each released task, as the lead's provider would, so that the task's request finishes. This includes a task whose child another session claimed: a claim moves the child, never its task. The custodian still receives the event.
 
 A closed lead holds nothing on its host. Its request validity stays in its record, but no longer shows as a hold.
 
