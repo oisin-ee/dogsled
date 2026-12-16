@@ -810,28 +810,45 @@ fn refreshable(
     scope: Scope<'_>,
 ) -> bool {
     !resource_only(attempt, closed)
-        && attempt.unit.as_ref().is_some_and(|unit| {
-            unit.committed.is_some()
-                && unit.reference_release.is_none()
-                && unit.settlement_ack.is_none()
-                && unit.stopped.is_none()
-                && unit.abandoned.is_none()
-                && scope.includes(&unit.execution)
-        })
+        && awaits_evidence(attempt)
+        && attempt
+            .unit
+            .as_ref()
+            .is_some_and(|unit| scope.includes(&unit.execution))
+}
+
+/// Whether a committed unit still waits for its host's terminal evidence.
+fn awaits_evidence(attempt: &Attempt) -> bool {
+    attempt.unit.as_ref().is_some_and(|unit| {
+        unit.committed.is_some()
+            && unit.reference_release.is_none()
+            && unit.settlement_ack.is_none()
+            && unit.stopped.is_none()
+            && unit.abandoned.is_none()
+    })
 }
 
 pub fn refresh(fleet: &Fleet, scope: Scope<'_>) -> Result<()> {
     retry_reference_releases(fleet, scope)?;
     settle_unlaunched(fleet.ledger)?;
     let resource_closed = resource_closed_items(fleet.ledger)?;
+    let attempts = scope.attempts(fleet.ledger)?;
+    import_evidence(
+        fleet,
+        attempts
+            .iter()
+            .filter(|attempt| refreshable(attempt, &resource_closed, scope)),
+    )
+}
+
+/// Read each unit's terminal evidence from its execution host and import it. Every unit on
+/// one remote host is read with one ssh call.
+fn import_evidence<'a>(fleet: &Fleet, attempts: impl Iterator<Item = &'a Attempt>) -> Result<()> {
     let mut remote: Vec<(crate::hosts::Host, Vec<Pending>)> = Vec::new();
-    for attempt in scope.attempts(fleet.ledger)? {
+    for attempt in attempts {
         let Some(unit) = attempt.unit.as_ref() else {
             continue;
         };
-        if !refreshable(&attempt, &resource_closed, scope) {
-            continue;
-        }
         let Some(host) = attempt.host.as_ref() else {
             continue;
         };
@@ -1317,6 +1334,9 @@ pub(crate) fn release_closed_owner(
     until: u64,
 ) -> Result<Vec<String>> {
     let mut left = Vec::new();
+    if let Err(error) = import_resource_only(fleet, owner, since, until) {
+        left.push(format!("terminal evidence: {error}"));
+    }
     for (marker, released) in owner_tasks(fleet.ledger, owner, since, until)? {
         let id = &marker.execution.request_id;
         let waiting = if released {
@@ -1342,6 +1362,29 @@ pub(crate) fn release_closed_owner(
         }
     }
     Ok(left)
+}
+
+/// A resource close is not the end of its task, so `refresh` leaves a task whose resource
+/// alone was closed unresolved. The owner's close is the end of each task that the owner
+/// dispatched, so its prune reads the execution host's terminal evidence for each such task
+/// that `owner` made from `since` to `until`.
+fn import_resource_only(fleet: &Fleet, owner: &str, since: u64, until: u64) -> Result<()> {
+    let closed = resource_closed_items(fleet.ledger)?;
+    if closed.is_empty() {
+        return Ok(());
+    }
+    let attempts = admissions::owned(fleet.ledger, owner)?;
+    import_evidence(
+        fleet,
+        attempts.iter().filter(|attempt| {
+            resource_only(attempt, &closed)
+                && awaits_evidence(attempt)
+                && attempt.launch.is_some()
+                && attempt.request["validity"]["created_ms"]
+                    .as_u64()
+                    .is_some_and(|created| (since..=until).contains(&created))
+        }),
+    )
 }
 
 /// The closed owner's acknowledgement of a released task's terminal event. The provider
@@ -2358,6 +2401,64 @@ mod stopped_tests {
         assert!(!finished);
         assert!(detail.unwrap().contains(ID));
         std::fs::remove_dir_all(&ledger.dir).ok();
+    }
+
+    /// The sweep closed only the resource of a stopped orphan, so its task stays unresolved
+    /// and `refresh` never reads the host's terminal evidence. The owner's close ends the
+    /// task: its prune reads that evidence, releases the task as the provider would, and
+    /// settles it.
+    #[test]
+    fn a_closed_owners_prune_reads_the_evidence_of_a_resource_closed_task() {
+        let shell = crate::shell::Fake::new();
+        let policy = crate::config::Policy::default();
+        let ledger = lead_request(false, true);
+        let origin = fleet(&ledger, &shell, &policy);
+        let launch = admissions::get(&ledger, ID)
+            .unwrap()
+            .unwrap()
+            .launch
+            .unwrap();
+        let progress: crate::launch::Progress = serde_json::from_value(json!({
+            "request":launch,"pane":"w1:p2","terminal":"term_child",
+            "attempted":true,"confirmed":true,"result":{},"error":null
+        }))
+        .unwrap();
+        crate::launch_store::put_progress(&ledger, ID, &progress).unwrap();
+        crate::items::record(
+            &ledger,
+            crate::items::Item {
+                id: ID.into(),
+                kind: "agent".into(),
+                host: "local".into(),
+                pane: "w1:p2".into(),
+                owner_pane: "w1:p1".into(),
+                created_ms: 150,
+                closed_ms: Some(180),
+                resource_closed_ms: Some(180),
+                ..crate::items::Item::default()
+            },
+        )
+        .unwrap();
+        // The worker's pane is gone from its host.
+        shell.on("herdr pane list", r#"{"result":{"panes":[]}}"#);
+
+        refresh(&origin, Scope::All).unwrap();
+        let unresolved = admissions::get(&ledger, ID).unwrap().unwrap().unit.unwrap();
+        let left = release_closed_owner(&origin, "w1:p1", 100, 200).unwrap();
+        let unit = admissions::get(&ledger, ID).unwrap().unwrap().unit.unwrap();
+        std::fs::remove_dir_all(&ledger.dir).ok();
+
+        assert!(unresolved.stopped.is_none() && unresolved.reference_release.is_none());
+        // The host proved the stop and acknowledged the release, so the task settles.
+        assert_eq!(left, Vec::<String>::new());
+        assert_eq!(unit.stopped.unwrap().event_id, format!("{ID}-stopped"));
+        let release = unit.reference_release.unwrap();
+        assert!(matches!(
+            release.certificate.terminal_evidence,
+            crate::unit_reply::HostEvidence::Stopped(_)
+        ));
+        assert!(release.acknowledgement.is_some());
+        assert_eq!(unit.settlement_ack, Some(format!("{ID}-stopped")));
     }
 
     fn fleet<'a>(

@@ -189,6 +189,8 @@ If the current custodian is gone, the sweep can close a positively identified st
 It records the last reply before closure.
 A unit-bound orphan receives resource-only closure. Its task binding remains unresolved.
 This path does not create a final handoff or prove task completion.
+The owner's close of the orphan's lead, or of its vanished owner pane, ends the task.
+That prune then reads the host's terminal evidence for the task and releases it.
 
 Owner close and stopped-orphan close save uncommitted work in pinned recovery snapshots before checkout removal.
 If preservation cannot prove that content is saved, the checkout remains.
