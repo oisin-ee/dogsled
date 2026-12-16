@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.11](https://github.com/oisin-ee/dogsled/compare/v0.57.10...v0.57.11) (2026-12-16)
+
+
+### Bug Fixes
+
+* **close:** let the owner close a lead whose pane ID another terminal reuses ([#901](https://github.com/oisin-ee/dogsled/issues/901)) ([5677fa8](https://github.com/oisin-ee/dogsled/commit/5677fa88d8606061dd959dfe79be7c7b0fb9bdd8))
+* **launch:** release a closed child's references once its branch is gone ([#898](https://github.com/oisin-ee/dogsled/issues/898)) ([1cc7a9a](https://github.com/oisin-ee/dogsled/commit/1cc7a9a1d0b19706387aa1b62c920b37c11c0170))
+* **prune:** settle a closed owner's task whose resource alone was closed ([#900](https://github.com/oisin-ee/dogsled/issues/900)) ([06ee05a](https://github.com/oisin-ee/dogsled/commit/06ee05a14feba1edf6a5e5072ce9f99756c0a4dd))
+* **prune:** settle the tasks that a finished prune left ([#899](https://github.com/oisin-ee/dogsled/issues/899)) ([8052333](https://github.com/oisin-ee/dogsled/commit/80523333e79a1e9f3722e094e66ce6c06784ebe7))
+* **retire:** send an adopted retirement's release to the host that holds it ([#893](https://github.com/oisin-ee/dogsled/issues/893)) ([204526f](https://github.com/oisin-ee/dogsled/commit/204526f434ef6dbc72194a3e1bf84bc4f51d00f4))
+* **settle:** release the validity a host holds for a request that ran elsewhere ([#896](https://github.com/oisin-ee/dogsled/issues/896)) ([535898c](https://github.com/oisin-ee/dogsled/commit/535898ca683964af388302f49071c8ba4442c0d6))
+* **settle:** settle a failed dispatch that never launched once its retirement is acknowledged ([#897](https://github.com/oisin-ee/dogsled/issues/897)) ([2cc577b](https://github.com/oisin-ee/dogsled/commit/2cc577b3e30e900fe307c65d96639b6dd711d491))
+* **settle:** settle a placement grant whose origin proved its completion ([#895](https://github.com/oisin-ee/dogsled/issues/895)) ([68bda9c](https://github.com/oisin-ee/dogsled/commit/68bda9c68a9ffc9f93a61230b69c696f13240a8d))
+
 ## [0.57.10](https://github.com/oisin-ee/dogsled/compare/v0.57.9...v0.57.10) (2026-12-16)
 
 
