@@ -417,6 +417,39 @@ pub(super) fn assert_an_unstarted_reference_release_settles_the_hosts_validity()
     std::fs::remove_dir_all(host.dir).unwrap();
 }
 
+/// Intake saved each request's validity, then failed before it saved a ticket or an admission.
+/// Its origin fences an abandoned intake, but never one that may still be running.
+pub(super) fn assert_an_origin_settles_the_validity_of_an_abandoned_intake() {
+    let ledger = Ledger::temporary();
+    let hostname = crate::inbox::hostname();
+    let now = crate::ledger::now_ms();
+    let hour = 60 * 60 * 1000;
+    for (id, created) in [("abandoned", now - 2 * hour), ("intake", now)] {
+        crate::store::write(&ledger, |tx| {
+            crate::job_store::put_ingress(tx, id)?;
+            crate::job_store::put_validity(tx, id, crate::jobs::Validity::new(created))?;
+            crate::job_store::remember_owner_in(tx, id, "owner", Some(&hostname))
+        })
+        .unwrap();
+    }
+    let validity_holds = || {
+        crate::holds::local(&ledger, &hostname, now, 90_000)
+            .unwrap()
+            .into_iter()
+            .filter(|hold| hold.code == "validity")
+            .filter_map(|hold| hold.request_id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(validity_holds(), ["abandoned", "intake"]);
+
+    work::settle_failed_dispatches(&ledger).unwrap();
+    assert_eq!(validity_holds(), ["intake"]);
+    assert!(work::settled(&ledger, "abandoned", now).unwrap());
+    assert!(crate::jobs::reject_unstarted(&ledger, "abandoned").is_err());
+    assert!(crate::jobs::reject_unstarted(&ledger, "intake").is_ok());
+    std::fs::remove_dir_all(ledger.dir).unwrap();
+}
+
 fn ordinary_host_settlement(ledger: &Ledger, id: &str, backfill: bool) {
     let request = settlement_request(id);
     let launch = json!({

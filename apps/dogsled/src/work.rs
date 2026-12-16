@@ -3807,6 +3807,7 @@ pub(crate) fn reconcile_finished(ledger: &Ledger) -> Result<()> {
 /// for a cancelled agent.
 pub(crate) fn settle_failed_dispatches(ledger: &Ledger) -> Result<()> {
     fail_abandoned_dispatches(ledger)?;
+    release_abandoned_intakes(ledger, crate::ledger::now_ms())?;
     for ticket in tickets_in_states(ledger, &["failed"])? {
         if !matches!(
             ticket.request.action,
@@ -3835,6 +3836,59 @@ pub(crate) fn settle_failed_dispatches(ledger: &Ledger) -> Result<()> {
         })?;
     }
     Ok(())
+}
+
+/// How long intake may take to save a request's ticket or admission after it saved the
+/// request's validity. Intake runs within one command or tool call.
+const INTAKE_MS: u64 = 60 * 60 * 1000;
+
+/// Intake saves a request's validity, then its ticket or admission. A failure between them,
+/// such as a busy store or an unavailable observation, leaves only the validity. Every
+/// dispatch saves its admission before it prepares or launches anything, so under the free
+/// admission lock, an origin's validity that no admission, ticket, cancellation, lead, job,
+/// launch or preparation names started nothing anywhere. The origin fences it with the host's
+/// own no-start proof. The fence prohibits every later dispatch and settles the validity.
+fn release_abandoned_intakes(ledger: &Ledger, now: u64) -> Result<()> {
+    let hostname = crate::inbox::hostname();
+    for saved in crate::job_store::owned_validities(ledger)? {
+        let (Some(owner), Some(owner_host)) = (saved.owner, saved.owner_host) else {
+            continue;
+        };
+        if owner_host != hostname
+            || saved.unstarted_finished.is_some()
+            || now.saturating_sub(saved.validity.created_ms) <= INTAKE_MS
+            || intake_saved(ledger, &saved.id)?
+        {
+            continue;
+        }
+        let Some(_admission) = ledger.child("admissions").try_lock(&saved.id)? else {
+            continue;
+        };
+        if intake_saved(ledger, &saved.id)? {
+            continue;
+        }
+        let release = jobs::UnstartedRelease {
+            id: saved.id,
+            validity: saved.validity,
+            owner,
+            owner_host,
+        };
+        if let Err(error) = jobs::confirm_unstarted(ledger, &release) {
+            eprintln!("dogsled abandoned intake {}: {error}", release.id);
+        }
+    }
+    Ok(())
+}
+
+/// Whether a record other than the validity names the request.
+fn intake_saved(ledger: &Ledger, id: &str) -> Result<bool> {
+    Ok(crate::admissions::exists(ledger, id)?
+        || queued_request(ledger, id)?
+        || crate::job_store::cancellation(ledger, id)?.is_some()
+        || crate::store::read(ledger, |tx| crate::lead_store::exists_in(tx, id))?
+        || jobs::record(ledger, id)?.is_some()
+        || crate::launch_store::exists(ledger, id)?
+        || crate::preparation_store::exists(ledger, id)?)
 }
 
 /// A direct job or agent dispatch holds its admission lock until it saves a launch or a
@@ -4473,6 +4527,11 @@ fn seeded_release_requires_matching_terminal_proof_and_an_ack_on_each_host() {
 #[test]
 fn an_unstarted_reference_release_settles_the_hosts_validity() {
     crate::work_tests::assert_an_unstarted_reference_release_settles_the_hosts_validity();
+}
+
+#[test]
+fn an_origin_settles_the_validity_of_an_abandoned_intake() {
+    crate::work_tests::assert_an_origin_settles_the_validity_of_an_abandoned_intake();
 }
 
 pub fn tick(
