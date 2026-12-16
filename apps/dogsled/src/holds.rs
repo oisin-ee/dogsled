@@ -904,6 +904,13 @@ fn backfill(
 
 pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<Hold>> {
     let mut holds = Vec::new();
+    // A host saves a request's owned validity before its capacity reservation, preparation
+    // claim, or preparation receipt, and keeps that validity while any of them remains. Read
+    // these records before the owners, so a dispatch between the reads never shows its
+    // records without an owner.
+    let reservations = ledger.reservations(now, ttl_ms)?;
+    let claims = crate::preparation_store::pending(ledger)?;
+    let receipts = records(ledger, "preparation-receipts")?;
     // Validity holds and their owners come from this one read.
     let validities = crate::job_store::owned_validities(ledger)?;
     // The admissions come from the settlement snapshot, so they are decoded only once.
@@ -950,8 +957,8 @@ pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<H
             .with_reason(reason),
         );
     }
-    holds.extend(preparations(ledger, &owned)?);
-    holds.extend(capacity(ledger, host, now, ttl_ms, &tickets, &owned)?);
+    holds.extend(preparations(ledger, claims, &owned)?);
+    holds.extend(capacity(host, reservations, &tickets, &owned)?);
     holds.extend(authority_holds(&validities, &grants, settled, &owned)?);
     for ticket in &tickets {
         if let Some(reason) = &ticket.error
@@ -974,7 +981,7 @@ pub fn local(ledger: &Ledger, host: &str, now: u64, ttl_ms: u64) -> Result<Vec<H
             now,
             settled,
             &owned,
-            [&admissions, &launches, &grants]
+            [&admissions, &receipts, &launches, &grants]
         )
     )?);
     let operations = crate::preservation::operations(ledger)?;
@@ -1067,7 +1074,7 @@ fn completion_holds(
     now: u64,
     settled: &BTreeSet<String>,
     owned: &impl Fn(&str, String, &str) -> Result<Hold>,
-    [admissions, launches, grants]: [&[(String, Option<Value>)]; 3],
+    [admissions, preparations, launches, grants]: [&[(String, Option<Value>)]; 4],
 ) -> Result<Vec<Hold>> {
     let mut holds = Vec::new();
     // Do not call the owners' retention predicates: those can initialize the clock.
@@ -1083,10 +1090,9 @@ fn completion_holds(
         .and_then(|value| value.as_ref())
         .and_then(|value| value["high_water_ms"].as_u64())
         .map(|time| time.max(now));
-    let preparations = records(ledger, "preparation-receipts")?;
     for (directory, saved) in [
         ("admissions", admissions),
-        ("preparation-receipts", preparations.as_slice()),
+        ("preparation-receipts", preparations),
         ("launches", launches),
         ("placement-grants", grants),
     ] {
@@ -1190,10 +1196,11 @@ fn preservation_holds(operations: &[crate::preservation::Operation], host: &str)
 
 fn preparations(
     ledger: &Ledger,
+    claims: Vec<crate::prepare::Pending>,
     owned: &impl Fn(&str, String, &str) -> Result<Hold>,
 ) -> Result<Vec<Hold>> {
     let mut holds = Vec::new();
-    let preparations: Vec<Value> = crate::preparation_store::pending(ledger)?
+    let preparations: Vec<Value> = claims
         .into_iter()
         .map(serde_json::to_value)
         .collect::<std::result::Result<_, _>>()?;
@@ -1271,15 +1278,13 @@ fn preparations(
 }
 
 fn capacity(
-    ledger: &Ledger,
     host: &str,
-    now: u64,
-    ttl_ms: u64,
+    reservations: Vec<crate::ledger::Reservation>,
     tickets: &[crate::work::Ticket],
     owned: &impl Fn(&str, String, &str) -> Result<Hold>,
 ) -> Result<Vec<Hold>> {
     let mut holds = Vec::new();
-    for reservation in ledger.reservations(now, ttl_ms)? {
+    for reservation in reservations {
         let mut hold = owned(
             "capacity",
             format!("admission capacity {}", reservation.id),
