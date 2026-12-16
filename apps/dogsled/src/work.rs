@@ -4470,6 +4470,11 @@ fn seeded_release_requires_matching_terminal_proof_and_an_ack_on_each_host() {
     crate::work_tests::assert_seeded_release_requires_matching_terminal_proof_and_an_ack_on_each_host();
 }
 
+#[test]
+fn an_unstarted_reference_release_settles_the_hosts_validity() {
+    crate::work_tests::assert_an_unstarted_reference_release_settles_the_hosts_validity();
+}
+
 pub fn tick(
     fleet: &ActionFleet,
     release_retries: &crate::launch::ReleaseRetries,
