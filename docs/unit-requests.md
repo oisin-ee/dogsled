@@ -94,6 +94,7 @@ A refusal, an unreachable host, or an older peer without the command settles not
 Refresh no longer asks the host about a unit that has a `not_started` event, because that event is final.
 Such a host holds no launch record, so it compares the origin's reference release with its fence instead.
 It acknowledges the release only when the fence exists and matches the certified launch's validity, owner, and origin host.
+The fence then settles the request's validity on that host, as for any unstarted request; the release needs no launch progress there.
 
 ## Origin reference release
 

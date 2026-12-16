@@ -365,6 +365,58 @@ pub(super) fn assert_seeded_release_requires_matching_terminal_proof_and_an_ack_
     }
 }
 
+/// A host that fenced a unit it never started accepts the origin's reference release with
+/// that fence and keeps no launch progress. The fence settles the request's validity there.
+pub(super) fn assert_an_unstarted_reference_release_settles_the_hosts_validity() {
+    use crate::work::Settlement::{Pending, Settled};
+
+    let host = Ledger::temporary();
+    let id = "unstarted-release";
+    let now = crate::ledger::now_ms();
+    let mut request = settlement_request(id);
+    let validity = crate::jobs::Validity::new(now);
+    request.validity = Some(validity);
+    let fence = crate::jobs::UnstartedRelease {
+        id: id.into(),
+        validity,
+        owner: request.owner.clone(),
+        owner_host: request.owner_host.clone().unwrap(),
+    };
+    crate::jobs::release_unstarted(&host, &fence).unwrap();
+    let mut certificate =
+        serde_json::to_value(seeded_release_fixture(&request, now).certificate).unwrap();
+    certificate["terminal_evidence"] = json!({
+        "kind":"refused","launch":certificate["launch"],"failed":"the host confirmed no start"
+    });
+    let certificate = serde_json::from_value(certificate).unwrap();
+
+    let shell = crate::shell::System::default();
+    let ack = crate::launch::release_references(&host, &shell, &certificate).unwrap();
+    assert!(crate::launch_store::progress(&host, id).unwrap().is_none());
+    let now = now.max(ack.accepted_ms);
+    assert_eq!(work::settlement(&host, id, now).unwrap(), Settled);
+    let holds = crate::holds::local(&host, "worker", now, 90_000).unwrap();
+    assert!(
+        !holds.iter().any(|hold| hold.code == "validity"),
+        "{holds:?}"
+    );
+
+    // Without the fence, the release proves nothing.
+    crate::store::write(&host, |tx| {
+        tx.execute(
+            "UPDATE job_validity SET unstarted_finished_ms = NULL WHERE id = ?1",
+            [id],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    assert!(matches!(
+        work::settlement(&host, id, now).unwrap(),
+        Pending(_)
+    ));
+    std::fs::remove_dir_all(host.dir).unwrap();
+}
+
 fn ordinary_host_settlement(ledger: &Ledger, id: &str, backfill: bool) {
     let request = settlement_request(id);
     let launch = json!({

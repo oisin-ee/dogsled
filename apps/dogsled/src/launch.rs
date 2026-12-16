@@ -1492,16 +1492,24 @@ fn ordinary_retention_completion_from(
 
 /// The execution host need not wait for the origin to record its copy of the
 /// acknowledgement. The host persisted it with the matching launch progress.
+///
+/// A host that never started the launch accepted the release with its unstarted fence, and
+/// keeps no launch progress (`release_unstarted`). That release is no seeded completion: the
+/// fence settles the request, as for any unstarted request.
 pub(crate) fn seeded_release_completion(
     source: RetentionEvidence<'_>,
     id: &str,
     now: u64,
 ) -> Result<Option<work::Settlement>> {
     let release = source.seeded(id)?;
-    let progress = source.progress(id)?;
-    let Some(progress) = progress.filter(|progress| progress.request.unit.is_some()) else {
-        return Ok(release.map(|_| work::Settlement::Pending("missing seeded launch progress")));
+    let Some(progress) = source.progress(id)? else {
+        return Ok(release
+            .filter(|release| !release.certificate.refuses_launch())
+            .map(|_| work::Settlement::Pending("missing seeded launch progress")));
     };
+    if progress.request.unit.is_none() {
+        return Ok(release.map(|_| work::Settlement::Pending("missing seeded launch progress")));
+    }
     if let Some(release) = release
         && progress.origin_release.as_ref() != Some(&*release)
     {
@@ -1782,6 +1790,14 @@ pub enum ReleasedReference {
 }
 
 impl ReferenceRelease {
+    /// The origin's own refusal of the certified launch is the whole terminal evidence.
+    fn refuses_launch(&self) -> bool {
+        matches!(
+            &self.terminal_evidence,
+            crate::unit_reply::HostEvidence::Refused(refusal) if refusal.launch == self.launch
+        )
+    }
+
     pub fn validate(&self) -> Result<()> {
         use ReleasedReference::{Custody, Execution, Recovery, TaskBinding};
         let seed = self
@@ -1933,11 +1949,8 @@ fn release_unstarted(
     certificate: &ReferenceRelease,
 ) -> Result<ReferenceReleaseAck> {
     let id = &certificate.execution.request_id;
-    let refused = matches!(
-        &certificate.terminal_evidence,
-        crate::unit_reply::HostEvidence::Refused(refusal) if refusal.launch == certificate.launch
-    );
-    if !refused || crate::job_store::unstarted_finished(ledger, id)?.is_none() {
+    if !certificate.refuses_launch() || crate::job_store::unstarted_finished(ledger, id)?.is_none()
+    {
         return Err(crate::unit_transport::conflict("unknown host launch"));
     }
     let validity = crate::store::read(ledger, |tx| crate::job_store::validity(tx, id))?;
