@@ -310,7 +310,23 @@ The lead's name, pane, or `lead-<id>` selects the lead.
 A lead that disappears without a close, for example in a crash or a restart, is not pruned.
 Its leftover branches show in the portal's toolbar list, where **Drop** deletes each one.
 
-Source: [`src/lead_prune.rs`](../src/lead_prune.rs), [`src/close.rs`](../src/close.rs), and [`src/runtime.rs`](../src/runtime.rs).
+### Close a vanished owner
+
+Only a task's owner pane can release the task's references on its host.
+A session that is not a lead, or a lead closed without its prune, keeps its tasks after its pane is gone, and no provider can release them.
+To release them, run `dogsled close PANE` with the gone pane in a terminal that runs no agent.
+Dogsled accepts the pane only if all of these conditions are true:
+
+- the pane is gone from this host;
+- no open lead or child names the pane;
+- the pane still owns a queued launch or a task that is not released.
+
+Dogsled then records the prune and cancels the pane's queued launches.
+On each service pass, it releases each task that the pane dispatched before the close, as the pane's provider would, when the task's host has terminal evidence.
+A task that a later session dispatches in a reused pane ID is not released.
+An agent's close never releases an owner's tasks, and a pane that disappears without a close releases nothing.
+
+Source: [`src/lead_prune.rs`](../src/lead_prune.rs), [`src/owner_prune.rs`](../src/owner_prune.rs), [`src/close.rs`](../src/close.rs), and [`src/runtime.rs`](../src/runtime.rs).
 
 ## Restart a session
 
@@ -676,8 +692,8 @@ An identical retry returns the saved acknowledgement. A changed certificate refu
 The command returns `pending` if terminal evidence or host acknowledgement is not available.
 The provider keeps the marker until the command returns `acknowledged`. A lost reply leaves the saved certificate available for retry.
 An inbox acknowledgement, settlement acknowledgement, silent owner, or offline origin does not prove reference release.
-The owner's close of a lead is the one exception to the provider rule: the lead's prune sends the marker for each task of the closed lead.
-It still needs the host's terminal evidence. A lead that disappears without a close releases nothing.
+The owner's close of a lead, or of a vanished owner pane, is the one exception to the provider rule: its prune sends the marker for each task of the closed owner.
+It still needs the host's terminal evidence. A lead or a pane that disappears without a close releases nothing.
 
 The protocol commands are:
 

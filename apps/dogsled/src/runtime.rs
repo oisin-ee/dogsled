@@ -431,6 +431,11 @@ pub(crate) enum CloseTarget {
         request: Option<crate::preservation::CloseRequest>,
         owned_child: bool,
     },
+    /// The owner's close of a vanished local pane that still owns dispatched tasks.
+    Owner {
+        pane: String,
+        host: crate::hosts::Host,
+    },
 }
 
 /// A close result. The owner's close of a lead also starts the prune of its work.
@@ -443,6 +448,9 @@ pub struct Closing {
     pub label: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pruning: Option<crate::lead_prune::Pruning>,
+    /// The owner's close of a vanished owner pane also starts the release of its tasks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub released: Option<crate::owner_prune::Released>,
 }
 
 impl Closing {
@@ -451,15 +459,18 @@ impl Closing {
             closed,
             label,
             pruning: None,
+            released: None,
         }
     }
 
     pub fn line(&self) -> String {
         let line = closed_line(&self.closed, &self.label);
-        let Some(pruning) = &self.pruning else {
-            return line;
+        let summary = match (&self.pruning, &self.released) {
+            (Some(pruning), _) => pruning.summary(),
+            (None, Some(released)) => released.summary(),
+            (None, None) => return line,
         };
-        format!("{}; {}\n", line.trim_end(), pruning.summary())
+        format!("{}; {summary}\n", line.trim_end())
     }
 }
 
@@ -582,6 +593,12 @@ pub(crate) fn close_target(
     let owned_child = item.is_some_and(|item| {
         item.kind == "agent" && item.closed_ms.is_none() && holder.is_some_and(|h| h.holds(item))
     });
+    if item.is_none() && host.is_local() && vanished_owner(fleet, pane, caller)? {
+        return Ok(CloseTarget::Owner {
+            pane: pane.to_owned(),
+            host,
+        });
+    }
     Ok(CloseTarget::Pane {
         pane: pane.to_owned(),
         host,
@@ -590,12 +607,29 @@ pub(crate) fn close_target(
     })
 }
 
+/// Whether `pane` is the owner's close of a vanished owner pane: the caller is the owner, the
+/// pane is gone from this host, no open lead names it, and it still owns a queued launch or an
+/// unreleased task. No provider can release that pane's tasks any more.
+fn vanished_owner(fleet: &Fleet, pane: &str, caller: &crate::close::Caller) -> Result<bool> {
+    let (panes, _) = crate::cleanup::pane_snapshot(fleet.shell)?;
+    Ok(caller.is_owner(&panes)
+        && panes.iter().all(|listed| listed.pane_id != pane)
+        && crate::leads::resolve_local(fleet.ledger, pane)?.is_none()
+        && crate::owner_prune::owns(fleet.ledger, pane, now_ms())?)
+}
+
 impl CloseTarget {
-    /// The same target for an agent's close, which never prunes a lead's work. An agent's
-    /// harness can run outside Herdr, where its caller has no pane.
+    /// The same target for an agent's close, which never prunes a lead's work or releases an
+    /// owner's tasks. An agent's harness can run outside Herdr, where its caller has no pane.
     pub(crate) fn for_agent(self) -> Self {
         match self {
             Self::Lead { lead, .. } => Self::Lead { lead, owner: false },
+            Self::Owner { pane, host } => Self::Pane {
+                pane,
+                host,
+                request: None,
+                owned_child: false,
+            },
             other => other,
         }
     }
@@ -611,9 +645,8 @@ impl CloseTarget {
                 let (closed, pruning) =
                     crate::lead_prune::owner_close(fleet.shell, fleet.ledger, &lead)?;
                 Ok(Closing {
-                    closed,
-                    label: crate::hosts::LOCAL.to_owned(),
                     pruning: Some(pruning),
+                    ..Closing::of(closed, crate::hosts::LOCAL.to_owned())
                 })
             }
             Self::Lead { lead, owner: false } => Ok(Closing::of(
@@ -621,6 +654,21 @@ impl CloseTarget {
                 crate::hosts::LOCAL.to_owned(),
             )),
             Self::Saved(closed, label) => Ok(Closing::of(closed, label)),
+            Self::Owner { pane, host } => {
+                let released = crate::owner_prune::close(fleet.ledger, &pane)?;
+                let closed = crate::close::Closed {
+                    pane,
+                    worktree: None,
+                    pane_closed: false,
+                    already_closed: false,
+                    retained_branch: None,
+                    recovery: None,
+                };
+                Ok(Closing {
+                    released: Some(released),
+                    ..Closing::of(closed, host.label)
+                })
+            }
             Self::Pane {
                 pane,
                 host,

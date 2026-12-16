@@ -54,6 +54,7 @@ mod mcp;
 mod metrics;
 mod node;
 mod observation;
+mod owner_prune;
 mod pairing;
 mod plan;
 mod preparation_retirement;

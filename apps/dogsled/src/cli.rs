@@ -293,7 +293,8 @@ pub enum Command {
     /// Close a finished child: run its worktree's `teardown`, close the panes and Herdr workspace
     /// that use it, remove the worktree, and end its item. Refuses busy or dirty work. An agent's
     /// close of a lead, by name or pane, takes only its idle pane. From a terminal that runs no
-    /// agent, closing a lead also closes all its children and drops their branches.
+    /// agent, closing a lead also closes all its children and drops their branches, and closing
+    /// a gone owner pane releases the tasks that it dispatched.
     Close {
         /// The child's Herdr pane (the spawn result's `target`), its name or ID, or a lead's name.
         pane: String,
