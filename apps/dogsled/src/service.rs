@@ -261,6 +261,7 @@ fn actions(
         crate::jobs::settle_lost(ledger, &shell)?;
         crate::prepare::disposition::settle_released_retirements(ledger)?;
         crate::launch::release_owned(&fleet, release_retries, now_ms())?;
+        release_retries.release_strays(&fleet, now_ms(), |line| eprintln!("{line}"))?;
         branch_probes
             .lock()
             .map_err(|_| Error::Invalid("retained branch schedule unavailable".into()))?

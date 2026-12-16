@@ -762,6 +762,9 @@ fn ordinary_certificate(
 #[derive(Default)]
 pub(crate) struct ReleaseRetries {
     failures: std::sync::Mutex<std::collections::BTreeMap<String, ReleaseFailure>>,
+    /// Unstarted releases of the validities that hosts which never ran a request still hold,
+    /// by host and request.
+    strays: std::sync::Mutex<std::collections::BTreeMap<String, ReleaseFailure>>,
 }
 
 #[derive(Default)]
@@ -885,6 +888,62 @@ impl ReleaseRetries {
                     failure.backoff.fail(now, &id);
                     if changed {
                         log(format!("dogsled {operation} {id}: {text}"));
+                        failure.logged_error = text;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl ReleaseRetries {
+    /// Release each stray validity that a host reports, at most once per backoff step.
+    pub(crate) fn release_strays(
+        &self,
+        fleet: &crate::hosts::ActionFleet,
+        now: u64,
+        mut log: impl FnMut(String),
+    ) -> Result<()> {
+        let mut failures = self
+            .strays
+            .lock()
+            .map_err(|_| Error::Invalid("stray validity retries lock poisoned".into()))?;
+        let strays = crate::work::stray_validities(fleet)?;
+        let keys: std::collections::BTreeSet<String> = strays
+            .iter()
+            .map(|(host, id)| format!("{}/{id}", host.id))
+            .collect();
+        failures.retain(|key, _| keys.contains(key));
+        for (host, id) in strays {
+            let key = format!("{}/{id}", host.id);
+            if failures
+                .get(&key)
+                .is_some_and(|failure| !failure.backoff.ready(now))
+            {
+                continue;
+            }
+            match crate::work::release_stray_validity(fleet, &host, &id) {
+                Ok(()) => {
+                    if failures.remove(&key).is_some() {
+                        log(format!(
+                            "dogsled stray validity {id} on {}: recovered",
+                            host.label
+                        ));
+                    }
+                }
+                Err(error) => {
+                    let text = error.to_string();
+                    let changed = failures
+                        .get(&key)
+                        .is_none_or(|failure| failure.logged_error != text);
+                    let failure = failures.entry(key.clone()).or_default();
+                    failure.backoff.fail(now, &key);
+                    if changed {
+                        log(format!(
+                            "dogsled stray validity {id} on {}: {text}",
+                            host.label
+                        ));
                         failure.logged_error = text;
                     }
                 }
