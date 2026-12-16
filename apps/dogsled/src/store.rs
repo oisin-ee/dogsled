@@ -19,7 +19,7 @@ const BASE_REVISION: i64 = 10;
 
 /// Additive revisions leave `user_version` alone. Before version 19, a store with
 /// no recorded revision starts at `BASE_REVISION`. Never lower a newer revision.
-const REVISION: i64 = 31;
+const REVISION: i64 = 32;
 const CLOSE_STAGE_TIMES: &str = "CREATE TABLE IF NOT EXISTS close_stage_times (
     operation TEXT NOT NULL REFERENCES host_operations_entries(row_key) ON DELETE CASCADE,
     stage TEXT NOT NULL,
@@ -233,6 +233,17 @@ fn revise_since_24(tx: &Transaction<'_>, from: i64) -> Result<()> {
             "UPDATE lead_prunes SET finished_ms = NULL, detail = NULL;
              UPDATE owner_prunes SET finished_ms = NULL, detail = NULL;",
         )?;
+    }
+    if from < 32 {
+        // A retirement intent keeps the host that holds its disposition.
+        let host_column: i64 = tx.query_row("SELECT count(*) FROM pragma_table_info('preparation_retirements') WHERE name='host_id'", [], |row| row.get(0))?;
+        if host_column == 0 {
+            tx.execute_batch(
+                "ALTER TABLE preparation_retirements ADD COLUMN host_id TEXT;
+                 ALTER TABLE preparation_retirements ADD COLUMN host_label TEXT;
+                 ALTER TABLE preparation_retirements ADD COLUMN host_target TEXT;",
+            )?;
+        }
     }
     Ok(())
 }

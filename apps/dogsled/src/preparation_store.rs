@@ -184,7 +184,10 @@ CREATE TABLE preparation_retirements (
     request_owner_host TEXT,
     version INTEGER NOT NULL CHECK (version >= 0),
     acknowledgement_message BLOB,
-    error TEXT,",
+    error TEXT,
+    host_id TEXT,
+    host_label TEXT,
+    host_target TEXT,",
     disposition_sql!(),
     "CHECK ((request_present = 1) = (request_id IS NOT NULL))
 ) STRICT;
@@ -802,6 +805,13 @@ fn save_retirement(tx: &Transaction<'_>, id: &str, intent: &Intent) -> Result<()
     disposition_columns(&mut c, &intent.disposition)?;
     c.message("acknowledgement_message", intent.acknowledgement.as_ref())?;
     c.text("error", intent.error.as_deref());
+    if let Some(host) = &intent.host {
+        host_columns(&mut c, host);
+    } else {
+        c.text("host_id", None);
+        c.text("host_label", None);
+        c.text("host_target", None);
+    }
     c.upsert(tx, "preparation_retirements", "id")?;
     save_args(tx, "preparation_retirement_args", "retirement", id, args)
 }
@@ -818,6 +828,11 @@ fn load_retirement(tx: &Transaction<'_>, row: &Row<'_>) -> Result<Intent> {
         disposition: load_disposition_request(row)?,
         acknowledgement: decoded(row, "acknowledgement_message")?,
         error: text(row, "error")?,
+        host: if text(row, "host_id")?.is_some() {
+            Some(load_host(row)?)
+        } else {
+            None
+        },
     })
 }
 
@@ -1088,12 +1103,18 @@ mod tests {
                 released: true,
             }),
             error: Some("error".into()),
+            host: Some(crate::hosts::Host {
+                id: "8103".into(),
+                label: "netcup".into(),
+                target: Some("netcup-dev".into()),
+            }),
         };
         retirements::put(&ledger, "a", &record).unwrap();
         assert_same(&retirements::get(&ledger, "a").unwrap().unwrap(), &record);
         record.request = None;
         record.acknowledgement = None;
         record.error = None;
+        record.host = None;
         retirements::put(&ledger, "a", &record).unwrap();
         assert_same(&retirements::get(&ledger, "a").unwrap().unwrap(), &record);
         assert_eq!(

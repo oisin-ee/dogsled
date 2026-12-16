@@ -1397,6 +1397,7 @@ fn a_release_the_host_cannot_progress_is_held_until_its_preparation_is_retired()
             }),
             disposition: retirement,
             error: None,
+            host: None,
         },
     )
     .unwrap();
