@@ -559,6 +559,12 @@ A request can reach the named host before its admission saves a host, for exampl
 Ownership release is not proof that execution never started.
 A retained fence prevents an old request from starting after release.
 
+Intake saves a request's validity before its ticket or admission.
+If intake fails between them, for example on a busy store or an unavailable observation, only the validity remains.
+An hour later, the origin's service checks the request under its admission lock.
+If no admission, ticket, cancellation, lead, job, launch, or preparation names it, the request started nothing.
+The origin then writes its own unstarted fence, which prohibits every later dispatch and settles the validity.
+
 Placement retains the selected host and its durable capacity grant.
 Grant replay uses the original decision rather than another capacity admission after the reservation TTL.
 When the origin finishes the placement, it sends the host its terminal proof, and the host completes the grant.
