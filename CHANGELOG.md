@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.13](https://github.com/oisin-ee/dogsled/compare/v0.57.12...v0.57.13) (2026-12-16)
+
+
+### Bug Fixes
+
+* **holds:** read reservations and preparations before their owners ([d7f7d8e](https://github.com/oisin-ee/dogsled/commit/d7f7d8e6300f09d73a3bf73f2152ffb79c6e0849))
+* **observation:** drop a closed pane's filters instead of failing the Herdr subscription ([#908](https://github.com/oisin-ee/dogsled/issues/908)) ([a7e9e29](https://github.com/oisin-ee/dogsled/commit/a7e9e2961239f4427fef34e52c4fd91248249a9c))
+* **update:** retry the Pi plugin step until npm serves the binary's version ([c66b094](https://github.com/oisin-ee/dogsled/commit/c66b094d89017c27a588577ad1da11f405972caa))
+
 ## [0.57.12](https://github.com/oisin-ee/dogsled/compare/v0.57.11...v0.57.12) (2026-12-16)
 
 
