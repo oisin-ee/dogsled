@@ -47,6 +47,15 @@ pub struct Picker {
     pub total: u32,
     pub choices: Vec<Choice>,
 }
+/// Whether each whitespace-separated term of `query` occurs in one of `fields`, ignoring case.
+/// "cliproxy fable" finds the model named "Claude Fable 5.2" of the provider `cliproxy`.
+pub(super) fn matches(query: &str, fields: &[&str]) -> bool {
+    let fields = fields.iter().map(|f| f.to_lowercase()).collect::<Vec<_>>();
+    query
+        .to_lowercase()
+        .split_whitespace()
+        .all(|term| fields.iter().any(|f| f.contains(term)))
+}
 pub(super) fn project(
     models: &[ModelChoice],
     model: Option<&ModelRef>,
@@ -72,12 +81,14 @@ pub(super) fn project(
         choices: Vec::new(),
     };
     if let Some(window) = window {
-        let needle = window.query.trim().to_lowercase();
         for item in models.iter().filter(|c| {
-            c.name
-                .as_deref()
-                .is_some_and(|s| s.to_lowercase().contains(&needle))
-                || c.model.pattern().to_lowercase().contains(&needle)
+            matches(
+                &window.query,
+                &[
+                    c.name.as_deref().unwrap_or_default(),
+                    c.model.pattern().as_str(),
+                ],
+            )
         }) {
             let i = result.total;
             result.total += 1;

@@ -754,15 +754,18 @@
   gap: inherit;
   margin-inline-start: auto;
 }
-/* Expand pickers inside the dock rather than outside its scrolling boundary. */
+/* Expand pickers inside the dock rather than outside its scrolling boundary.
+   New lead's pickers drop down instead. */
 .console-provider[data-phone="true"]
   .console-shell
+  .conversation-footer
   .composer-toolbar
   .model-picker[data-state="open"] {
   flex: 1 0 100%;
 }
 .console-provider[data-phone="true"]
   .console-shell
+  .conversation-footer
   .composer-toolbar
   :is(.model-menu, .composer-select-menu) {
   position: static;
@@ -896,12 +899,15 @@
   );
 }
 .console-provider .console-shell .new-lead-dialog {
+  /* Anchored near the top, so the pickers have room to drop down below the toolbar. */
+  top: max(16px, 10dvh);
+  transform: translateX(-50%);
   width: min(680px, calc(100vw - 32px));
   max-width: none;
-  max-height: calc(100dvh - 32px);
+  max-height: calc(100dvh - max(16px, 10dvh) - 16px);
   padding: 24px;
-  overflow: auto;
-  overscroll-behavior: contain;
+  /* The dialog does not scroll, so its pickers can open over it. The running list scrolls. */
+  overflow: visible;
   border: 1px solid var(--line);
   border-radius: 14px;
   box-shadow: 0 8px 24px
@@ -913,6 +919,29 @@
 }
 .console-provider .console-shell .new-lead-dialog > :is(h2, .new-lead-lede) {
   padding-inline-end: 40px;
+}
+.console-provider .console-shell .new-lead-dialog .new-lead-composer {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+.console-provider .console-shell .new-lead-dialog .new-lead-composer > * {
+  flex: none;
+}
+.console-provider
+  .console-shell
+  .new-lead-dialog
+  .new-lead-composer
+  > .new-lead-running {
+  display: flex;
+  min-height: 0;
+  flex: 0 1 auto;
+  flex-direction: column;
+}
+.console-provider .console-shell .new-lead-dialog .new-lead-running ul {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 .console-provider .console-shell .new-lead-close {
   position: absolute;
@@ -1011,36 +1040,37 @@
   background: var(--selected);
   color: var(--text);
 }
-.console-provider
-  .console-shell
-  .new-lead
-  .composer-toolbar
-  > :is(
-    .new-lead-repository:has(.new-lead-repo[data-state="open"]),
-    .model-picker[data-state="open"],
-    .model-picker:has(.model-menu[data-state="open"])
-  ) {
-  grid-column: 1 / -1;
-}
-/* An open picker takes a row inside the scrollable overlay. */
+/* An open picker drops down below its trigger, over the content that follows it. */
 .console-provider
   .console-shell
   .new-lead
   :is(.model-menu, .composer-select-menu, .new-lead-repo [role="listbox"]) {
-  position: static;
-  width: 100%;
-  min-width: 0;
-  max-width: none;
-  max-height: min(32dvh, 18rem);
-  margin: 4px 0 0;
-  overflow: auto;
+  z-index: 30;
+  top: calc(100% + 4px);
+  bottom: auto;
+  margin: 0;
   overscroll-behavior: contain;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--raised);
   color: var(--text);
-  box-shadow: none;
-  transform: none;
+  box-shadow: 0 8px 24px
+    color-mix(
+      in srgb,
+      light-dark(var(--text), var(--background)) 16%,
+      transparent
+    );
+}
+.console-provider
+  .console-shell
+  .new-lead-sheet
+  :is(.model-menu, .composer-select-menu) {
+  width: 100%;
+  max-width: none;
+}
+.console-provider .console-shell .new-lead .new-lead-repo [role="listbox"] {
+  width: max(100%, min(22rem, calc(100vw - 48px)));
+  max-height: min(20rem, 40dvh);
 }
 .console-provider .console-shell .new-lead .model-menu .model-options {
   min-height: 64px;
@@ -1096,6 +1126,9 @@
   justify-self: end;
 }
 .console-provider .console-shell .new-lead-sheet .new-lead-composer {
+  /* Fill the sheet, so an open picker has the rest of the screen to drop into. */
+  flex: 1 1 auto;
+  align-content: start;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
