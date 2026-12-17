@@ -1663,6 +1663,10 @@ dogsled-read-edge { display: block; height: 1px; }
   color: var(--text);
 }
 .console-provider .console-shell .composer-select-menu [data-disabled="true"] { color: var(--text-muted); }
+/* Select rows match the model list: compact rows, a name over its detail. */
+.console-provider .console-shell .composer-select-menu [role="option"] { gap: 8px; padding: 4px 8px; line-height: 18px; }
+.console-provider .console-shell .composer-select-menu .location-choice { display: grid; min-width: 0; }
+.console-provider .console-shell .composer-select-menu .location-choice > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .console-provider .console-shell .model-trigger:focus-visible { outline: 2px solid var(--focus); }
 .console-provider .console-shell .model-readonly {
   min-width: 0;
