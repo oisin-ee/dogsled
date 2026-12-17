@@ -275,7 +275,29 @@ fn LaunchForm(identity: u64, c: Composer, phone: bool) -> Element {
             "Auto".into()
         }
     });
-    let likely_host = c.likely_host.as_deref();
+    // Each location option is a fixed name-over-detail row, like the model list. An option
+    // must not add or drop a node when the choice changes: Dioxus 0.8.0-alpha panics in
+    // placement when an `if` drops in the render that moves the select's check mark
+    // (DioxusLabs/dioxus#6200), and the page stops.
+    let auto_detail = c.likely_host.as_deref().map_or_else(
+        || "Picks the machine with the most room".to_owned(),
+        |host| format!("{host} has the most room"),
+    );
+    let hosts = c
+        .locations
+        .iter()
+        .map(|h| {
+            let detail = if h.reachable {
+                h.load
+                    .as_deref()
+                    .map(|load| format!("{load} cores"))
+                    .unwrap_or_default()
+            } else {
+                "Offline".to_owned()
+            };
+            (h.label.clone(), h.reachable, detail)
+        })
+        .collect::<Vec<_>>();
     let choose = use_callback(move |name: String| edit(DraftIntent::Text(format!("/{name} "))));
     let mut commands = use_commands(c.commands, "launch-commands", Some(c.revision), choose);
     let controls = commands.controls();
@@ -320,14 +342,12 @@ fn LaunchForm(identity: u64, c: Composer, phone: bool) -> Element {
                     browse: move |w| edit(DraftIntent::BrowseModels(w)), change: move |s| edit(DraftIntent::Select(s)) }
                 CompactSelect::<Option<String>> { label: "Location", display: location_display, selected, disabled: false, labelled: phone,
                     on_change: move |value| edit(DraftIntent::Location(value)),
-                    SelectOption::<Option<String>> { index: 0usize, value: None, text_value: "Auto", "Auto · most room"
-                        if let Some(host) = likely_host { " ({host})" }
+                    SelectOption::<Option<String>> { index: 0usize, value: None, text_value: "Auto",
+                        div { class: "location-choice", div { class: "repo-slug", "Auto" } div { class: "repo-description", "{auto_detail}" } }
                     }
-                    for (i,h) in c.locations.iter().enumerate() {
-                        SelectOption::<Option<String>> { key: "{h.label}", index: i+1, value: Some(h.label.clone()), text_value: h.label.clone(), disabled: !h.reachable,
-                            "{h.label}"
-                            if !h.reachable { " · offline" }
-                            if let Some(load) = h.load.as_deref() { " · {load} cores" }
+                    for (i, (label, reachable, detail)) in hosts.into_iter().enumerate() {
+                        SelectOption::<Option<String>> { key: "{label}", index: i+1, value: Some(label.clone()), text_value: label.clone(), disabled: !reachable,
+                            div { class: "location-choice", div { class: "repo-slug", "{label}" } div { class: "repo-description", "{detail}" } }
                         }
                     }
                 }
