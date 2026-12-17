@@ -498,12 +498,14 @@ pub(super) fn view(m: &Model) -> Composer {
     };
     let mut repositories = Vec::new();
     if let Some(query) = &d.query {
-        let q = query.trim().to_lowercase();
         for r in list.into_iter().flat_map(|l| &l.repos).filter(|r| {
-            r.slug.to_lowercase().contains(&q)
-                || r.description
-                    .as_deref()
-                    .is_some_and(|s| s.to_lowercase().contains(&q))
+            picker::matches(
+                query,
+                &[
+                    r.slug.as_str(),
+                    r.description.as_deref().unwrap_or_default(),
+                ],
+            )
         }) {
             repositories.push(RepositoryOption {
                 slug: r.slug.clone(),

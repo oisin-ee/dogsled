@@ -601,7 +601,8 @@ fn home_uses_the_exact_reply_and_launch_choices_belong_only_to_the_new_draft() {
     none(draft(
         &mut s,
         DraftIntent::BrowseModels(Some(PickerWindow {
-            query: " FAST ".into(),
+            // Every term matches the name or the provider/id: "p" the provider, "FAST" the name.
+            query: " P  FAST ".into(),
             offset: 0,
             limit: 10,
         })),
