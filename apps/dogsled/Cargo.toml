@@ -1,6 +1,6 @@
 [package]
 name = "dogsled"
-version = "0.57.15"
+version = "0.57.16"
 edition = "2024"
 rust-version = "1.99"
 description = "Host status and placement for coding agents across Herdr hosts"
