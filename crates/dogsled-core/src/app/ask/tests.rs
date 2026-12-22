@@ -8,8 +8,8 @@ use dogsled_contract::{
 use serde_json::{Value, json};
 
 use super::{
-    AskAction, AskControl, AskFailure, AskOutcomeKind, AskRefusal, AskSettled, AskSubmission,
-    AskView, Event, Intent,
+    AskAction, AskBlock, AskControl, AskFailure, AskOutcomeKind, AskRefusal, AskSettled,
+    AskSubmission, AskView, Event, ImageSource, Intent, MediaView,
 };
 use crate::{
     app::{
@@ -288,6 +288,64 @@ fn ask_saves_prose_note_and_dismisses_the_exact_revision_without_an_outcome() {
     assert!(view.dismiss.is_none());
     assert!(view.document.data().unwrap().dismissed);
     assert!(view.document.data().unwrap().outcome.is_none());
+}
+
+#[test]
+fn ask_plan_pictures_show_in_place_and_the_core_reads_them() {
+    let content = "# Plan\n\nFirst passage.\n\n![Coach view](shots/coach.png)\n\n```question\n{\"id\":\"why\",\"type\":\"text\",\"question\":\"Why?\"}\n```\n\nLast passage ![Remote](https://example.com/a.png).";
+    let mut blocks = serde_json::to_value(document_blocks(content).unwrap()).unwrap();
+    blocks[0]["images"] =
+        json!([{"src": "shots/coach.png", "attachment": "/api/attachments/coach1.png"}]);
+    let mut doc = document(1);
+    doc["revisions"][0]["content"] = json!(content);
+    doc["revisions"][0]["blocks"] = blocks;
+    let (mut shell, _) = open_with(doc);
+    let data = shown(&shell).document.data().unwrap().clone();
+    let shape: Vec<String> = data
+        .blocks
+        .iter()
+        .map(|block| match block {
+            AskBlock::Prose {
+                start_line,
+                end_line,
+                text,
+                images,
+                ..
+            } => format!("{start_line}-{end_line} {text:?} {}", images.len()),
+            AskBlock::Question { field, .. } => field.id.clone(),
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            "1-3 \"# Plan\\n\\nFirst passage.\" 0",
+            "5-5 \"\" 1",
+            "why",
+            "11-11 \"Last passage ![Remote](https://example.com/a.png).\" 0",
+        ],
+        "the picture is its own block in place; a remote image stays in the text"
+    );
+    let AskBlock::Prose { images, .. } = &data.blocks[1] else {
+        panic!("the picture block")
+    };
+    assert_eq!(
+        images,
+        &[MediaView::Image {
+            source: ImageSource::HostAttachment {
+                host: "peer".into(),
+                name: "coach1.png".into(),
+            },
+            alt: Some("Coach view".into()),
+            caption: None,
+        }]
+    );
+    let read = one(act(
+        &mut shell,
+        Intent::ShowImage {
+            name: "coach1.png".into(),
+        },
+    ));
+    assert_eq!(summary(&read).1, "/api/hosts/peer/attachments/coach1%2Epng");
 }
 
 #[test]

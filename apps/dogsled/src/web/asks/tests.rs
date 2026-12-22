@@ -178,6 +178,72 @@ async fn ask_saves_interleaved_blocks_and_refuses_a_bad_block() -> Result<()> {
 }
 
 #[tokio::test]
+async fn ask_saves_the_plan_images_beside_the_plan_and_refuses_a_missing_one() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let portal = Portal::start(&fixture.ledger).await?;
+    let docs = fixture.ledger.dir.join("docs");
+    std::fs::create_dir_all(docs.join("shots"))?;
+    let png = b"\x89PNG\r\n\x1a\nscreen";
+    std::fs::write(docs.join("shots/coach.png"), png)?;
+    let path = Path::new("docs/PLAN.md");
+    let plan = "# Coach\n\nThe coach saves.\n\n![Saved draft](shots/coach.png)\n\nAgain: ![Saved draft](shots/coach.png) and ![Remote](https://example.com/a.png).\n";
+    std::fs::write(fixture.ledger.dir.join(path), plan)?;
+    let saved = fixture.submit(Input::Document(path), 1, false)?;
+    let revision = saved.latest().expect("revision");
+    assert_eq!(
+        revision.content, plan,
+        "the plan text stays the file's text"
+    );
+    let [Block::Prose { images, .. }] = revision.blocks.as_slice() else {
+        panic!("one prose block: {:?}", revision.blocks)
+    };
+    let [image] = images.as_slice() else {
+        panic!("one saved image per local source: {images:?}")
+    };
+    assert_eq!(image.src, "shots/coach.png");
+    let (status, response) = portal_get(&portal, &image.attachment).await?;
+    assert_eq!(status, 200, "{response}");
+    assert!(response.ends_with("screen"), "{response}");
+
+    std::fs::write(
+        fixture.ledger.dir.join(path),
+        "# Coach\n\nIntro.\n\n![Gone](shots/gone.png)\n",
+    )?;
+    let refused = fixture
+        .submit(Input::Document(path), 2, false)
+        .expect_err("a missing image refuses the ask");
+    assert!(
+        refused.to_string().contains("line 5 of docs/PLAN.md"),
+        "{refused}"
+    );
+    Ok(())
+}
+
+async fn portal_get(portal: &Portal, path: &str) -> Result<(u16, String)> {
+    let port = portal.port;
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port))?;
+        stream.set_read_timeout(Some(crate::test_support::WAIT_DEADLINE))?;
+        write!(
+            stream,
+            "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+        )?;
+        let mut response = Vec::new();
+        stream.read_to_end(&mut response)?;
+        let response = String::from_utf8_lossy(&response).into_owned();
+        let status = response
+            .split_whitespace()
+            .nth(1)
+            .and_then(|code| code.parse().ok())
+            .expect("HTTP status");
+        Ok((status, response))
+    })
+    .await
+    .map_err(|error| Error::Invalid(error.to_string()))?
+}
+
+#[tokio::test]
 async fn ask_revision_keeps_the_reanchored_note_and_answer() -> Result<()> {
     let fixture = Fixture::new()?;
     let portal = Portal::start(&fixture.ledger).await?;

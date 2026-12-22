@@ -44,7 +44,17 @@ internal fun LazyListScope.askDocument(
             is AskBlock.Prose -> {
                 key(view.control, block.startLine) {
                     val note: (AskPassage) -> Unit = { act(AskIntent.BeginNote(it.startLine.toUInt(), it.endLine.toUInt())) }
-                    PlanProse(block.passages, data.notes, note.takeIf { view.writable })
+                    Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.compactGap)) {
+                        if (block.passages.any { it.text.isNotBlank() }) {
+                            PlanProse(block.passages, data.notes, note.takeIf { view.writable })
+                        }
+                        // The plan's pictures, under the text they belong to.
+                        for (media in block.images) {
+                            FieldMedia(media) { image, alt ->
+                                if (image.host == view.control.key.host) AskImage(image.name, alt, view, act, dispatch)
+                            }
+                        }
+                    }
                 }
             }
 

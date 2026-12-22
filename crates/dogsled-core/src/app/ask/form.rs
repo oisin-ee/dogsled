@@ -441,7 +441,7 @@ fn content(content: &Value) -> ContentView {
 }
 
 /// The attachment prefix of a producer's image: the owning host serves it.
-const ATTACHMENT_PREFIX: &str = "/api/attachments/";
+pub(super) const ATTACHMENT_PREFIX: &str = "/api/attachments/";
 
 fn media_view(host: &str, media: &Media) -> MediaView {
     match media {

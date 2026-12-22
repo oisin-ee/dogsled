@@ -8,7 +8,7 @@ use web_sys::wasm_bindgen::{JsCast, closure::Closure};
 use super::{
     Retry,
     form::{FieldEdit, QuestionField},
-    media::AnswerImages,
+    media::{AnswerImages, MediaBlock},
     notes::{NoteCard, Notes},
 };
 use crate::{
@@ -50,6 +50,8 @@ fn selection(selector: &str) -> Option<Passage> {
     })
 }
 
+/// The whole ask in the agent's order: plan prose with its pictures, and each question card
+/// where the agent put it.
 #[component]
 pub(super) fn Document(
     data: AskData,
@@ -78,19 +80,51 @@ pub(super) fn Document(
         .cloned()
         .chain(draft_note)
         .collect::<Vec<_>>();
+    let form = data.path.is_none();
     rsx! {
         if let Some(description) = data.description { p { class: "ask-description", "{description}" } }
+        if form && data.total > 0 {
+            header { class: "ask-questions-heading",
+                h2 { "Questions" }
+                p { class: "ask-count", "data-complete": data.answered == data.total,
+                    if data.answered == data.total { Check { size: 12, "aria-hidden": "true" } }
+                    "{data.answered} of {data.total} answered"
+                }
+            }
+        }
         for block in data.blocks {
-            if let AskBlock::Prose { start_line, end_line, text, .. } = block {
-                div { key: "{start_line}", class: "ask-passage",
-                    Prose { start_line, text, notes: highlights.clone(), editable, send }
-                    for note in data.notes.iter().filter(|note| (start_line..=end_line).contains(&note.start_line)) {
-                        NoteCard { key: "{note.id}", note: note.clone(), editable, send }
+            match block {
+                AskBlock::Prose { start_line, end_line, text, images, .. } => rsx! {
+                    div { key: "{start_line}", class: "ask-passage",
+                        if !text.trim().is_empty() {
+                            Prose { start_line, text, notes: highlights.clone(), editable, send }
+                        }
+                        for (index, media) in images.into_iter().enumerate() {
+                            figure { key: "{index}", class: "ask-picture", MediaBlock { media } }
+                        }
+                        for note in data.notes.iter().filter(|note| (start_line..=end_line).contains(&note.start_line)) {
+                            NoteCard { key: "{note.id}", note: note.clone(), editable, send }
+                        }
+                    }
+                },
+                AskBlock::Question { field, image_answer, answered } => rsx! {
+                    Question { key: "{field.id}", field: *field, image_answer, answered, total: data.total, editable, send }
+                },
+            }
+        }
+        if !unplaced.is_empty() { Notes { notes: unplaced, editable, send } }
+        if !data.settled.is_empty() {
+            section { class: "ask-settled",
+                h2 { "Settled in revision {data.revision.saturating_sub(1)}" }
+                ul {
+                    for entry in data.settled {
+                        li { key: "{entry.id}", "{entry.question}"
+                            if let Some(answer) = entry.answer { small { "{answer}" } }
+                        }
                     }
                 }
             }
         }
-        if !unplaced.is_empty() { Notes { notes: unplaced, editable, send } }
     }
 }
 
@@ -172,40 +206,6 @@ fn Question(
                     };
                     send.call(intent);
                 },
-            }
-        }
-    }
-}
-
-#[component]
-pub(super) fn Questions(data: AskData, editable: bool, send: Callback<Intent>) -> Element {
-    rsx! {
-        div { class: "ask-questions",
-            if data.total > 0 {
-                header { class: "ask-questions-heading",
-                    h2 { "Questions" }
-                    p { class: "ask-count", "data-complete": data.answered == data.total,
-                        if data.answered == data.total { Check { size: 12, "aria-hidden": "true" } }
-                        "{data.answered} of {data.total} answered"
-                    }
-                }
-            }
-            for block in data.blocks {
-                if let AskBlock::Question { field, image_answer, answered } = block {
-                    Question { key: "{field.id}", field: *field, image_answer, answered, total: data.total, editable, send }
-                }
-            }
-            if !data.settled.is_empty() {
-                section { class: "ask-settled",
-                    h2 { "Settled in revision {data.revision.saturating_sub(1)}" }
-                    ul {
-                        for entry in data.settled {
-                            li { key: "{entry.id}", "{entry.question}"
-                                if let Some(answer) = entry.answer { small { "{answer}" } }
-                            }
-                        }
-                    }
-                }
             }
         }
     }

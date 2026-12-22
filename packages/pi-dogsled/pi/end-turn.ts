@@ -76,7 +76,7 @@ export function registerEndTurn(pi: ExtensionAPI, run: Run): void {
 				message: { type: "string", description: "Your whole final reply, in Markdown" },
 				document: {
 					type: "string",
-					description: "ask only: your Markdown plan file in the working directory. Each fenced ```question block in it holds one question as JSON { id, type, question, options?, recommended? }. Give either document or questions.",
+					description: "ask only: your Markdown plan file in the working directory. Each fenced ```question block in it holds one question as JSON { id, type, question, options?, recommended? }. Put a screenshot in it as a Markdown image, ![caption](shot.png), with the path relative to the plan file; your owner sees it in place. Give either document or questions.",
 				},
 				questions: {
 					type: "object",

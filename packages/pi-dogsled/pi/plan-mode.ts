@@ -22,6 +22,7 @@ const PLANNING_MESSAGE =
 	"Write the plan as one markdown file in the working directory. " +
 	"Where you need your owner's answer, put it in the plan as a fenced ```question block that holds one question as JSON: " +
 	"{ \"id\", \"type\": \"single\" | \"multi\" | \"text\", \"question\", \"options\"?, \"recommended\"? }. " +
+	"Put a screenshot in the plan as a Markdown image, ![caption](shot.png), with the path relative to the plan file; your owner sees it in place. " +
 	"Then end your turn with end_turn kind ask and document set to that file. " +
 	"Your owner approves, requests changes, or rejects, and the outcome comes to your inbox. " +
 	"After requested changes, change the file and ask again with the same document. " +

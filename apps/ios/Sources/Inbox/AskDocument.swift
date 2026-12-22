@@ -1,34 +1,37 @@
 import struct App.AskPassage
 import struct App.FieldView
+import enum App.MediaView
 import SwiftUI
 import Textual
 
 extension AskPage {
+    /// The whole ask in the agent's order: prose with its pictures, and each question where the agent put it.
     @ViewBuilder var document: some View {
         ForEach(data.blocks.indices, id: \.self) { index in
-            if case let .prose(_, _, _, passages) = data.blocks[index] { proseBlock(passages) }
+            switch data.blocks[index] {
+            case let .prose(_, _, _, passages, images):
+                proseBlock(passages, images: images)
+            case let .question(field, _, images):
+                askQuestion(field, images: images).id(AskScrollTarget.question(field.id))
+            }
         }
         if canAnnotate {
             Text("Hold a passage to add a note.").font(.footnote).foregroundStyle(.secondary)
         }
     }
 
-    var questions: some View {
-        ForEach(data.blocks.indices, id: \.self) { index in
-            switch data.blocks[index] {
-            case let .prose(_, _, _, passages):
-                if data.path == nil { proseBlock(passages) }
-            case let .question(field, _, images):
-                askQuestion(field, images: images).id(AskScrollTarget.question(field.id))
-            }
-        }
-    }
-
-    private func proseBlock(_ passages: [AskPassage]) -> some View {
+    private func proseBlock(_ passages: [AskPassage], images: [MediaView]) -> some View {
         Section {
-            AskProse(passages: passages,
-                     marks: data.notes.map { $0.startLine...max($0.startLine, $0.endLine) },
-                     annotate: canAnnotate ? { start, end in send(.beginNote(startLine: start, endLine: end)) } : nil)
+            if passages.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+                AskProse(passages: passages,
+                         marks: data.notes.map { $0.startLine...max($0.startLine, $0.endLine) },
+                         annotate: canAnnotate ? { start, end in send(.beginNote(startLine: start, endLine: end)) } : nil)
+            }
+            ForEach(images.indices, id: \.self) { index in
+                QuestionMedia(media: images[index]) { _, name, label in
+                    AskImage(name: name, label: label, ask: ask, recover: core.recover, send: send)
+                }
+            }
         }
     }
 

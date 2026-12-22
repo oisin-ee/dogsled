@@ -1,4 +1,5 @@
 use dogsled_contract::{
+    asks::Block,
     documents::DiffView,
     endpoints::{DiffQuery, GetHostAsk, GetHostAskDiff},
     questions::Media,
@@ -330,8 +331,11 @@ pub(super) fn named(model: &Model, name: &str) -> bool {
         return false;
     };
     let matches = |path: &String| filename(path) == Some(name);
+    let attachment = |src: &str| src.strip_prefix(super::form::ATTACHMENT_PREFIX) == Some(name);
     doc.latest().into_iter().flat_map(|revision| revision.questions()).any(|question| {
-        matches!(&question.media, Some(Media::Image { src, .. }) if src.strip_prefix("/api/attachments/") == Some(name))
+        matches!(&question.media, Some(Media::Image { src, .. }) if attachment(src))
+    }) || doc.latest().into_iter().flat_map(|revision| &revision.blocks).any(|block| {
+        matches!(block, Block::Prose { images, .. } if images.iter().any(|image| attachment(&image.attachment)))
     }) || doc.notes.iter().chain(model.ask.draft.editor.iter().map(|editor| &editor.note))
         .flat_map(|note| &note.images).any(matches)
         || model.ask.draft.answers.iter().filter_map(|answer| answer.attachments.as_ref()).flatten().any(matches)

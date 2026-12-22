@@ -9,6 +9,7 @@
 //! agent's dogsled inbox.
 
 use std::fmt::{self, Write as _};
+use std::ops::Range;
 
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
@@ -29,9 +30,81 @@ pub enum Block {
         start_line: usize,
         end_line: usize,
         text: String,
+        /// The local images of the text that the agent's host saved for the portal, one per
+        /// source. The text keeps each source as the agent wrote it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<SavedImage>,
     },
     /// One open question. It is boxed, as a question is much larger than prose.
     Question { question: Box<Question> },
+}
+
+/// A local image of plan prose, saved on the agent's host when the agent asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedImage {
+    /// The image source as the prose writes it.
+    pub src: String,
+    /// Where the agent's host serves the saved copy: `/api/attachments/<name>`.
+    pub attachment: String,
+}
+
+/// One Markdown image of a prose text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProseImage {
+    /// The bytes of the whole image in the text, such as `![alt](src "title")`.
+    pub range: Range<usize>,
+    pub src: String,
+    /// The plain text of the image's description.
+    pub alt: String,
+    pub title: String,
+}
+
+/// The Markdown images of a prose text, in order. An image inside the description of
+/// another image is part of that description, and an image in code is code.
+#[must_use]
+pub fn prose_images(text: &str) -> Vec<ProseImage> {
+    let options =
+        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let mut images = Vec::new();
+    let mut open: Option<ProseImage> = None;
+    let mut depth = 0_usize;
+    for (event, range) in Parser::new_ext(text, options).into_offset_iter() {
+        match event {
+            Event::Start(Tag::Image {
+                dest_url, title, ..
+            }) => {
+                if open.is_none() {
+                    open = Some(ProseImage {
+                        range,
+                        src: dest_url.into_string(),
+                        alt: String::new(),
+                        title: title.into_string(),
+                    });
+                } else {
+                    depth += 1;
+                }
+            }
+            Event::End(TagEnd::Image) => {
+                if depth > 0 {
+                    depth -= 1;
+                } else if let Some(image) = open.take() {
+                    images.push(image);
+                }
+            }
+            Event::Text(text) | Event::Code(text) => {
+                if let Some(image) = &mut open {
+                    image.alt.push_str(&text);
+                }
+            }
+            Event::SoftBreak | Event::HardBreak => {
+                if let Some(image) = &mut open {
+                    image.alt.push(' ');
+                }
+            }
+            _ => {}
+        }
+    }
+    images
 }
 
 /// Why a document or a form does not make an ask. Nothing is saved.
@@ -217,6 +290,7 @@ fn push_prose(blocks: &mut Vec<Block>, lines: &[&str], from: usize, to: usize) {
         start_line: first,
         end_line: last,
         text: lines[first - 1..last].join("\n"),
+        images: Vec::new(),
     });
 }
 
@@ -747,6 +821,56 @@ Last line.
             "Typed SQLite state store"
         );
         assert_eq!(document_title("No heading.", "docs/PLAN.md"), "PLAN.md");
+    }
+
+    #[test]
+    fn prose_images_name_each_image_with_its_bytes_and_skip_code() {
+        let text = "Intro ![The *coach* view](shots/coach.png \"Coach\") and text.\n\n![](../a b.png)\n\n`![not](code.png)`\n\n[![badge](b.png)](https://x)\n";
+        let images = prose_images(text);
+        let found: Vec<_> = images
+            .iter()
+            .map(|image| {
+                (
+                    &text[image.range.clone()],
+                    image.src.as_str(),
+                    image.alt.as_str(),
+                    image.title.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (
+                    "![The *coach* view](shots/coach.png \"Coach\")",
+                    "shots/coach.png",
+                    "The coach view",
+                    "Coach"
+                ),
+                ("![badge](b.png)", "b.png", "badge", ""),
+            ],
+            "a destination with a space is not an image"
+        );
+    }
+
+    #[test]
+    fn saved_images_round_trip_and_an_older_block_has_none() {
+        let block = Block::Prose {
+            start_line: 1,
+            end_line: 1,
+            text: "![a](a.png)".into(),
+            images: vec![SavedImage {
+                src: "a.png".into(),
+                attachment: "/api/attachments/x.png".into(),
+            }],
+        };
+        let json = serde_json::to_string(&block).expect("json");
+        assert_eq!(serde_json::from_str::<Block>(&json).expect("block"), block);
+        let older: Block = serde_json::from_value(
+            json!({"kind": "prose", "start_line": 1, "end_line": 1, "text": "A"}),
+        )
+        .expect("older block");
+        assert!(matches!(older, Block::Prose { images, .. } if images.is_empty()));
     }
 
     #[test]

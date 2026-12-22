@@ -125,7 +125,7 @@ Questions and blockers never replace the final reply.
 
 `end_turn` kind `ask` needs exactly one of these:
 
-- `document`: a Markdown plan file in the working directory. Each fenced `question` block in it holds one question as JSON.
+- `document`: a Markdown plan file in the working directory. Each fenced `question` block in it holds one question as JSON. Dogsled saves each local Markdown image, such as `![caption](shot.png)` with the path relative to the plan file, so the owner sees it in place. A missing or unreadable image refuses the ask.
 - `questions`: a form with no plan, as `{ title?, description?, questions: [...] }`.
 
 The other kinds refuse both.
