@@ -275,7 +275,7 @@ fn LaunchForm(identity: u64, c: Composer, phone: bool) -> Element {
             "Auto".into()
         }
     });
-    // Each location option is a fixed name-over-detail row, like the model list. An option
+    // Each location option is an unchanging name-over-detail row, like the model list. An option
     // must not add or drop a node when the choice changes: Dioxus 0.8.0-alpha panics in
     // placement when an `if` drops in the render that moves the select's check mark
     // (DioxusLabs/dioxus#6200), and the page stops.
