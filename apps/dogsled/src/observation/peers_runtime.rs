@@ -605,7 +605,12 @@ impl Driver<'_> {
             }
             if Instant::now() >= due || (retry.is_some() && !requested) {
                 if (awaiting_reply || retry.is_some()) && requested {
-                    return Some(Error::Deadline("peer channel reply timed out".into()));
+                    // A whole export can take longer than one cadence to arrive.
+                    if !session.streaming(CADENCE) {
+                        return Some(Error::Deadline("peer channel reply timed out".into()));
+                    }
+                    due = Instant::now() + CADENCE;
+                    continue;
                 }
                 let now = now_ms();
                 let interests = if ingestion.may_request_interests(now) {

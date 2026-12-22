@@ -769,6 +769,8 @@ pub(super) struct Link {
     hello: Hello,
     label: String,
     state: Mutex<LinkState>,
+    /// When the peer last sent any bytes.
+    received: Arc<Mutex<Instant>>,
 }
 
 impl Link {
@@ -1034,7 +1036,11 @@ impl Session {
         let (output, child_output) = std::io::pipe()?;
         let (errors, child_errors) = std::io::pipe()?;
         let mut input = Held::new(input, &stopped, 0)?;
-        let mut output = BufReader::new(Held::new(output, &stopped, 0)?);
+        let received = Arc::new(Mutex::new(Instant::now()));
+        let mut output = BufReader::new(Progress {
+            inner: Held::new(output, &stopped, 0)?,
+            received: received.clone(),
+        });
         let errors = Held::new(errors, &stopped, STDERR_PREFIX)?;
         let child = command
             .stdin(child_input)
@@ -1094,6 +1100,7 @@ impl Session {
             hello,
             label: host.label.clone(),
             state: Mutex::default(),
+            received,
         });
         link_tx
             .send(link.clone())
@@ -1146,6 +1153,12 @@ impl Session {
         lock(&self.link.state).latest_export.take()
     }
 
+    /// Whether the peer sent anything within `window`. A large export on a slow link
+    /// streams for longer than one request cadence; only silence means it stopped.
+    pub fn streaming(&self, window: Duration) -> bool {
+        lock(&self.link.received).elapsed() < window
+    }
+
     pub fn is_closed(&self) -> bool {
         self.link.stop.is_cancelled()
     }
@@ -1178,6 +1191,22 @@ impl Drop for Session {
 /// client's descriptors to the shared master, which keeps them until the remote side
 /// closes the session, so a stream can stay open long after its child is gone. Every
 /// wait on it therefore also ends when the process is stopped.
+/// Records when the peer last sent bytes.
+struct Progress<R> {
+    inner: R,
+    received: Arc<Mutex<Instant>>,
+}
+
+impl<R: std::io::Read> std::io::Read for Progress<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.inner.read(buf)?;
+        if read > 0 {
+            *lock(&self.received) = Instant::now();
+        }
+        Ok(read)
+    }
+}
+
 struct Held {
     stream: std::fs::File,
     stopped: Arc<UnixStream>,
