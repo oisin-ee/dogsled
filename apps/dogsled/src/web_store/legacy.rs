@@ -104,6 +104,7 @@ fn plan_blocks(content: &str) -> Vec<Block> {
             start_line: 1,
             end_line: content.lines().count().max(1),
             text: content.to_owned(),
+            images: Vec::new(),
         }]
     })
 }

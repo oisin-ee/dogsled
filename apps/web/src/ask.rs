@@ -9,8 +9,8 @@ use dogsled_core::{
     app::{
         AgentKey, Event,
         ask::{
-            AskAction, AskBlock, AskData, AskDocument, AskFailure, AskOutcomeKind, AskSubmission,
-            AskView, Event as AskEvent, Intent, Tab,
+            AskAction, AskData, AskDocument, AskFailure, AskOutcomeKind, AskSubmission, AskView,
+            Event as AskEvent, Intent, Tab,
         },
         inbox::{DismissControl, PendingRef},
     },
@@ -123,7 +123,6 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
     use_context_provider(|| media::AskMedia(send));
     let width = (use_context::<ConsoleWidth>().0)();
     let mut rejecting = use_signal(|| false);
-    let mut show_questions = use_signal(|| false);
     let (data, refresh) = match view.document {
         AskDocument::Loading => {
             return rsx! {
@@ -142,22 +141,14 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
     let narrow = width < 1100;
     let plan = data.path.is_some();
     let phone_plan = plan && width < 800;
-    let questions = !data.settled.is_empty()
-        || data
-            .blocks
-            .iter()
-            .any(|block| matches!(block, AskBlock::Question { .. }));
-    let split = !narrow && plan && questions;
-    // Questions is a layout-only pane of the core’s Plan tab.
+    // The questions stay in the plan, where the agent put them, at every width.
     let tab = match view.tab {
-        Tab::Plan if narrow && plan && show_questions() => "questions",
         Tab::Notes if narrow && plan => "notes",
         Tab::Changes => "changes",
         _ => "plan",
     };
     let show_tabs = data.has_previous || (plan && narrow);
-    let questions_index = usize::from(data.has_previous) + 1;
-    let notes_index = questions_index + usize::from(questions);
+    let notes_index = usize::from(data.has_previous) + 1;
     let host = view.control.key.host.clone();
     let target = view.pane.as_ref().map(|pane| AgentKey {
         host: host.clone(),
@@ -196,7 +187,6 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
     let document = rsx! {
         div { class: "ask-measure",
             document::Document { data: data.clone(), editable, draft_note, send }
-            if questions && !plan { document::Questions { data: data.clone(), editable, send } }
             if phone && !plan && open { DecisionNote { plan, text: data.general.clone(), editable, send } }
             if phone_plan && editable { p { class: "ask-hold-hint", "Hold a passage to add a note." } }
             if plan && !narrow && editable && data.notes.is_empty() {
@@ -206,8 +196,7 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
     };
     rsx! {
         Tabs { class: "ask-editor", horizontal: true, value: Some(tab.to_owned()), on_value_change: move |value: String| {
-            let next = match value.as_str() { "plan" | "questions" => Tab::Plan, "changes" => Tab::Changes, "notes" => Tab::Notes, _ => return };
-            show_questions.set(value == "questions");
+            let next = match value.as_str() { "plan" => Tab::Plan, "changes" => Tab::Changes, "notes" => Tab::Notes, _ => return };
             if core_tab != next { send.call(Intent::Tab(next)); }
         },
             header { class: "ask-header", Back { close }
@@ -248,7 +237,6 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
                 TabList { class: "ask-tabs", aria_label: "Ask view",
                     TabTrigger { value: "plan", index: 0usize, "Plan" }
                     if data.has_previous { TabTrigger { value: "changes", index: 1usize, "Changes" } }
-                    if narrow && plan && questions { TabTrigger { value: "questions", index: questions_index, "Questions {data.total}" } }
                     if narrow && plan { TabTrigger { value: "notes", index: notes_index, "Notes {data.notes.len()}" } }
                 }
             }
@@ -262,7 +250,7 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
                     }
                 }
             }
-            div { class: "ask-body", "data-split": split, "data-question-only": !plan,
+            div { class: "ask-body", "data-question-only": !plan,
                 if show_tabs {
                     TabContent { class: "ask-scroll console-scroll", value: "plan", index: 0usize,
                         h2 { class: "ask-document-title", "{data.title}" } {document}
@@ -290,19 +278,9 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
                         }
                     }
                 }
-                if narrow && plan && questions {
-                    TabContent { class: "ask-scroll console-scroll", value: "questions", index: questions_index,
-                        document::Questions { data: data.clone(), editable, send }
-                    }
-                }
                 if narrow && plan {
                     TabContent { class: "ask-scroll console-scroll", value: "notes", index: notes_index,
                         div { class: "ask-measure", notes::Notes { notes: data.notes.clone(), editable, send } }
-                    }
-                }
-                if split {
-                    aside { class: "ask-side console-scroll", tabindex: "0", aria_label: "Questions",
-                        document::Questions { data: data.clone(), editable, send }
                     }
                 }
             }

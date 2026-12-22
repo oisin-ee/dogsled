@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use dogsled_contract::asks::{self, Ask, AskRevision, Block, Outcome, OutcomeKind};
+use dogsled_contract::asks::{self, Ask, AskRevision, Block, Outcome, OutcomeKind, SavedImage};
 use dogsled_contract::autonomy::{DecideBody, DecisionSource, DecisionView};
 use dogsled_contract::documents::Annotation;
 use dogsled_contract::questions::{Media, QuestionSet};
@@ -259,11 +259,20 @@ pub(crate) fn submit(
     } else {
         Vec::new()
     };
+    // A plan's images name files beside the plan, as a Markdown viewer reads them.
+    let plan_dir = entry.ask.path.as_ref().map(|path| {
+        let plan = Path::new(&entry.ask.cwd).join(path);
+        plan.parent()
+            .map_or_else(|| entry.ask.cwd.clone(), |dir| dir.display().to_string())
+    });
     let revision = entry
         .ask
         .revisions
         .last_mut()
         .ok_or_else(|| invalid("ask has no revision"))?;
+    if let (Some(dir), Some(path)) = (&plan_dir, &entry.ask.path) {
+        save_prose_images(tx, ledger, revision, dir, path)?;
+    }
     let mut images = Vec::new();
     for block in &mut revision.blocks {
         if let Block::Question { question } = block
@@ -282,6 +291,45 @@ pub(crate) fn submit(
         crate::autonomy::save_record(tx, &decision, &session)?;
     }
     Ok(entry)
+}
+
+/// Save each local image of the revision's prose for the portal, once per source. A source
+/// that names no readable PNG, JPEG or WebP file refuses the ask, so the owner never gets a
+/// plan with a missing picture. URLs and the portal's own attachment paths stay as written.
+fn save_prose_images(
+    tx: &Transaction<'_>,
+    ledger: &Ledger,
+    revision: &mut AskRevision,
+    dir: &str,
+    path: &str,
+) -> Result<()> {
+    for block in &mut revision.blocks {
+        let Block::Prose {
+            start_line,
+            text,
+            images,
+            ..
+        } = block
+        else {
+            continue;
+        };
+        for image in asks::prose_images(text) {
+            if image.src.starts_with("/api/") || images.iter().any(|saved| saved.src == image.src) {
+                continue;
+            }
+            let Some(file) = crate::web::attachments::local_path(&image.src, dir) else {
+                continue;
+            };
+            let line = *start_line + text[..image.range.start].matches('\n').count();
+            let local = crate::web::attachments::local_image(&file)
+                .map_err(|error| invalid(format!("the image on line {line} of {path}: {error}")))?;
+            images.push(SavedImage {
+                attachment: crate::web::attachments::save_image(tx, ledger, &local)?,
+                src: image.src,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Close the ask as autonomous mode does: Approve a plan, or Send answers, with the

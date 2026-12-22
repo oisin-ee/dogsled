@@ -20,18 +20,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.AskBlock
 import app.AskData
 import app.AskDocument
 import app.AskEvent
@@ -81,9 +76,8 @@ internal fun AskScreen(
         is AskDocument.Ready -> {
             val data = document.data
             val list = rememberLazyListState()
-            var questions by rememberSaveable(view.control.key.host, view.control.key.id, data.revision.toLong()) { mutableStateOf(false) }
             val plan = data.path != null
-            LaunchedEffect(view.tab, questions, data.revision, data.outcome, data.dismissed, data.withdrawn) {
+            LaunchedEffect(view.tab, data.revision, data.outcome, data.dismissed, data.withdrawn) {
                 list.scrollToItem(0)
             }
             LaunchedEffect(view.submission) {
@@ -91,7 +85,7 @@ internal fun AskScreen(
             }
             Column {
                 if (plan) {
-                    AskSegments(view.tab, questions, data, ::act) { questions = it }
+                    AskSegments(view.tab, data, ::act)
                 }
                 LazyColumn(
                     Modifier.weight(1f),
@@ -103,7 +97,7 @@ internal fun AskScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(BrandTheme.contentGap)) {
                             if (!plan) {
                                 QuestionLead(data, view)
-                            } else if (view.tab == Tab.PLAN && !questions) {
+                            } else if (view.tab == Tab.PLAN) {
                                 SectionHeading(data.title)
                                 data.description?.let { Text(it) }
                             }
@@ -118,17 +112,9 @@ internal fun AskScreen(
                     }
                     when (view.tab) {
                         Tab.PLAN -> {
-                            val blocks =
-                                when {
-                                    !plan -> data.blocks
-                                    questions -> data.blocks.filterIsInstance<AskBlock.Question>()
-                                    else -> data.blocks.filterIsInstance<AskBlock.Prose>()
-                                }
-                            if (plan && questions) {
-                                item { Text(stringResource(R.string.answer_count, data.answered.toLong(), data.total.toLong())) }
-                            }
-                            askDocument(blocks, data, view, ::act, dispatch, standalone = !plan)
-                            if (plan && !questions && view.writable) {
+                            // The questions stay in the plan, where the agent put them.
+                            askDocument(data.blocks, data, view, ::act, dispatch, standalone = !plan)
+                            if (plan && view.writable) {
                                 item { Text(stringResource(R.string.select_passage), style = MaterialTheme.typography.bodySmall) }
                             }
                         }
@@ -188,21 +174,18 @@ private fun QuestionLead(
 @Composable
 private fun AskSegments(
     tab: Tab,
-    questions: Boolean,
     data: AskData,
     act: (AskIntent) -> Unit,
-    showQuestions: (Boolean) -> Unit,
 ) {
     val labels =
         listOf(
             stringResource(R.string.ask_plan),
-            stringResource(R.string.ask_questions_count, data.total.toLong()),
             stringResource(R.string.notes_count, data.notes.size),
         )
     val selected =
         when (tab) {
-            Tab.PLAN -> if (questions) 1 else 0
-            Tab.NOTES -> 2
+            Tab.PLAN -> 0
+            Tab.NOTES -> 1
             Tab.CHANGES -> null
         }
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = BrandTheme.screenGutter)) {
@@ -210,8 +193,7 @@ private fun AskSegments(
             SegmentedButton(
                 selected = selected == index,
                 onClick = {
-                    showQuestions(index == 1)
-                    val next = if (index == 2) Tab.NOTES else Tab.PLAN
+                    val next = if (index == 1) Tab.NOTES else Tab.PLAN
                     if (tab != next) act(AskIntent.Tab(next))
                 },
                 shape = SegmentedButtonDefaults.itemShape(index, labels.size),

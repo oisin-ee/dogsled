@@ -19,7 +19,6 @@ struct AskPage: View {
     let send: (AskIntent) -> Void
 
     @State private var rejection: AskControl?
-    @State private var showingQuestions = false
     @State private var questionJump: String?
 
     @ScaledMetric(relativeTo: .headline) private var avatarSize = 24.0
@@ -32,14 +31,11 @@ struct AskPage: View {
                 Form {
                     header.id(AskScrollTarget.heading)
                     switch ask.tab {
-                    case .plan:
-                        if showingQuestions || data.path == nil { questions }
-                        else { document }
+                    case .plan: document
                     case .changes: changes
                     case .notes:
                         notes { field in
                             questionJump = field
-                            showingQuestions = true
                             send(.tab(.plan))
                         }
                     }
@@ -56,7 +52,7 @@ struct AskPage: View {
                     if outcome != nil { reader.scrollTo(AskScrollTarget.heading, anchor: .top) }
                 }
                 .task(id: page) {
-                    guard page == .questions, let questionJump else { return }
+                    guard page == .plan, let questionJump else { return }
                     reader.scrollTo(AskScrollTarget.question(questionJump), anchor: .top)
                     self.questionJump = nil
                 }
@@ -82,7 +78,6 @@ struct AskPage: View {
         .onChange(of: ask.control) { _, _ in
             rejection = nil
             questionJump = nil
-            showingQuestions = false
         }
     }
 
@@ -93,12 +88,11 @@ struct AskPage: View {
             .padding(.vertical, 8)
     }
 
-    private enum Page: Hashable { case plan, questions, notes, changes }
+    private enum Page: Hashable { case plan, notes, changes }
 
     private var tabPicker: some View {
         Picker("Ask view", selection: Binding(get: { page }, set: { select($0) })) {
             Text("Plan").tag(Page.plan)
-            Text("Questions \(data.total)").tag(Page.questions)
             Text("Notes \(data.notes.count)").tag(Page.notes)
             if ask.tab == .changes { Text("Changes").tag(Page.changes) }
         }
@@ -106,16 +100,15 @@ struct AskPage: View {
 
     private var page: Page {
         switch ask.tab {
-        case .plan: showingQuestions ? .questions : .plan
+        case .plan: .plan
         case .changes: .changes
         case .notes: .notes
         }
     }
 
     private func select(_ page: Page) {
-        showingQuestions = page == .questions
         let tab: Tab = switch page {
-        case .plan, .questions: .plan
+        case .plan: .plan
         case .changes: .changes
         case .notes: .notes
         }

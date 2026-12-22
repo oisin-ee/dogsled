@@ -202,6 +202,8 @@ pub struct EndTurnArgs {
     /// Your whole final reply, in Markdown. It is what your owner reads for this turn.
     pub message: String,
     /// Markdown plan file in your working directory, with optional fenced question blocks.
+    /// Put a screenshot in it as a Markdown image, `![caption](shot.png)`, with the path
+    /// relative to the plan file; your owner sees it in place.
     /// With `ask`, give either this document or questions, not both.
     pub document: Option<std::path::PathBuf>,
     /// `ask` only: the form your owner answers on the portal:

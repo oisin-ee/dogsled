@@ -195,7 +195,6 @@
     <string name="not_confirmed">Not confirmed</string>
     <string name="not_sent">Not sent</string>
     <string name="loading">Loading</string>
-    <string name="answer_count">%1$d of %2$d answered</string>
     <string name="reject_reason">Reason for rejecting (optional)</string>
     <string name="answer">Your answer</string>
     <string name="prompt_reply">Reply to the prompt</string>
@@ -229,7 +228,6 @@
     <string name="lead_progress_fraction">%1$d/%2$d</string>
     <string name="plan_review">Plan review</string>
     <string name="ask_plan">Plan</string>
-    <string name="ask_questions_count">Questions %1$d</string>
     <string name="recommended">Recommended</string>
     <string name="dismiss_without_reply">Dismiss without a reply</string>
     <string name="message_recipient">Message %1$s…</string>

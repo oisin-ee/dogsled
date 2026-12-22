@@ -252,10 +252,6 @@
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 
-.ask-body[data-split="true"] {
-  grid-template-columns: minmax(0, 1fr) 348px;
-}
-
 .console-provider .console-shell .ask-scroll {
   grid-area: 1 / 1;
   padding: 0;
@@ -265,19 +261,11 @@
   box-shadow: none;
 }
 
-.ask-scroll,
-.ask-side {
+.ask-scroll {
   min-width: 0;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-}
-
-.ask-side {
-  grid-area: 1 / 2;
-  padding: 16px;
-  border-inline-start: 1px solid var(--line);
-  background: var(--surface);
 }
 
 .ask-measure {
@@ -299,6 +287,18 @@
   min-width: 0;
 }
 
+/* A plan picture, at its own size up to the column, where the agent placed it. */
+.ask-picture {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  margin: 12px 0 0;
+}
+
+.ask-picture:first-child {
+  margin-block-start: 0;
+}
+
 .ask-measure .ask-prose {
   width: auto;
   max-width: none;
@@ -317,13 +317,6 @@
 
 .ask-passage .review-note {
   margin-block: 8px 0;
-}
-
-.ask-questions {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .ask-questions-heading,

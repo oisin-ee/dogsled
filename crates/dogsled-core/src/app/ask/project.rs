@@ -1,5 +1,5 @@
 use dogsled_contract::{
-    asks::{Block, OutcomeKind},
+    asks::{Block, OutcomeKind, SavedImage, prose_images},
     documents::passages,
     questions::{Question, QuestionKind, answer_text},
 };
@@ -11,7 +11,10 @@ use super::{
 };
 use crate::{
     app::{
-        ask::{Diff, Editor, FieldInput, FieldView, Note, NoteImage as Image, Tab, form},
+        ask::{
+            Diff, Editor, FieldInput, FieldView, ImageSource, MediaView, Note, NoteImage as Image,
+            Tab, form,
+        },
         inbox::{DismissControl, dismiss},
     },
     region::{Refresh, region},
@@ -26,6 +29,10 @@ pub enum AskBlock {
         text: String,
         /// The same text in the parts that a native shell shows and notes one at a time.
         passages: Vec<AskPassage>,
+        /// The pictures of the text, shown after it in order: each a `MediaView::Image`. A
+        /// prose block with pictures is one passage, so its pictures stay under the text
+        /// they belong to, and the text leaves them out.
+        images: Vec<MediaView>,
     },
     Question {
         field: Box<FieldView>,
@@ -125,24 +132,13 @@ fn data(model: &Model, doc: &Document, host: &str) -> Option<AskData> {
     let blocks = revision
         .blocks
         .iter()
-        .map(|block| match block {
+        .flat_map(|block| match block {
             Block::Prose {
                 start_line,
                 end_line,
                 text,
-            } => AskBlock::Prose {
-                start_line: *start_line as u64,
-                end_line: *end_line as u64,
-                text: text.clone(),
-                passages: passages(text)
-                    .into_iter()
-                    .map(|passage| AskPassage {
-                        start_line: (start_line + passage.start_line - 1) as u64,
-                        end_line: (start_line + passage.end_line - 1) as u64,
-                        text: passage.text,
-                    })
-                    .collect(),
-            },
+                images,
+            } => prose(host, *start_line, *end_line, text, images),
             Block::Question { question } => {
                 ordinal = ordinal.saturating_add(1);
                 let mut field = form::field(
@@ -160,11 +156,11 @@ fn data(model: &Model, doc: &Document, host: &str) -> Option<AskData> {
                         .cloned()
                         .unwrap_or_default()
                 });
-                AskBlock::Question {
+                vec![AskBlock::Question {
                     field: Box::new(field),
                     answered: writes::answered(draft, question),
                     image_answer,
-                }
+                }]
             }
         })
         .collect();
@@ -210,6 +206,85 @@ fn data(model: &Model, doc: &Document, host: &str) -> Option<AskData> {
         withdrawn: doc.withdrawn_ms.is_some(),
         dismissed: doc.dismissed_ms.is_some(),
     })
+}
+
+/// The blocks of one prose block of the revision, which starts on `first`. Each passage with
+/// saved pictures becomes a block of its own, so its pictures show in place.
+fn prose(host: &str, first: usize, last: usize, text: &str, saved: &[SavedImage]) -> Vec<AskBlock> {
+    let line = |relative: usize| (first + relative - 1) as u64;
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut blocks = Vec::new();
+    let mut run: Vec<AskPassage> = Vec::new();
+    let flush = |run: &mut Vec<AskPassage>, blocks: &mut Vec<AskBlock>| {
+        let (Some(start), Some(end)) = (run.first(), run.last()) else {
+            return;
+        };
+        let (start, end) = (start.start_line, end.end_line);
+        let from = usize::try_from(start).unwrap_or_default() - first;
+        let to = usize::try_from(end).unwrap_or_default() - first + 1;
+        blocks.push(AskBlock::Prose {
+            start_line: start,
+            end_line: end,
+            text: lines[from..to.min(lines.len())].join("\n"),
+            passages: std::mem::take(run),
+            images: Vec::new(),
+        });
+    };
+    for passage in passages(text) {
+        let mut kept = passage.text.clone();
+        let mut images = Vec::new();
+        for image in prose_images(&passage.text).into_iter().rev() {
+            let Some(name) = saved
+                .iter()
+                .find(|saved| saved.src == image.src)
+                .and_then(|saved| saved.attachment.strip_prefix(form::ATTACHMENT_PREFIX))
+            else {
+                continue;
+            };
+            kept.replace_range(image.range, "");
+            images.push(MediaView::Image {
+                source: ImageSource::HostAttachment {
+                    host: host.to_owned(),
+                    name: name.to_owned(),
+                },
+                alt: (!image.alt.trim().is_empty()).then_some(image.alt),
+                caption: (!image.title.trim().is_empty()).then_some(image.title),
+            });
+        }
+        let shown = AskPassage {
+            start_line: line(passage.start_line),
+            end_line: line(passage.end_line),
+            text: kept,
+        };
+        if images.is_empty() {
+            run.push(AskPassage {
+                text: passage.text,
+                ..shown
+            });
+            continue;
+        }
+        flush(&mut run, &mut blocks);
+        images.reverse();
+        blocks.push(AskBlock::Prose {
+            start_line: shown.start_line,
+            end_line: shown.end_line,
+            text: shown.text.clone(),
+            passages: vec![shown],
+            images,
+        });
+    }
+    if blocks.is_empty() {
+        // No pictures: the block stays as the revision has it, blank lines included.
+        return vec![AskBlock::Prose {
+            start_line: first as u64,
+            end_line: last as u64,
+            text: text.to_owned(),
+            passages: run,
+            images: Vec::new(),
+        }];
+    }
+    flush(&mut run, &mut blocks);
+    blocks
 }
 
 /// The answer that counts, as `writes::answered` counts it: the owner's, else the
