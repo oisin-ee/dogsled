@@ -2,14 +2,6 @@
 
 All notable changes to this project are documented in this file.
 
-## [0.57.16](https://github.com/oisin-ee/dogsled/compare/v0.57.15...v0.57.16) (2026-12-19)
-
-
-### Bug Fixes
-
-* **web:** open New lead pickers as dropdowns and match model search by terms ([#914](https://github.com/oisin-ee/dogsled/issues/914)) ([4f0e303](https://github.com/oisin-ee/dogsled/commit/4f0e3039e0e54a3de375922d5446b4b1791cd003))
-* **web:** stop the New lead Location select crashing on a host choice ([#916](https://github.com/oisin-ee/dogsled/issues/916)) ([8a20276](https://github.com/oisin-ee/dogsled/commit/8a20276374e6a41072b17b84f1dec592ebc6a5c7))
-
 ## [0.57.15](https://github.com/oisin-ee/dogsled/compare/v0.57.14...v0.57.15) (2026-12-16)
 
 
