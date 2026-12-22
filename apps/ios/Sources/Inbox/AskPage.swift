@@ -51,8 +51,8 @@ struct AskPage: View {
                 .onChange(of: data.outcome) { _, outcome in
                     if outcome != nil { reader.scrollTo(AskScrollTarget.heading, anchor: .top) }
                 }
-                .task(id: ask.tab) {
-                    guard ask.tab == .plan, let questionJump else { return }
+                .task(id: page) {
+                    guard page == .plan, let questionJump else { return }
                     reader.scrollTo(AskScrollTarget.question(questionJump), anchor: .top)
                     self.questionJump = nil
                 }
@@ -88,12 +88,31 @@ struct AskPage: View {
             .padding(.vertical, 8)
     }
 
+    private enum Page: Hashable { case plan, notes, changes }
+
     private var tabPicker: some View {
-        Picker("Ask view", selection: Binding(get: { ask.tab }, set: { tab in if ask.tab != tab { send(.tab(tab)) } })) {
-            Text("Plan").tag(Tab.plan)
-            Text("Notes \(data.notes.count)").tag(Tab.notes)
-            if ask.tab == .changes { Text("Changes").tag(Tab.changes) }
+        Picker("Ask view", selection: Binding(get: { page }, set: { select($0) })) {
+            Text("Plan").tag(Page.plan)
+            Text("Notes \(data.notes.count)").tag(Page.notes)
+            if ask.tab == .changes { Text("Changes").tag(Page.changes) }
         }
+    }
+
+    private var page: Page {
+        switch ask.tab {
+        case .plan: .plan
+        case .changes: .changes
+        case .notes: .notes
+        }
+    }
+
+    private func select(_ page: Page) {
+        let tab: Tab = switch page {
+        case .plan: .plan
+        case .changes: .changes
+        case .notes: .notes
+        }
+        if ask.tab != tab { send(.tab(tab)) }
     }
 
     @ViewBuilder private var header: some View {
