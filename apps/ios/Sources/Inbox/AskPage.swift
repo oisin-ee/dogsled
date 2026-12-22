@@ -189,7 +189,7 @@ struct AskPage: View {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 2) {
                     Text(ask.lead ?? data.title).font(.headline)
-                    let subtitle = ["Plan review", "revision \(data.revision)", ask.age]
+                    let subtitle: [String?] = ["Plan review", "revision \(data.revision)", ask.age]
                     Text(subtitle.compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
