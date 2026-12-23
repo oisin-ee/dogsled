@@ -3,6 +3,8 @@
 
 #[cfg(test)]
 pub(crate) mod fixture;
+#[cfg(test)]
+mod tests;
 
 use super::{details, ipc, pages, peers};
 use crate::drop::Checked;
@@ -192,9 +194,12 @@ fn follow_limit(stream: Stream) -> usize {
     }
 }
 
-// The remote writer takes one complete message at a time. It gives changed exports
-// priority and drains the other queues in arrival order. A full follow closes only
-// that stream; nothing waits for capacity while holding the session lock.
+// The remote writer takes one complete message at a time. A changed export goes first,
+// but every reply or follow that queued behind an export gets one turn before the next
+// export. On a slow link a new export is often ready as soon as the last one is written,
+// and a read waiting behind it would otherwise time out. The other queues drain in
+// arrival order. A full follow closes only that stream; nothing waits for capacity while
+// holding the session lock.
 #[derive(Default)]
 struct Outbox {
     state: Mutex<Output>,
@@ -206,6 +211,10 @@ struct Output {
     closed: bool,
     export: Option<peers::Export>,
     export_source: Option<Arc<Lease>>,
+    /// The last message taken was an export.
+    exported: bool,
+    /// Turns that queued messages get before the next export.
+    owed: usize,
     slots: HashMap<u64, Slot>,
     order: VecDeque<u64>,
     refusals: VecDeque<Message>,
@@ -348,9 +357,20 @@ impl Outbox {
             if state.closed {
                 return None;
             }
-            if let Some(value) = state.export.take() {
+            let queued = state.order.len() + state.refusals.len();
+            if queued == 0 {
+                state.owed = 0;
+            } else if state.exported {
+                state.exported = false;
+                state.owed = queued;
+            }
+            if state.owed == 0
+                && let Some(value) = state.export.take()
+            {
+                state.exported = true;
                 return Some(Message::Export { value });
             }
+            state.owed = state.owed.saturating_sub(1);
             if let Some(id) = state.order.pop_front() {
                 let slot = state.slots.get_mut(&id)?;
                 let item = slot.queue.pop_front()?;
