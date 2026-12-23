@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.17](https://github.com/oisin-ee/dogsled/compare/v0.57.16...v0.57.17) (2026-12-22)
+
+
+### Bug Fixes
+
+* **ask:** show questions and plan screenshots inline ([#920](https://github.com/oisin-ee/dogsled/issues/920)) ([cdc93fd](https://github.com/oisin-ee/dogsled/commit/cdc93fdcb036ffa41c28f31aea317018255fb249))
+* **observation:** keep a peer whose export is still arriving ([#921](https://github.com/oisin-ee/dogsled/issues/921)) ([ffe7239](https://github.com/oisin-ee/dogsled/commit/ffe723902163c73d7d6e6e0954f0a5baa761528f))
+
 ## [0.57.16](https://github.com/oisin-ee/dogsled/compare/v0.57.15...v0.57.16) (2026-12-22)
 
 
