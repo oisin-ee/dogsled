@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.18](https://github.com/oisin-ee/dogsled/compare/v0.57.17...v0.57.18) (2026-12-23)
+
+
+### Bug Fixes
+
+* **hosts:** compress peer SSH connections ([#923](https://github.com/oisin-ee/dogsled/issues/923)) ([ce00877](https://github.com/oisin-ee/dogsled/commit/ce008770657eef8826df6bbe054f53f192bae923))
+* **observation:** give peer replies a turn between exports ([#925](https://github.com/oisin-ee/dogsled/issues/925)) ([9d4b310](https://github.com/oisin-ee/dogsled/commit/9d4b310868b7e2a49b91d66679ee5e44e7f6ebd2))
+
 ## [0.57.17](https://github.com/oisin-ee/dogsled/compare/v0.57.16...v0.57.17) (2026-12-22)
 
 
