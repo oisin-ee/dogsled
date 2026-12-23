@@ -577,7 +577,9 @@ const CONTROL_PATH_GROWTH: usize = 40 - 2 + 17;
 fn multiplexing(state: &std::path::Path) -> Vec<String> {
     use std::os::unix::fs::DirBuilderExt as _;
     let dir = state.join("ssh");
-    let path = dir.join("%C");
+    // A master keeps the compression it was opened with for every session it serves.
+    // The suffix keeps sessions off masters that an older release opened without it.
+    let path = dir.join("%C.z");
     // SSH splits an option value at spaces and expands each `%`.
     let Some(path) = path.to_str().filter(|path| {
         state
@@ -683,10 +685,14 @@ impl<'a> Fleet<'a> {
         // A shared master outlives network changes. Without keepalives it cannot tell that its
         // transport died, and every call through it waits for the whole call budget. Three
         // missed 5 s probes close it, so the next call opens a fresh connection.
+        // Exports are JSON of several megabytes. Compression shrinks them about fivefold,
+        // which a home uplink needs: a 5.2 MB export took 19 s without it and 3.6 s with it.
         let mut options = vec![
             "-T".into(),
             "-o".into(),
             "BatchMode=yes".into(),
+            "-o".into(),
+            "Compression=yes".into(),
             "-o".into(),
             "ConnectTimeout=5".into(),
             "-o".into(),
@@ -1238,7 +1244,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
         let short = std::path::PathBuf::from("/tmp").join(format!("dg-{}", std::process::id()));
         let options = multiplexing(&short);
-        let control = format!("ControlPath={}/ssh/%C", short.display());
+        let control = format!("ControlPath={}/ssh/%C.z", short.display());
         assert_eq!(
             options,
             [
