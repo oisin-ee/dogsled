@@ -253,7 +253,8 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
             div { class: "ask-body", "data-question-only": !plan,
                 if show_tabs {
                     TabContent { class: "ask-scroll console-scroll", value: "plan", index: 0usize,
-                        h2 { class: "ask-document-title", "{data.title}" } {document}
+                        if let Some(heading) = &data.heading { h2 { class: "ask-document-title", "{heading}" } }
+                        {document}
                     }
                 } else {
                     div { class: "ask-scroll console-scroll", tabindex: "0", aria_label: if plan { "Plan" } else { "Questions" },
@@ -266,7 +267,7 @@ fn AskPage(view: AskView, close: Callback<()>) -> Element {
                                 if view.dismiss.is_some() && open { span { class: "ask-waiting", BellRing { size: 12, "aria-hidden": "true" } "Needs you" } }
                             }
                         }
-                        if plan || data.total != 1 { h2 { class: "ask-document-title", "{data.title}" } }
+                        if let Some(heading) = &data.heading { h2 { class: "ask-document-title", "{heading}" } }
                         {document}
                     }
                 }

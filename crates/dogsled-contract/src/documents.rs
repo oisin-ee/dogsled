@@ -6,6 +6,15 @@ use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
+/// Whether `source` opens with a heading. A document that does already shows its title.
+#[must_use]
+pub fn opens_with_heading(source: &str) -> bool {
+    matches!(
+        Parser::new(source).next(),
+        Some(Event::Start(Tag::Heading { .. }))
+    )
+}
+
 /// The first Markdown heading supplies the document title, without inline markup.
 #[must_use]
 pub fn plan_title(source: &str) -> Option<String> {
@@ -198,7 +207,17 @@ pub struct Attachment {
 
 #[cfg(test)]
 mod tests {
-    use super::{passages, plan_title};
+    use super::{opens_with_heading, passages, plan_title};
+
+    #[test]
+    fn only_a_leading_heading_opens_a_document() {
+        assert!(opens_with_heading(
+            "\n# Practice kit handoff\n\nKatrin packs."
+        ));
+        assert!(opens_with_heading("A *setext* title\n================\n"));
+        assert!(!opens_with_heading("Intro.\n\n# Later heading"));
+        assert!(!opens_with_heading(""));
+    }
 
     #[test]
     fn plan_title_uses_the_first_heading_without_inline_markup() {

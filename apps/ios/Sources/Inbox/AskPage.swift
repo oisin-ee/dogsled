@@ -123,15 +123,14 @@ struct AskPage: View {
                         HStack(alignment: .top) { questionByline; Spacer(); waitingBadge }
                         VStack(alignment: .leading, spacing: 8) { questionByline; waitingBadge }
                     }
-                } else {
-                    Text(data.title).font(.brandDisplay(.title2))
+                } else if let heading = data.heading {
+                    Text(heading).font(.brandDisplay(.title2))
                         .foregroundStyle(.primary).accessibilityAddTraits(.isHeader)
                 }
             }
             .foregroundStyle(.secondary)
-            // A form of several questions keeps its title above them, as on the web.
-            if data.path == nil, data.total > 1 {
-                Text(data.title).font(.brandDisplay(.title2)).accessibilityAddTraits(.isHeader)
+            if data.path == nil, let heading = data.heading {
+                Text(heading).font(.brandDisplay(.title2)).accessibilityAddTraits(.isHeader)
             }
             if let description = data.description, data.path != nil || data.total == 0 { Text(description) }
             closure

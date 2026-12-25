@@ -98,7 +98,7 @@ internal fun AskScreen(
                             if (!plan) {
                                 QuestionLead(data, view)
                             } else if (view.tab == Tab.PLAN) {
-                                SectionHeading(data.title)
+                                data.heading?.let { SectionHeading(it) }
                                 data.description?.let { Text(it) }
                             }
                             if (document.refresh != Refresh.Idle) {
@@ -166,8 +166,7 @@ private fun QuestionLead(
         }
         if (data.outcome == null && !data.withdrawn && !data.dismissed && (view.writable || view.dismiss != null)) NeedsYouLabel()
     }
-    // A form of several questions keeps its title above them, as on the web.
-    if (data.total != 1u) Text(data.title, style = MaterialTheme.typography.headlineSmall)
+    data.heading?.let { Text(it, style = MaterialTheme.typography.headlineSmall) }
     data.description?.let { Text(it) }
 }
 
