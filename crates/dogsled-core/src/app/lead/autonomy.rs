@@ -33,6 +33,8 @@ struct Facts {
     scope: Option<Scope>,
     on: Option<bool>,
     cause: Option<AutonomyCause>,
+    /// A worker follows its lead, so its switch is read only.
+    worker: bool,
     locked: Option<&'static str>,
     unsupported: Vec<String>,
     credential: u64,
@@ -72,6 +74,7 @@ fn facts(m: &Model, agent: bool) -> Facts {
         scope: None,
         on: None,
         cause: None,
+        worker: false,
         locked: Some("Autonomy unavailable"),
         unsupported: Vec::new(),
         credential: m.session.identity(),
@@ -110,6 +113,7 @@ fn facts(m: &Model, agent: bool) -> Facts {
             });
     f.on = Some(a.autonomous.is_some());
     f.cause = a.autonomous;
+    f.worker = owned;
     f.scope = Some(Scope::Agent(key));
     f.locked = match a.autonomous {
         Some(AutonomyCause::Fleet) => Some("The fleet switch controls this agent."),
@@ -167,9 +171,10 @@ pub(super) fn view(m: &Model, agent: bool) -> Switch {
         .and_then(|f| f.scope.as_ref())
         .and_then(|k| s.changes.get(k));
     let busy = op.is_some();
-    let label = match f.and_then(|f| f.cause) {
-        Some(AutonomyCause::Fleet) => "Autonomous · fleet",
-        Some(AutonomyCause::Owner) => "Autonomous · from lead",
+    // The label says why a switch is read only; the shells show no sentence beside it.
+    let label = match f.map(|f| (f.cause, f.worker)) {
+        Some((Some(AutonomyCause::Fleet), _)) => "Autonomous · fleet",
+        Some((Some(AutonomyCause::Owner), _) | (_, true)) => "Autonomous · from lead",
         _ => "Autonomous",
     };
     Switch {

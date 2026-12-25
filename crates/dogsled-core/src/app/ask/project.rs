@@ -363,16 +363,18 @@ pub(in crate::app) fn view(model: &Model) -> Option<AskView> {
         None if reads::readable(model, &target.key.host) => Diff::Loading,
         None => Diff::Waiting,
     });
-    // The lead's own title, as its Leads row and thread header name it; a generated
-    // agent name such as `lead-r-…` is only the last resort.
+    // The agent's name as its thread header shows it; a generated agent name such as
+    // `lead-r-…` is only the last resort.
     let lead = pane
         .as_ref()
         .and_then(|pane| {
-            crate::app::AgentKey {
-                host: target.key.host.clone(),
-                pane: pane.clone(),
-            }
-            .title(model, None)
+            crate::app::thread::title(
+                model,
+                &crate::app::AgentKey {
+                    host: target.key.host.clone(),
+                    pane: pane.clone(),
+                },
+            )
         })
         .or_else(|| item.and_then(|item| item.agent_title.clone()));
     Some(AskView {

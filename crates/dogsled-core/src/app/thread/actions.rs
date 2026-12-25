@@ -122,6 +122,21 @@ fn row<'a>(model: &'a Model, target: &AgentKey) -> Option<&'a RowView> {
         })
 }
 pub(super) use crate::app::team::{team, todos};
+/// The agent's name as its thread header shows it: its board row, then its current todo,
+/// its task or its name. Its ask names it the same way.
+pub(in crate::app) fn title(model: &Model, target: &AgentKey) -> Option<String> {
+    let todo = todos(model, target)
+        .find_map(|t| (!t.current.trim().is_empty()).then_some(t.current.as_str()));
+    row(model, target)
+        .map(|r| {
+            r.title
+                .as_ref()
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or(&r.name)
+        })
+        .cloned()
+        .or_else(|| target.title(model, todo))
+}
 /// The key that the header's actions use, and the actions it allows now. Pi away after a
 /// failed restart has no session to bind, so the pane alone keys its retry.
 pub(super) fn permits(model: &Model, target: &AgentKey) -> (Option<Key>, Vec<Action>) {
@@ -159,8 +174,6 @@ pub(super) fn header(model: &Model, target: &AgentKey) -> Header {
     let team = team(model, target);
     let board = model.live.publications.board();
     let root = team.is_some_and(|t| t.address.as_ref() == model.live.selection());
-    let todo = todos(model, target)
-        .find_map(|t| (!t.current.trim().is_empty()).then_some(t.current.as_str()));
     let counts = crate::app::team::todo_counts(model, target);
     let pending = key.and_then(|k| action.pending.get(k)).map(|(_, a)| *a);
     if pending.is_some() {
@@ -175,15 +188,7 @@ pub(super) fn header(model: &Model, target: &AgentKey) -> Header {
         .filter(|s| !s.is_empty())
         .or_else(|| published.map(|(value, _)| value.as_str()));
     Header {
-        title: row
-            .and_then(|r| {
-                r.title
-                    .as_ref()
-                    .filter(|t| !t.trim().is_empty())
-                    .or(Some(&r.name))
-            })
-            .cloned()
-            .or_else(|| target.title(model, todo)),
+        title: title(model, target),
         state: state.map(str::to_owned),
         role: a.map(|a| {
             if !root && (row.is_some() || team.is_some() || a.launch.is_some()) {

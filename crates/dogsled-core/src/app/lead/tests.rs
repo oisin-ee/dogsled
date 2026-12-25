@@ -762,6 +762,27 @@ fn settings_show_applied_effort_and_switches_wait_for_publication() {
     ));
 }
 #[test]
+fn a_worker_switch_names_its_lead_instead_of_a_sentence() {
+    let (mut s, mut f) = open();
+    let t = key("peer", "w1");
+    let id = select(&mut s, &t);
+    none(s.text(1, agent_event(id, "w1", "one", None)));
+    let demand = Demand {
+        agent: Some(t),
+        ..Demand::default()
+    };
+    let _settings = one(observe(&mut s, demand));
+    let worker = &mut f.agents.as_mut().unwrap()[1];
+    worker.autonomous = None;
+    worker.launch = Some("confirmed".into());
+    none(publish(&mut s, &mut f));
+    let a = view(&s).agent_switch.unwrap();
+    assert_eq!(
+        (a.label.as_str(), a.on, a.enabled),
+        ("Autonomous · from lead", Some(false), false)
+    );
+}
+#[test]
 fn the_picker_reads_settings_again_when_pi_publishes_them() {
     // A restarted Pi shows idle before it publishes its settings. Serve stamps the
     // publication, and only a new stamp, not a repeat of the same event, reads them again.

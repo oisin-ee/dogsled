@@ -402,3 +402,30 @@ fn ask_shows_its_title_once() {
     pair["revisions"][0]["blocks"] = json!(form_blocks(&set).unwrap());
     assert_eq!(heading(pair), Some("Two things".into()));
 }
+
+#[test]
+fn ask_names_its_agent_as_the_thread_header_does() {
+    let (mut shell, _) = open();
+    // A worker's pane title is its task; its board row has the name its lead gave it.
+    let mut snapshot = crate::test_shell::snapshot("serve", 2);
+    snapshot.board = Some(
+        serde_json::from_value(json!({"generated_ms": 2, "hosts": [
+            {"host_id": "local", "label": "local", "service": "up", "reachable": true,
+             "cores": 8, "eligible": true},
+            {"host_id": "peer-id", "label": "peer", "service": "up", "reachable": true,
+             "cores": 8, "eligible": true}
+        ], "repos": [{"repository": null, "todos": [], "rows": [
+            {"group": "running", "kind": "agent", "id": "row-w1", "lead_id": "L",
+             "name": "tactic-redo", "what": "work", "host": "peer", "pane": "w1",
+             "state": "working", "activity": "editing", "age_ms": 1000}
+        ]}]}))
+        .unwrap(),
+    );
+    snapshot.agents = Some(
+        serde_json::from_value(json!([{"host": "peer", "pane": "w1", "state": "idle",
+            "launch": "confirmed", "title": "Read your brief in /tmp before you start"}]))
+        .unwrap(),
+    );
+    shell.text(1, crate::test_shell::portal_snapshot(snapshot));
+    assert_eq!(shown(&shell).lead.as_deref(), Some("tactic-redo"));
+}
