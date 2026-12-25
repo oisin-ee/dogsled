@@ -715,6 +715,8 @@ The host acknowledges it with the retirement's release time, and binds no owner 
 The origin never sends an acknowledged retirement again.
 So the host's retention pass also settles each such row from the released retirement receipt, under the same rule.
 This covers a retirement that a host released before it settled these rows.
+An acknowledged retirement keeps fencing its request after the request's admission record expires.
+Only an admission that names a different request is a conflict.
 A placement that waits on a retired preparation settles when its owner runs `place --resume`.
 This includes a placement that saved its result but whose release never reached the host: the retirement released that claim.
 After the host acknowledged the retirement, the resumed placement fails with `preparation_held` and dispatches nothing.

@@ -1460,7 +1460,6 @@ fn a_release_attempt_that_learns_nothing_wakes_no_observation() {
 /// again only after the request's records change: here, an acknowledged retirement.
 #[test]
 fn a_release_the_host_cannot_progress_is_held_until_its_preparation_is_retired() {
-    use crate::prepare::disposition;
     let ledger = Ledger::temporary();
     let _service = service(&ledger);
     let ticket = identityless_cancellation(&ledger, "stuck");
@@ -1508,14 +1507,25 @@ fn a_release_the_host_cannot_progress_is_held_until_its_preparation_is_retired()
     );
     assert!(hold.reason.contains("do not match"));
 
+    put_acknowledged_retirement(&ledger, "stuck", &ticket["request"]);
+    tick();
+    let settled = cancellation_value(&ledger, "stuck");
+    assert_eq!(settled["release"], "retired");
+    assert!(settled["held"].is_null());
+    std::fs::remove_dir_all(ledger.dir).unwrap();
+}
+
+/// Save a retirement of `id` that the host already acknowledged.
+fn put_acknowledged_retirement(ledger: &Ledger, id: &str, request: &serde_json::Value) {
+    use crate::prepare::disposition;
     let binding = json!({
-        "request_id": "stuck", "request": ["/repo", "feat/held", null], "prepared": null,
-        "claim": {"request_id": "stuck", "tree": {
+        "request_id": id, "request": ["/repo", "feat/held", null], "prepared": null,
+        "claim": {"request_id": id, "tree": {
             "repo": "/repo", "path": "/repo/.worktrees/feat-held", "branch": "feat/held", "head": "",
         }},
     });
     let audit = json!({
-        "operation_id": new_id(), "request_id": "stuck", "host": Host::local(),
+        "operation_id": new_id(), "request_id": id, "host": Host::local(),
         "actor": {"host": "origin", "user": "501", "pane": null, "session": null},
         "authority": {"kind": "cleanup"}, "reason": "retired", "recorded_ms": 100,
     });
@@ -1527,11 +1537,11 @@ fn a_release_the_host_cannot_progress_is_held_until_its_preparation_is_retired()
     }))
     .unwrap();
     crate::preparation_store::retirements::put(
-        &ledger,
-        "stuck",
+        ledger,
+        id,
         &crate::preparation_retirement::Intent {
             version: 1,
-            request: Some(ticket["request"].clone()),
+            request: Some(request.clone()),
             acknowledgement: Some(disposition::Acknowledgement {
                 version: retirement.version,
                 binding: retirement.binding.clone(),
@@ -1545,10 +1555,28 @@ fn a_release_the_host_cannot_progress_is_held_until_its_preparation_is_retired()
         },
     )
     .unwrap();
-    tick();
-    let settled = cancellation_value(&ledger, "stuck");
-    assert_eq!(settled["release"], "retired");
-    assert!(settled["held"].is_null());
+}
+
+#[test]
+fn an_acknowledged_retirement_outlives_its_expired_admission() {
+    let ledger = Ledger::temporary();
+    let _service = service(&ledger);
+    let ticket = identityless_cancellation(&ledger, "old");
+    put_acknowledged_retirement(&ledger, "old", &ticket["request"]);
+    let shell = Fake::new();
+    let policy = Policy::default();
+    let fleet = Fleet::cold(&shell, &ledger, &policy, "/".into(), vec![Host::local()]);
+    let replay = || crate::preparation_retirement::replay(&fleet, "old");
+    replay().unwrap();
+    // Job records expire after 30 days; the retirement keeps fencing the request.
+    crate::admissions::remove(&ledger, "old").unwrap();
+    replay().unwrap();
+    let mut other = ticket["request"].clone();
+    other["branch"] = json!("feat/other");
+    let admission = json!({"request": other, "host": Host::local(), "launch": null});
+    crate::admissions::put_value(&ledger, "old", &admission).unwrap();
+    let changed = replay().unwrap_err().to_string();
+    assert!(changed.contains("originating request changed"), "{changed}");
     std::fs::remove_dir_all(ledger.dir).unwrap();
 }
 
