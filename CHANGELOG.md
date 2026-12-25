@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.20](https://github.com/oisin-ee/dogsled/compare/v0.57.19...v0.57.20) (2026-12-25)
+
+
+### Bug Fixes
+
+* **work:** settle a cancelled job for an unknown host at the origin ([#932](https://github.com/oisin-ee/dogsled/issues/932)) ([afa054c](https://github.com/oisin-ee/dogsled/commit/afa054c38af42cc37a18cfc4e27c8681e68fb8ab))
+
 ## [0.57.19](https://github.com/oisin-ee/dogsled/compare/v0.57.18...v0.57.19) (2026-12-25)
 
 
