@@ -243,7 +243,7 @@ impl System {
         if timeout.is_zero() {
             return Err(Error::Deadline(operation));
         }
-        let end = std::time::Instant::now() + timeout;
+        let end = crate::budget::Moment::now() + timeout;
         let end = self
             .budget
             .deadline
@@ -284,7 +284,7 @@ impl System {
 fn finish_capture(
     child: &mut CommandChild,
     result: Result<BytesOutput>,
-    end: std::time::Instant,
+    end: crate::budget::Moment,
 ) -> Result<BytesOutput> {
     if let Err(error) = &result
         && let Err(cleanup) = kill_child_group(child, end)
@@ -302,7 +302,7 @@ fn capture(
     mut input: &[u8],
     limit: usize,
     operation: &str,
-    end: std::time::Instant,
+    end: crate::budget::Moment,
 ) -> Result<BytesOutput> {
     use nix::poll::{PollFd, PollFlags, poll};
     use std::io::{Read as _, Write as _};
@@ -311,7 +311,7 @@ fn capture(
     let mut output = [Vec::new(), Vec::new()];
     let mut status = None;
     loop {
-        let remaining = end.saturating_duration_since(std::time::Instant::now());
+        let remaining = end.saturating_duration_since(crate::budget::Moment::now());
         if remaining.is_zero() {
             return Err(Error::Deadline(operation.into()));
         }
@@ -547,7 +547,7 @@ impl Drop for CommandChild {
 /// still exiting. Then the leader is reaped, waiting at most until `end`, the
 /// caller's deadline, and probes after the reap confirm that the group is gone.
 /// The probes never signal a potentially reused ID.
-pub(crate) fn kill_child_group(child: &mut CommandChild, end: std::time::Instant) -> Result<()> {
+pub(crate) fn kill_child_group(child: &mut CommandChild, end: crate::budget::Moment) -> Result<()> {
     let Some(CommandState::Running(leader)) = child.child.as_mut() else {
         return Ok(());
     };
@@ -571,7 +571,7 @@ pub(crate) fn kill_child_group(child: &mut CommandChild, end: std::time::Instant
         // An exiting leader (for example, on SIGPIPE after capture closed its
         // pipes) is not yet reapable. It has a signal or is exiting, so its
         // exit completes; reap it within the caller's deadline.
-        while status.is_none() && std::time::Instant::now() < end {
+        while status.is_none() && crate::budget::Moment::now() < end {
             std::thread::sleep(std::time::Duration::from_millis(1));
             status = leader.try_wait()?;
         }
@@ -589,7 +589,7 @@ pub(crate) fn kill_child_group(child: &mut CommandChild, end: std::time::Instant
             if nix::sys::signal::killpg(group, None) == Err(nix::errno::Errno::ESRCH) {
                 return Ok(());
             }
-            if std::time::Instant::now() >= end {
+            if crate::budget::Moment::now() >= end {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(1));
@@ -1178,7 +1178,7 @@ mod tests {
         );
         kill_child_group(
             &mut child,
-            std::time::Instant::now() + crate::test_support::WAIT_DEADLINE,
+            crate::budget::Moment::now() + crate::test_support::WAIT_DEADLINE,
         )
         .unwrap();
         assert!(child.try_wait().unwrap().is_some());
@@ -1216,7 +1216,7 @@ mod tests {
         let result = finish_capture(
             &mut child,
             Err(Error::Deadline("git".into())),
-            std::time::Instant::now(),
+            crate::budget::Moment::now(),
         );
         let status = child.try_wait().unwrap().unwrap();
         assert!(status.success());

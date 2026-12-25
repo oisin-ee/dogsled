@@ -1800,7 +1800,7 @@ mod tests {
         let request = crate::preservation::CloseRequest::of(&item);
         // Inject the boundary after a slow step has consumed the whole command budget.
         // No wall-clock wait is needed to reach the same error-recording path as MCP close.
-        ledger.budget = crate::budget::Budget::until(std::time::Instant::now());
+        ledger.budget = crate::budget::Budget::until(crate::budget::Moment::now());
         let error =
             crate::runtime::close_failed(&ledger, Some(&request), Error::Deadline("git".into()));
         assert!(

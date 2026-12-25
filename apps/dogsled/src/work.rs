@@ -800,7 +800,7 @@ pub fn enqueue(ledger: &Ledger, request: Request, waiting: bool, now: u64) -> Re
 fn waiting_until(ledger: &Ledger, now: u64) -> Option<u64> {
     ledger.budget.deadline.map(|end| {
         now.saturating_add(
-            end.saturating_duration_since(std::time::Instant::now())
+            end.saturating_duration_since(crate::budget::Moment::now())
                 .as_millis() as u64,
         )
     })

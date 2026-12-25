@@ -1481,7 +1481,7 @@ const GROUP_EXIT: Duration = Duration::from_secs(5);
 
 /// Kill the job's process group while its unreaped leader reserves the group ID.
 fn stop_group(child: &mut CommandChild) -> Result<()> {
-    crate::shell::kill_child_group(child, Instant::now() + GROUP_EXIT)
+    crate::shell::kill_child_group(child, crate::budget::Moment::now() + GROUP_EXIT)
 }
 
 /// A job record that has not started: the intent published before its pane is known. It is

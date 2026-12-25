@@ -684,7 +684,7 @@ mod tests {
     use crate::tables::{sync_items, sync_tickets};
     use serde_json::json;
     use std::sync::{Arc, Barrier};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     fn ledger() -> Ledger {
         Ledger::temporary()
@@ -1256,7 +1256,8 @@ mod tests {
             .unwrap();
         // Give setup a generous command budget. Verify the timeout the store installs,
         // then refuse a genuine lock conflict immediately, without racing that deadline.
-        ledger.budget = crate::budget::Budget::until(Instant::now() + Duration::from_secs(10));
+        ledger.budget =
+            crate::budget::Budget::until(crate::budget::Moment::now() + Duration::from_secs(10));
         let error = read(&ledger, |contender| {
             let timeout: i64 = contender.query_row("PRAGMA busy_timeout", [], |row| row.get(0))?;
             assert!(

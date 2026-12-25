@@ -747,7 +747,7 @@ pub(crate) fn close_failed(
     if let Some(request) = request {
         let mut recording_ledger = ledger.clone();
         recording_ledger.budget =
-            crate::budget::Budget::until(std::time::Instant::now() + CLOSE_RECORD_BUDGET);
+            crate::budget::Budget::until(crate::budget::Moment::now() + CLOSE_RECORD_BUDGET);
         if let Err(recording) =
             items::close_blocker(&recording_ledger, &request.item, &error.to_string())
         {

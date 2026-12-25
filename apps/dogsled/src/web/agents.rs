@@ -745,7 +745,7 @@ async fn create_lead(
     let mut ledger = state.web;
     let outcome = tokio::task::spawn_blocking(move || {
         ledger.budget =
-            crate::budget::Budget::until(std::time::Instant::now() + crate::budget::SETUP_LIMIT);
+            crate::budget::Budget::until(crate::budget::Moment::now() + crate::budget::SETUP_LIMIT);
         let context = crate::leads::CreateContext {
             shell: launch.shell.as_ref(),
             ledger: &ledger,
