@@ -203,7 +203,10 @@ private fun FleetAutonomy(
                         checked = on,
                         enabled = toggle != null,
                         onCheckedChange = toggle,
-                        modifier = Modifier.semantics { contentDescription = label },
+                        // The lock reason describes the switch; no sentence sits beside it.
+                        modifier = Modifier.semantics {
+                            contentDescription = listOfNotNull(label, control?.lockReason).joinToString(". ")
+                        },
                     )
                 } else {
                     Text(stringResource(R.string.unknown))
@@ -213,7 +216,6 @@ private fun FleetAutonomy(
         val unsupported = control?.unsupported ?: published?.unsupported.orEmpty()
         Column(Modifier.padding(horizontal = BrandTheme.contentGap)) {
             if (unsupported.isNotEmpty()) Text(stringResource(R.string.autonomy_unsupported, unsupported.joinToString(", ")))
-            control?.lockReason?.let { Text(it) }
             when (control?.state) {
                 SwitchState.APPLYING -> LoadingLabel(stringResource(R.string.applying_autonomy))
                 SwitchState.AWAITINGPUBLICATION -> LoadingLabel(stringResource(R.string.awaiting_autonomy))
