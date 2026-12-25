@@ -450,7 +450,7 @@ impl Server {
         let context = self.context.clone();
         tokio::task::spawn_blocking(move || {
             // A hung peer fails the call; it never holds the harness.
-            let budget = crate::budget::Budget::until(std::time::Instant::now() + limit);
+            let budget = crate::budget::Budget::until(crate::budget::Moment::now() + limit);
             let mut ledger = context.ledger.clone();
             ledger.budget = budget;
             let shell = System { budget };
@@ -758,7 +758,7 @@ impl Server {
     async fn close(&self, Parameters(args): Parameters<CloseArgs>) -> Result<String, String> {
         self.call_bounded(crate::budget::SETUP_LIMIT, move |fleet| {
             let caller = crate::close::Caller::from_env();
-            let started = std::time::Instant::now();
+            let started = crate::budget::Moment::now();
             // The close tool is always an agent's close: it never prunes a lead's work.
             let target =
                 crate::runtime::close_target(fleet, &args.pane, args.host.as_deref(), &caller)?
@@ -791,11 +791,11 @@ impl Server {
             let wait_until = if cfg!(debug_assertions)
                 && std::env::var_os("DOGSLED_TEST_CLOSE_NO_WAIT").is_some()
             {
-                std::time::Instant::now()
+                crate::budget::Moment::now()
             } else {
                 deadline
             };
-            while std::time::Instant::now() < wait_until {
+            while crate::budget::Moment::now() < wait_until {
                 use crate::items::CloseOutcome;
                 match crate::items::close_request_outcome(&ledger, &request.item, requested_ms) {
                     Ok(Some(CloseOutcome::Held { tool_error, .. })) => {
@@ -816,7 +816,7 @@ impl Server {
                 }
                 std::thread::sleep(
                     wait_until
-                        .saturating_duration_since(std::time::Instant::now())
+                        .saturating_duration_since(crate::budget::Moment::now())
                         .min(std::time::Duration::from_millis(100)),
                 );
             }

@@ -661,7 +661,7 @@ fn close_requested(fleet: &Fleet) -> Result<()> {
                 let result = (|| {
                     let host = crate::hosts::request_host(fleet, &item.id, &item.host)?;
                     let budget = crate::budget::Budget::until(
-                        std::time::Instant::now() + crate::budget::SETUP_LIMIT,
+                        crate::budget::Moment::now() + crate::budget::SETUP_LIMIT,
                     );
                     let mut ledger = fleet.ledger.clone();
                     ledger.budget = budget;

@@ -126,7 +126,7 @@ fn main() -> ExitCode {
         }
         return ExitCode::SUCCESS;
     }
-    let started = std::time::Instant::now();
+    let started = budget::Moment::now();
     let (max, waiting) = match &cli.command {
         Command::Wait { max, .. }
         | Command::Place {

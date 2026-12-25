@@ -64,7 +64,7 @@ fn another_request_cannot_start_while_the_pane_is_locked_for_recovery() {
         .unwrap();
     lock.lock().unwrap();
     ledger.budget = crate::budget::Budget::until(
-        std::time::Instant::now() + std::time::Duration::from_millis(30),
+        crate::budget::Moment::now() + std::time::Duration::from_millis(30),
     );
     let shell = StartingShell {
         starts: AtomicUsize::new(0),
@@ -394,7 +394,7 @@ struct BudgetShell {
 impl Shell for BudgetShell {
     fn budget(&self) -> crate::budget::Budget {
         if self.expired.load(Ordering::SeqCst) {
-            crate::budget::Budget::until(std::time::Instant::now())
+            crate::budget::Budget::until(crate::budget::Moment::now())
         } else {
             crate::budget::Budget::default()
         }

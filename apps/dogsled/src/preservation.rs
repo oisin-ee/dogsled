@@ -2677,7 +2677,7 @@ mod tests {
                 saved.capture_initial(&System::default(), &ledger).unwrap();
                 saved.advance(&ledger, stage).unwrap();
             }
-            ledger.budget = crate::budget::Budget::until(std::time::Instant::now());
+            ledger.budget = crate::budget::Budget::until(crate::budget::Moment::now());
             assert!(matches!(
                 saved.save(&ledger),
                 Err(crate::error::Error::Deadline(_))

@@ -522,7 +522,7 @@ fn occupied_receipt_lock_prevents_all_terminal_operations() {
         .unwrap();
     lock.lock().unwrap();
     ledger.budget = crate::budget::Budget::until(
-        std::time::Instant::now() + std::time::Duration::from_millis(30),
+        crate::budget::Moment::now() + std::time::Duration::from_millis(30),
     );
     let shell = LockedShell {
         ledger: ledger.clone(),

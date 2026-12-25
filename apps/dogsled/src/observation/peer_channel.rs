@@ -1405,7 +1405,7 @@ impl Process {
                     crate::hosts::ssh::retire_if_refusing(
                         &crate::shell::System::default(),
                         &argv,
-                        crate::budget::Budget::until(Instant::now() + START_TIMEOUT),
+                        crate::budget::Budget::until(crate::budget::Moment::now() + START_TIMEOUT),
                     );
                 }
             }

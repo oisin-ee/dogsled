@@ -2826,7 +2826,7 @@ fn a_running_teardown_is_awaited_without_the_lifecycle_lock() {
     let captured = recorded(&fixture.ledger)[0].clone();
     let common = fixture.repo.repo.join(".git");
     let budget = crate::budget::Budget::until(
-        std::time::Instant::now() + crate::test_support::WAIT_DEADLINE,
+        crate::budget::Moment::now() + crate::test_support::WAIT_DEADLINE,
     );
     let awaited = |guard: &crate::worktree::Guard| guard.await_teardown(&captured, budget);
     let idle =

@@ -4,7 +4,7 @@
 use crate::budget::Budget;
 use crate::error::Result;
 use crate::shell::{Output, Shell};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub(crate) fn refused(stderr: &str) -> bool {
     stderr.lines().any(|line| {
@@ -18,7 +18,7 @@ pub(crate) fn run(
     input: Option<&[u8]>,
     timeout: Duration,
 ) -> Result<Output> {
-    let budget = Budget::until(Instant::now() + timeout);
+    let budget = Budget::until(crate::budget::Moment::now() + timeout);
     let out = match input {
         Some(bytes) => shell.run_input_bounded("ssh", argv, bytes, timeout),
         None => shell.run_bounded("ssh", argv, timeout),
