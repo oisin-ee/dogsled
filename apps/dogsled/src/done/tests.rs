@@ -1406,6 +1406,47 @@ fn closed_handoff_deleted_local_landed_branch_settles_once() {
 }
 
 #[test]
+fn a_branch_pass_stops_at_its_budget_and_the_next_pass_continues() {
+    let ledger = ledger();
+    let repo = BranchRepo::new();
+    let marks: Marks = ["first", "second"]
+        .into_iter()
+        .map(|name| {
+            repo.git(&["branch", name]);
+            let mut mark = mark_at();
+            mark.pane = format!("w2:{name}");
+            mark.item = Some(name.into());
+            mark.closed_ms = Some(2);
+            mark.branch = Some(Branch {
+                repo: repo.path.display().to_string(),
+                name: name.into(),
+                ahead: 1,
+                landed: false,
+                gone: None,
+            });
+            (key(&mark), mark)
+        })
+        .collect();
+    crate::host_store::put_marks(&ledger, &marks).unwrap();
+    let policy = crate::config::Policy::default();
+    let node = crate::node::Node::new(&repo, &ledger, &policy, "/home");
+    let mut branches = crate::observation::peers::Branches::with_budget(std::time::Duration::ZERO);
+
+    branches.observe(&node, &[], 3).unwrap();
+    assert_eq!(branches.results().len(), 1);
+    assert!(branches.due(), "the second branch waits for the next pass");
+
+    branches.observe(&node, &[], 4).unwrap();
+    let checked: Vec<_> = branches
+        .results()
+        .into_iter()
+        .map(|result| (result.checked.item, result.checked.branch.landed))
+        .collect();
+    assert_eq!(checked, [("first".into(), true), ("second".into(), true)]);
+    assert!(!branches.due());
+}
+
+#[test]
 fn closed_handoff_pushed_only_branch_still_has_one_commit_to_land() {
     let ledger = ledger();
     let repo = BranchRepo::new();

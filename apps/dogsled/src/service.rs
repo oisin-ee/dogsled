@@ -440,7 +440,12 @@ fn publish(
     let collection = crate::store::observing(|| -> Result<_> {
         let started = Instant::now();
         let gaps = if domains & (wake::LOCAL | wake::BRANCHES) != 0 {
-            branches.observe(node, &interests.current()?, now)?
+            let gaps = branches.observe(node, &interests.current()?, now)?;
+            // A pass that stopped at its budget leaves checks due: run the next pass now.
+            if branches.due() {
+                dirty.mark(wake::BRANCHES);
+            }
+            gaps
         } else {
             branches.gaps()
         };

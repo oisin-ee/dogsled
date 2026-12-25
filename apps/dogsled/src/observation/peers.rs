@@ -307,12 +307,32 @@ pub(crate) struct BranchObservation {
     pub measured_ms: u64,
 }
 
-#[derive(Default)]
+/// A pass starts no new branch check after this long. Each check runs Git, and the
+/// collection that follows in the same pass must keep the host's snapshot inside
+/// `node::STALE_MS`. The hourly re-check of every unlanded branch spreads over passes.
+const PASS_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
+
 pub(crate) struct Branches {
     results: BTreeMap<String, BranchObservation>,
     attempted: BTreeMap<String, (crate::done::Branch, u64)>,
     failures: BTreeMap<String, String>,
     stale: bool,
+    /// The last pass stopped at its budget with checks still due.
+    due: bool,
+    budget: std::time::Duration,
+}
+
+impl Default for Branches {
+    fn default() -> Self {
+        Self {
+            results: BTreeMap::new(),
+            attempted: BTreeMap::new(),
+            failures: BTreeMap::new(),
+            stale: false,
+            due: false,
+            budget: PASS_BUDGET,
+        }
+    }
 }
 
 pub(crate) fn cached_fresh(cached: &Cached, now: u64) -> bool {
@@ -412,6 +432,8 @@ impl Branches {
         interests: &[Checked],
         now: u64,
     ) -> Result<Vec<Gap>> {
+        let started = std::time::Instant::now();
+        self.due = false;
         let mut requested = interests.to_vec();
         requested.extend(local_interests(node.ledger, now)?);
         self.stale = (!requested.is_empty() || !self.results.is_empty())
@@ -444,6 +466,11 @@ impl Branches {
                 })
             {
                 continue;
+            }
+            // Every pass checks at least one branch; the rest stay due for the next pass.
+            if !sampled.is_empty() && started.elapsed() >= self.budget {
+                self.due = true;
+                break;
             }
             self.attempted
                 .insert(check.item.clone(), (check.branch.clone(), now));
@@ -502,6 +529,19 @@ impl Branches {
 
     pub fn results(&self) -> Vec<BranchObservation> {
         self.results.values().cloned().collect()
+    }
+
+    /// Checks are still due after the last pass stopped at its budget.
+    pub fn due(&self) -> bool {
+        self.due
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_budget(budget: std::time::Duration) -> Self {
+        Self {
+            budget,
+            ..Self::default()
+        }
     }
 }
 
