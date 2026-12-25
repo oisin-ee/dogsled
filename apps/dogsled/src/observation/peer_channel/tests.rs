@@ -32,7 +32,7 @@ fn taken(outbox: &Outbox) -> String {
 #[test]
 fn queued_replies_get_a_turn_between_back_to_back_exports() {
     let outbox = Outbox::default();
-    let source = outbox.export_source();
+    let source = outbox.export_source(false);
     let read = outbox.open(1).unwrap();
     outbox.export(&source, export(1));
     outbox.send(1, &read, reply(1), true);

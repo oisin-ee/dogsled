@@ -3,6 +3,7 @@
 
 #[cfg(test)]
 pub(crate) mod fixture;
+mod patch;
 #[cfg(test)]
 mod tests;
 
@@ -28,7 +29,11 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 const VERSION: u32 = 1;
-const CAPABILITIES: [&str; 6] = ["export", "read", "follow", "metrics", "history", "asks"];
+const CAPABILITIES: [&str; 7] = [
+    "export", "read", "follow", "metrics", "history", "asks", PATCH,
+];
+/// The peer sends each export after the first as a patch on the one before it.
+const PATCH: &str = "export_patch";
 const IN_FLIGHT: usize = 16;
 const FOLLOW_QUEUE: usize = 4;
 const START_TIMEOUT: Duration = Duration::from_secs(5);
@@ -109,6 +114,9 @@ fn read_name(operation: &PeerOperation) -> Option<&'static str> {
 enum Request {
     Export {
         after: peers::Request,
+        /// Asked only of a peer that offers `PATCH`; an older one refuses the field.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        patch: bool,
     },
     Read {
         id: u64,
@@ -130,6 +138,10 @@ enum Request {
 enum Message {
     Export {
         value: peers::Export,
+    },
+    /// The next export, as a change to the last export on this channel.
+    Patch {
+        patch: patch::Patch,
     },
     Reply {
         id: u64,
@@ -211,6 +223,8 @@ struct Output {
     closed: bool,
     export: Option<peers::Export>,
     export_source: Option<Arc<Lease>>,
+    /// The receiver takes exports as patches.
+    patch: bool,
     /// The last message taken was an export.
     exported: bool,
     /// Turns that queued messages get before the next export.
@@ -282,10 +296,11 @@ impl Outbox {
         Some(lease)
     }
 
-    fn export_source(&self) -> Arc<Lease> {
+    fn export_source(&self, patch: bool) -> Arc<Lease> {
         let mut state = lock(&self.state);
         let lease = Arc::new(Lease::default());
         state.export = None;
+        state.patch = patch;
         if let Some(previous) = state.export_source.replace(lease.clone()) {
             previous.cancel();
         }
@@ -425,13 +440,31 @@ pub(super) fn serve_to(ledger: &Ledger, mut output: impl Write) -> Result<()> {
         runtime.shutdown_background();
     });
     let result = (|| {
+        let mut sent = None;
         while let Some(message) = outbox.next() {
+            let message = match message {
+                Message::Export { value } if lock(&outbox.state).patch => {
+                    patched(&mut sent, value)?
+                }
+                message => message,
+            };
             write(&mut output, &message)?;
         }
         Ok(())
     })();
     outbox.close();
     result
+}
+
+/// The export as a patch on `sent`, the last export written, when that is smaller.
+fn patched(sent: &mut Option<serde_json::Value>, export: peers::Export) -> Result<Message> {
+    let next = serde_json::to_value(&export)?;
+    let message = match sent.as_ref().map(|base| patch::between(base, &next)) {
+        Some(patch) if patch::size(&patch) < patch::size(&next) => Message::Patch { patch },
+        _ => Message::Export { value: export },
+    };
+    *sent = Some(next);
+    Ok(message)
 }
 
 fn receive_request(
@@ -442,8 +475,8 @@ fn receive_request(
     jobs: &Arc<tokio::sync::Semaphore>,
 ) {
     match request {
-        Request::Export { after } => {
-            let lease = outbox.export_source();
+        Request::Export { after, patch } => {
+            let lease = outbox.export_source(patch);
             let client = ipc::Client::at(&ledger.dir);
             let outbox = outbox.clone();
             runtime.spawn_blocking(move || {
@@ -789,6 +822,8 @@ pub(super) struct Link {
     hello: Hello,
     label: String,
     state: Mutex<LinkState>,
+    /// The last export received, which the next patch changes. Only the reader thread uses it.
+    base: Mutex<Option<serde_json::Value>>,
     /// When the peer last sent any bytes.
     received: Arc<Mutex<Instant>>,
 }
@@ -908,6 +943,21 @@ impl Link {
     fn receive(&self, message: Message) -> Result<()> {
         match message {
             Message::Export { value } => {
+                if self.supports(PATCH) {
+                    *lock(&self.base) = Some(serde_json::to_value(&value)?);
+                }
+                lock(&self.state).latest_export = Some(value);
+                self.wake.unpark();
+            }
+            Message::Patch { patch } => {
+                let mut base = lock(&self.base);
+                let previous = base
+                    .take()
+                    .ok_or_else(|| invalid("peer export patch without an export"))?;
+                let next = patch::apply(previous, patch)?;
+                let value = peers::Export::deserialize(&next)?;
+                *base = Some(next);
+                drop(base);
                 lock(&self.state).latest_export = Some(value);
                 self.wake.unpark();
             }
@@ -1120,6 +1170,7 @@ impl Session {
             hello,
             label: host.label.clone(),
             state: Mutex::default(),
+            base: Mutex::default(),
             received,
         });
         link_tx
@@ -1162,7 +1213,8 @@ impl Session {
             interests: interests.clone(),
             wait: false,
         };
-        if self.link.send(Request::Export { after }).is_err() {
+        let patch = self.link.supports(PATCH);
+        if self.link.send(Request::Export { after, patch }).is_err() {
             return false;
         }
         self.interests = Some(interests);
