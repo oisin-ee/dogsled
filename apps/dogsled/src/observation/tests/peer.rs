@@ -1965,6 +1965,13 @@ fn history_peer_refuses_older_channels_before_sending_a_read() {
     assert_eq!(first["kind"], "export");
 }
 
+/// An export after the first comes as a patch on the one before, here with `running`
+/// false. The receiver rebuilds the peer's export exactly.
+fn assert_rebuilt(received: &peers::Export, published: &super::super::Published) {
+    let exported = peers::Export::of(published).into_wire_value(crate::shell::OUTPUT_LIMIT);
+    assert_eq!(serde_json::to_value(received).unwrap(), exported.unwrap());
+}
+
 #[test]
 fn held_channel_routes_reads_and_shared_follows_without_delaying_exports() {
     use super::super::peer_channel::{Connection, Registry, Session, Start, Stream};
@@ -2062,7 +2069,7 @@ fn held_channel_routes_reads_and_shared_follows_without_delaying_exports() {
     let received = wait_for(|| session.take_export());
     assert_eq!(received.epoch, initial.epoch);
     assert_eq!(received.local_revision, revised.local_revision);
-    assert_eq!(received.local["host"]["running"], false);
+    assert_rebuilt(&received, &revised);
     let error = runtime.block_on(slow.next()).unwrap_err();
     assert_eq!(error.code(), "slow_consumer");
     drop(fast);
