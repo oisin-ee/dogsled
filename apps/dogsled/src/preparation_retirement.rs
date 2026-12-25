@@ -466,16 +466,20 @@ fn finish(fleet: &Fleet, intent: &mut Intent) -> Result<()> {
     let captured = audit(intent)?.clone();
     let current = crate::admissions::value(fleet.ledger, &captured.request_id)?
         .and_then(|a| a.get("request").cloned());
+    if let Some(ack) = &intent.acknowledgement {
+        // The host released the preparation, so nothing is sent again. The retirement fences
+        // the request for good, but its admission expires with other job records.
+        if current.is_some() && current != intent.request {
+            return Err(conflict("retirement originating request changed"));
+        }
+        return crate::prepare::validate_ack(&intent.disposition, ack);
+    }
     if current != intent.request {
         return Err(conflict("retirement originating request changed"));
     }
     let host = holder(fleet, intent)?;
     if host != crate::hosts::command_host(fleet, &host.id)? {
         return Err(conflict("retirement transport host changed"));
-    }
-    if let Some(ack) = &intent.acknowledgement {
-        crate::prepare::validate_ack(&intent.disposition, ack)?;
-        return Ok(());
     }
     match crate::prepare::dispose(fleet, &host, &intent.disposition) {
         Ok(ack) => {
@@ -507,20 +511,22 @@ fn result(intent: &Intent, host: &Host) -> Result<Value> {
 /// never blocks unrelated requests; its durable fence and visible error remain.
 pub fn recover(fleet: &Fleet) -> Result<()> {
     for id in crate::preparation_store::retirements::ids(fleet.ledger)? {
-        let id = id.as_str();
-        let repaired = crate::admissions::lock(fleet.ledger, id, || {
-            let Some(mut saved) = crate::preparation_store::retirements::get(fleet.ledger, id)?
-            else {
-                return Ok(());
-            };
-            if audit(&saved)?.request_id != id {
-                return Err(conflict("retirement record identity changed"));
-            }
-            finish(fleet, &mut saved)
-        });
-        if let Err(error) = repaired {
+        if let Err(error) = replay(fleet, &id) {
             eprintln!("preparation retirement {id} remains pending: {error}");
         }
     }
     Ok(())
+}
+
+/// Replay one saved retirement.
+pub(crate) fn replay(fleet: &Fleet, id: &str) -> Result<()> {
+    crate::admissions::lock(fleet.ledger, id, || {
+        let Some(mut saved) = crate::preparation_store::retirements::get(fleet.ledger, id)? else {
+            return Ok(());
+        };
+        if audit(&saved)?.request_id != id {
+            return Err(conflict("retirement record identity changed"));
+        }
+        finish(fleet, &mut saved)
+    })
 }
