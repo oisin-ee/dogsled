@@ -1,6 +1,7 @@
 //! Presentation and explicit owner actions for the selected native session. F1 alone
 //! accepts transcript updates; observations here never open a subscription.
 mod actions;
+pub(in crate::app) use actions::title;
 mod activity;
 pub(in crate::app) use activity::{asked, now as now_view};
 mod commands;
