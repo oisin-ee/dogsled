@@ -374,3 +374,31 @@ fn ask_form_sends_answers_with_an_empty_field_as_the_question_form_does() {
         json!({"kind": "send_answers", "revision": 1, "reason": ""}),
     );
 }
+
+#[test]
+fn ask_shows_its_title_once() {
+    let heading = |doc: Value| {
+        let (shell, _) = open_with(doc);
+        shown(&shell).document.data().unwrap().heading.clone()
+    };
+    assert_eq!(
+        heading(document(1)),
+        None,
+        "the plan opens with its heading"
+    );
+    let mut untitled = document(1);
+    let content = "Intro.\n\n# Plan\n\nLast passage.";
+    untitled["revisions"][0]["content"] = json!(content);
+    untitled["revisions"][0]["blocks"] = json!(document_blocks(content).unwrap());
+    assert_eq!(heading(untitled), Some("Plan".into()));
+    assert_eq!(heading(form()), None, "one question names itself");
+    let set: QuestionSet = serde_json::from_value(json!({"title": "Two things", "questions": [
+        {"id": "why", "type": "text", "question": "Why?"},
+        {"id": "when", "type": "text", "question": "When?"},
+    ]}))
+    .unwrap();
+    let mut pair = form();
+    pair["title"] = json!("Two things");
+    pair["revisions"][0]["blocks"] = json!(form_blocks(&set).unwrap());
+    assert_eq!(heading(pair), Some("Two things".into()));
+}

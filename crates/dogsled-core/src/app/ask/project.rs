@@ -1,6 +1,6 @@
 use dogsled_contract::{
     asks::{Block, OutcomeKind, SavedImage, prose_images},
-    documents::passages,
+    documents::{opens_with_heading, passages},
     questions::{Question, QuestionKind, answer_text},
 };
 use facet::Facet;
@@ -84,6 +84,10 @@ pub struct AskOutcome {
 pub struct AskData {
     pub pane: String,
     pub title: String,
+    /// The title to show above the document, or `None` when the page has it already: a
+    /// plan whose text opens with its own heading, or a form of exactly one question,
+    /// which names itself.
+    pub heading: Option<String>,
     pub description: Option<String>,
     pub path: Option<String>,
     pub revision: u32,
@@ -178,9 +182,15 @@ fn data(model: &Model, doc: &Document, host: &str) -> Option<AskData> {
         _ => Vec::new(),
     };
     let count = |count| u32::try_from(count).unwrap_or(u32::MAX);
+    let titled = if doc.is_plan() {
+        matches!(revision.blocks.first(), Some(Block::Prose { text, .. }) if opens_with_heading(text))
+    } else {
+        doc.questions().count() == 1
+    };
     Some(AskData {
         pane: doc.pane.clone(),
         title: doc.title.clone(),
+        heading: (!titled).then(|| doc.title.clone()),
         description: doc.description.clone(),
         path: doc.path.clone(),
         revision: revision.n,
