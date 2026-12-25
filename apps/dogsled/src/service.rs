@@ -163,19 +163,42 @@ pub(crate) enum Event {
     Restart,
 }
 
-/// Check for releases on a thread of its own; a slow download never delays a lane.
+/// Check for releases on a thread of its own; a slow download never delays a lane. A new
+/// file at this executable's path also restarts the service, as it does `dogsled web`,
+/// whichever installer put it there.
 fn updates(node: &Node<'_>, policy: &Policy, once: bool, send: &mpsc::Sender<Event>) {
-    if once || policy.update.mode == crate::config::UpdateMode::Off {
+    if once {
+        return;
+    }
+    let restart = Restart(send.clone(), Arc::default());
+    let executable = crate::update::Executable::started();
+    let replaced = restart.clone();
+    std::thread::spawn(move || {
+        while !executable.replaced() {
+            std::thread::sleep(crate::update::REPLACEMENT_CHECK);
+        }
+        replaced.send();
+    });
+    if policy.update.mode == crate::config::UpdateMode::Off {
         return;
     }
     let settings = policy.update.clone();
     let dir = node.ledger.dir.clone();
-    let send = send.clone();
     std::thread::spawn(move || {
-        crate::update::watch(&settings, &dir, &|| {
-            let _ = send.send(Event::Restart);
-        });
+        crate::update::watch(&settings, &dir, &|| restart.send());
     });
+}
+
+/// The one restart event, from whichever check finds the new release first.
+#[derive(Clone)]
+struct Restart(mpsc::Sender<Event>, Arc<std::sync::atomic::AtomicBool>);
+
+impl Restart {
+    fn send(&self) {
+        if !self.1.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            let _ = self.0.send(Event::Restart);
+        }
+    }
 }
 
 /// Wake the loop without waiting for its publication interval. The ledger request is durable;
