@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.19](https://github.com/oisin-ee/dogsled/compare/v0.57.18...v0.57.19) (2026-12-25)
+
+
+### Bug Fixes
+
+* **ask:** show a plan's title once ([#928](https://github.com/oisin-ee/dogsled/issues/928)) ([01f5311](https://github.com/oisin-ee/dogsled/commit/01f5311670cc9d9f3d810256f0a9da077bc95ff2)), closes [#927](https://github.com/oisin-ee/dogsled/issues/927)
+* **observation:** send each peer export after the first as a patch ([#930](https://github.com/oisin-ee/dogsled/issues/930)) ([aa6a281](https://github.com/oisin-ee/dogsled/commit/aa6a2813d8c33042a0a5c587f4d08d2730d56781)), closes [#926](https://github.com/oisin-ee/dogsled/issues/926)
+* **service:** restart serve when another installer replaces its binary ([#931](https://github.com/oisin-ee/dogsled/issues/931)) ([b5019c3](https://github.com/oisin-ee/dogsled/commit/b5019c3336fa998a024f647e258968caa9157876))
+
 ## [0.57.18](https://github.com/oisin-ee/dogsled/compare/v0.57.17...v0.57.18) (2026-12-23)
 
 
