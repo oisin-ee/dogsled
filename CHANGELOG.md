@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.21](https://github.com/oisin-ee/dogsled/compare/v0.57.20...v0.57.21) (2026-12-25)
+
+
+### Bug Fixes
+
+* **service:** spread the hourly branch re-check over passes ([#935](https://github.com/oisin-ee/dogsled/issues/935)) ([2030118](https://github.com/oisin-ee/dogsled/commit/2030118015a53f948518157343577dd5559fd5d1))
+* **web:** name the agent in the ask header as its lead page does, without an autonomy sentence ([#934](https://github.com/oisin-ee/dogsled/issues/934)) ([fddec0d](https://github.com/oisin-ee/dogsled/commit/fddec0d02d683870023ae791859e18f72da97848))
+
 ## [0.57.20](https://github.com/oisin-ee/dogsled/compare/v0.57.19...v0.57.20) (2026-12-25)
 
 
