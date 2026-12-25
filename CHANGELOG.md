@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.22](https://github.com/oisin-ee/dogsled/compare/v0.57.21...v0.57.22) (2026-12-25)
+
+
+### Bug Fixes
+
+* **shell:** count sleep in command deadlines ([#937](https://github.com/oisin-ee/dogsled/issues/937)) ([8a3c0a9](https://github.com/oisin-ee/dogsled/commit/8a3c0a9454db1ae2d3cdbf75cf2649e090cb2b43))
+
 ## [0.57.21](https://github.com/oisin-ee/dogsled/compare/v0.57.20...v0.57.21) (2026-12-25)
 
 
