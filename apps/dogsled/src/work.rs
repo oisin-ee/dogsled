@@ -3997,17 +3997,26 @@ pub(crate) fn release_unstarted_requests(fleet: &Fleet) -> Result<()> {
                         .and_then(Value::as_str)
                 })
                 .map(str::to_owned)
-                .or(crate::job_store::selection(fleet.ledger, &request.id)?)
-                .or_else(|| request.host.clone());
-            let host = crate::hosts::command_host(
-                fleet,
-                selected.as_deref().unwrap_or(crate::hosts::LOCAL),
-            )?;
-            let ack = fleet.release_unstarted(&host, &proof)?;
-            if ack.request != proof {
-                return Err(crate::unit_transport::conflict(
-                    "unstarted acknowledgement changed",
-                ));
+                .or(crate::job_store::selection(fleet.ledger, &request.id)?);
+            let host = match (selected, request.host.as_deref()) {
+                (Some(selected), _) => Some(crate::hosts::command_host(fleet, &selected)?),
+                (None, Some(named)) => match crate::hosts::command_host(fleet, named) {
+                    Ok(host) => Some(host),
+                    // The origin saved no host, and the fleet has no host of this name, so
+                    // the request reached no host. A host that later reports its validity
+                    // gets the stray release instead (`stray_validities`).
+                    Err(Error::UnknownMachine(_)) => None,
+                    Err(error) => return Err(error),
+                },
+                (None, None) => Some(crate::hosts::command_host(fleet, crate::hosts::LOCAL)?),
+            };
+            if let Some(host) = host {
+                let ack = fleet.release_unstarted(&host, &proof)?;
+                if ack.request != proof {
+                    return Err(crate::unit_transport::conflict(
+                        "unstarted acknowledgement changed",
+                    ));
+                }
             }
             let mut finished = None;
             jobs::finish_once(fleet.ledger, &mut finished, Some(validity.created_ms))?;

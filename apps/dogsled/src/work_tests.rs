@@ -1242,6 +1242,45 @@ fn missing_cancelled_tickets_do_not_block_unrelated_admission() {
     }
 }
 
+/// A job named a host that the fleet does not have, so its admission failed before it saved
+/// a host. No host holds it: the origin settles its validity without asking one. Before, the
+/// service asked for that host on every pass and logged that it was unknown.
+#[test]
+fn a_job_for_a_host_the_fleet_lacks_settles_at_the_origin() {
+    let ledger = Ledger::temporary();
+    let _service = service(&ledger);
+    let now = crate::ledger::now_ms();
+    let mut request = place_request(&ledger, "unknown-host");
+    request.host = Some("no-such-host".into());
+    request.action = Action::Job {
+        cmd: vec!["true".into()],
+        timeout_ms: None,
+        idle_timeout_ms: None,
+        validity: request.validity.take(),
+    };
+    let ticket = work::enqueue(&ledger, request, false, now).unwrap();
+    work::cancel(&ledger, &ticket).unwrap();
+    crate::host_store::put_snapshot(&ledger, &snapshot(now)).unwrap();
+    let shell = Fake::new();
+    let policy = Policy::default();
+    let fleet = Fleet::cold(&shell, &ledger, &policy, "/".into(), vec![Host::local()]);
+    work::release_unstarted_requests(&actions(&fleet, now)).unwrap();
+    assert!(
+        crate::job_store::unstarted_finished(&ledger, "unknown-host")
+            .unwrap()
+            .is_some()
+    );
+    assert!(work::settled(&ledger, "unknown-host", now).unwrap());
+    let holds = crate::holds::local(&ledger, "origin", now, 90_000).unwrap();
+    assert!(
+        !holds
+            .iter()
+            .any(|hold| hold.request_id.as_deref() == Some("unknown-host")),
+        "{holds:?}"
+    );
+    std::fs::remove_dir_all(ledger.dir).unwrap();
+}
+
 /// Production had 211 releases that could never resolve. Each service pass retried all
 /// of them before admission, so new work waited for hours.
 #[test]
