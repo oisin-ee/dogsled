@@ -636,6 +636,7 @@ Some releases cannot progress until an operator acts. The service holds these as
 The service retries a held release only when its admission, preparation, or retirement records change.
 An acknowledged `retire-preparation` for the same request releases it with `release: "retired"`.
 If the cancellation saw no launch, the service then releases the job's ownership on its execution host.
+A job that named a host the fleet does not have, and saved no host, reached no host. The service settles its ownership at the origin. If a host of that name later reports the job's validity, the service sends that host the release.
 A ticket cancelled before its admission began saw no launch: every dispatch saves its admission before it prepares or launches anything.
 The host refuses if it holds a job, a launch, or a pending claim for the request.
 A saved launch remains possibly executed until durable evidence proves otherwise.
