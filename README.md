@@ -79,7 +79,7 @@ The plugins update once for each binary version. A failed step runs again at the
 npm can serve a release's Pi packages some minutes after the release is published. The Pi step fails until each unpinned package is at the binary's version, so the next check updates it again.
 
 Then `serve` finishes its running lanes and exits. Its supervisor starts the new release (see [Build and development](#build-and-development) for the service templates). Queued work is in the ledger, so the new process takes it up.
-`dogsled web` exits when a new file replaces its executable, and its supervisor starts it again.
+When another installer, such as `dogsled update` or mise, puts a new file at the executable's path, `serve` and `dogsled web` see it within 30 seconds. `serve` finishes its running lanes and exits, `web` exits, and the supervisor starts each again on the new file.
 The Herdr sidebar replaces its own process with the new build. The pane stays open, and the new build runs in its own installation's directory, as Herdr starts it.
 Running Pi, Claude, and Codex sessions keep the plugin they started with until you restart them.
 
