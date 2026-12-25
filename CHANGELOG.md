@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.23](https://github.com/oisin-ee/dogsled/compare/v0.57.22...v0.57.23) (2026-12-25)
+
+
+### Bug Fixes
+
+* **service:** keep an acknowledged retirement valid after its admission expires ([#939](https://github.com/oisin-ee/dogsled/issues/939)) ([48f1b04](https://github.com/oisin-ee/dogsled/commit/48f1b04be215db2d625ac89644e7cffda8ce286c))
+
 ## [0.57.22](https://github.com/oisin-ee/dogsled/compare/v0.57.21...v0.57.22) (2026-12-25)
 
 
