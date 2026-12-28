@@ -204,9 +204,10 @@ private fun FleetAutonomy(
                         enabled = toggle != null,
                         onCheckedChange = toggle,
                         // The lock reason describes the switch; no sentence sits beside it.
-                        modifier = Modifier.semantics {
-                            contentDescription = listOfNotNull(label, control?.lockReason).joinToString(". ")
-                        },
+                        modifier =
+                            Modifier.semantics {
+                                contentDescription = listOfNotNull(label, control?.lockReason).joinToString(". ")
+                            },
                     )
                 } else {
                     Text(stringResource(R.string.unknown))
