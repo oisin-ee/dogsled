@@ -141,10 +141,11 @@ struct HostLoadScreen: View {
                 core.dispatch(.lead(.setAutonomy(identity: identity, target: nil, generation: control.generation, on: value)))
             }))
             .disabled(!control.enabled)
+            // The lock reason describes the switch; no sentence sits beside it.
+            .accessibilityHint(control.lockReason ?? "")
         } else {
             LabeledContent("Autonomous for the fleet", value: "Unavailable")
         }
-        if let reason = control.lockReason { Text(reason).foregroundStyle(.secondary) }
         if !control.unsupported.isEmpty {
             Text("Not supported on \(control.unsupported.joined(separator: ", "))").foregroundStyle(.secondary)
         }
