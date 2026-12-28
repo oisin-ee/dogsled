@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.24](https://github.com/oisin-ee/dogsled/compare/v0.57.23...v0.57.24) (2026-12-28)
+
+
+### Bug Fixes
+
+* **native:** keep the fleet switch's lock reason off the screen ([#941](https://github.com/oisin-ee/dogsled/issues/941)) ([eea548a](https://github.com/oisin-ee/dogsled/commit/eea548aab0133b76322fa8019d55cc95a8d8e2a2))
+
 ## [0.57.23](https://github.com/oisin-ee/dogsled/compare/v0.57.22...v0.57.23) (2026-12-25)
 
 
