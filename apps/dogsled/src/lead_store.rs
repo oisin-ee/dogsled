@@ -29,7 +29,8 @@ CREATE TABLE leads (
     updated_ms INTEGER NOT NULL CHECK (updated_ms >= 0),
     error TEXT,
     close_requested_ms INTEGER CHECK (close_requested_ms >= 0),
-    closed_ms INTEGER CHECK (closed_ms >= 0)
+    closed_ms INTEGER CHECK (closed_ms >= 0),
+    session TEXT
 ) STRICT;
 CREATE INDEX leads_pane ON leads (pane);
 ";
@@ -45,15 +46,38 @@ pub(crate) fn get_in(tx: &Transaction<'_>, id: &str) -> Result<Option<Record>> {
 }
 
 pub(crate) fn list(ledger: &Ledger) -> Result<Vec<Record>> {
-    store::read(ledger, |tx| {
-        let mut statement = tx.prepare_cached("SELECT * FROM leads ORDER BY created_ms, id")?;
-        let mut rows = statement.query([])?;
-        let mut records = Vec::new();
-        while let Some(row) = rows.next()? {
-            records.push(load(row)?);
-        }
-        Ok(records)
-    })
+    store::read(ledger, list_in)
+}
+
+pub(crate) fn list_in(tx: &Transaction<'_>) -> Result<Vec<Record>> {
+    let mut statement = tx.prepare_cached("SELECT * FROM leads ORDER BY created_ms, id")?;
+    let mut rows = statement.query([])?;
+    let mut records = Vec::new();
+    while let Some(row) = rows.next()? {
+        records.push(load(row)?);
+    }
+    Ok(records)
+}
+
+/// Herdr restores a pane after its server restarts: the pane keeps its ID, gets a new
+/// terminal, and Pi resumes its session in it. The session last seen in the lead's own
+/// terminal proves the restored agent is the lead, so the lead takes the new terminal. An
+/// agent with another session leaves the lead alone.
+pub(crate) fn follow_session(tx: &Transaction<'_>, agent: &crate::probe::Agent) -> Result<()> {
+    let Some((session, terminal)) = agent.identity() else {
+        return Ok(());
+    };
+    tx.prepare_cached(
+        "UPDATE leads SET session = ?2
+         WHERE pane = ?1 AND terminal = ?3 AND closed_ms IS NULL AND session IS NOT ?2",
+    )?
+    .execute([agent.pane.as_str(), session, terminal])?;
+    tx.prepare_cached(
+        "UPDATE leads SET terminal = ?3
+         WHERE pane = ?1 AND session = ?2 AND closed_ms IS NULL AND terminal <> ?3",
+    )?
+    .execute([agent.pane.as_str(), session, terminal])?;
+    Ok(())
 }
 
 /// The leads whose owner closed them.

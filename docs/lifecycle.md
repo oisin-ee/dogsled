@@ -461,6 +461,9 @@ A unit launch gives Pi a fresh `launches/<id>.sessions` directory.
 When the agent in the new terminal has its session in that directory, the children pass records the new terminal on the open launch.
 The owner can then close the child, and its custody and signals find it again.
 Any other changed terminal still ends the launch's claim on the pane.
+A lead has no such directory, so its record keeps the session last seen in its terminal.
+When that session runs in the pane's new terminal, the lead record takes the new terminal and the agent stays a lead.
+An open ask names its session too. It takes the new terminal in the same pass, so the owner's answer goes to the inbox that the agent reads.
 
 When an unfinished close of another pane owns a checkout, a new close of that checkout refuses.
 The refusal names the close that finishes the other one: `dogsled close <item>` on the host of the item's owner, or `dogsled close <pane>` on this host for a close without an item.

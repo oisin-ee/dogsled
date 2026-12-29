@@ -209,12 +209,35 @@ pub(crate) fn withdraw_others(tx: &Transaction<'_>, entry: &Entry, now: u64) -> 
     Ok(())
 }
 
+/// Herdr gives a restored pane a new terminal, and Pi resumes its session in it. The agent's
+/// open ask follows that session, so its outcome goes to the inbox that the agent reads.
+/// Herdr also counts the agent's turns again, so the ask takes the restored agent's count.
+pub(crate) fn follow_session(tx: &Transaction<'_>, agent: &crate::probe::Agent) -> Result<()> {
+    let Some((session, terminal)) = agent.identity() else {
+        return Ok(());
+    };
+    tx.prepare_cached(&format!(
+        "UPDATE web_asks SET terminal = ?3, turn_seq = ?4, turn_since_ms = ?5
+         WHERE pane = ?1 AND session = ?2 AND terminal <> ?3 AND {OPEN}"
+    ))?
+    .execute(params![
+        agent.pane,
+        session,
+        terminal,
+        agent.state_change_seq.map(rows::integer).transpose()?,
+        agent.state_since_ms.map(rows::integer).transpose()?,
+    ])?;
+    Ok(())
+}
+
+/// Withdraw the open ask of an agent that works in a later turn. A turn in a restored
+/// terminal is always later than an ask from the terminal before it.
 pub(crate) fn withdraw_earlier(
     tx: &Transaction<'_>,
     agent: &crate::probe::Agent,
     now: u64,
 ) -> Result<()> {
-    let (Some(session), Some(terminal)) = (&agent.agent_session, &agent.terminal_id) else {
+    let Some((session, terminal)) = agent.identity() else {
         return Ok(());
     };
     if agent.state != "working" {
@@ -222,7 +245,7 @@ pub(crate) fn withdraw_earlier(
     }
     tx.prepare_cached(&format!(
         "UPDATE web_asks SET withdrawn_ms = ?4 WHERE pane = ?1 AND session = ?2
-          AND terminal = ?3 AND {OPEN} AND (turn_seq < ?5 OR turn_since_ms < ?6)"
+          AND {OPEN} AND (terminal <> ?3 OR turn_seq < ?5 OR turn_since_ms < ?6)"
     ))?
     .execute(params![
         agent.pane,

@@ -637,6 +637,81 @@ fn a_new_lead_turn_does_not_withdraw_an_unanswered_ask() {
     assert_eq!(pending[0].id, submitted.id);
 }
 
+fn saved_ask(ledger: &Ledger, id: &str) -> crate::web_store::asks::Entry {
+    crate::store::read(ledger, |tx| crate::web_store::asks::get(tx, id))
+        .unwrap()
+        .unwrap()
+}
+
+/// After a Herdr restart the pane keeps its ID, gets a new terminal, and counts its turns
+/// again from a low number.
+fn restored(agent: &Agent, state: &str, turn: u64) -> Agent {
+    Agent {
+        state: state.into(),
+        terminal_id: Some("restored".into()),
+        state_change_seq: Some(turn),
+        state_since_ms: None,
+        ..agent.clone()
+    }
+}
+
+#[test]
+fn a_restored_lead_stays_a_lead_and_its_ask_follows_it() {
+    let ledger = ledger();
+    let shell = Fake::new();
+    let mut lead = working_lead(&ledger, &shell);
+    let (_, submitted) = ask(
+        &ledger,
+        &shell,
+        &lead.pane,
+        "which one?",
+        crate::asks::Input::Questions(form()),
+        110,
+    )
+    .unwrap();
+    observe(&ledger, std::slice::from_mut(&mut lead)).unwrap();
+
+    // Another session in the pane proves nothing: the lead and its ask keep their terminal.
+    let mut other = restored(&lead, "idle", 1);
+    other.agent_session = Some("another".into());
+    observe(&ledger, std::slice::from_mut(&mut other)).unwrap();
+    assert_eq!(saved_ask(&ledger, &submitted.id).terminal, "old");
+    let on_pane = |terminal| crate::leads::on_pane(&ledger, &lead.pane, Some(terminal)).unwrap();
+    assert!(on_pane("restored").is_none());
+
+    observe(&ledger, &mut [restored(&lead, "idle", 1)]).unwrap();
+    assert!(on_pane("restored").is_some());
+    observe(&ledger, &mut [restored(&lead, "working", 2)]).unwrap();
+    let saved = saved_ask(&ledger, &submitted.id);
+    assert_eq!(saved.terminal, "restored");
+    assert_eq!(saved.ask.withdrawn_ms, None);
+}
+
+#[test]
+fn a_restored_child_keeps_its_ask_until_its_next_turn() {
+    let ledger = ledger();
+    let shell = Fake::new();
+    let child = agent("working");
+    live_signal_agent(&shell, &child);
+    read_inbox(&ledger, &child);
+    let (_, submitted) = ask(
+        &ledger,
+        &shell,
+        &child.pane,
+        "which one?",
+        crate::asks::Input::Questions(form()),
+        110,
+    )
+    .unwrap();
+
+    observe(&ledger, &mut [restored(&child, "idle", 1)]).unwrap();
+    let saved = saved_ask(&ledger, &submitted.id);
+    assert_eq!(saved.terminal, "restored");
+    assert_eq!(saved.ask.withdrawn_ms, None);
+    observe(&ledger, &mut [restored(&child, "working", 2)]).unwrap();
+    assert!(saved_ask(&ledger, &submitted.id).ask.withdrawn_ms.is_some());
+}
+
 #[test]
 fn a_later_lead_ask_releases_the_old_form() {
     let ledger = ledger();
