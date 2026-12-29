@@ -322,6 +322,16 @@ pub struct Agent {
     pub lifecycle_gap: Option<String>,
 }
 
+impl Agent {
+    /// The session and the terminal it runs in, when Herdr reports both.
+    pub(crate) fn identity(&self) -> Option<(&str, &str)> {
+        self.agent_session
+            .as_deref()
+            .filter(|id| !id.is_empty())
+            .zip(self.terminal_id.as_deref().filter(|id| !id.is_empty()))
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct RawAgent {
     pane_id: String,

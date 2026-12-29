@@ -365,7 +365,10 @@ pub fn observe(ledger: &Ledger, agents: &mut [Agent]) -> Result<()> {
         let before: Marks = crate::host_store::marks_rows(tx)?;
         let mut marks = before.clone();
         let owners = owners(ledger)?;
-        let leads = crate::lead_store::list(ledger)?;
+        for agent in agents.iter() {
+            crate::lead_store::follow_session(tx, agent)?;
+        }
+        let leads = crate::lead_store::list_in(tx)?;
         let now = crate::ledger::now_ms();
         for agent in agents {
             // A lead has no completion contract. It still publishes its lifecycle and work.
@@ -376,9 +379,11 @@ pub fn observe(ledger: &Ledger, agents: &mut [Agent]) -> Result<()> {
                 agent.handoff = Some("none".to_owned());
                 agent.owns_open = owners.contains_key(&agent.pane);
                 crate::lifecycle::publish(agent, crate::lifecycle::Host::Up);
+                crate::web_store::asks::follow_session(tx, agent)?;
                 continue;
             }
             crate::web_store::asks::withdraw_earlier(tx, agent, now)?;
+            crate::web_store::asks::follow_session(tx, agent)?;
             let mut done = false;
             let mut recorded = false;
             let mut called = false;

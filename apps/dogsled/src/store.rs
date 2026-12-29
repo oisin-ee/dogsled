@@ -19,7 +19,7 @@ const BASE_REVISION: i64 = 10;
 
 /// Additive revisions leave `user_version` alone. Before version 19, a store with
 /// no recorded revision starts at `BASE_REVISION`. Never lower a newer revision.
-const REVISION: i64 = 32;
+const REVISION: i64 = 33;
 const CLOSE_STAGE_TIMES: &str = "CREATE TABLE IF NOT EXISTS close_stage_times (
     operation TEXT NOT NULL REFERENCES host_operations_entries(row_key) ON DELETE CASCADE,
     stage TEXT NOT NULL,
@@ -244,6 +244,25 @@ fn revise_since_24(tx: &Transaction<'_>, from: i64) -> Result<()> {
                  ALTER TABLE preparation_retirements ADD COLUMN host_target TEXT;",
             )?;
         }
+    }
+    if from < 33 {
+        // A lead keeps the session last seen in its terminal. An ask from that terminal
+        // already names it, so a lead that Herdr restored before this revision is found too.
+        let session_column: i64 = tx.query_row(
+            "SELECT count(*) FROM pragma_table_info('leads') WHERE name='session'",
+            [],
+            |row| row.get(0),
+        )?;
+        if session_column == 0 {
+            tx.execute_batch("ALTER TABLE leads ADD COLUMN session TEXT;")?;
+        }
+        tx.execute_batch(
+            "UPDATE leads SET session = (
+                 SELECT session FROM web_asks
+                 WHERE web_asks.pane = leads.pane AND web_asks.terminal = leads.terminal
+                 ORDER BY latest_ms DESC, web_asks.id DESC LIMIT 1
+             ) WHERE closed_ms IS NULL;",
+        )?;
     }
     Ok(())
 }
