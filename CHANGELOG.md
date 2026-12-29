@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.57.25](https://github.com/oisin-ee/dogsled/compare/v0.57.24...v0.57.25) (2026-12-29)
+
+
+### Bug Fixes
+
+* **ask:** keep a lead and its open ask when Herdr restores its session in a new terminal ([#943](https://github.com/oisin-ee/dogsled/issues/943)) ([46505a2](https://github.com/oisin-ee/dogsled/commit/46505a28b5dc0197d9ff309938969b16e9e3051b))
+
 ## [0.57.24](https://github.com/oisin-ee/dogsled/compare/v0.57.23...v0.57.24) (2026-12-28)
 
 
